@@ -295,17 +295,44 @@ export class RtStore {
     this.state = state;
     this.data = null;
     this.loading = null;
+    // 永続化の節約（Durable Objects 無料枠の書き込み行数対策）：
+    // 全便を20秒ごとに書き直すと1日の上限を使い切ってしまうため、
+    // 保存は最大5分に1回・変わった便だけに絞る。通常の応答は
+    // メモリ上の this.data から返すので、保存が失敗しても
+    // （上限到達など）表示は止めない。
+    this.persistedJson = null;
+    this.lastPersistAt = 0;
+    this.lastError = null;
+    this.lastErrorAt = null;
+    this.lastSuccessAt = null;
+  }
+
+  noteError(error) {
+    this.lastError = String(error?.message ?? error);
+    this.lastErrorAt = Date.now();
   }
 
   async load() {
     if (this.data) return this.data;
-    const meta = await this.state.storage.get("meta");
-    if (!meta) return null;
-    const entries = await this.state.storage.list({ prefix: "t:" });
-    const trips = {};
-    for (const [key, trip] of entries) trips[key.slice(2)] = trip;
-    this.data = { trips, alerts: meta.alerts, generatedAt: meta.generatedAt };
-    return this.data;
+    try {
+      const meta = await this.state.storage.get("meta");
+      if (!meta) return null;
+      const entries = await this.state.storage.list({ prefix: "t:" });
+      const trips = {};
+      const persisted = new Map();
+      for (const [key, trip] of entries) {
+        trips[key.slice(2)] = trip;
+        persisted.set(key.slice(2), JSON.stringify(trip));
+      }
+      this.persistedJson = persisted;
+      this.lastPersistAt = Date.now();
+      this.data = { trips, alerts: meta.alerts, generatedAt: meta.generatedAt };
+      return this.data;
+    } catch (error) {
+      // 保存まわりの障害（上限到達など）で応答自体を落とさない。
+      this.noteError(error);
+      return null;
+    }
   }
 
   async refresh() {
@@ -315,19 +342,48 @@ export class RtStore {
     const fresh = combineFeeds(results);
     for (const trip of Object.values(fresh.trips)) trip.lastSeen = fresh.generatedAt;
     const data = mergeWithPrevious(fresh, previous);
-    const puts = { meta: { alerts: data.alerts, generatedAt: data.generatedAt } };
-    for (const [id, trip] of Object.entries(data.trips)) puts[`t:${id}`] = trip;
-    await this.state.storage.put(puts);
-    if (previous) {
-      const gone = Object.keys(previous.trips).filter(id => !(id in data.trips)).map(id => `t:${id}`);
-      if (gone.length) await this.state.storage.delete(gone);
-    }
     this.data = data;
+    this.lastSuccessAt = Date.now();
+    await this.persist(data);
     return data;
+  }
+
+  // 保存は最大5分に1回、変わった便だけ。失敗しても例外にしない
+  // （メモリから応答できる）。失敗は lastError に残して /api/diag で見える。
+  async persist(data) {
+    const now = Date.now();
+    if (this.persistedJson && now - this.lastPersistAt < 300000) return;
+    try {
+      const puts = { meta: { alerts: data.alerts, generatedAt: data.generatedAt } };
+      const next = new Map();
+      for (const [id, trip] of Object.entries(data.trips)) {
+        const json = JSON.stringify(trip);
+        next.set(id, json);
+        if (!this.persistedJson || this.persistedJson.get(id) !== json) puts[`t:${id}`] = trip;
+      }
+      await this.state.storage.put(puts);
+      if (this.persistedJson) {
+        const gone = [...this.persistedJson.keys()].filter(id => !next.has(id)).map(id => `t:${id}`);
+        if (gone.length) await this.state.storage.delete(gone);
+      }
+      this.persistedJson = next;
+      this.lastPersistAt = now;
+    } catch (error) {
+      this.noteError(error);
+    }
   }
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/diag") {
+      return Response.json({
+        generatedAt: this.data?.generatedAt ?? null,
+        trips: this.data ? Object.keys(this.data.trips).length : 0,
+        lastSuccessAt: this.lastSuccessAt,
+        lastError: this.lastError,
+        lastErrorAt: this.lastErrorAt,
+      }, { headers: { "Cache-Control": "no-store" } });
+    }
     let data = await this.load();
     const fresh = data && Date.now() / 1000 - data.generatedAt < 20;
     if (!fresh) {
@@ -697,7 +753,7 @@ export default {
       const stub = env.PUSH_STORE.get(env.PUSH_STORE.idFromName("global"));
       return stub.fetch(request);
     }
-    if (requestUrl.pathname !== "/api/rt") return env.ASSETS.fetch(request);
+    if (requestUrl.pathname !== "/api/rt" && requestUrl.pathname !== "/api/diag") return env.ASSETS.fetch(request);
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
     const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
     return stub.fetch(request);
