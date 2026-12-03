@@ -2677,6 +2677,21 @@ function visibleFilterKeys(keys, selected, expanded) {
 }
 
 let departureRenderGeneration = 0;
+// 行き先の絞り込み：終点がその行き先の便だけでなく、途中でその
+// バス停に停まる便も残す。終点は桜町バスターミナルでも、水道町に
+// 停まる便は水道町まで乗れるため（利用者の指摘で追加）。
+function busMatchesHeadFilter(bus) {
+  if (headFilter === null) return true;
+  if (String(bus.head) === headFilter) return true;
+  const targetName = data.heads[headFilter];
+  if (!targetName || !data.trips) return false;
+  const calls = data.trips[bus.trip];
+  if (!calls) return false;
+  const boardIndex = calls.findIndex(([stopIdx]) => data.stops[stopIdx] && data.stops[stopIdx].id === bus.stopId);
+  if (boardIndex < 0) return false;
+  return calls.slice(boardIndex + 1).some(([stopIdx]) => data.stops[stopIdx] && data.stops[stopIdx].name === targetName);
+}
+
 function renderDepartures() {
   if (!selection) return;
   const generation = ++departureRenderGeneration;
@@ -2808,7 +2823,7 @@ function renderDepartures() {
   }
   if (filters.childElementCount) actions.append(filters);
   const upcoming = upcomingAll.filter(bus =>
-    (!expressOnly || routeBadge(bus)) && (headFilter === null || String(bus.head) === headFilter) &&
+    (!expressOnly || routeBadge(bus)) && busMatchesHeadFilter(bus) &&
     (platformFilter === null || pfOf(bus) === platformFilter));
   // 読み上げ用に、画面に出ている先頭2本を控える。あと何分は押した
   // 時点で数え直すので、予測時刻と遅れだけを持っておく。
@@ -2920,7 +2935,7 @@ function renderFullday(fullday, last, now) {
   const stop = stopsById.get(selection.stopId);
   const rows = fullday.buses
     .filter(bus => (!expressOnly || routeBadge(bus)) &&
-      (headFilter === null || String(bus.head) === headFilter) &&
+      busMatchesHeadFilter(bus) &&
       (platformFilter === null || (stopsById.get(bus.stopId)?.pf ?? "") === platformFilter))
     .sort((a, b) => a.scheduled - b.scheduled || a.predicted - b.predicted);
   list.append(element("p", rows.length

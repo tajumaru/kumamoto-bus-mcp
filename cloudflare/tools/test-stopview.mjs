@@ -39,8 +39,10 @@ const factory = new Function(
     sliceFunction("fulldayBuses"),
     limitLine,
     sliceFunction("visibleFilterKeys"),
+    "let headFilter = null;",
+    sliceFunction("busMatchesHeadFilter"),
   ].join("\n") +
-  "\nreturn { busesAtStop, fulldayBuses, visibleFilterKeys, FILTER_CHIP_LIMIT };",
+  "\nreturn { busesAtStop, fulldayBuses, visibleFilterKeys, FILTER_CHIP_LIMIT, busMatchesHeadFilter, setHeadFilter: value => { headFilter = value; } };",
 );
 
 const everyday = { start: "20000101", end: "20991231", mask: "1111111", add: [], rem: [] };
@@ -118,6 +120,37 @@ function makeEnv(data) {
     "上限以下なら全部出す");
   assert.deepEqual(env.visibleFilterKeys(keys, "x", false), keys.slice(0, 8),
     "選択中が一覧に無ければ並びは変えない");
+}
+
+// --- 行き先の絞り込み：途中で停まる便も残す ---
+{
+  // 停留所：0 乗車地 → 1 水道町 → 2 桜町バスターミナル（終点）
+  const data = {
+    stops: [
+      { id: "s0", name: "乗車地", pf: "", agency: "a" },
+      { id: "s1", name: "水道町", pf: "", agency: "a" },
+      { id: "s2", name: "桜町バスターミナル", pf: "", agency: "a" },
+      { id: "s3", name: "別の終点", pf: "", agency: "a" },
+    ],
+    trips: [
+      [[0, 600], [1, 610], [2, 620]], // 水道町に停まって桜町BTが終点
+      [[0, 700], [3, 720]],           // 水道町に停まらない
+    ],
+    times: {}, routes: [], heads: ["桜町バスターミナル", "水道町", "別の終点"], groups: [everyday],
+  };
+  const env = makeEnv(data);
+  const throughBus = { head: 0, trip: 0, stopId: "s0" };
+  const directBus = { head: 1, trip: 0, stopId: "s0" };
+  const otherBus = { head: 2, trip: 1, stopId: "s0" };
+  env.setHeadFilter(null);
+  assert.equal(env.busMatchesHeadFilter(otherBus), true, "絞り込みなしでは全部残る");
+  env.setHeadFilter("1"); // 水道町で絞る
+  assert.equal(env.busMatchesHeadFilter(throughBus), true, "途中で水道町に停まる便は残る");
+  assert.equal(env.busMatchesHeadFilter(directBus), true, "終点が水道町の便は残る");
+  assert.equal(env.busMatchesHeadFilter(otherBus), false, "水道町に停まらない便は外れる");
+  env.setHeadFilter("0"); // 桜町BTで絞る
+  assert.equal(env.busMatchesHeadFilter(throughBus), true, "終点が桜町BTの便は残る");
+  assert.equal(env.busMatchesHeadFilter(otherBus), false, "桜町BTに停まらない便は外れる");
 }
 
 console.log("test-stopview: OK（指摘 #1・#3・#9 の条件を確認）");
