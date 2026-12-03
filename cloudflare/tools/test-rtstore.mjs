@@ -181,7 +181,56 @@ try {
   assert.equal(res4b.status, 304, "古いフィードでも ETag が一致すれば 304");
   assert.equal(res4b.headers.get("X-RT-Stale"), "1", "304 でも stale が伝わる");
 
-  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale）");
+  // 8) 利用量（usage）：/api/rt の応答回数を数え、persist() が書いた
+  //    行数（put したキー数）を累計し、diag に上限と併記で返す。
+  //    保存は meta への相乗りなので、利用量のためだけの put は増えない。
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  const storage5 = new FakeStorage();
+  const store5 = newStore(storage5);
+  const res5 = await store5.fetch(rtRequest());
+  assert.equal(res5.status, 200, "利用量テストの初回取得は 200");
+  assert.equal(storage5.putCalls, 1, "初回の保存は1回だけ（利用量の相乗りで増えない）");
+  const diag5 = await (await store5.fetch(diagRequest())).json();
+  assert.equal(diag5.usage.date, todayUtc, "usage の日付は今日（UTC）");
+  assert.equal(diag5.usage.rtRequests, 1, "/api/rt の応答を数える（diag 自体は数えない）");
+  assert.equal(diag5.usage.rowsWritten, storage5.putRows, "rowsWritten は実際に put したキー数の累計");
+  assert.ok(diag5.usage.rowsWritten > 0, "rowsWritten が貯まる");
+  assert.equal(diag5.usage.requestsLimit, 100000, "リクエスト上限を併記");
+  assert.equal(diag5.usage.rowsWrittenLimit, 100000, "書き込み行数上限を併記");
+
+  // 2回目の /api/rt は保存を伴わないので rowsWritten は増えず、
+  // rtRequests だけが増える。
+  await store5.fetch(rtRequest());
+  const diag5b = await (await store5.fetch(diagRequest())).json();
+  assert.equal(diag5b.usage.rtRequests, 2, "応答のたびに rtRequests が増える");
+  assert.equal(diag5b.usage.rowsWritten, storage5.putRows, "保存がなければ rowsWritten は増えない");
+
+  // DO 再起動直後（新しいインスタンス）でも、利用量は meta の相乗り
+  // 保存から戻る（値は最後の persist 時点のもの）。
+  const store5c = newStore(storage5);
+  const diag5c = await (await store5c.fetch(diagRequest())).json();
+  assert.equal(diag5c.usage.date, todayUtc, "再起動直後でも usage の日付が返る");
+  assert.equal(diag5c.usage.rtRequests, 1, "再起動直後でも usage が保存時点の値で戻る");
+
+  // 日付が変わったらカウンタは 0 から数え直す。
+  store5.usage = { date: "1999-01-01", rtRequests: 50, rowsWritten: 60 };
+  await store5.fetch(rtRequest());
+  const diag5d = await (await store5.fetch(diagRequest())).json();
+  assert.equal(diag5d.usage.date, todayUtc, "日付が変われば今日の日付になる");
+  assert.equal(diag5d.usage.rtRequests, 1, "日付が変われば rtRequests は 0 から");
+  assert.equal(diag5d.usage.rowsWritten, 0, "日付が変われば rowsWritten は 0 から");
+
+  // 利用量が数えられなくても（usageToday が例外）、/api/rt は応答し、
+  // diag は usage だけ null にして既存項目を従来どおり返す。
+  const store6 = newStore(new FakeStorage());
+  store6.usageToday = () => { throw new Error("usage boom"); };
+  const res6 = await store6.fetch(rtRequest());
+  assert.equal(res6.status, 200, "利用量が数えられなくても /api/rt は 200");
+  const diag6 = await (await store6.fetch(diagRequest())).json();
+  assert.equal(diag6.usage, null, "利用量が壊れても diag の usage だけ null");
+  assert.ok("generatedAt" in diag6 && "trips" in diag6, "diag の既存項目は従来どおり返る");
+
+  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage）");
 } finally {
   globalThis.fetch = realFetch;
 }

@@ -372,6 +372,10 @@ export function trendForDisplay(record) {
 // Trips are stored one key each: a whole snapshot exceeds the
 // per-value storage limit.
 
+// /api/diag の usage に併記する Cloudflare 無料枠の1日上限。
+export const USAGE_REQUESTS_LIMIT = 100000;
+export const USAGE_ROWS_WRITTEN_LIMIT = 100000;
+
 // フィード自体の古さの判定。loadFeed が「新鮮」とみなす上限（120秒）を、
 // 全フィードのヘッダー時刻の最新（feedAt）から測った年齢が超えていたら、
 // 取り込み自体は成功していても上流が古いスナップショットを返し続けて
@@ -401,6 +405,32 @@ export class RtStore {
     this.trendCount = null;
     this.trendDirty = new Set();
     this.trendMetaDirty = false;
+    // 今日の利用量（/api/rt の応答回数と、persist() が書いた行数）。
+    // メモリ上で数え、保存は persist() の meta に相乗りさせる
+    // （利用量のためだけの書き込みは作らない）。load() で meta から戻す。
+    this.usage = null;
+  }
+
+  // 今日（UTC＝無料枠のリセット境界）の利用量カウンタ。日付が
+  // 変わっていたら 0 から数え直す。
+  usageToday() {
+    const date = new Date().toISOString().slice(0, 10);
+    if (!this.usage || this.usage.date !== date) {
+      this.usage = { date, rtRequests: 0, rowsWritten: 0 };
+    }
+    return this.usage;
+  }
+
+  // /api/diag に載せる形（無料枠の上限を併記）。
+  usageSnapshot() {
+    const usage = this.usageToday();
+    return {
+      date: usage.date,
+      rtRequests: usage.rtRequests,
+      rowsWritten: usage.rowsWritten,
+      requestsLimit: USAGE_REQUESTS_LIMIT,
+      rowsWrittenLimit: USAGE_ROWS_WRITTEN_LIMIT,
+    };
   }
 
   noteError(error) {
@@ -482,6 +512,14 @@ export class RtStore {
     try {
       const meta = await this.state.storage.get("meta");
       if (!meta) return null;
+      // 利用量も meta から戻す（日付が古ければ usageToday() が数え直す）。
+      if (meta.usage) {
+        this.usage = {
+          date: meta.usage.date,
+          rtRequests: meta.usage.rtRequests ?? 0,
+          rowsWritten: meta.usage.rowsWritten ?? 0,
+        };
+      }
       const entries = await this.state.storage.list({ prefix: "t:" });
       const trips = {};
       const persisted = new Map();
@@ -522,7 +560,14 @@ export class RtStore {
     const now = Date.now();
     if (this.persistedJson && now - this.lastPersistAt < 300000) return;
     try {
-      const puts = { meta: { alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null } };
+      // 利用量は meta に相乗りで保存する（専用の書き込みは作らない）。
+      // rowsWritten はこの put 自身の分を含めず、成功後に加算する
+      // （保存済みの値は最大で前回 persist 分まで遅れる）。
+      const usage = this.usageToday();
+      const puts = { meta: {
+        alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null,
+        usage: { date: usage.date, rtRequests: usage.rtRequests, rowsWritten: usage.rowsWritten },
+      } };
       const next = new Map();
       for (const [id, trip] of Object.entries(data.trips)) {
         const json = JSON.stringify(trip);
@@ -535,6 +580,9 @@ export class RtStore {
       }
       if (this.trendMetaDirty && this.trendCount != null) puts.trendmeta = { count: this.trendCount };
       await this.state.storage.put(puts);
+      // 実際に書けた行数（put したキー数）を数える。失敗時は put の
+      // 例外でここへ来ないので、書けなかった分は数えない。
+      usage.rowsWritten += Object.keys(puts).length;
       if (this.persistedJson) {
         const gone = [...this.persistedJson.keys()].filter(id => !next.has(id)).map(id => `t:${id}`);
         if (gone.length) await this.state.storage.delete(gone);
@@ -571,6 +619,9 @@ export class RtStore {
       // 実態を返すため、まず load() で取り込んでから答える。
       // load() は失敗しても例外にせず null を返すので、ここも落ちない。
       await this.load();
+      // 利用量が数えられなくても diag の既存項目は従来どおり返す。
+      let usage = null;
+      try { usage = this.usageSnapshot(); } catch { /* usage だけ落とす */ }
       return Response.json({
         generatedAt: this.data?.generatedAt ?? null,
         feedAt: this.data?.feedAt ?? null,
@@ -578,8 +629,13 @@ export class RtStore {
         lastSuccessAt: this.lastSuccessAt,
         lastError: this.lastError,
         lastErrorAt: this.lastErrorAt,
+        usage,
       }, { headers: { "Cache-Control": "no-store" } });
     }
+    // /api/rt の応答回数を数える（利用量の可視化用）。数える処理の
+    // 例外で応答自体を落とさない。保存は persist() の相乗り任せで、
+    // ここではメモリ上のカウンタを進めるだけ（書き込みは増えない）。
+    try { this.usageToday().rtRequests++; } catch { /* 数えられなくても応答は返す */ }
     let data = await this.load();
     const fresh = data && Date.now() / 1000 - data.generatedAt < 20;
     if (!fresh) {
