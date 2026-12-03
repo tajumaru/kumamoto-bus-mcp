@@ -1,0 +1,2 @@
+mcp==2.3.0
+gtfs-realtime-bindings==3.0.0
