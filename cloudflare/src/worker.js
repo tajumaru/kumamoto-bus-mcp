@@ -282,6 +282,77 @@ export function mergeWithPrevious(fresh, previous) {
   return trips ? { ...fresh, trips } : fresh;
 }
 
+// --- 遅れの傾向 ---
+// 「この便はいつも◯分遅れがち」を出すための実績蓄積。スナップショット
+// 更新のたびに、便ごとの遅れサンプルを日別バケットへ足していく。
+// 蓄積はメモリ上だけで行い、ストレージへの保存は RtStore.persist()
+// （最大5分に1回）に相乗りさせる。refresh のたびに書くと Durable
+// Objects 無料枠の書き込み行数を使い切ってしまうため、ここでは
+// 絶対に書かない。
+// 蓄積キーは RT の便ID（"slug:tripId"）: フィードの trip_id は日付を
+// 含まず、同じダイヤの便は毎日同じ ID で現れる（クライアント側も
+// trip.date と分けて照合している）ので、日々繰り返し現れる単位になる。
+// 記録はキー d:<便ID> に { days: { "YYYYMMDD": { sum, n } } } を持ち、
+// 保持は直近 TREND_KEEP_DAYS 日分だけ、キー総数は trendmeta の
+// カウンタで TREND_MAX_KEYS 件までに抑える（肥大化防止）。
+// 表示条件（観測 TREND_MIN_DAYS 日以上・平均遅れ TREND_MIN_DELAY_SEC
+// 以上）を満たした便だけを /api/rt の応答に trends として混ぜる。
+// データが貯まるまでは trends 自体が付かない＝画面には何も出ない。
+export const TREND_MIN_DAYS = 5;
+export const TREND_MIN_DELAY_SEC = 180;
+export const TREND_KEEP_DAYS = 14;
+export const TREND_MAX_KEYS = 20000;
+
+// 1便分の遅れサンプル（秒）。便全体の delay があればそれを、無ければ
+// 停留所ごとの delay の中央値を使う（外れ値に引っ張られないため）。
+export function tripDelaySample(trip) {
+  if (Number.isFinite(trip?.delay)) return trip.delay;
+  const delays = [];
+  for (const stop of Object.values(trip?.stops ?? {})) {
+    if (Number.isFinite(stop?.delay)) delays.push(stop.delay);
+  }
+  if (!delays.length) return null;
+  delays.sort((a, b) => a - b);
+  return delays[Math.floor(delays.length / 2)];
+}
+
+// JST の日付キー（"YYYYMMDD"）。便の service date が無い時の代替。
+export function trendDateKey(epochSec) {
+  return new Date((epochSec + 9 * 3600) * 1000).toISOString().slice(0, 10).replaceAll("-", "");
+}
+
+// 記録に1日分のサンプルを足し、保持日数を超えた古い日を落とす。
+export function recordDelay(record, dateKey, sampleSec) {
+  const days = { ...(record?.days ?? {}) };
+  const bucket = days[dateKey] ?? { sum: 0, n: 0 };
+  days[dateKey] = { sum: bucket.sum + sampleSec, n: bucket.n + 1 };
+  const keys = Object.keys(days).sort();
+  while (keys.length > TREND_KEEP_DAYS) delete days[keys.shift()];
+  return { days };
+}
+
+// 記録の要約: 観測日数と、全日通算の平均遅れ（秒）。
+export function summarizeTrend(record) {
+  let sum = 0;
+  let n = 0;
+  let days = 0;
+  for (const bucket of Object.values(record?.days ?? {})) {
+    if (!bucket?.n) continue;
+    days++;
+    sum += bucket.sum;
+    n += bucket.n;
+  }
+  if (!n) return null;
+  return { days, avg: Math.round(sum / n) };
+}
+
+// 表示してよい傾向だけを返す（条件未満は null）。
+export function trendForDisplay(record) {
+  const summary = summarizeTrend(record);
+  if (!summary || summary.days < TREND_MIN_DAYS || summary.avg < TREND_MIN_DELAY_SEC) return null;
+  return summary;
+}
+
 // The merged realtime snapshot lives in a single Durable Object so
 // every edge location serves the same data and the carry-over history
 // actually persists. (With the per-location Cache API, each location
@@ -305,11 +376,73 @@ export class RtStore {
     this.lastError = null;
     this.lastErrorAt = null;
     this.lastSuccessAt = null;
+    // 遅れ傾向はメモリ上で蓄積し、保存は persist() に相乗りさせる。
+    // trendDirty は「前回の保存から変わった記録」の便IDの集合。
+    this.trends = new Map();
+    this.trendCount = null;
+    this.trendDirty = new Set();
+    this.trendMetaDirty = false;
   }
 
   noteError(error) {
     this.lastError = String(error?.message ?? error);
     this.lastErrorAt = Date.now();
+  }
+
+  // 遅れ傾向の記録（無ければ null）を、メモリキャッシュ越しに読む。
+  async trendRecord(id) {
+    if (this.trends.has(id)) return this.trends.get(id);
+    const record = (await this.state.storage.get(`d:${id}`)) ?? null;
+    this.trends.set(id, record);
+    return record;
+  }
+
+  async trendCountTotal() {
+    if (this.trendCount == null) {
+      this.trendCount = (await this.state.storage.get("trendmeta"))?.count ?? 0;
+    }
+    return this.trendCount;
+  }
+
+  // 新鮮なスナップショットの各便から遅れサンプルを取り、日別バケット
+  // へ蓄積する。更新はメモリ上だけで、ストレージへは書かない（保存は
+  // persist() が最大5分に1回まとめて行う）。サンプルの無い便は記録
+  // しない。新規キーは上限まで。
+  async recordTrends(fresh) {
+    try {
+      for (const [id, trip] of Object.entries(fresh.trips)) {
+        const sample = tripDelaySample(trip);
+        if (sample == null) continue;
+        const dateKey = /^\d{8}$/.test(trip.date ?? "") ? trip.date : trendDateKey(fresh.generatedAt);
+        let record = await this.trendRecord(id);
+        if (!record) {
+          if (await this.trendCountTotal() >= TREND_MAX_KEYS) continue;
+          this.trendCount++;
+          this.trendMetaDirty = true;
+          record = { days: {} };
+        }
+        this.trends.set(id, recordDelay(record, dateKey, sample));
+        this.trendDirty.add(id);
+      }
+    } catch (error) {
+      // 傾向の蓄積で取り込みや応答自体を落とさない。
+      this.noteError(error);
+    }
+  }
+
+  // /api/rt の応答に、表示条件を満たした便の傾向だけを trends として
+  // 混ぜる（?trips= で要求された便だけを引く）。
+  async withTrends(data, url) {
+    const body = filterData(data, url);
+    const wanted = url.searchParams.get("trips");
+    if (!wanted) return body;
+    const trends = {};
+    for (const id of wanted.split(",").filter(Boolean).slice(0, 300)) {
+      const display = trendForDisplay(await this.trendRecord(id));
+      if (display) trends[id] = display;
+    }
+    if (Object.keys(trends).length) body.trends = trends;
+    return body;
   }
 
   async load() {
@@ -344,12 +477,15 @@ export class RtStore {
     const data = mergeWithPrevious(fresh, previous);
     this.data = data;
     this.lastSuccessAt = Date.now();
+    await this.recordTrends(fresh);
     await this.persist(data);
     return data;
   }
 
   // 保存は最大5分に1回、変わった便だけ。失敗しても例外にしない
   // （メモリから応答できる）。失敗は lastError に残して /api/diag で見える。
+  // 遅れ傾向の記録も同じタイミング・同じ put で保存する（相乗り）。
+  // 保存できなかった分は trendDirty に残り、次回の保存で再試行する。
   async persist(data) {
     const now = Date.now();
     if (this.persistedJson && now - this.lastPersistAt < 300000) return;
@@ -361,6 +497,11 @@ export class RtStore {
         next.set(id, json);
         if (!this.persistedJson || this.persistedJson.get(id) !== json) puts[`t:${id}`] = trip;
       }
+      for (const id of this.trendDirty) {
+        const record = this.trends.get(id);
+        if (record) puts[`d:${id}`] = record;
+      }
+      if (this.trendMetaDirty && this.trendCount != null) puts.trendmeta = { count: this.trendCount };
       await this.state.storage.put(puts);
       if (this.persistedJson) {
         const gone = [...this.persistedJson.keys()].filter(id => !next.has(id)).map(id => `t:${id}`);
@@ -368,6 +509,8 @@ export class RtStore {
       }
       this.persistedJson = next;
       this.lastPersistAt = now;
+      this.trendDirty.clear();
+      this.trendMetaDirty = false;
     } catch (error) {
       this.noteError(error);
     }
@@ -394,10 +537,10 @@ export class RtStore {
         if (!data) {
           return Response.json({ error: error.message }, { status: 502, headers: { "Cache-Control": "no-store" } });
         }
-        return Response.json(filterData(data, url), { headers: { "Cache-Control": "no-store", "X-RT-Stale": "1" } });
+        return Response.json(await this.withTrends(data, url), { headers: { "Cache-Control": "no-store", "X-RT-Stale": "1" } });
       }
     }
-    return Response.json(filterData(data, url), { headers: { "Cache-Control": "no-store" } });
+    return Response.json(await this.withTrends(data, url), { headers: { "Cache-Control": "no-store" } });
   }
 }
 
