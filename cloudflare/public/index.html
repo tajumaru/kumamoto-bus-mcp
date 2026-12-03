@@ -1498,7 +1498,9 @@ function renderUsual() {
   const displayNames = names.slice(0, 3);
   const learnedNames = displayNames.filter(name => !stopFavNames.includes(name));
   const shownCards = cards.filter(card => card.kind === "line" || displayNames.includes(card.name));
-  section.hidden = !shownCards.length && !learnedNames.length;
+  // 中身が無い間は、データ読み込み後に限り「どうすれば増えるか」の
+  // 1行だけを出す。読み込み前はセクション自体を隠したままにする。
+  section.hidden = !shownCards.length && !learnedNames.length && !data;
   if (favOrderEditing && shownCards.length < 2) favOrderEditing = false;
   const toggle = $("fav-order-toggle");
   if (toggle) {
@@ -1506,7 +1508,14 @@ function renderUsual() {
     toggle.textContent = favOrderEditing ? "完了" : "並び替え";
     toggle.setAttribute("aria-pressed", String(favOrderEditing));
   }
-  if (!shownCards.length && !learnedNames.length) return;
+  if (!shownCards.length && !learnedNames.length) {
+    if (data) {
+      const box = $("usual-stops");
+      box.replaceChildren();
+      box.append(element("p", "バス停を開くと、よく使うバス停が自動でここに表示されます。", "muted"));
+    }
+    return;
+  }
   const box = $("usual-stops");
   box.replaceChildren();
   const now = Date.now() / 1000;
@@ -1904,7 +1913,7 @@ function renderFavorites() {
     listItem(list, button(label + (suffix ? " / " + suffix : ""), () => selectStop(favorite)),
       button("削除", () => toggleFavorite(favorite)));
   }
-  if (!list.children.length) listItem(list, element("span", "登録したバス停や路線がここに表示されます。", "muted"));
+  if (!list.children.length) listItem(list, element("span", "バス停の画面の ☆ や、発車カードの「☆ 路線」を押すと、ここに表示されます。", "muted"));
 }
 
 function sharePath(target) {
@@ -2104,7 +2113,10 @@ $("stop-form").addEventListener("submit", event => {
   if (!query) return;
   const count = renderStopResults(query, 40);
   const list = $("stop-results");
-  if (!count) listItem(list, "バス停が見つかりませんでした。");
+  if (!count) {
+    listItem(list, "バス停が見つかりませんでした。");
+    listItem(list, element("span", "バス停名の一部や、読み（ひらがな）でも探せます。言葉を変えて試してみてください。", "muted"));
+  }
   if (count > 40) listItem(list, "先頭40件を表示しています。バス停名を絞り込んでください。");
 });
 
@@ -3031,10 +3043,21 @@ function renderDepartures() {
       : platformFilter !== null
         ? "こののりばの便は、この先の時刻表にありません。"
         : "高速・特急・空港の便は、この先の時刻表にありません。"));
+    list.append(element("p", "上の絞り込みを外すと、他の便が表示されます。", "muted"));
   } else {
     if (!today.length) {
       const hadService = matches.some(bus => bus.day.start === midnight);
       list.append(element("p", hadService ? "本日の終バスは出発済みです。" : "本日の残りの便はありません。"));
+      // 本日分が終わった時は、今日の全便（時刻表）を確認できる導線を
+      // ここにも出す。翌日分がある場合は「翌日の始発」の見出しが下に
+      // 続くので、そちらとは役割を分ける。
+      const fulldayButton = button("本日の全便を見る", () => {
+        fulldayMode = true;
+        renderDepartures();
+        $("buses").querySelector(".fd-next")?.scrollIntoView({ block: "center" });
+      });
+      fulldayButton.classList.add("chip", "small");
+      list.append(fulldayButton);
     }
     if (!upcoming.length) list.append(element("p", "翌日までの時刻表に出発便がありません。"));
   }
@@ -4150,7 +4173,10 @@ $("route-origin-form").addEventListener("submit", event => {
       setRouteOrigin({ name: stop.name });
     }));
   }
-  if (!unique.length) listItem(results, "該当するバス停が見つかりませんでした。");
+  if (!unique.length) {
+    listItem(results, "該当するバス停が見つかりませんでした。");
+    listItem(results, element("span", "バス停名の一部や、読み（ひらがな）でも探せます。", "muted"));
+  }
 });
 
 function routeLineLabel(route, head) {
@@ -4525,6 +4551,7 @@ async function renderRouteResults() {
     box.append(element("p", attempts.length > 1
       ? "近くのバス停も含めて探しましたが、この先、行き先へ行ける便が見つかりませんでした。"
       : "この先、行き先へ行ける便が見つかりませんでした。", "muted"));
+    box.append(element("p", "出発時刻や行き先を変えると、見つかることがあります。", "muted"));
     return;
   }
   const walk = walkCard(now, cards);
@@ -4671,7 +4698,7 @@ $("place-form").addEventListener("submit", async event => {
     }
     if (request.signal.aborted) return;
     const display = dedupePlaces(results);
-    status.textContent = display.length ? "行き先を選んでください。" : "周辺に該当する地名が見つかりませんでした。";
+    status.textContent = display.length ? "行き先を選んでください。" : "周辺に該当する地名が見つかりませんでした。地名や施設名を変えて試してみてください。";
     const supplements = placeSupplements(display);
     for (const place of display) {
       const { main, sub } = placeShortLabel(place);
@@ -4988,7 +5015,7 @@ async function searchPoiCategory(key) {
       .filter(poi => poi.distance <= 10000)
       .sort((a, b) => a.distance - b.distance).slice(0, 10);
     if (!results.length) {
-      status.textContent = `${centerNote}の半径10km以内に${category.label}が見つかりませんでした。`;
+      status.textContent = `${centerNote}の半径10km以内に${category.label}が見つかりませんでした。施設名が分かれば、上の入力欄からも探せます。`;
       return;
     }
     status.textContent = `${centerNote}の近くの${category.label}です。行き先を選んでください。`;
