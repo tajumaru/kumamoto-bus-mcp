@@ -136,6 +136,7 @@
   .itin-tag { flex: none; margin-left: auto; white-space: nowrap; font-size: .78rem; font-weight: 800; border-radius: 999px; padding: .08rem .55rem; background: var(--primary); color: var(--primary-ink); }
   .itin-tag.direct { background: transparent; color: var(--muted); border: 1.5px solid var(--muted); }
   .itin-change { margin: .35rem 0 .1rem; color: var(--muted); font-weight: 650; }
+  .itin-walk { margin: .3rem 0 0; color: var(--muted); font-size: .9rem; font-weight: 650; }
   .itin-total { flex: none; margin-left: auto; white-space: nowrap; color: var(--accent); font-weight: 700; }
   ul, ol { padding-left: 1.4rem; }
   li { margin: .45rem 0; }
@@ -1994,7 +1995,10 @@ function stopsReachingDestinations(destinationIds) {
       if (destinationIds.has(data.stops[calls[i][0]].id)) { firstDestination = i; break; }
     }
     if (firstDestination < 0) continue;
-    for (let i = 0; i < firstDestination; i++) stops.add(calls[i][0]);
+    // 乗り換え地点の照合はバス停「名」で行う。ターミナル等では事業者・
+    // のりばごとにバス停レコードが分かれており、レコード単位で絞ると
+    // 他社の便への乗り換えを取りこぼすため（2本目の探索は元々名前単位）。
+    for (let i = 0; i < firstDestination; i++) stops.add(data.stops[calls[i][0]].name);
   }
   transferReachCache = { key, stops };
   return stops;
@@ -2071,8 +2075,8 @@ function transferOptions(originName, destinationIds, now) {
     for (let i = position + 1; i < calls.length; i++) {
       if (found.length >= 3 || state.budget <= 0) break;
       const [xIndex, xMinutes] = calls[i];
-      if (!reachable.has(xIndex)) continue;
       const xStop = data.stops[xIndex];
+      if (!reachable.has(xStop.name)) continue;
       if (xStop.name === originName) continue;
       const arrival = leg1.day.start + xMinutes * 60;
       const result = secondLeg(xStop, arrival, leg1.day, destinationIds, new Set(originIds), state);
@@ -3021,6 +3025,17 @@ function showNearby(place) {
     return true;
   }).slice(0, 5);
   const ids = new Set(destinations.flatMap(({ stop }) => stopsByName.get(stop.name) ?? [stop.id]));
+  // 徒歩圏の候補：提示した最寄り候補で見つからない時に使う予備の到着側
+  // バス停群（場所から500m以内、同名は最寄りの距離）。幹線のバス停が
+  // 少し離れた場所にあるケース（例：大津町役場→大津駅前）を拾うため。
+  const walkByName = new Map();
+  for (const { stop, distance } of nearest) {
+    if (distance > 500) break;
+    if (!walkByName.has(stop.name)) walkByName.set(stop.name, distance);
+    if (walkByName.size >= 12) break;
+  }
+  const wideIds = new Set([...walkByName.keys()]
+    .flatMap(name => stopsByName.get(name) ?? []));
   const list = $("nearby");
   list.replaceChildren();
   $("place-status").hidden = false;
@@ -3033,6 +3048,8 @@ function showNearby(place) {
     ids,
     nearIds: new Set(destinations.slice(0, 3)
       .flatMap(({ stop }) => stopsByName.get(stop.name) ?? [stop.id])),
+    wideIds,
+    walkByName,
   };
   routeOrigin = null;
   // 出発地パネルを出す。初期値は現在地（GPS の最寄りバス停）。
@@ -3096,8 +3113,18 @@ function setRouteOriginFromGeo() {
       routeOriginFallback("近くのバス停が見つかりませんでした。バス停名で出発地を選んでください。");
       return;
     }
+    // 最寄り1か所で行き方が見つからない時に使う予備の出発バス停
+    // （同名を除いた徒歩圏内の候補、最大3件）。
+    const alternates = [];
+    const seenNames = new Set([first.stop.name]);
+    for (const { stop, distance } of nearest) {
+      if (distance > 500 || alternates.length >= 3) break;
+      if (seenNames.has(stop.name)) continue;
+      seenNames.add(stop.name);
+      alternates.push({ name: stop.name, distance });
+    }
     $("route-origin-status").hidden = true;
-    setRouteOrigin({ name: first.stop.name, geo: true, distance: Math.round(first.distance) });
+    setRouteOrigin({ name: first.stop.name, geo: true, distance: Math.round(first.distance), alternates });
   }, () => {
     routeOriginFallback("現在地を取得できませんでした。位置情報の許可を確認するか、バス停名で出発地を選んでください。");
   }, { timeout: 10000, maximumAge: 60000 });
@@ -3157,12 +3184,20 @@ function directCard(candidate, now) {
     element("span", `${candidate.originName} 発`, "itin-stop"),
     element("span", "乗り換えなし", "itin-tag direct"));
   card.append(top, element("p", routeLineLabel(candidate.route, candidate.head), "line"));
+  if (candidate.walkOriginMinutes) {
+    card.append(element("p",
+      `出発の${candidate.originName}は、現在地から徒歩 約${candidate.walkOriginMinutes}分です。`, "itin-walk"));
+  }
   const bottom = element("div", undefined, "itin-row");
   bottom.append(
     element("time", `${dayPrefixOf(candidate.arr, now)}${timeText(candidate.arr)}`),
     element("span", `${candidate.arrStopName} 着`, "itin-stop"),
     element("span", `所要 約${Math.max(1, Math.round((candidate.arr - candidate.dep) / 60))}分`, "itin-total"));
   card.append(bottom);
+  if (candidate.walkDestMinutes) {
+    card.append(element("p",
+      `${candidate.arrStopName}から目的地まで徒歩 約${candidate.walkDestMinutes}分です。`, "itin-walk"));
+  }
   return clickableCard(card,
     () => selectStop({ stopName: candidate.originName, destinations: routeDestination.ids }),
     `${candidate.originName} ${timeText(candidate.dep)}発、${candidate.arrStopName} ${timeText(candidate.arr)}着の直通便`);
@@ -3180,6 +3215,10 @@ function transferCard(t, now) {
   card.append(top,
     element("p", routeLineLabel(t.route1, t.head1), "line"),
     element("p", `↓ ${t.transferName}で乗り換え（待ち約${Math.max(1, Math.round(t.wait / 60))}分）`, "itin-change"));
+  if (t.walkOriginMinutes) {
+    card.append(element("p",
+      `出発の${t.originName}は、現在地から徒歩 約${t.walkOriginMinutes}分です。`, "itin-walk"));
+  }
   const second = element("div", undefined, "itin-row");
   second.append(
     element("time", `${dayPrefixOf(t.dep2, now)}${timeText(t.dep2)}`),
@@ -3191,13 +3230,57 @@ function transferCard(t, now) {
     element("span", `${t.arrStopName} 着`, "itin-stop"),
     element("span", `所要 約${Math.max(1, Math.round((t.destArrival - t.dep1) / 60))}分`, "itin-total"));
   card.append(bottom);
+  if (t.walkDestMinutes) {
+    card.append(element("p",
+      `${t.arrStopName}から目的地まで徒歩 約${t.walkDestMinutes}分です。`, "itin-walk"));
+  }
   return clickableCard(card,
     () => selectStop({ stopName: t.originName, destinations: new Set(t.transferIds) }),
     `${t.originName} ${timeText(t.dep1)}発、${t.transferName}で乗り換え、${t.arrStopName} ${timeText(t.destArrival)}着`);
 }
 
+// 1つの出発地×到着側バス停群の組み合わせで、直通と乗り換えを
+// 1つの一覧に混ぜた旅程カードを作る。到着時刻の逆算が有効な時は、
+// 締切までに着く便だけを締切に近い順にする。marks は代替の組み合わせで
+// 見つけた時に付ける徒歩の注記（出発バス停までの徒歩／到着バス停から
+// 目的地までの徒歩）。
+function collectRouteCards(originName, directIds, transferIds, now, deadline, marks) {
+  const cards = [];
+  const mark = candidate => {
+    if (marks.walkOriginMinutes) candidate.walkOriginMinutes = marks.walkOriginMinutes;
+    if (marks.walkDest) {
+      const distance = routeDestination.walkByName.get(candidate.arrStopName);
+      if (distance !== undefined) {
+        candidate.walkDestMinutes = Math.max(1, Math.ceil(distance / 80));
+      }
+    }
+    return candidate;
+  };
+  if (deadline !== null) {
+    for (const candidate of arriveByOptions(originName, directIds, deadline, now)) {
+      cards.push({ arr: candidate.arr, node: directCard(mark(candidate), now) });
+    }
+    for (const t of transferOptions(originName, transferIds, now)) {
+      if (t.destArrival <= deadline) cards.push({ arr: t.destArrival, node: transferCard(mark(t), now) });
+    }
+    cards.sort((a, b) => b.arr - a.arr);
+  } else {
+    for (const candidate of directOptions(originName, directIds, now)) {
+      cards.push({ arr: candidate.arr, node: directCard(mark(candidate), now) });
+    }
+    for (const t of transferOptions(originName, transferIds, now)) {
+      cards.push({ arr: t.destArrival, node: transferCard(mark(t), now) });
+    }
+    cards.sort((a, b) => a.arr - b.arr);
+  }
+  return cards;
+}
+
 // 直通と乗り換えを1つの一覧に混ぜ、到着が早い順に最大5件出す。
-// 到着時刻の逆算が有効な時は、締切までに着く便だけを締切に近い順に出す。
+// 最初に選ばれた組み合わせで見つかれば従来どおり。見つからない時だけ、
+// (1) 到着側を目的地の徒歩圏内（500m以内）のバス停まで広げる、
+// (2) 出発側を現在地近くの別のバス停に変える、(3) その両方、の順に
+// 自動で探し直す（幹線のバス停が少し離れた場所にあるケースを拾う）。
 function renderRouteResults() {
   const box = $("route-results");
   box.replaceChildren();
@@ -3207,38 +3290,56 @@ function renderRouteResults() {
     return;
   }
   const now = Date.now() / 1000;
-  const { ids, nearIds } = routeDestination;
+  const { ids, nearIds, wideIds } = routeDestination;
   const originName = routeOrigin.name;
-  const cards = [];
+  let deadline = null;
   if (arriveBySelected()) {
-    const deadline = arriveByDeadline(now);
+    deadline = arriveByDeadline(now);
     if (deadline === null) {
       box.append(element("p", "着きたい時刻を入力してください。", "muted"));
       return;
     }
     box.append(element("p",
       `${dayPrefixOf(deadline, now)}${$("arrive-by-time").value} までに着く便（着く時刻が締切に近い順）`, "muted"));
-    for (const candidate of arriveByOptions(originName, ids, deadline, now)) {
-      cards.push({ arr: candidate.arr, node: directCard(candidate, now) });
-    }
-    for (const t of transferOptions(originName, nearIds, now)) {
-      if (t.destArrival <= deadline) cards.push({ arr: t.destArrival, node: transferCard(t, now) });
-    }
-    cards.sort((a, b) => b.arr - a.arr);
-  } else {
-    for (const candidate of directOptions(originName, ids, now)) {
-      cards.push({ arr: candidate.arr, node: directCard(candidate, now) });
-    }
-    for (const t of transferOptions(originName, nearIds, now)) {
-      cards.push({ arr: t.destArrival, node: transferCard(t, now) });
-    }
-    cards.sort((a, b) => a.arr - b.arr);
   }
-  for (const { node } of cards.slice(0, 5)) box.append(node);
+  const hasWide = [...wideIds].some(id => !ids.has(id));
+  const attempts = [{ originName, directIds: ids, transferIds: nearIds, marks: {}, note: null }];
+  if (hasWide) {
+    attempts.push({
+      originName, directIds: wideIds, transferIds: wideIds, marks: { walkDest: true },
+      note: "選んだバス停では見つからなかったため、目的地の徒歩圏内にあるバス停で探しました。",
+    });
+  }
+  for (const alt of routeOrigin.alternates ?? []) {
+    const walkOriginMinutes = Math.max(1, Math.ceil(alt.distance / 80));
+    attempts.push({
+      originName: alt.name, directIds: ids, transferIds: nearIds,
+      marks: { walkOriginMinutes },
+      note: "最寄りのバス停からは見つからなかったため、近くの別のバス停から探しました。",
+    });
+    if (hasWide) {
+      attempts.push({
+        originName: alt.name, directIds: wideIds, transferIds: wideIds,
+        marks: { walkOriginMinutes, walkDest: true },
+        note: "最寄りのバス停と選んだバス停では見つからなかったため、近くのバス停同士で探しました。",
+      });
+    }
+  }
+  let cards = [];
+  let usedNote = null;
+  for (const attempt of attempts) {
+    cards = collectRouteCards(attempt.originName, attempt.directIds, attempt.transferIds,
+      now, deadline, attempt.marks);
+    if (cards.length) { usedNote = attempt.note; break; }
+  }
   if (!cards.length) {
-    box.append(element("p", "この先、行き先へ行ける便が見つかりませんでした。", "muted"));
+    box.append(element("p", attempts.length > 1
+      ? "近くのバス停も含めて探しましたが、この先、行き先へ行ける便が見つかりませんでした。"
+      : "この先、行き先へ行ける便が見つかりませんでした。", "muted"));
     return;
   }
+  if (usedNote) box.append(element("p", usedNote, "muted"));
+  for (const { node } of cards.slice(0, 5)) box.append(node);
   box.append(element("p",
     "時刻は時刻表ベースの目安です。バスの遅れは反映されません。カードを押すと、出発バス停の発車一覧が開きます。", "muted"));
 }
