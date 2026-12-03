@@ -80,6 +80,7 @@
   details.alert p { margin: .45rem 0 0; }
   .bus .line { font-size: 1.08rem; font-weight: 650; margin: .2rem 0; }
   #map { height: min(50vh, 25rem); min-height: 15rem; border-radius: .65rem; margin-top: .75rem; }
+  .stop-label { font-weight: 700; padding: .05rem .4rem; }
   #route-list { list-style: none; padding: 0; margin: 0; }
   #route-list li { display: flex; align-items: flex-start; gap: .6rem; padding: .38rem 0; position: relative; }
   #route-list li::before { content: ""; position: absolute; left: calc(4.4rem - 1.5px); top: 0; bottom: 0; width: 3px; background: var(--line); }
@@ -247,7 +248,7 @@ function smoothRealtime(fresh, keys) {
   }
 }
 let realtimeStatus = "運行情報を読み込んでいます…";
-let map, routeLine, routeCasing, routePassedLine, routeLatLngs, vehicleLayer, routeRequest;
+let map, routeLine, routeCasing, routePassedLine, routeLatLngs, routeStopsLayer, vehicleLayer, routeRequest;
 let placeRequest;
 let placeLastRequest = -Infinity;
 const placeCache = new Map();
@@ -1134,7 +1135,7 @@ function updateDetails() {
       const { lat, lon } = live.trip.vehicle;
       vehicleLayer = L.circleMarker([lat, lon], {
         radius: 9, color: "#fff", weight: 2, fillColor: "#b7481d", fillOpacity: 1,
-      }).addTo(map).bindTooltip("バスの現在位置");
+      }).addTo(map).bindTooltip("バス", { permanent: true, direction: "top", offset: [0, -9], className: "stop-label" });
     } else if (at >= 0) {
       // GPS が古くて使えない時は、運行イベントから割り出した
       // 現在の停留所の位置に推定として印を出す。
@@ -1142,10 +1143,11 @@ function updateDetails() {
       if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
         vehicleLayer = L.circleMarker([stop.lat, stop.lon], {
           radius: 9, color: "#fff", weight: 2, fillColor: "#b7481d", fillOpacity: 0.55,
-        }).addTo(map).bindTooltip("バスの現在位置（推定）");
+        }).addTo(map).bindTooltip("バス（推定）", { permanent: true, direction: "top", offset: [0, -9], className: "stop-label" });
       }
     }
     applyRouteSplit(at, calls);
+    drawStopMarkers(calls, at, live);
   }
 }
 
@@ -1174,7 +1176,7 @@ async function showBus(bus) {
 let mapBusIndex = null;
 
 // 路線ライン一式（白い縁取り・通過済み区間・主ライン）と
-// その土台の座標列をまとめて取り除く。
+// 停留所マーカー、その土台の座標列をまとめて取り除く。
 function removeRoute() {
   routeLine?.remove();
   routeLine = undefined;
@@ -1182,7 +1184,67 @@ function removeRoute() {
   routeCasing = undefined;
   routePassedLine?.remove();
   routePassedLine = undefined;
+  routeStopsLayer?.remove();
+  routeStopsLayer = undefined;
   routeLatLngs = undefined;
+}
+
+// 経由する停留所を地図に丸マーカーで出す。線だけでは「どの停留所を
+// 通って、自分の乗る停留所がどこか」が分からないため。
+// 通過済み（車両の現在位置 at 以前）はグレー、まだ先は白抜き＋青縁。
+// 乗車停留所はテーマのアクセント色で大きく、名前ラベルを常時表示する。
+// 終点も名前ラベルを常時表示する。updateDetails のたびに作り直すので、
+// リアルタイム更新で線が描き直されても二重描画にはならない。
+function drawStopMarkers(calls, at, live) {
+  routeStopsLayer?.remove();
+  routeStopsLayer = undefined;
+  if (!map || !routeLine) return;
+  const boardingIds = new Set([activeBus.stopId]);
+  if (selection) {
+    const anchor = selection.stopId ? stopsById.get(selection.stopId) : undefined;
+    const ids = selection.ids ?? (anchor ? stopsByLabel.get(groupKey(anchor)) ?? [selection.stopId]
+      : stopsByName.get(selection.stopName));
+    for (const id of ids ?? []) boardingIds.add(id);
+  }
+  const accent = getComputedStyle(document.documentElement)
+    .getPropertyValue("--accent").trim() || "#c9a227";
+  const group = L.layerGroup();
+  for (const [position, [index]] of calls.entries()) {
+    const stop = data.stops[index];
+    if (!stop || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) continue;
+    const boarding = boardingIds.has(stop.id);
+    const terminus = position === calls.length - 1;
+    const passed = !boarding && at >= 0 && position <= at;
+    let marker;
+    if (boarding) {
+      marker = L.circleMarker([stop.lat, stop.lon], {
+        radius: 10, color: "#fff", weight: 3, fillColor: accent, fillOpacity: 1,
+      });
+      marker.bindTooltip(stop.name,
+        { permanent: true, direction: "top", offset: [0, -10], className: "stop-label" });
+    } else if (terminus) {
+      marker = L.circleMarker([stop.lat, stop.lon], {
+        radius: 7, color: "#0b5fff", weight: 2, fillColor: "#fff", fillOpacity: 1,
+      });
+      marker.bindTooltip(stop.name,
+        { permanent: true, direction: "top", offset: [0, -7], className: "stop-label" });
+    } else if (passed) {
+      marker = L.circleMarker([stop.lat, stop.lon], {
+        radius: 5, color: "#8a8a8a", weight: 2, fillColor: "#8a8a8a", fillOpacity: 0.7,
+      });
+    } else {
+      marker = L.circleMarker([stop.lat, stop.lon], {
+        radius: 5, color: "#0b5fff", weight: 2, fillColor: "#fff", fillOpacity: 1,
+      });
+    }
+    const call = estimate(activeBus, position, false, live);
+    const popup = element("div");
+    popup.append(element("strong", stop.name), element("br"),
+      document.createTextNode(`${timeText(call.predicted)}${boarding ? "（ここから乗車）" : terminus ? "（終点）" : ""}`));
+    marker.bindPopup(popup);
+    group.addLayer(marker);
+  }
+  routeStopsLayer = group.addTo(map);
 }
 
 // 現在位置（calls の at 番目の停留所）より前を通過済み区間として
