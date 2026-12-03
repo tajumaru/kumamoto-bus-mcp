@@ -38,7 +38,7 @@
   .themes button[data-theme-pick="b"] { --dot: #33322e; }
   .themes button[data-theme-pick="c"] { --dot: #1d6a4f; }
   .themes button[aria-pressed="true"] { background: var(--primary-ink); color: var(--primary); opacity: 1; font-weight: 700; }
-  .themes button.font-toggle::before, .themes button.romaji-toggle::before { content: none; }
+  .themes button.font-toggle::before, .themes button.romaji-toggle::before, .themes button.plain-toggle::before { content: none; }
   .romaji { display: block; font-size: .75em; font-weight: 400; color: var(--muted); letter-spacing: .03em; }
   h1, h2, h3 { margin: 0 0 .7rem; line-height: 1.3; }
   h1 { font-size: clamp(1.65rem, 5vw, 2.3rem); }
@@ -163,6 +163,10 @@
     <button type="button" class="font-toggle" data-font-toggle aria-pressed="false">文字：標準</button>
     <button type="button" class="romaji-toggle" data-romaji-toggle aria-pressed="false">ローマ字：オフ</button>
   </div>
+  <div class="themes">
+    <button type="button" class="plain-toggle" id="settings-share">設定を移す</button>
+  </div>
+  <p class="header-note" id="settings-share-status" role="status" hidden></p>
 </header>
 <main>
   <p id="status" role="status">時刻表を読み込んでいます…</p>
@@ -242,6 +246,132 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
+
+// 設定の持ち運び：お気に入りや表示設定などを、リンク1本で別の端末へ
+// 移せるようにする（家族のスマホへ渡す用途）。設定は JSON にして
+// Base64URL でリンクの #s= に載せる。リンクには設定だけを入れ、
+// 個人情報やプッシュ購読そのものは含めない（購読は端末固有のため。
+// 通知タイミングの設定値だけは移す）。壊れたリンクは黙って無視する。
+const settingsTransferKeys = [
+  "kumamoto-bus-favs-v1",   // お気に入り（バス停・路線）
+  "kumamoto-bus-usual",     // いつものバス停
+  "kumamoto-bus-recent",    // 最近見たバス停
+  "kumamoto-bus-theme",     // テーマ
+  "kumamoto-bus-font",      // 文字サイズ
+  "kumamoto-bus-romaji",    // ローマ字表示
+  "kumamoto-bus-map-tile",  // 地図タイル
+  "kumamoto-bus-push-lead", // 通知タイミング（何分前に知らせるか）
+];
+// 取り込み時に許す値（単純な文字列の設定）。範囲外は取り込まない。
+const settingsValueRules = {
+  "kumamoto-bus-theme": ["a", "b", "c"],
+  "kumamoto-bus-font": ["normal", "large"],
+  "kumamoto-bus-romaji": ["on", "off"],
+  "kumamoto-bus-map-tile": ["std", "pale", "photo"],
+  "kumamoto-bus-push-lead": ["5", "10", "15"],
+};
+// JSON 配列として保存されている設定。配列でない値は取り込まない。
+const settingsJsonKeys = ["kumamoto-bus-favs-v1", "kumamoto-bus-usual", "kumamoto-bus-recent"];
+
+function encodeSettingsText(text) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 4096) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 4096));
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function decodeSettingsText(encoded) {
+  const binary = atob(encoded.replace(/-/g, "+").replace(/_/g, "/"));
+  const bytes = Uint8Array.from(binary, ch => ch.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+function collectSettings() {
+  const values = {};
+  for (const key of settingsTransferKeys) {
+    try {
+      const value = localStorage.getItem(key);
+      if (typeof value === "string") values[key] = value;
+    } catch {}
+  }
+  return values;
+}
+
+function buildSettingsUrl() {
+  const payload = encodeSettingsText(JSON.stringify({ v: 1, s: collectSettings() }));
+  const url = new URL(location.href);
+  url.search = "";
+  url.hash = `s=${payload}`;
+  return url.href;
+}
+
+async function shareSettings() {
+  const status = $("settings-share-status");
+  const showStatus = text => {
+    if (!status) return;
+    status.hidden = false;
+    status.textContent = text;
+  };
+  const url = buildSettingsUrl();
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: document.title, url });
+    } catch { /* 共有をやめた時はそのまま */ }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    showStatus("設定リンクをコピーしました。移したい端末で開いてください。");
+  } catch {
+    showStatus(`設定リンク: ${url}`);
+  }
+}
+$("settings-share")?.addEventListener("click", shareSettings);
+
+// リンクを開いた側：#s= があれば中身を検証し、確認のうえで取り込む。
+// 他の設定読み込み（お気に入り・テーマ等）より前に呼ぶ必要があるため、
+// スクリプトの冒頭で実行する。
+function importSettingsFromHash() {
+  const match = /(?:^#|&)s=([A-Za-z0-9_-]+)/.exec(location.hash);
+  // リンクは一度だけ処理し、再読み込みで再び聞かないよう消しておく。
+  if (location.hash) {
+    try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+  }
+  if (!match) return;
+  let parsed;
+  try {
+    parsed = JSON.parse(decodeSettingsText(match[1]));
+  } catch { return; /* 壊れたリンクは無視する */ }
+  if (!parsed || parsed.v !== 1 || !parsed.s || typeof parsed.s !== "object") return;
+  const incoming = {};
+  for (const key of settingsTransferKeys) {
+    const value = parsed.s[key];
+    if (typeof value !== "string") continue;
+    const rule = settingsValueRules[key];
+    if (rule && !rule.includes(value)) continue;
+    if (settingsJsonKeys.includes(key)) {
+      try { if (!Array.isArray(JSON.parse(value))) continue; } catch { continue; }
+    }
+    incoming[key] = value;
+  }
+  if (!Object.keys(incoming).length) return;
+  let accepted = false;
+  try {
+    accepted = confirm("受け取った設定（お気に入り・表示設定など）をこの端末に取り込みますか？\n今の設定は上書きされます。");
+  } catch {}
+  if (!accepted) return;
+  for (const [key, value] of Object.entries(incoming)) {
+    try { localStorage.setItem(key, value); } catch {}
+  }
+  // テーマ・文字・ローマ字は head のスクリプトが dataset に読み込み済み
+  // なので、取り込んだ値で上書きしておく（この後の初期化が拾う）。
+  if (incoming["kumamoto-bus-theme"]) document.documentElement.dataset.theme = incoming["kumamoto-bus-theme"];
+  if (incoming["kumamoto-bus-font"]) document.documentElement.dataset.font = incoming["kumamoto-bus-font"];
+  if (incoming["kumamoto-bus-romaji"]) document.documentElement.dataset.romaji = incoming["kumamoto-bus-romaji"];
+}
+importSettingsFromHash();
 const agencies = {
   kumabus: "熊本バス", toshibus: "熊本都市バス",
   sankobus: "九州産交バス・産交バス", dentetsu: "熊本電鉄バス",
