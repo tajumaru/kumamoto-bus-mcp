@@ -141,7 +141,47 @@ try {
     { headers: { "If-None-Match": '"deadbeefdeadbeef"' } }));
   assert.equal(resWrong.status, 200, "ETag 不一致では 200");
 
-  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304）");
+  // 7) フィード自体の鮮度：ヘッダー時刻が新しいフィードでは stale は
+  //    付かず、feedAt にヘッダー時刻が返る。全フィードのヘッダー時刻が
+  //    120秒より古いと、取り込みが成功しても X-RT-Stale が付き、
+  //    feedAt は古い時刻のままになる（generatedAt は組み立て時刻として
+  //    進むので、鮮度の正は feedAt の方）。
+  const resFresh = await store1.fetch(rtRequest());
+  assert.equal(resFresh.status, 200, "新鮮なフィードでは 200");
+  assert.equal(resFresh.headers.get("X-RT-Stale"), null, "新鮮なフィードでは X-RT-Stale が付かない");
+  const bodyFresh = await resFresh.json();
+  assert.equal(bodyFresh.feedAt, nowSec, "feedAt はフィードのヘッダー時刻");
+
+  const oldSec = nowSec - 600;
+  const oldHeader = msg(fieldString(1, "2.0"), fieldVarint(3, oldSec));
+  const oldTripsFeed = msg(
+    fieldBytes(1, oldHeader),
+    fieldBytes(2, fieldBytes(3, msg(
+      fieldBytes(1, tripDescriptor),
+      fieldBytes(2, msg(fieldVarint(1, 1), fieldBytes(3, stopEvent(60, oldSec + 600)), fieldString(4, "STOP_A"))),
+    ))),
+  );
+  const oldEmptyFeed = msg(fieldBytes(1, oldHeader));
+  globalThis.fetch = async url => {
+    const body = String(url).includes("trip_update") ? oldTripsFeed : oldEmptyFeed;
+    return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array(body).buffer };
+  };
+  const storage4 = new FakeStorage();
+  const store4 = newStore(storage4);
+  const res4 = await store4.fetch(rtRequest());
+  assert.equal(res4.status, 200, "古いフィードでも 200 で返す");
+  assert.equal(res4.headers.get("X-RT-Stale"), "1", "全フィードが古ければ X-RT-Stale が付く");
+  const body4 = await res4.json();
+  assert.equal(body4.feedAt, oldSec, "feedAt は古いヘッダー時刻のまま");
+  assert.ok(body4.generatedAt > oldSec, "generatedAt は組み立て時刻として進む");
+  const diag4 = await (await store4.fetch(diagRequest())).json();
+  assert.equal(diag4.feedAt, oldSec, "diag にも feedAt が返る");
+  const res4b = await store4.fetch(new Request("https://rt.internal/api/rt",
+    { headers: { "If-None-Match": res4.headers.get("ETag") } }));
+  assert.equal(res4b.status, 304, "古いフィードでも ETag が一致すれば 304");
+  assert.equal(res4b.headers.get("X-RT-Stale"), "1", "304 でも stale が伝わる");
+
+  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale）");
 } finally {
   globalThis.fetch = realFetch;
 }

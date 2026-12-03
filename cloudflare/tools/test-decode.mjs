@@ -133,6 +133,15 @@ assert.deepEqual(combined.alerts[0].routes, ["testop:TEST_ROUTE", "testop:TEST_R
 assert.deepEqual(combined.alerts[0].stops, ["testop:STOP_A"],
   "stop_id は slug 前置で data 側の ID と一致する形になる");
 assert.equal(combined.generatedAt, 1700000000);
+assert.equal(combined.feedAt, null, "ヘッダー時刻が無いフィードでは feedAt は null");
+// ヘッダー時刻がある場合は、その最大値が feedAt（データ自体の時点）になる
+trips.timestamp = 1700000100;
+vehicles.timestamp = 1700000050;
+const stamped = combineFeeds([
+  { slug: "testop", type: "trips", entries: trips },
+  { slug: "testop", type: "vehicles", entries: vehicles },
+], 1700000200);
+assert.equal(stamped.feedAt, 1700000100, "feedAt は全フィードのヘッダー時刻の最大");
 
 // 同じお知らせが別事業者から来たら、対象路線・バス停は合算される
 const alertsOther = decodeFeed(new Uint8Array(feedMessage(fieldBytes(5, msg(

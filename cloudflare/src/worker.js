@@ -217,11 +217,19 @@ export async function loadFeed(slug, type, fetcher = fetch) {
   throw new Error(`${slug}/${feeds[type]}: ${lastError.message}`, { cause: lastError });
 }
 
+// generatedAt はこのスナップショットを組み立てた時刻、feedAt は
+// GTFS-RT ヘッダーの時刻のうち最新のもの（＝データ自体の時点）。
+// 上流が古いスナップショットを返し続ける場合に generatedAt だけを
+// 見ると「更新（0秒前）」と新しく見えてしまうため、feedAt を分けて
+// 持ち、データの古さはこちらで判定する（isFeedStale）。
 export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000)) {
   const trips = Object.create(null);
   const alerts = [];
   const seenAlerts = new Map();
+  let feedAt = null;
   for (const { slug, type, entries } of results) {
+    const ts = entries?.timestamp;
+    if (Number.isFinite(ts) && ts > 0 && (feedAt === null || ts > feedAt)) feedAt = ts;
     if (type === "alerts") {
       for (const entry of entries) {
         const key = `${(entry.header ?? "").trim()}\n${(entry.description ?? "").trim()}`;
@@ -258,7 +266,7 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
       }
     }
   }
-  return { trips, alerts, generatedAt };
+  return { trips, alerts, generatedAt, feedAt };
 }
 
 // Buses flicker in and out of the source feeds: a vehicle that was
@@ -361,6 +369,15 @@ export function trendForDisplay(record) {
 // which location a request happened to land on.)
 // Trips are stored one key each: a whole snapshot exceeds the
 // per-value storage limit.
+
+// フィード自体の古さの判定。loadFeed が「新鮮」とみなす上限（120秒）を、
+// 全フィードのヘッダー時刻の最新（feedAt）から測った年齢が超えていたら、
+// 取り込み自体は成功していても上流が古いスナップショットを返し続けて
+// いるとみなす。ヘッダー時刻が無い場合は判定できないので古いとはしない。
+function isFeedStale(data) {
+  return Boolean(data?.feedAt) && Date.now() / 1000 - data.feedAt > 120;
+}
+
 export class RtStore {
   constructor(state, env) {
     this.state = state;
@@ -459,7 +476,7 @@ export class RtStore {
       }
       this.persistedJson = persisted;
       this.lastPersistAt = Date.now();
-      this.data = { trips, alerts: meta.alerts, generatedAt: meta.generatedAt };
+      this.data = { trips, alerts: meta.alerts, generatedAt: meta.generatedAt, feedAt: meta.feedAt ?? null };
       return this.data;
     } catch (error) {
       // 保存まわりの障害（上限到達など）で応答自体を落とさない。
@@ -490,7 +507,7 @@ export class RtStore {
     const now = Date.now();
     if (this.persistedJson && now - this.lastPersistAt < 300000) return;
     try {
-      const puts = { meta: { alerts: data.alerts, generatedAt: data.generatedAt } };
+      const puts = { meta: { alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null } };
       const next = new Map();
       for (const [id, trip] of Object.entries(data.trips)) {
         const json = JSON.stringify(trip);
@@ -541,6 +558,7 @@ export class RtStore {
       await this.load();
       return Response.json({
         generatedAt: this.data?.generatedAt ?? null,
+        feedAt: this.data?.feedAt ?? null,
         trips: this.data ? Object.keys(this.data.trips).length : 0,
         lastSuccessAt: this.lastSuccessAt,
         lastError: this.lastError,
@@ -560,7 +578,9 @@ export class RtStore {
         return this.rtResponse(request, data, url, true);
       }
     }
-    return this.rtResponse(request, data, url, false);
+    // 取り込みが成功していても、フィード自体が古ければ stale として
+    // 返す（画面が「○○時点の情報を表示中」と正直に出せるように）。
+    return this.rtResponse(request, data, url, isFeedStale(data));
   }
 }
 
@@ -996,7 +1016,7 @@ function etagMatches(header, etag) {
 // ?alerts=1 = alerts only, ?trips=id,id = just those trips plus alerts.
 function filterData(data, url) {
   if (url.searchParams.has("alerts")) {
-    return { trips: {}, alerts: data.alerts, generatedAt: data.generatedAt };
+    return { trips: {}, alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null };
   }
   const wanted = url.searchParams.get("trips");
   if (!wanted) return data;
@@ -1006,7 +1026,7 @@ function filterData(data, url) {
   for (const key of keys) {
     if (Object.hasOwn(data.trips, key)) trips[key] = data.trips[key];
   }
-  return { trips, alerts: data.alerts, generatedAt: data.generatedAt };
+  return { trips, alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null };
 }
 
 export default {
