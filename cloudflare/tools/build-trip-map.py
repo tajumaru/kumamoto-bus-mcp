@@ -2,6 +2,7 @@
 import csv
 import io
 import json
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -42,10 +43,21 @@ def main(directory):
     for index, calls in enumerate(data["trips"]):
         by_pattern[tuple(map(tuple, calls))].append(index)
     matches = defaultdict(list)
+    # data.routes（GTFS の route_long_name）の index ごとに、対応する
+    # GTFS route_id（末尾の日付を落とし slug を前置した形）を集める。
+    # アラートの informed_entity の route_id と突き合わせるための対応表。
+    name_to_indices = defaultdict(list)
+    for index, name in enumerate(data["routes"]):
+        name_to_indices[name].append(index)
+    route_ids = defaultdict(set)
     for slug in ("kumabus", "toshibus", "sankobus", "dentetsu"):
         with ZipFile(directory / (slug + ".zip")) as archive:
             routes = {r["route_id"]: r["route_long_name"] or r["route_short_name"]
                       for r in read(archive, "routes")}
+            for route_id, long_name in routes.items():
+                base = re.sub(r"_\d{8}$", "", route_id)
+                for index in name_to_indices.get(long_name, ()):
+                    route_ids[index].add(slug + ":" + base)
             exceptions = defaultdict(lambda: ([], []))
             for row in read(archive, "calendar_dates"):
                 exceptions[row["service_id"]][int(row["exception_type"]) - 1].append(row["date"])
@@ -76,6 +88,9 @@ def main(directory):
     output = [matches.get(i) or None for i in range(len(data["trips"]))]
     print(f"{len(matches)}/{len(output)} trips matched")
     (ROOT / "public/trip-map.json").write_text(json.dumps(output, separators=(",", ":")) + "\n")
+    route_output = [sorted(route_ids.get(i) or ()) or None for i in range(len(data["routes"]))]
+    print(f"{len(route_ids)}/{len(route_output)} routes matched")
+    (ROOT / "public/route-map.json").write_text(json.dumps(route_output, separators=(",", ":")) + "\n")
 
 
 if __name__ == "__main__":
