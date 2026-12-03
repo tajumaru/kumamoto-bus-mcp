@@ -5,7 +5,7 @@
 // - VAPID 鍵未設定なら送信をスキップして落ちないこと
 // - worker.scheduled が PushStore の /api/push/run を叩くこと
 import assert from "node:assert/strict";
-import worker, { PushStore, decideWatch, predictDepartureMs } from "../src/worker.js";
+import worker, { PushStore, advanceDailyWatch, decideWatch, predictDailyMs, predictDepartureMs } from "../src/worker.js";
 
 const b64url = bytes => Buffer.from(bytes).toString("base64url");
 const NOW = 1_800_000_000_000; // 固定した基準時刻（ミリ秒）
@@ -107,6 +107,73 @@ try {
   assert.equal(result.sent, 1, "10分前に入ったら送る");
   assert.equal(pushCalls, 1, "確認通知の分と合わせて数えない");
 
+  // --- 毎日購読: 先頭を消費して進み、尽きたら休眠する ---
+  const DAY = 24 * 3600 * 1000;
+  const dailyStorage = new FakeStorage();
+  const dailyStore = new PushStore({ storage: dailyStorage }, env);
+  const postDaily = body => dailyStore.fetch(new Request("https://x/api/push/subscribe", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }));
+  const dailyWatch = () => [...dailyStorage.map.values()][0]?.stops[0];
+  const upcoming = [NOW + 5 * MIN, NOW + DAY + 5 * MIN, NOW + 2 * DAY + 5 * MIN];
+
+  // 空のリストは拒む。
+  res = await postDaily({ subscription, stop: { name: "x", kind: "daily", upcoming: [] } });
+  assert.equal(res.status, 400, "毎日の発車リストが空なら拒否");
+
+  pushCalls = 0;
+  res = await postDaily({ subscription, stop: {
+    name: "保田窪本町", id: "sankobus:123", kind: "daily", upcoming, label: "熊本駅前行き",
+  } });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).testSent, true, "通常の登録では確認通知が送られる");
+  assert.equal(pushCalls, 1);
+  assert.equal(dailyWatch().departAt, upcoming[0], "先頭が次の対象になる");
+
+  pushCalls = 0;
+  result = await dailyStore.runNotifications(NOW);
+  assert.equal(result.sent, 1, "1日目の10分前で送る");
+  assert.equal(dailyWatch().sentAt, NOW, "送信済みが記録される");
+  result = await dailyStore.runNotifications(NOW + MIN);
+  assert.equal(result.sent, 0, "同じ発車では再送しない");
+  result = await dailyStore.runNotifications(NOW + 6 * MIN);
+  assert.deepEqual([result.sent, result.dropped], [0, 0], "発車後は送らず・消さず、先頭だけ進む");
+  assert.equal(dailyWatch().departAt, upcoming[1], "2日目の発車が次の対象になる");
+  assert.equal(dailyWatch().sentAt, undefined, "進んだら送信済み印は落ちる");
+  assert.equal(dailyWatch().upcoming.length, 2, "過ぎたエポックは消費される");
+
+  result = await dailyStore.runNotifications(upcoming[1] - 5 * MIN);
+  assert.equal(result.sent, 1, "2日目も10分前で送る");
+  result = await dailyStore.runNotifications(upcoming[2] + 6 * MIN);
+  assert.deepEqual([result.sent, result.dropped], [0, 0], "最後の発車が過ぎても消さない");
+  assert.equal(dailyStorage.map.size, 1, "休眠してもレコードは残る");
+  assert.deepEqual(dailyWatch().upcoming, [], "リストが尽きて休眠する");
+  assert.equal(dailyWatch().departAt, undefined, "休眠中は次の対象を持たない");
+  result = await dailyStore.runNotifications(upcoming[2] + 7 * MIN);
+  assert.equal(result.sent, 0, "休眠中は送らない");
+  assert.equal(dailyStorage.map.size, 1, "休眠のまま残り続ける");
+
+  // 再充填（silent）: 確認通知なしで新しいリストに差し替わり、目覚める。
+  pushCalls = 0;
+  const refilled = [NOW + 3 * DAY + 5 * MIN, NOW + 4 * DAY + 5 * MIN];
+  res = await postDaily({ subscription, silent: true, stop: {
+    name: "保田窪本町", id: "sankobus:123", kind: "daily", upcoming: refilled, label: "熊本駅前行き",
+  } });
+  assert.equal((await res.json()).testSent, false, "再充填では確認通知を送らない");
+  assert.equal(pushCalls, 0, "再充填で push は飛ばない");
+  assert.equal(dailyWatch().departAt, refilled[0], "再充填で次の対象が戻る");
+  result = await dailyStore.runNotifications(refilled[0] - 5 * MIN);
+  assert.equal(result.sent, 1, "再充填後はまた送る");
+
+  // advanceDailyWatch / predictDailyMs の単体確認。
+  const stale = { kind: "daily", upcoming: [NOW - MIN] };
+  assert.equal(advanceDailyWatch(stale, null, NOW).state, "dormant", "全部過去なら休眠");
+  const farHead = { kind: "daily", departAt: NOW + DAY, upcoming: [NOW + DAY], rtTrip: "sankobus:t1", rtStopId: "123" };
+  assert.equal(predictDailyMs(farHead, eventTrips), NOW + DAY,
+    "明日の発車に今日の RT 実時刻は適用しない");
+  const nearHead = { kind: "daily", departAt: NOW + 15 * MIN, upcoming: [NOW + 15 * MIN], rtTrip: "sankobus:t1", rtStopId: "123" };
+  assert.equal(predictDailyMs(nearHead, eventTrips), NOW + 8 * MIN, "今日の発車には RT 実時刻を適用する");
+
   // 鍵未設定の環境ではスキップして落ちない。
   const bareStorage = new FakeStorage();
   const bare = new PushStore({ storage: bareStorage }, {});
@@ -131,4 +198,4 @@ const scheduledEnv = {
 await worker.scheduled({}, scheduledEnv);
 assert.equal(runPath, "/api/push/run", "Cron が PushStore の定期送信を呼ぶ");
 
-console.log("test-push-send: OK（送信判定、RT推定、送信→再送なし→掃除、鍵未設定スキップ、Cron接続）");
+console.log("test-push-send: OK（送信判定、RT推定、送信→再送なし→掃除、毎日購読の消費・休眠・再充填、鍵未設定スキップ、Cron接続）");
