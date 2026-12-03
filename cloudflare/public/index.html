@@ -164,7 +164,7 @@ const agencies = {
 const jst = 9 * 3600;
 const daySeconds = 86400;
 const normalize = value => value.normalize("NFKC").trim().toLowerCase()
-  .replace(/[ぁ-ゖ]/g, char => String.fromCharCode(char.charCodeAt(0) + 96));
+  .replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
 const clock = new Intl.DateTimeFormat("ja-JP", {
   timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
@@ -1039,7 +1039,7 @@ async function start() {
       if (!stopsByLabel.has(key)) stopsByLabel.set(key, []);
       stopsByLabel.get(key).push(stop.id);
     }
-    stopSearch = data.stops.map(stop => ({ stop, search: normalize(stop.name) }));
+    stopSearch = data.stops.map(stop => ({ stop, search: normalize(`${stop.name}\n${stop.yomi ?? ""}`) }));
     $("stop-query").disabled = false;
     $("place-query").disabled = false;
     $("geo-button").disabled = false;

@@ -23,6 +23,8 @@ stops.forEach((stop, index) => {
   assert.ok(!stopIndexById.has(stop.id), `バス停 id が重複: ${stop.id}`);
   stopIndexById.set(stop.id, index);
   assert.equal(typeof stop.name, "string", `stops[${index}].name は文字列`);
+  assert.equal(typeof stop.yomi, "string", `stops[${index}].yomi は文字列`);
+  assert.ok(stop.yomi.length > 0, `stops[${index}].yomi は空でない`);
 });
 
 // 運行日グループ
