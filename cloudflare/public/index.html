@@ -56,6 +56,15 @@
   .results button { text-align: left; }
   .muted, small, footer { color: var(--muted); }
   .bus { border-top: 1px solid var(--line); padding: .65rem .35rem; border-radius: .6rem; }
+  /* 発車カードの行は折り返さない：カウントダウン・終バス・バッジは
+     常に右側に残し、窮屈な時は注記や行き先を省略表示にする。 */
+  .bus .row { flex-wrap: nowrap; }
+  .bus .row time { flex: none; white-space: nowrap; }
+  .bus .row .cd { margin-left: auto; white-space: nowrap; flex: none; }
+  .bus .row .dest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bus .row small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bus .row .last, .bus .row .badge { flex: none; white-space: nowrap; }
+  .chip { border-radius: 999px; padding: .3rem .65rem; font-size: .9rem; }
   .usual-title { font-size: 1.05rem; font-weight: 700; }
   .bus.clickable:active { background: var(--hover); }
   .bus.selected { background: var(--hover); }
@@ -196,6 +205,7 @@ const timeText = seconds => clock.format(seconds * 1000);
 let data, tripMap = [], stopsById, stopsByName, stopsByLabel, stopSearch;
 let selection, activeBus;
 let expressOnly = false;
+let headFilter = null;
 let realtime = { trips: {}, alerts: [] };
 const tripSeenAt = new Map();
 
@@ -419,8 +429,8 @@ function renderUsual() {
       const row = element("div", undefined, "row");
       row.append(
         element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
-        element("span", `${data.heads[bus.head]}行き`),
-        element("span", countdownText(bus.predicted, now)),
+        element("span", `${data.heads[bus.head]}行き`, "dest"),
+        element("span", countdownText(bus.predicted, now), "cd"),
       );
       if (bus.live) row.append(element("small", "予測"));
       card.append(row);
@@ -457,6 +467,7 @@ function sharePath(target) {
 function selectStop(target, updateUrl = true) {
   if (!target.ids?.length && !stopsById.has(target.stopId) && !stopsByName.has(target.stopName)) return;
   recordUsual(target);
+  headFilter = null;
   selection = target;
   activeBus = undefined;
   $("details").hidden = true;
@@ -706,10 +717,27 @@ function renderDepartures() {
   }
   const upcomingAll = matches.filter(bus => bus.predicted >= now)
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
-  const upcoming = expressOnly ? upcomingAll.filter(bus => routeBadge(bus)) : upcomingAll;
+  // 行き先チップ：このバス停から出る行き先が2つ以上ある時に並べる。
+  const headKeys = [...new Set(upcomingAll.map(bus => String(bus.head)))];
+  if (headFilter !== null && !headKeys.includes(headFilter)) headFilter = null;
+  if (headKeys.length >= 2) {
+    for (const key of headKeys) {
+      const chip = button(`${data.heads[key]}行き`, () => {
+        headFilter = headFilter === key ? null : key;
+        renderDepartures();
+      });
+      chip.classList.add("chip");
+      chip.setAttribute("aria-pressed", String(headFilter === key));
+      actions.append(chip);
+    }
+  }
+  const upcoming = upcomingAll.filter(bus =>
+    (!expressOnly || routeBadge(bus)) && (headFilter === null || String(bus.head) === headFilter));
   const today = upcoming.filter(bus => bus.day.start <= midnight);
-  if (expressOnly && !upcoming.length) {
-    list.append(element("p", "高速・特急・空港の便は、この先の時刻表にありません。"));
+  if (!upcoming.length && (expressOnly || headFilter !== null)) {
+    list.append(element("p", headFilter !== null
+      ? "この行き先の便は、この先の時刻表にありません。"
+      : "高速・特急・空港の便は、この先の時刻表にありません。"));
   } else {
     if (!today.length) {
       const hadService = matches.some(bus => bus.day.start === midnight);
@@ -723,7 +751,7 @@ function renderDepartures() {
     const line = { stopId: bus.stopId, route: String(bus.route), head: String(bus.head) };
     const countdown = countdownText(bus.predicted, now);
     row.append(element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
-      element("span", countdown));
+      element("span", countdown, "cd"));
     if (bus.live) row.append(element("small", `予測（定刻 ${timeText(bus.scheduled)}・${delayText(bus.delay)}）`));
     if (last.get([bus.day.key, bus.stopId, bus.route, bus.head].join(":")) === bus.scheduled) {
       row.append(element("span", "終バス", "last"));
