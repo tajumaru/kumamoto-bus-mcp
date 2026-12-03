@@ -807,6 +807,11 @@ function renderUsual() {
 // 「次のバス」（発車予定・行き先ラベル・RT 照合キー・通知タイミング）を
 // 一緒に送り、サーバーはそのバスの予測発車の◯分前（5／10／15分から
 // 選択、既定10分）に1通だけ送る。
+// 「毎日」を選ぶと、同じ便の今後7日分の発車エポックも一緒に送り、
+// サーバーは先頭から消費して毎日知らせる。リストが尽きるとサーバー側は
+// 休眠し、この画面は起動のたびに7日分を再計算して、変わっていれば
+// silent で送り直す（再充填）。再充填に必要な便の特定情報（乗るバス停・
+// 便・発車分・行き先ラベル・RT 照合キー）は端末側の購読一覧に持つ。
 // 使える条件: サーバーに VAPID 鍵がある（/api/push/key が enabled）、
 // PushManager が使える（iOS はホーム画面に追加したアプリでのみ有効）、
 // Service Worker の登録がある（pushManager は SW 経由で使うため。
@@ -821,6 +826,7 @@ let pushStops = (() => {
   } catch { return []; }
 })();
 let pushNote = null;
+let pushKindChoice = "once"; // 登録時の「今日だけ／毎日」の選択（再描画をまたいで保持）
 
 // 通知タイミング（何分前に知らせるか）の選択。端末ごとに覚える。
 const pushLeadKey = "kumamoto-bus-push-lead";
@@ -871,6 +877,77 @@ async function initPush() {
     } catch { return; }
   }
   if (selection) renderDepartures();
+  await refillDailyPush();
+}
+
+// 毎日購読の対象便について、今後7日分の発車エポック（ミリ秒）を
+// 時刻表から計算する。便（trip）は運行日ごとに同じ発車分で走るので、
+// 乗るバス停の発車行がある運行グループが、その日に走るかを7日分
+// （深夜便の前日サービス分も拾うため前日から）見て並べる。
+function dailyUpcoming(anchor, nowMs = Date.now()) {
+  const groups = new Set();
+  for (const [group, rows] of Object.entries(data.times[anchor.id] ?? {})) {
+    if (rows.some(([minutes, , , index]) => index === anchor.trip && minutes === anchor.minutes)) {
+      groups.add(group);
+    }
+  }
+  if (!groups.size) return [];
+  const epochs = [];
+  const midnight = Math.floor((nowMs / 1000 + jst) / daySeconds) * daySeconds - jst;
+  for (let offset = -1; offset < 7 && epochs.length < 7; offset++) {
+    const day = serviceDay(midnight + offset * daySeconds);
+    for (const group of groups) {
+      if (!runsOn(data.groups[group], day)) continue;
+      const at = (day.start + anchor.minutes * 60) * 1000;
+      if (at > nowMs) epochs.push(at);
+    }
+  }
+  return [...new Set(epochs)].sort((a, b) => a - b).slice(0, 7);
+}
+
+// 毎日購読の再充填: 起動時に端末側の購読一覧にある「毎日」について
+// 7日分を再計算し、前回送ったリストと変わっていれば送り直す。
+// サーバー側で休眠した購読はこれで目覚める。確認通知は silent で抑止。
+async function refillDailyPush() {
+  if (!pushRegistration || !fullLoaded) return;
+  const dailies = pushStops.filter(entry => entry.kind === "daily"
+    && entry.anchorId && Number.isFinite(entry.trip) && Number.isFinite(entry.minutes));
+  if (!dailies.length) return;
+  try {
+    let subscription = await pushRegistration.pushManager.getSubscription();
+    if (!subscription) {
+      // 許可済みなら聞き直さずに購読だけ作り直せる。未許可なら諦める
+      // （再登録は利用者がボタンから行う）。
+      if (Notification.permission !== "granted") return;
+      subscription = await pushRegistration.pushManager.subscribe({
+        userVisibleOnly: true, applicationServerKey: pushKeyBytes(pushPublicKey),
+      });
+    }
+    let changed = false;
+    for (const entry of dailies) {
+      const upcoming = dailyUpcoming({ id: entry.anchorId, trip: entry.trip, minutes: entry.minutes });
+      if (!upcoming.length) continue; // 時刻表から消えた便は休眠のまま置く
+      if (JSON.stringify(upcoming) === JSON.stringify(entry.upcoming ?? [])) continue;
+      const watch = {
+        name: entry.name, id: entry.id, kind: "daily",
+        departAt: upcoming[0], upcoming,
+        leadMinutes: leadMinutesOf(entry),
+      };
+      if (entry.label) watch.label = entry.label;
+      if (entry.rtTrip) watch.rtTrip = entry.rtTrip;
+      if (entry.rtStopId) watch.rtStopId = entry.rtStopId;
+      if (entry.rtSeq != null) watch.rtSeq = entry.rtSeq;
+      const response = await fetch("/api/push/subscribe", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subscription: subscription.toJSON(), stop: watch, silent: true }),
+      });
+      if (response.ok) {
+        entry.upcoming = upcoming;
+        changed = true;
+      }
+    }
+    if (changed) savePushStops();
+  } catch { /* 再充填できなくても通常動作は続ける。次回起動で再試行する */ }
 }
 
 // ホーム画面に追加したアプリとして開いているかどうか。
@@ -899,10 +976,24 @@ function renderPushAction(actions) {
   pushNote = element("span", "", "muted");
   actions.append(btn);
   if (subscribed) {
-    // 登録済みのタイミングを添える（変更は一度やめて登録し直す形）。
+    // 登録済みの種別（今日だけ／毎日）とタイミングを小さく添える
+    // （変更は一度やめて登録し直す形）。
+    actions.append(element("small",
+      entry.kind === "daily" ? "毎日お知らせ中" : "今日のバスだけお知らせ中", "muted"));
     actions.append(element("small", `${leadMinutesOf(entry)}分前に知らせます`, "muted"));
   } else {
-    // 未登録の時だけ、何分前に知らせるかを選べるようにする。
+    // 未登録の時だけ「今日だけ／毎日」とタイミングの選択を出す。
+    const kind = element("select");
+    kind.setAttribute("aria-label", "通知の対象");
+    for (const [value, label] of [["once", "今日だけ"], ["daily", "毎日"]]) {
+      const option = element("option", label);
+      option.value = value;
+      kind.append(option);
+    }
+    kind.value = pushKindChoice;
+    kind.disabled = !pushRegistration;
+    kind.addEventListener("change", () => { pushKindChoice = kind.value; });
+    actions.append(kind);
     const select = element("select");
     select.setAttribute("aria-label", "通知するタイミング");
     for (const minutes of pushLeadOptions) {
@@ -981,13 +1072,38 @@ async function togglePush(btn, stop) {
       const callStop = data.stops[data.trips[next.index][next.position][0]];
       watch.rtStopId = callStop.id.slice(callStop.id.indexOf(":") + 1);
     }
+    // 「毎日」の時は、対象便の今後7日分の発車エポックも一緒に送る。
+    // 端末側の購読一覧には、再充填に必要な便の特定情報を持たせる。
+    let localEntry = stop;
+    if (pushKindChoice === "daily") {
+      const anchor = {
+        id: next.stopId, trip: next.index,
+        minutes: (next.scheduled - next.day.start) / 60,
+      };
+      const upcoming = dailyUpcoming(anchor);
+      if (!upcoming.length) {
+        note("このバスは今後7日以内に運行がありません。");
+        btn.disabled = false;
+        return;
+      }
+      watch.kind = "daily";
+      watch.upcoming = upcoming;
+      watch.departAt = upcoming[0];
+      localEntry = {
+        ...stop, kind: "daily", anchorId: anchor.id, trip: anchor.trip,
+        minutes: anchor.minutes, label: watch.label, upcoming,
+      };
+      if (watch.rtTrip) localEntry.rtTrip = watch.rtTrip;
+      if (watch.rtStopId) localEntry.rtStopId = watch.rtStopId;
+      if (watch.rtSeq != null) localEntry.rtSeq = watch.rtSeq;
+    }
     const response = await fetch("/api/push/subscribe", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ subscription: sub.toJSON(), stop: watch }),
     });
     if (!response.ok) throw new Error("購読の登録に失敗しました");
     const result = await response.json();
-    pushStops.push({ ...stop, leadMinutes: pushLeadMinutes });
+    pushStops.push({ ...localEntry, leadMinutes: pushLeadMinutes });
     savePushStops();
     renderDepartures();
     note(result.testSent ? "登録しました。確認の通知を送りました。"

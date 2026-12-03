@@ -407,6 +407,12 @@ export class RtStore {
 // 予測発車が10分以内に入った購読へ1通だけ送る）。
 // 購読はワンショット: 登録時に「次のバス」（発車予定・行き先ラベル・
 // RT 照合キー）を一緒に保存し、送ったら再送せず、発車を過ぎたら掃除する。
+// 「毎日」購読（kind: "daily"）は、登録時にクライアントが時刻表から
+// 計算した今後7日分の発車エポック（upcoming、先頭が次の対象）を一緒に
+// 保存する。Cron は過ぎた先頭を落として次の発車へ進め、リストが尽きたら
+// 休眠（送らないが記録は残す）にする。休眠の再開は、次にアプリを開いた
+// 時にクライアントがリストを再計算して送り直す（再充填）ことで行う。
+// 再充填の POST は silent: true を付け、確認通知は送らない。
 // VAPID 鍵は env の secret（VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY /
 // VAPID_SUBJECT）で渡す。未設定なら /api/push/key が enabled:false を
 // 返し、画面側は通知ボタン自体を出さない。登録だけは鍵なしでも受け、
@@ -555,8 +561,46 @@ export function decideWatch(watch, rtTrips, nowMs) {
   return predicted - nowMs <= leadMsFor(watch) ? "send" : "keep";
 }
 
+// 毎日購読の先頭エポックに対する予測発車時刻。RT の実時刻・遅れは
+// 「今日の同じ便」のもので、先頭が明日以降の発車だと約24時間ずれた
+// 予測になってしまう。予測が予定と3時間以上ずれる場合は RT を
+// その発車のものではないとみなし、時刻表どおりに倒す。
+const DAILY_RT_WINDOW_MS = 3 * 3600 * 1000;
+
+export function predictDailyMs(watch, rtTrips) {
+  const head = watch.upcoming?.[0];
+  if (!Number.isFinite(head)) return NaN;
+  const predicted = predictDepartureMs({ ...watch, departAt: head }, rtTrips);
+  return Math.abs(predicted - head) <= DAILY_RT_WINDOW_MS ? predicted : head;
+}
+
+// 毎日購読の先頭を「まだ発車していない最初のエポック」まで進める。
+// 進めたら送信済み印は落とす（次の発車は未送信として扱う）。
+// リストが尽きたら休眠: departAt / sentAt を外し、記録自体は残す。
+// 戻り値は { state: "active" | "dormant", changed }。
+export function advanceDailyWatch(watch, rtTrips, nowMs) {
+  if (!Array.isArray(watch.upcoming)) watch.upcoming = [];
+  let changed = false;
+  while (watch.upcoming.length && nowMs > predictDailyMs(watch, rtTrips)) {
+    watch.upcoming.shift();
+    changed = true;
+  }
+  if (!watch.upcoming.length) {
+    if (watch.departAt !== undefined || watch.sentAt !== undefined) changed = true;
+    delete watch.departAt;
+    delete watch.sentAt;
+    return { state: "dormant", changed };
+  }
+  if (watch.departAt !== watch.upcoming[0]) changed = true;
+  watch.departAt = watch.upcoming[0];
+  if (changed) delete watch.sentAt;
+  return { state: "active", changed };
+}
+
 function pushPayloadFor(watch, rtTrips, nowMs) {
-  const minutes = Math.max(1, Math.round((predictDepartureMs(watch, rtTrips) - nowMs) / 60000));
+  const predicted = watch.kind === "daily"
+    ? predictDailyMs(watch, rtTrips) : predictDepartureMs(watch, rtTrips);
+  const minutes = Math.max(1, Math.round((predicted - nowMs) / 60000));
   const params = new URLSearchParams(watch.id ? { stop: watch.id } : { name: watch.name ?? "" });
   return {
     title: "Kumamoto BusDoko",
@@ -568,7 +612,9 @@ function pushPayloadFor(watch, rtTrips, nowMs) {
 // 購読の保存先。RtStore とは別クラスにしてある（役割も更新頻度も違う）。
 // 1 endpoint = 1 レコード（キー s:<endpoint の SHA-256>）で、その中に
 // 通知対象のバス停（stop: { name?, id?, departAt?, label?, rtTrip?,
-// rtStopId?, rtSeq?, leadMinutes?, sentAt? }）の配列を持つ。
+// rtStopId?, rtSeq?, leadMinutes?, sentAt?, kind?, upcoming? }）の配列を持つ。
+// kind: "daily" のものは upcoming（発車エポックの配列）を持ち、
+// 先頭が次の対象になる。リストが尽きたものは休眠として残る。
 export class PushStore {
   constructor(state, env) {
     this.state = state;
@@ -598,7 +644,21 @@ export class PushStore {
     // （古い対象は捨てる）。行き先ラベルや RT 照合キーは任意で、
     // 形が合うものだけ長さを区切って取り込む。
     const entry = { name: stop.name ?? undefined, id: stop.id ?? undefined };
-    if (Number.isFinite(stop.departAt)) entry.departAt = stop.departAt;
+    if (stop.kind === "daily") {
+      // 毎日購読: 今後7日分の発車エポック（ミリ秒）を先頭から消費する。
+      // 形が合うものだけ昇順・重複なし・最大7件に整えて取り込み、
+      // 先頭を次の対象（departAt）にする。空なら登録自体を拒む。
+      const upcoming = [...new Set(
+        (Array.isArray(stop.upcoming) ? stop.upcoming : [])
+          .filter(ms => Number.isFinite(ms) && ms > 0),
+      )].sort((a, b) => a - b).slice(0, 7);
+      if (!upcoming.length) {
+        return Response.json({ error: "毎日の発車リストが空です" }, { status: 400 });
+      }
+      entry.kind = "daily";
+      entry.upcoming = upcoming;
+      entry.departAt = upcoming[0];
+    } else if (Number.isFinite(stop.departAt)) entry.departAt = stop.departAt;
     if (typeof stop.label === "string" && stop.label) entry.label = stop.label.slice(0, 100);
     if (typeof stop.rtTrip === "string" && stop.rtTrip) entry.rtTrip = stop.rtTrip.slice(0, 200);
     if (typeof stop.rtStopId === "string" && stop.rtStopId) entry.rtStopId = stop.rtStopId.slice(0, 100);
@@ -612,8 +672,9 @@ export class PushStore {
     record.updatedAt = Date.now();
     await this.state.storage.put(key, record);
     // 登録できた確認として1通だけ送る。鍵未設定なら送らず、その旨を返す。
+    // 再充填（silent: true）はアプリ起動のたびに起こりうるので送らない。
     let testSent = false;
-    if (pushConfigured(this.env)) {
+    if (pushConfigured(this.env) && body.silent !== true) {
       try {
         await sendPush(record, JSON.stringify({
           title: "Kumamoto BusDoko",
@@ -647,8 +708,9 @@ export class PushStore {
 
   // Cron（毎分）からの定期送信。未送信の購読を走査し、予測発車まで
   // 購読ごとの leadMinutes（既定10分）以内に入ったものへ1通送って
-  // 送信済みにし、発車を過ぎた購読は掃除する。VAPID 鍵が未設定の
-  // 環境では送信をスキップして落ちない。
+  // 送信済みにし、発車を過ぎた購読は掃除する。毎日購読だけは掃除せず、
+  // 先頭を次の発車へ進める（リストが尽きたら休眠として残す）。
+  // VAPID 鍵が未設定の環境では送信をスキップして落ちない。
   async runNotifications(now = Date.now()) {
     const result = { sent: 0, dropped: 0, skipped: false };
     if (!pushConfigured(this.env)) {
@@ -669,6 +731,28 @@ export class PushStore {
       let dead = false;
       const kept = [];
       for (const watch of record.stops ?? []) {
+        if (watch.kind === "daily") {
+          // 毎日購読: 過ぎた発車を落として先頭を進める。リストが
+          // 尽きたら休眠（送らず、記録は残す。クライアントが次に
+          // アプリを開いた時に再充填する）。先頭が購読ごとの
+          // leadMinutes（既定10分）以内に入ったら、その発車について
+          // 1通だけ送る。
+          const { state, changed: advanced } = advanceDailyWatch(watch, rtTrips, now);
+          if (advanced) changed = true;
+          if (state === "active" && !watch.sentAt
+            && predictDailyMs(watch, rtTrips) - now <= leadMsFor(watch)) {
+            try {
+              await sendPush(record, JSON.stringify(pushPayloadFor(watch, rtTrips, now)), this.env);
+              watch.sentAt = now;
+              result.sent++;
+              changed = true;
+            } catch (error) {
+              if (/HTTP (404|410)/.test(error.message)) { dead = true; break; }
+            }
+          }
+          kept.push(watch);
+          continue;
+        }
         const decision = decideWatch(watch, rtTrips, now);
         if (decision === "drop") {
           result.dropped++;
