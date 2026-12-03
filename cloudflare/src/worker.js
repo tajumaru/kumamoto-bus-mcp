@@ -324,6 +324,196 @@ export class RtStore {
   }
 }
 
+// --- Web Push の土台 ---
+// 購読の保存（PushStore）と、登録直後の確認通知1通の送信まで。
+// 定期送信ジョブ（バスが10分前に近づいたら送る）は次段で、ここには無い。
+// VAPID 鍵は env の secret（VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY /
+// VAPID_SUBJECT）で渡す。未設定なら /api/push/key が enabled:false を
+// 返し、画面側は通知ボタン自体を出さない。登録だけは鍵なしでも受け、
+// テスト送信は鍵がある時だけ行う。
+// 鍵の形式: PUBLIC は非圧縮点（65バイト）の base64url、PRIVATE は
+// 秘密スカラー d（32バイト）の base64url。
+
+function bytesFromB64url(value) {
+  const base64 = String(value).replace(/-/g, "+").replace(/_/g, "/");
+  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+  return Uint8Array.from(atob(padded), ch => ch.charCodeAt(0));
+}
+
+function bytesToB64url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function pushConfigured(env) {
+  return Boolean(env?.VAPID_PUBLIC_KEY && env?.VAPID_PRIVATE_KEY);
+}
+
+async function hmacSha256(keyBytes, data) {
+  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, data));
+}
+
+// VAPID (RFC 8292): push サービス宛ての JWT を ES256 で署名する。
+export async function createVapidJwt(endpoint, env) {
+  const publicBytes = bytesFromB64url(env.VAPID_PUBLIC_KEY);
+  if (publicBytes.length !== 65 || publicBytes[0] !== 4) {
+    throw new Error("VAPID_PUBLIC_KEY は非圧縮点（65バイト）で指定してください");
+  }
+  const jwk = {
+    kty: "EC", crv: "P-256",
+    x: bytesToB64url(publicBytes.subarray(1, 33)),
+    y: bytesToB64url(publicBytes.subarray(33, 65)),
+    d: env.VAPID_PRIVATE_KEY,
+  };
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const encode = value => bytesToB64url(new TextEncoder().encode(JSON.stringify(value)));
+  const input = `${encode({ typ: "JWT", alg: "ES256" })}.${encode({
+    aud: new URL(endpoint).origin,
+    exp: Math.floor(Date.now() / 1000) + 12 * 3600,
+    sub: env.VAPID_SUBJECT || "mailto:busdoko@example.invalid",
+  })}`;
+  const signature = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(input));
+  return `${input}.${bytesToB64url(new Uint8Array(signature))}`;
+}
+
+// ペイロード暗号化 (RFC 8291, aes128gcm)。戻り値はそのまま POST の body。
+export async function encryptPayload(payload, p256dh, auth) {
+  const uaPublic = bytesFromB64url(p256dh);
+  const authSecret = bytesFromB64url(auth);
+  const serverKeys = await crypto.subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const serverPublic = new Uint8Array(await crypto.subtle.exportKey("raw", serverKeys.publicKey));
+  const uaKey = await crypto.subtle.importKey(
+    "raw", uaPublic, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: "ECDH", public: uaKey }, serverKeys.privateKey, 256));
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const prkKey = await hmacSha256(authSecret, shared);
+  const info = new Uint8Array([...new TextEncoder().encode("WebPush: info\0"), ...uaPublic, ...serverPublic]);
+  const ikm = await hmacSha256(prkKey, new Uint8Array([...info, 1]));
+  const prk = await hmacSha256(salt, ikm);
+  const cek = (await hmacSha256(prk,
+    new Uint8Array([...new TextEncoder().encode("Content-Encoding: aes128gcm\0"), 1]))).subarray(0, 16);
+  const nonce = (await hmacSha256(prk,
+    new Uint8Array([...new TextEncoder().encode("Content-Encoding: nonce\0"), 1]))).subarray(0, 12);
+  const aesKey = await crypto.subtle.importKey("raw", cek, { name: "AES-GCM" }, false, ["encrypt"]);
+  // 単一レコード前提: 本文 + 区切り 0x02（パディングなし）。
+  const plain = new Uint8Array([...new TextEncoder().encode(payload), 2]);
+  const cipher = new Uint8Array(await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv: nonce }, aesKey, plain));
+  const header = new Uint8Array(16 + 4 + 1 + serverPublic.length);
+  header.set(salt, 0);
+  new DataView(header.buffer).setUint32(16, 4096);
+  header[20] = serverPublic.length;
+  header.set(serverPublic, 21);
+  return new Uint8Array([...header, ...cipher]);
+}
+
+export async function sendPush(subscription, payload, env, fetcher = fetch) {
+  const jwt = await createVapidJwt(subscription.endpoint, env);
+  const body = await encryptPayload(payload, subscription.keys.p256dh, subscription.keys.auth);
+  const response = await fetcher(subscription.endpoint, {
+    method: "POST",
+    headers: {
+      "Authorization": `vapid t=${jwt}, k=${env.VAPID_PUBLIC_KEY}`,
+      "Content-Encoding": "aes128gcm",
+      "Content-Type": "application/octet-stream",
+      "TTL": "60",
+    },
+    body,
+  });
+  if (!response.ok && response.status !== 201) {
+    throw new Error(`push サービスが HTTP ${response.status} を返しました`);
+  }
+  return response.status;
+}
+
+// 購読の保存先。RtStore とは別クラスにしてある（役割も更新頻度も違う）。
+// 1 endpoint = 1 レコード（キー s:<endpoint の SHA-256>）で、その中に
+// 通知対象のバス停（stop: { name?, id? }）の配列を持つ。
+export class PushStore {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+  }
+
+  async keyFor(endpoint) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint));
+    return "s:" + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  async subscribe(body) {
+    const subscription = body?.subscription;
+    const stop = body?.stop;
+    const endpoint = subscription?.endpoint;
+    const keys = subscription?.keys;
+    if (typeof endpoint !== "string" || !endpoint.startsWith("https://")
+      || typeof keys?.p256dh !== "string" || typeof keys?.auth !== "string"
+      || !stop || (typeof stop.name !== "string" && typeof stop.id !== "string")) {
+      return Response.json({ error: "購読の形式が不正です" }, { status: 400 });
+    }
+    const key = await this.keyFor(endpoint);
+    const record = await this.state.storage.get(key)
+      ?? { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, stops: [] };
+    record.keys = { p256dh: keys.p256dh, auth: keys.auth };
+    const label = JSON.stringify({ name: stop.name ?? null, id: stop.id ?? null });
+    if (!record.stops.some(s => JSON.stringify({ name: s.name ?? null, id: s.id ?? null }) === label)) {
+      record.stops.push({ name: stop.name ?? undefined, id: stop.id ?? undefined });
+    }
+    if (record.stops.length > 20) record.stops = record.stops.slice(-20);
+    record.updatedAt = Date.now();
+    await this.state.storage.put(key, record);
+    // 登録できた確認として1通だけ送る。鍵未設定なら送らず、その旨を返す。
+    let testSent = false;
+    if (pushConfigured(this.env)) {
+      try {
+        await sendPush(record, JSON.stringify({
+          title: "Kumamoto BusDoko",
+          body: "通知を登録しました。対象のバスが近づいたらお知らせします。",
+        }), this.env);
+        testSent = true;
+      } catch { /* 送信失敗でも登録自体は有効。testSent:false で伝える */ }
+    }
+    return Response.json({ ok: true, testSent, stops: record.stops.length });
+  }
+
+  async unsubscribe(body) {
+    const endpoint = body?.endpoint;
+    if (typeof endpoint !== "string") {
+      return Response.json({ error: "endpoint が必要です" }, { status: 400 });
+    }
+    const key = await this.keyFor(endpoint);
+    const record = await this.state.storage.get(key);
+    if (!record) return Response.json({ ok: true, stops: 0 });
+    if (body.stop) {
+      const label = JSON.stringify({ name: body.stop.name ?? null, id: body.stop.id ?? null });
+      record.stops = record.stops.filter(
+        s => JSON.stringify({ name: s.name ?? null, id: s.id ?? null }) !== label);
+    } else {
+      record.stops = [];
+    }
+    if (!record.stops.length) await this.state.storage.delete(key);
+    else await this.state.storage.put(key, record);
+    return Response.json({ ok: true, stops: record.stops.length });
+  }
+
+  async fetch(request) {
+    if (new URL(request.url).pathname !== "/api/push/subscribe") {
+      return Response.json({ error: "not found" }, { status: 404 });
+    }
+    let body;
+    try { body = await request.json(); } catch {
+      return Response.json({ error: "JSON が不正です" }, { status: 400 });
+    }
+    if (request.method === "POST") return this.subscribe(body);
+    if (request.method === "DELETE") return this.unsubscribe(body);
+    return new Response(null, { status: 405, headers: { Allow: "POST, DELETE" } });
+  }
+}
+
 // Clients only need realtime data for the trips on screen. Filtering here
 // keeps each 30-second poll small: no filter = everything (legacy),
 // ?alerts=1 = alerts only, ?trips=id,id = just those trips plus alerts.
@@ -345,6 +535,17 @@ function filterData(data, url) {
 export default {
   async fetch(request, env) {
     const requestUrl = new URL(request.url);
+    if (requestUrl.pathname === "/api/push/key") {
+      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      const enabled = pushConfigured(env);
+      return Response.json(
+        { enabled, publicKey: enabled ? env.VAPID_PUBLIC_KEY : null },
+        { headers: { "Cache-Control": "no-store" } });
+    }
+    if (requestUrl.pathname === "/api/push/subscribe") {
+      const stub = env.PUSH_STORE.get(env.PUSH_STORE.idFromName("global"));
+      return stub.fetch(request);
+    }
     if (requestUrl.pathname !== "/api/rt") return env.ASSETS.fetch(request);
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
     const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));

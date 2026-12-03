@@ -429,6 +429,114 @@ function renderUsual() {
   }
 }
 
+// 「バスが近づいたら知らせる」（Web Push）の登録まわり。送信側の土台は
+// worker の /api/push/* で、この画面は購読の登録・解除だけを行う。
+// 使える条件: サーバーに VAPID 鍵がある（/api/push/key が enabled）、
+// PushManager が使える（iOS はホーム画面に追加したアプリでのみ有効）、
+// Service Worker の登録がある（pushManager は SW 経由で使うため。
+// sw.js 本体は別 PR で追加される）。
+const pushStopsKey = "kumamoto-bus-push-stops";
+let pushPublicKey = null;
+let pushRegistration = null;
+let pushStops = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(pushStopsKey));
+    return Array.isArray(saved) ? saved.filter(s => s && (s.name || s.id)) : [];
+  } catch { return []; }
+})();
+let pushNote = null;
+
+function pushStopOf(target) {
+  const stop = target.stopId ? stopsById?.get(target.stopId) : undefined;
+  return { name: target.stopName ?? stop?.name, id: target.stopId ?? undefined };
+}
+
+function samePushStop(a, b) {
+  return (a.name ?? null) === (b.name ?? null) && (a.id ?? null) === (b.id ?? null);
+}
+
+function savePushStops() {
+  try { localStorage.setItem(pushStopsKey, JSON.stringify(pushStops)); } catch {}
+}
+
+async function initPush() {
+  if (!("PushManager" in window) || !("Notification" in window) || !("serviceWorker" in navigator)) return;
+  try {
+    const response = await fetch("/api/push/key");
+    if (!response.ok) return;
+    const info = await response.json();
+    if (!info.enabled || !info.publicKey) return;
+    pushPublicKey = info.publicKey;
+    pushRegistration = (await navigator.serviceWorker.getRegistration()) ?? null;
+  } catch { return; }
+  if (selection) renderDepartures();
+}
+
+function pushKeyBytes(value) {
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")),
+    ch => ch.charCodeAt(0));
+}
+
+function renderPushAction(actions) {
+  if (!pushPublicKey) return; // サーバー未設定なら機能自体を出さない
+  const stop = pushStopOf(selection);
+  if (!stop.name && !stop.id) return;
+  const subscribed = pushStops.some(other => samePushStop(other, stop));
+  const btn = button(subscribed ? "通知をやめる" : "近づいたら知らせる（10分前）",
+    () => void togglePush(btn, stop));
+  if (!pushRegistration) {
+    btn.disabled = true;
+    btn.title = "通知はホーム画面に追加したアプリで使えます";
+  }
+  pushNote = element("span", "", "muted");
+  actions.append(btn, pushNote);
+}
+
+async function togglePush(btn, stop) {
+  const note = text => { if (pushNote) pushNote.textContent = text; };
+  btn.disabled = true;
+  try {
+    const subscription = await pushRegistration.pushManager.getSubscription();
+    if (pushStops.some(other => samePushStop(other, stop))) {
+      if (subscription) {
+        await fetch("/api/push/subscribe", {
+          method: "DELETE", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: subscription.endpoint, stop }),
+        });
+      }
+      pushStops = pushStops.filter(other => !samePushStop(other, stop));
+      if (!pushStops.length && subscription) await subscription.unsubscribe();
+      savePushStops();
+      renderDepartures();
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      note("通知が許可されませんでした。ブラウザの設定で許可してください。");
+      btn.disabled = false;
+      return;
+    }
+    const sub = subscription ?? await pushRegistration.pushManager.subscribe({
+      userVisibleOnly: true, applicationServerKey: pushKeyBytes(pushPublicKey),
+    });
+    const response = await fetch("/api/push/subscribe", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ subscription: sub.toJSON(), stop }),
+    });
+    if (!response.ok) throw new Error("購読の登録に失敗しました");
+    const result = await response.json();
+    pushStops.push(stop);
+    savePushStops();
+    renderDepartures();
+    note(result.testSent ? "登録しました。確認の通知を送りました。"
+      : "登録しました。（確認通知はサーバー設定後に届きます）");
+  } catch {
+    note("通知の登録に失敗しました。");
+    btn.disabled = false;
+  }
+}
+
 function renderFavorites() {
   const list = $("favorite-results");
   list.replaceChildren();
@@ -683,6 +791,7 @@ function renderDepartures() {
   $("stop-title").textContent = stop ? stopLabel(stop) : selection.stopName;
   actions.replaceChildren();
   if (!selection.ids) actions.append(favoriteButton(origin, "バス停"));
+  renderPushAction(actions);
   if (selection.route !== undefined || selection.head !== undefined) {
     actions.append(button("すべての路線", () => selectStop({ ...origin, destinations: selection.destinations })));
   }
@@ -1106,6 +1215,7 @@ async function start() {
     }
     renderFavorites();
     renderUsual();
+    void initPush();
     const params = new URLSearchParams(location.search);
     selectStop({ stopId: params.get("stop"), stopName: params.get("name") ?? undefined, route: params.get("route") ?? undefined,
       head: params.get("head") ?? undefined }, false);
