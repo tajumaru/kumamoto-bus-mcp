@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="BusDoko">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-<script>try { document.documentElement.dataset.theme = localStorage.getItem("kumamoto-bus-theme") || "b"; document.documentElement.dataset.font = localStorage.getItem("kumamoto-bus-font") || "normal"; } catch (e) { document.documentElement.dataset.theme = "b"; document.documentElement.dataset.font = "normal"; }</script>
+<script>try { document.documentElement.dataset.theme = localStorage.getItem("kumamoto-bus-theme") || "b"; document.documentElement.dataset.font = localStorage.getItem("kumamoto-bus-font") || "normal"; document.documentElement.dataset.romaji = localStorage.getItem("kumamoto-bus-romaji") || "off"; } catch (e) { document.documentElement.dataset.theme = "b"; document.documentElement.dataset.font = "normal"; document.documentElement.dataset.romaji = "off"; }</script>
 <style>
   :root { color-scheme: light; font-family: system-ui, sans-serif;
     --ink: #26241f; --bg: #eceae4; --surface: #fbf9f3; --primary: #33322e; --primary-dark: #26251f;
@@ -38,7 +38,8 @@
   .themes button[data-theme-pick="b"] { --dot: #33322e; }
   .themes button[data-theme-pick="c"] { --dot: #1d6a4f; }
   .themes button[aria-pressed="true"] { background: var(--primary-ink); color: var(--primary); opacity: 1; font-weight: 700; }
-  .themes button.font-toggle::before { content: none; }
+  .themes button.font-toggle::before, .themes button.romaji-toggle::before { content: none; }
+  .romaji { display: block; font-size: .75em; font-weight: 400; color: var(--muted); letter-spacing: .03em; }
   h1, h2, h3 { margin: 0 0 .7rem; line-height: 1.3; }
   h1 { font-size: clamp(1.65rem, 5vw, 2.3rem); }
   header h1 { margin: 0; }
@@ -146,6 +147,7 @@
     <button type="button" data-theme-pick="b">熊本城ブラック</button>
     <button type="button" data-theme-pick="c">阿蘇グリーン</button>
     <button type="button" class="font-toggle" data-font-toggle aria-pressed="false">文字：標準</button>
+    <button type="button" class="romaji-toggle" data-romaji-toggle aria-pressed="false">ローマ字：オフ</button>
   </div>
 </header>
 <main>
@@ -370,6 +372,31 @@ if (fontToggle) {
 }
 applyFont(document.documentElement.dataset.font || "normal");
 
+const romajiKey = "kumamoto-bus-romaji";
+const romajiToggle = document.querySelector("[data-romaji-toggle]");
+let romajiOn = false;
+function applyRomaji(on) {
+  romajiOn = on;
+  document.documentElement.dataset.romaji = on ? "on" : "off";
+  if (romajiToggle) {
+    romajiToggle.setAttribute("aria-pressed", String(on));
+    romajiToggle.textContent = on ? "ローマ字：オン" : "ローマ字：オフ";
+  }
+  try { localStorage.setItem(romajiKey, on ? "on" : "off"); } catch { /* 保存できない環境では切り替えだけ行う */ }
+}
+if (romajiToggle) {
+  romajiToggle.addEventListener("click", () => {
+    applyRomaji(!romajiOn);
+    // 表示中の各欄を描き直して、その場でローマ字の有無を切り替える。
+    renderUsual();
+    renderFavorites();
+    if (lastStopSearch) renderStopResults(lastStopSearch.query, lastStopSearch.limit);
+    if (selection) renderDepartures();
+    if (activeBus) updateDetails();
+  });
+}
+applyRomaji(document.documentElement.dataset.romaji === "on");
+
 function loadFavorites() {
   const result = [];
   const keys = [favoriteKey, "favorites", "busFavorites"];
@@ -432,6 +459,112 @@ function favoriteButton(target, kind) {
 
 function stopLabel(stop) {
   return `${stop.name}${stop.pf ? " " + stop.pf + "のりば" : ""}`;
+}
+
+// --- ローマ字変換ここから ---
+// バス停名の読み（ひらがな）からヘボン式ローマ字を作る。長音は
+// 「おう・おお→o、うう→u」に寄せ（東京→Tokyo の式）、カタカナの
+// 「ー」だけ前の母音を重ねる。促音は次の子音を重ね、ち行は t を
+// 重ねる（抹茶→Matcha の式）。撥音は b・m・p の前で m にする。
+const kanaRomaji = {
+  "あ": "a", "い": "i", "う": "u", "え": "e", "お": "o",
+  "か": "ka", "き": "ki", "く": "ku", "け": "ke", "こ": "ko",
+  "さ": "sa", "し": "shi", "す": "su", "せ": "se", "そ": "so",
+  "た": "ta", "ち": "chi", "つ": "tsu", "て": "te", "と": "to",
+  "な": "na", "に": "ni", "ぬ": "nu", "ね": "ne", "の": "no",
+  "は": "ha", "ひ": "hi", "ふ": "fu", "へ": "he", "ほ": "ho",
+  "ま": "ma", "み": "mi", "む": "mu", "め": "me", "も": "mo",
+  "や": "ya", "ゆ": "yu", "よ": "yo",
+  "ら": "ra", "り": "ri", "る": "ru", "れ": "re", "ろ": "ro",
+  "わ": "wa", "ゐ": "wi", "ゑ": "we", "を": "wo",
+  "が": "ga", "ぎ": "gi", "ぐ": "gu", "げ": "ge", "ご": "go",
+  "ざ": "za", "じ": "ji", "ず": "zu", "ぜ": "ze", "ぞ": "zo",
+  "だ": "da", "ぢ": "ji", "づ": "zu", "で": "de", "ど": "do",
+  "ば": "ba", "び": "bi", "ぶ": "bu", "べ": "be", "ぼ": "bo",
+  "ぱ": "pa", "ぴ": "pi", "ぷ": "pu", "ぺ": "pe", "ぽ": "po",
+  "ぁ": "a", "ぃ": "i", "ぅ": "u", "ぇ": "e", "ぉ": "o",
+  "ゃ": "ya", "ゅ": "yu", "ょ": "yo", "ゎ": "wa",
+  "ゕ": "ka", "ゖ": "ga", "ゔ": "vu",
+};
+const kanaYouon = {
+  "きゃ": "kya", "きゅ": "kyu", "きょ": "kyo",
+  "しゃ": "sha", "しゅ": "shu", "しょ": "sho",
+  "ちゃ": "cha", "ちゅ": "chu", "ちょ": "cho",
+  "にゃ": "nya", "にゅ": "nyu", "にょ": "nyo",
+  "ひゃ": "hya", "ひゅ": "hyu", "ひょ": "hyo",
+  "みゃ": "mya", "みゅ": "myu", "みょ": "myo",
+  "りゃ": "rya", "りゅ": "ryu", "りょ": "ryo",
+  "ぎゃ": "gya", "ぎゅ": "gyu", "ぎょ": "gyo",
+  "じゃ": "ja", "じゅ": "ju", "じょ": "jo",
+  "ぢゃ": "ja", "ぢゅ": "ju", "ぢょ": "jo",
+  "びゃ": "bya", "びゅ": "byu", "びょ": "byo",
+  "ぴゃ": "pya", "ぴゅ": "pyu", "ぴょ": "pyo",
+  "しぇ": "she", "ちぇ": "che", "じぇ": "je",
+  "てぃ": "ti", "でぃ": "di",
+  "ふぁ": "fa", "ふぃ": "fi", "ふぇ": "fe", "ふぉ": "fo",
+  "うぃ": "wi", "うぇ": "we", "うぉ": "wo",
+  "ゔぁ": "va", "ゔぃ": "vi", "ゔぇ": "ve", "ゔぉ": "vo",
+};
+
+// position の位置にあるモーラのローマ字を返す（拗音は2文字で読む）。
+function romajiMora(chars, position) {
+  const pair = chars[position] + (chars[position + 1] ?? "");
+  if (kanaYouon[pair]) return { text: kanaYouon[pair], length: 2 };
+  const single = kanaRomaji[chars[position]];
+  return single ? { text: single, length: 1 } : null;
+}
+
+function toRomaji(yomi) {
+  if (!yomi) return "";
+  const chars = [...yomi.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60))];
+  let out = "";
+  let lastVowel = "";
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if (/[A-Za-z0-9]/.test(ch)) {
+      out += ch;
+      if (/[aeiouAEIOU]/.test(ch)) lastVowel = ch.toLowerCase();
+      continue;
+    }
+    if (ch === "ー") { out += lastVowel; continue; }
+    if (ch === "っ") {
+      const next = romajiMora(chars, i + 1);
+      if (next) out += next.text.startsWith("ch") ? "t" : next.text[0];
+      continue;
+    }
+    if (ch === "ん") {
+      const next = romajiMora(chars, i + 1);
+      out += next && /^[bmp]/.test(next.text) ? "m" : "n";
+      lastVowel = "";
+      continue;
+    }
+    const mora = romajiMora(chars, i);
+    if (!mora) continue;
+    i += mora.length - 1;
+    // 長音の省略：o の後の「う・お」、u の後の「う」は重ねない。
+    if ((mora.text === "u" && (lastVowel === "o" || lastVowel === "u")) ||
+        (mora.text === "o" && lastVowel === "o")) continue;
+    out += mora.text;
+    lastVowel = mora.text.at(-1);
+  }
+  return out ? out[0].toUpperCase() + out.slice(1) : "";
+}
+// --- ローマ字変換ここまで ---
+
+// ローマ字オンの時だけ、バス停名の下に添える小さなローマ字要素を作る。
+function romajiNode(stop) {
+  if (!romajiOn || !stop?.yomi) return null;
+  const text = toRomaji(stop.yomi);
+  return text ? element("small", text, "romaji") : null;
+}
+
+// バス停名のボタン（オンの時はローマ字を下に併記する）。
+function stopNameButton(stop, label, action) {
+  const node = button("", action, undefined);
+  node.append(document.createTextNode(label));
+  const romaji = romajiNode(stop);
+  if (romaji) node.append(romaji);
+  return node;
 }
 
 function groupKey(stop) {
@@ -569,7 +702,8 @@ function renderUsual() {
   for (const name of names) {
     const card = element("article", undefined, "bus");
     const titleRow = element("div", undefined, "row");
-    const title = button(name, () => selectStop({ stopName: name }), undefined);
+    const nameStop = stopsById.get(stopsByName.get(name)?.[0]);
+    const title = stopNameButton(nameStop, name, () => selectStop({ stopName: name }));
     title.classList.add("usual-title");
     titleRow.append(title, button("消す", () => removeUsual(name)));
     card.append(titleRow);
@@ -614,7 +748,7 @@ function renderUsual() {
     const stop = stopsById.get(favorite.stopId);
     const card = element("article", undefined, "bus");
     const titleRow = element("div", undefined, "row");
-    const title = button(stopLabel(stop), () => selectStop({ ...favorite }), undefined);
+    const title = stopNameButton(stop, stopLabel(stop), () => selectStop({ ...favorite }));
     title.classList.add("usual-title");
     titleRow.append(title);
     card.append(titleRow);
@@ -914,7 +1048,10 @@ function stopsForRoutes(routes) {
   return stops;
 }
 
+let lastStopSearch = null;
+
 function renderStopResults(query, limit) {
+  lastStopSearch = { query, limit };
   const list = $("stop-results");
   list.replaceChildren();
   let shown = 0;
@@ -932,7 +1069,7 @@ function renderStopResults(query, limit) {
     for (const stop of stops) {
       routeNames.add(stop.name);
       if (shown >= limit || groupShown >= perGroup) continue;
-      listItem(list, button(stop.name, () => selectStop({ stopName: stop.name })));
+      listItem(list, stopNameButton(stop, stop.name, () => selectStop({ stopName: stop.name })));
       shown++;
       groupShown++;
     }
@@ -944,7 +1081,7 @@ function renderStopResults(query, limit) {
   total += grouped.length;
   for (const stop of grouped) {
     if (shown >= limit) break;
-    listItem(list, button(stop.name, () => selectStop({ stopName: stop.name })));
+    listItem(list, stopNameButton(stop, stop.name, () => selectStop({ stopName: stop.name })));
     shown++;
   }
   return total;
@@ -1395,6 +1532,8 @@ function renderDepartures() {
   const list = $("buses");
   $("departures").hidden = false;
   $("stop-title").textContent = stop ? stopLabel(stop) : selection.stopName;
+  const titleRomaji = romajiNode(stop ?? stopsById.get(stopsByName.get(selection.stopName)?.[0]));
+  if (titleRomaji) $("stop-title").append(titleRomaji);
   actions.replaceChildren();
   if (!selection.ids) actions.append(favoriteButton(origin, "バス停"), button("共有", shareStop));
   renderPushAction(actions);
@@ -1493,9 +1632,13 @@ function renderDepartures() {
     if (sub) card.append(element("small", `経由：${sub}`, "muted"));
     if (fares[bus.route]) card.append(element("small", `運賃 ${fares[bus.route]}円（全区間均一）`, "muted"));
     if (!stop) {
-      const label = stopLabel(stopsById.get(bus.stopId));
+      const cardStop = stopsById.get(bus.stopId);
+      const label = stopLabel(cardStop);
       const distance = selection.distances?.[bus.stopId];
-      card.append(element("p", distance === undefined ? label : `${label}（約${distance}m）`, "muted"));
+      const labelNode = element("p", distance === undefined ? label : `${label}（約${distance}m）`, "muted");
+      const cardRomaji = romajiNode(cardStop);
+      if (cardRomaji) labelNode.append(cardRomaji);
+      card.append(labelNode);
     }
     const buttons = element("div", undefined, "row");
     buttons.append(favoriteButton(line, "路線"), element("span", "経由を見る ›", "go"));
@@ -1553,7 +1696,7 @@ function updateDetails() {
       position === at && "now"].filter(Boolean).join(" ");
     const item = element("li", undefined, classes || undefined);
     const stopName = data.stops[index].name;
-    const stopButton = button(stopName, () => selectStop({ stopName }));
+    const stopButton = stopNameButton(data.stops[index], stopName, () => selectStop({ stopName }));
     stopButton.classList.add("tl-name");
     item.append(element("time", timeText(call.predicted)), element("span", undefined, "tl-dot"),
       stopButton);
