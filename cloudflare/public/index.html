@@ -617,6 +617,8 @@ let expressOnly = false;
 let headFilter = null;
 let fulldayMode = false;
 let platformFilter = null;
+let headChipsExpanded = false;
+let platformChipsExpanded = false;
 let realtime = { trips: {}, alerts: [] };
 const tripSeenAt = new Map();
 
@@ -1707,8 +1709,10 @@ function renderFavorites() {
 
 function sharePath(target) {
   const params = new URLSearchParams(target.stopId ? { stop: target.stopId } : { name: target.stopName });
-  if (target.route !== undefined) params.set("route", target.route);
-  if (target.head !== undefined) params.set("head", target.head);
+  // 指定なし（undefined・null・空文字）の項目はリンクに載せない。
+  // 空の値が載ると、開いた側で「空の絞り込み条件」になりかねない。
+  if (target.route !== undefined && target.route !== null && target.route !== "") params.set("route", target.route);
+  if (target.head !== undefined && target.head !== null && target.head !== "") params.set("head", target.head);
   return "?" + params;
 }
 
@@ -1749,6 +1753,8 @@ function selectStop(target, updateUrl = true) {
   headFilter = null;
   fulldayMode = false;
   platformFilter = null;
+  headChipsExpanded = false;
+  platformChipsExpanded = false;
   selection = target;
   activeBus = undefined;
   clearAlightAlarm();
@@ -2173,15 +2179,19 @@ function matchingBuses(target, now) {
   return { matches, midnight };
 }
 
-// 今日の全便（過ぎた便も含む、紙の時刻表の一覧用）。範囲は
-// matchingBuses が「今日」とみなすサービス日（前日の深夜便＋当日、
-// day.start <= midnight）に合わせ、翌日分は混ぜない。今日の便が
-// 全部終わった後でも翌日に化けず、今日の全便をそのまま出す。
+// 今日の全便（過ぎた便も含む、紙の時刻表の一覧用）。前日サービス日を
+// 読むのは、日付をまたぐ深夜便（実発車が今日）を拾うためだけ。
+// 表示は実際の発車日（定刻）が今日の便だけに絞る：前日の日中便が
+// 「本日の全便」に混ざらず、当日サービス日の深夜便（実発車が明日）も
+// 今日には出ない。今日の便が全部終わった後でも翌日に化けず、
+// 今日の全便をそのまま出す。
 function fulldayBuses(target, now) {
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
   const days = [serviceDay(midnight - daySeconds), serviceDay(midnight)];
   const ids = targetStopIds(target) ?? [];
-  return { buses: ids.flatMap(id => busesAtStop(id, target, days)), midnight };
+  const buses = ids.flatMap(id => busesAtStop(id, target, days))
+    .filter(bus => bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds);
+  return { buses, midnight };
 }
 
 function lastDepartureKey(day, stopName, head) {
@@ -2267,12 +2277,19 @@ function isFirstDeparture(bus, first) {
 function busesAtStop(stopId, target, days) {
   const matches = [];
   const groups = data.times[stopId] ?? {};
+  // 路線・行き先の「指定なし」は undefined のほか、共有リンク等の経路で
+  // null や空文字として届くこともある。どちらも絞り込みなしとして扱う
+  // （空の条件のまま比べると、どの便とも一致せず全便が外れてしまう）。
+  const routeFilter = target.route === undefined || target.route === null || target.route === ""
+    ? undefined : String(target.route);
+  const headFilterValue = target.head === undefined || target.head === null || target.head === ""
+    ? undefined : String(target.head);
   for (const [group, rows] of Object.entries(groups)) {
     const runningDays = days.filter(day => runsOn(data.groups[group], day));
     if (!runningDays.length) continue;
     for (const [minutes, route, head, index] of rows) {
-      if (target.route !== undefined && target.route !== String(route) && target.route !== data.routes[route]) continue;
-      if (target.head !== undefined && target.head !== String(head) && target.head !== data.heads[head]) continue;
+      if (routeFilter !== undefined && routeFilter !== String(route) && routeFilter !== data.routes[route]) continue;
+      if (headFilterValue !== undefined && headFilterValue !== String(head) && headFilterValue !== data.heads[head]) continue;
       const calls = data.trips[index];
       const position = calls.findIndex(([stopIndex, time], i) => data.stops[stopIndex].id === stopId &&
         time === minutes && (!target.destinations || calls.slice(i + 1).some(([downstream]) =>
@@ -2620,6 +2637,18 @@ function toggleSpeech() {
   renderDepartures();
 }
 
+// 絞り込みチップの表示分を選ぶ。大きなバス停では行き先・のりばが
+// 何十件もあり、全部並べると発車一覧に届くまでが長いので、既定は
+// 先頭 FILTER_CHIP_LIMIT 件までとし、「すべて見る」で広げる。
+// 選択中のキーは折りたたみ時でも見えるよう、常に先頭に出す。
+const FILTER_CHIP_LIMIT = 8;
+function visibleFilterKeys(keys, selected, expanded) {
+  const ordered = selected !== null && selected !== undefined && keys.includes(selected)
+    ? [selected, ...keys.filter(key => key !== selected)]
+    : keys;
+  return expanded ? ordered : ordered.slice(0, FILTER_CHIP_LIMIT);
+}
+
 function renderDepartures() {
   if (!selection) return;
   const stop = stopsById.get(selection.stopId);
@@ -2691,7 +2720,7 @@ function renderDepartures() {
   if (headKeys.length >= 2) {
     const row = element("div", undefined, "row");
     row.append(element("span", "行き先で絞る", "filter-label"));
-    for (const key of headKeys) {
+    for (const key of visibleFilterKeys(headKeys, headFilter, headChipsExpanded)) {
       const chip = button(`${data.heads[key]}行き`, () => {
         headFilter = headFilter === key ? null : key;
         renderDepartures();
@@ -2699,6 +2728,15 @@ function renderDepartures() {
       chip.classList.add("chip", "small");
       chip.setAttribute("aria-pressed", String(headFilter === key));
       row.append(chip);
+    }
+    if (headKeys.length > FILTER_CHIP_LIMIT) {
+      const toggle = button(headChipsExpanded ? "少なく表示" : `すべて見る（全${headKeys.length}件）`, () => {
+        headChipsExpanded = !headChipsExpanded;
+        renderDepartures();
+      });
+      toggle.classList.add("chip", "small");
+      toggle.setAttribute("aria-expanded", String(headChipsExpanded));
+      row.append(toggle);
     }
     filters.append(row);
   }
@@ -2712,7 +2750,7 @@ function renderDepartures() {
   if (pfKeys.length >= 2) {
     const row = element("div", undefined, "row");
     row.append(element("span", "のりばで絞る", "filter-label"));
-    for (const key of pfKeys) {
+    for (const key of visibleFilterKeys(pfKeys, platformFilter, platformChipsExpanded)) {
       const chip = button(`${key}のりば`, () => {
         platformFilter = platformFilter === key ? null : key;
         renderDepartures();
@@ -2720,6 +2758,15 @@ function renderDepartures() {
       chip.classList.add("chip", "small");
       chip.setAttribute("aria-pressed", String(platformFilter === key));
       row.append(chip);
+    }
+    if (pfKeys.length > FILTER_CHIP_LIMIT) {
+      const toggle = button(platformChipsExpanded ? "少なく表示" : `すべて見る（全${pfKeys.length}件）`, () => {
+        platformChipsExpanded = !platformChipsExpanded;
+        renderDepartures();
+      });
+      toggle.classList.add("chip", "small");
+      toggle.setAttribute("aria-expanded", String(platformChipsExpanded));
+      row.append(toggle);
     }
     filters.append(row);
   }
@@ -4729,8 +4776,12 @@ async function start() {
   if (selection) renderDepartures();
   void initPush();
   const params = new URLSearchParams(location.search);
-  selectStop({ stopId: params.get("stop"), stopName: params.get("name") ?? undefined, route: params.get("route") ?? undefined,
-    head: params.get("head") ?? undefined }, false);
+  // 共有リンクの読み取り：無い項目・空の項目は「指定なし（undefined）」
+  // にそろえる。null や空文字が残ると、絞り込み条件として働いて
+  // 全便が外れてしまうため。
+  const linkParam = key => params.get(key) || undefined;
+  selectStop({ stopId: linkParam("stop"), stopName: linkParam("name"), route: linkParam("route"),
+    head: linkParam("head") }, false);
   if (!selection) void refreshRealtime();
   setInterval(refreshRealtime, 30000);
   setInterval(() => paintRtStatus(), 1000);

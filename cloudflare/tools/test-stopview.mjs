@@ -1,0 +1,120 @@
+// public/index.html のバス停画面まわりの単体テスト。
+// Codex 再レビュー指摘 #1（共有リンクで発車一覧が空になる）、
+// #3（「今日の全便」に昨日の便が混ざる）、#9（絞り込みチップが
+// 多すぎる）への対応を、対象関数を切り出して合成データで検証する。
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+
+function sliceFunction(name) {
+  const start = html.indexOf(`function ${name}`);
+  assert.ok(start >= 0, `${name} が無い`);
+  return html.slice(start, html.indexOf("\n}\n", start) + 3);
+}
+
+const limitLine = html.split("\n").find(line => line.startsWith("const FILTER_CHIP_LIMIT"));
+assert.ok(limitLine, "FILTER_CHIP_LIMIT が無い");
+
+const jst = 9 * 3600;
+const daySeconds = 86400;
+const start = 1767193200; // 2026-01-01 00:00 JST の epoch 秒
+
+const factory = new Function(
+  "data", "stopsById", "stopsByName", "realtime", "tripMap", "jst", "daySeconds",
+  [
+    sliceFunction("groupKey"),
+    sliceFunction("serviceDay"),
+    sliceFunction("runsOn"),
+    sliceFunction("currentTrip"),
+    sliceFunction("eventPosition"),
+    sliceFunction("estimate"),
+    "const stopsByLabel = new Map();",
+    "for (const stop of data.stops) { const key = groupKey(stop); if (!stopsByLabel.has(key)) stopsByLabel.set(key, []); stopsByLabel.get(key).push(stop.id); }",
+    sliceFunction("targetStopIds"),
+    sliceFunction("busesAtStop"),
+    sliceFunction("fulldayBuses"),
+    limitLine,
+    sliceFunction("visibleFilterKeys"),
+  ].join("\n") +
+  "\nreturn { busesAtStop, fulldayBuses, visibleFilterKeys, FILTER_CHIP_LIMIT };",
+);
+
+const everyday = { start: "20000101", end: "20991231", mask: "1111111", add: [], rem: [] };
+
+function makeEnv(data) {
+  const stopsById = new Map(data.stops.map(stop => [stop.id, stop]));
+  const stopsByName = new Map();
+  for (const { id, name } of data.stops) {
+    if (!stopsByName.has(name)) stopsByName.set(name, []);
+    stopsByName.get(name).push(id);
+  }
+  return factory(data, stopsById, stopsByName, { trips: {}, alerts: [] }, [], jst, daySeconds);
+}
+
+// --- #1：路線・行き先の指定なし（undefined・null・空文字）は絞らない ---
+{
+  const data = {
+    stops: [{ id: "s1", name: "テスト駅前", pf: "", agency: "a" }],
+    trips: [[[0, 600]], [[0, 700]], [[0, 800]]],
+    times: { s1: { 0: [[600, 0, 0, 0], [700, 1, 0, 1], [800, 0, 1, 2]] } },
+    routes: ["R0", "R1"],
+    heads: ["H0", "H1"],
+    groups: [everyday],
+  };
+  const env = makeEnv(data);
+  const day = { start, key: "20260101", weekday: 3 };
+  const count = target => env.busesAtStop("s1", target, [day]).length;
+  assert.equal(count({}), 3, "指定なしは全便");
+  assert.equal(count({ route: undefined, head: undefined }), 3, "undefined は指定なし");
+  assert.equal(count({ route: null, head: null }), 3, "null は指定なし（共有リンクの読み取り漏れ対策）");
+  assert.equal(count({ route: "", head: "" }), 3, "空文字は指定なし");
+  assert.equal(count({ route: "0" }), 2, "路線だけの指定は効く");
+  assert.equal(count({ route: "0", head: null }), 2, "片方だけ指定＋もう片方は null でも外れない");
+  assert.equal(count({ route: "0", head: "" }), 2, "片方だけ指定＋もう片方は空文字でも外れない");
+  assert.equal(count({ head: "1" }), 1, "行き先だけの指定は効く");
+  assert.equal(count({ route: "0", head: "1" }), 1, "両方指定は重ねて効く");
+  assert.equal(count({ route: "1", head: "1" }), 0, "組み合わせが無ければ 0 件（絞り込み自体は機能する）");
+}
+
+// --- #3：「今日の全便」は実発車日が今日の便だけ ---
+{
+  const data = {
+    stops: [{ id: "s1", name: "テスト駅前", pf: "", agency: "a" }],
+    trips: [[[0, 600]], [[0, 1500]]],
+    times: { s1: { 0: [[600, 0, 0, 0], [1500, 0, 0, 1]] } },
+    routes: ["R0"],
+    heads: ["H0"],
+    groups: [everyday],
+  };
+  const env = makeEnv(data);
+  const now = start + 12 * 3600; // 2026-01-01 12:00 JST
+  const { buses } = env.fulldayBuses({ stopName: "テスト駅前" }, now);
+  const scheduled = buses.map(bus => bus.scheduled).sort((a, b) => a - b);
+  assert.deepEqual(scheduled, [start + 3600, start + 36000],
+    "前日サービス日の深夜便（今日 1:00）と当日の便（今日 10:00）だけが残る" +
+    "（前日の日中便と、実発車が明日の深夜便は出ない）");
+}
+
+// --- #9：絞り込みチップは既定で一部だけ、選択中は先頭 ---
+{
+  const env = makeEnv({
+    stops: [{ id: "s1", name: "テスト駅前", pf: "", agency: "a" }],
+    trips: [], times: {}, routes: [], heads: [], groups: [everyday],
+  });
+  const keys = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+  assert.equal(env.FILTER_CHIP_LIMIT, 8, "チップの既定表示は8件まで");
+  assert.deepEqual(env.visibleFilterKeys(keys, null, false), keys.slice(0, 8),
+    "折りたたみ時は先頭8件");
+  assert.deepEqual(env.visibleFilterKeys(keys, "9", false), ["9", ...keys.slice(0, 7)],
+    "選択中のキーは折りたたみ時でも先頭に出る");
+  assert.deepEqual(env.visibleFilterKeys(keys, "9", true), ["9", ...keys.slice(0, 9)],
+    "展開時は全件（選択中が先頭）");
+  assert.deepEqual(env.visibleFilterKeys(keys, null, true), keys, "展開時は全件");
+  assert.deepEqual(env.visibleFilterKeys(keys.slice(0, 3), null, false), keys.slice(0, 3),
+    "上限以下なら全部出す");
+  assert.deepEqual(env.visibleFilterKeys(keys, "x", false), keys.slice(0, 8),
+    "選択中が一覧に無ければ並びは変えない");
+}
+
+console.log("test-stopview: OK（指摘 #1・#3・#9 の条件を確認）");
