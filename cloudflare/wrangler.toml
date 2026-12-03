@@ -19,3 +19,7 @@ new_sqlite_classes = ["RtStore"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["PushStore"]
+
+# Web Push の定期送信: 毎分、発車10分前に入った購読へ通知を送る。
+[triggers]
+crons = ["* * * * *"]
