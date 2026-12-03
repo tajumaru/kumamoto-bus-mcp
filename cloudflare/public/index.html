@@ -862,6 +862,67 @@ function toRomaji(yomi) {
 }
 // --- ローマ字変換ここまで ---
 
+// --- ローマ字→かな変換ここから ---
+// 検索欄にローマ字で打たれた時に、ひらがな読みへ直して読み検索に当てる
+// ための逆変換。表は読み→ローマ字の表（kanaRomaji / kanaYouon）を反転
+// して作り（じ・ず を優先）、訓令式の綴り（si・ti・tu など）も受ける。
+// 長音は母音の並びのまま読む（kouen→こうえん、oo→おお）。
+const romajiKana = {};
+for (const [kana, roma] of Object.entries(kanaRomaji)) {
+  if (!romajiKana[roma]) romajiKana[roma] = kana;
+}
+for (const [kana, roma] of Object.entries(kanaYouon)) {
+  if (!romajiKana[roma]) romajiKana[roma] = kana;
+}
+Object.assign(romajiKana, {
+  "si": "し", "ti": "ち", "tu": "つ", "hu": "ふ", "zi": "じ",
+  "di": "ぢ", "du": "づ",
+  "sya": "しゃ", "syu": "しゅ", "syo": "しょ",
+  "tya": "ちゃ", "tyu": "ちゅ", "tyo": "ちょ",
+  "zya": "じゃ", "zyu": "じゅ", "zyo": "じょ",
+  "jya": "じゃ", "jyu": "じゅ", "jyo": "じょ",
+});
+
+// ローマ字文字列をひらがなに変換する。変換できない文字があれば null。
+function romajiToKana(text) {
+  const source = text.replace(/[\s'-]/g, "");
+  let result = "";
+  let index = 0;
+  while (index < source.length) {
+    const ch = source[index];
+    const next = source[index + 1] ?? "";
+    // 撥音：n の次が母音・y でない時、および m の次が b・m・p の時は「ん」。
+    // mm は促音より撥音を優先する（hommachi→ほんまち）。
+    if ((ch === "n" && !/[aiueoy]/.test(next)) || (ch === "m" && /[bmp]/.test(next))) {
+      result += "ん";
+      index += 1;
+      continue;
+    }
+    // 促音：子音の重なり（kk・ss など）と tch（っ+ち）。n の重なりは
+    // 撥音として上で処理したのでここでは扱わない。
+    if (/[bcdfghjklmpqrstvwxyz]/.test(ch) && ch !== "n" &&
+        (next === ch || (ch === "t" && source.slice(index + 1, index + 3) === "ch"))) {
+      result += "っ";
+      index += 1;
+      continue;
+    }
+    // 長い綴りから順に照合する（拗音3文字→2文字→母音1文字）。
+    let consumed = 0;
+    for (const length of [3, 2, 1]) {
+      const piece = source.slice(index, index + length);
+      if (piece.length === length && romajiKana[piece]) {
+        result += romajiKana[piece];
+        consumed = length;
+        break;
+      }
+    }
+    if (!consumed) return null;
+    index += consumed;
+  }
+  return result;
+}
+// --- ローマ字→かな変換ここまで ---
+
 // ローマ字オンの時だけ、バス停名の下に添える小さなローマ字要素を作る。
 function romajiNode(stop) {
   if (!romajiOn || !stop?.yomi) return null;
@@ -1650,8 +1711,36 @@ function stopsForRoutes(routes) {
 
 let lastStopSearch = null;
 
+// 検索の段付け：名前・読みのどちらかで 完全一致=0、前方一致=1、
+// 部分一致=2。部分一致として当たっている前提で呼ばれる。
+function stopMatchTier(entry, query) {
+  if (entry.nameKey === query || entry.yomiKey === query) return 0;
+  if (entry.nameKey.startsWith(query) || entry.yomiKey.startsWith(query)) return 1;
+  return 2;
+}
+
+// 同じ段の中で先に出すバス停名の集合：バス停単位のお気に入りと
+// 「いつものバス停」（自動で覚えた分）。usualNames() と同じ拾い方で、
+// 件数の上限は付けない。
+function priorityStopNames() {
+  const names = new Set(usualStops.map(entry => entry.name));
+  for (const entry of favorites) {
+    const favorite = favoriteSelection(entry);
+    if (favorite.route !== undefined || favorite.head !== undefined) continue;
+    const name = favorite.stopName ?? (favorite.stopId ? stopsById.get(favorite.stopId)?.name : undefined);
+    if (name) names.add(name);
+  }
+  return names;
+}
+
 function renderStopResults(query, limit) {
   lastStopSearch = { query, limit };
+  // ローマ字だけの入力（2文字以上）は、かなに直して名前・読み検索に当てる。
+  // 路線番号検索は元の文字列で照合する。変換できない語（JASM など名前側に
+  // 英字を含むもの）は元の文字列のまま検索する。
+  const kanaQuery = /^[a-z][a-z\s-]*$/.test(query) && query.replace(/[\s-]/g, "").length >= 2
+    ? romajiToKana(query) : null;
+  const nameQuery = kanaQuery ? normalize(kanaQuery) : query;
   const list = $("stop-results");
   list.replaceChildren();
   let shown = 0;
@@ -1674,9 +1763,12 @@ function renderStopResults(query, limit) {
       groupShown++;
     }
   }
-  const results = stopSearch.filter(({ search }) => search.includes(query))
-    .sort((a, b) => Number(b.search.startsWith(query)) - Number(a.search.startsWith(query)));
-  const grouped = [...new Map(results.map(({ stop }) => [stop.name, stop])).values()]
+  const priority = priorityStopNames();
+  const results = stopSearch.filter(({ search }) => search.includes(nameQuery))
+    .map(entry => ({ entry, tier: stopMatchTier(entry, nameQuery) }))
+    .sort((a, b) => (a.tier - b.tier) ||
+      (Number(priority.has(b.entry.stop.name)) - Number(priority.has(a.entry.stop.name))));
+  const grouped = [...new Map(results.map(({ entry }) => [entry.stop.name, entry.stop])).values()]
     .filter(stop => !routeNames.has(stop.name));
   total += grouped.length;
   for (const stop of grouped) {
@@ -3795,7 +3887,13 @@ function buildStopIndexes() {
     if (!stopsByLabel.has(key)) stopsByLabel.set(key, []);
     stopsByLabel.get(key).push(stop.id);
   }
-  stopSearch = data.stops.map(stop => ({ stop, search: normalize(`${stop.name}\n${stop.yomi ?? ""}`) }));
+  stopSearch = data.stops.map(stop => ({
+    stop,
+    search: normalize(`${stop.name}\n${stop.yomi ?? ""}`),
+    // 並び替え（完全一致→前方一致→部分一致）の判定用に、名前と読みは分けて持つ。
+    nameKey: normalize(stop.name),
+    yomiKey: normalize(stop.yomi ?? ""),
+  }));
 }
 
 // 便まわりの索引。本体データ（trips / times）が揃ってから作る。
