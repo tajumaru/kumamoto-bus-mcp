@@ -727,6 +727,13 @@ export function leadMsFor(watch) {
   return minutes * 60 * 1000;
 }
 
+// RT の便は識別番号が日をまたいで同じで、スナップショットに載るのは
+// 運行中の（＝今日の）便だけ。登録した発車日と違う日の便の実時刻を
+// 当てると約24時間ずれた予測になり、通知が1日早く届いたり、まだ
+// 先の予約が「発車済み」と誤判定されて消えたりする。予測が予定と
+// 3時間以上ずれる場合は、その発車の RT ではないとみなして使わない。
+const RT_PREDICTION_WINDOW_MS = 3 * 3600 * 1000;
+
 // 購読（watch）の予測発車時刻（ミリ秒）。RtStore のスナップショットに
 // 対象便があれば、停留所イベントの実時刻 → イベント／便の遅れを
 // 予定に足した時刻、の順で推定し、無ければ時刻表の予定どおり。
@@ -744,6 +751,8 @@ export function predictDepartureMs(watch, rtTrips) {
       const delay = event?.delay ?? trip.delay;
       if (delay != null) ms = watch.departAt + delay * 1000;
     }
+    // 別日の便の実時刻だった場合は予定どおりに倒す（上のコメント参照）。
+    if (Math.abs(ms - watch.departAt) > RT_PREDICTION_WINDOW_MS) ms = watch.departAt;
   }
   return ms;
 }
@@ -759,17 +768,14 @@ export function decideWatch(watch, rtTrips, nowMs) {
   return predicted - nowMs <= leadMsFor(watch) ? "send" : "keep";
 }
 
-// 毎日購読の先頭エポックに対する予測発車時刻。RT の実時刻・遅れは
-// 「今日の同じ便」のもので、先頭が明日以降の発車だと約24時間ずれた
-// 予測になってしまう。予測が予定と3時間以上ずれる場合は RT を
-// その発車のものではないとみなし、時刻表どおりに倒す。
-const DAILY_RT_WINDOW_MS = 3 * 3600 * 1000;
-
+// 毎日購読の先頭エポックに対する予測発車時刻。別日の便の RT を
+// 当てない仕組みは predictDepartureMs 側に入っているが、先頭の
+// エポックでも同じ窓で二重に確認する。
 export function predictDailyMs(watch, rtTrips) {
   const head = watch.upcoming?.[0];
   if (!Number.isFinite(head)) return NaN;
   const predicted = predictDepartureMs({ ...watch, departAt: head }, rtTrips);
-  return Math.abs(predicted - head) <= DAILY_RT_WINDOW_MS ? predicted : head;
+  return Math.abs(predicted - head) <= RT_PREDICTION_WINDOW_MS ? predicted : head;
 }
 
 // 毎日購読の先頭を「まだ発車していない最初のエポック」まで進める。
