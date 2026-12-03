@@ -474,8 +474,10 @@ function renderUsual() {
   }
 }
 
-// 「バスが近づいたら知らせる」（Web Push）の登録まわり。送信側の土台は
-// worker の /api/push/* で、この画面は購読の登録・解除だけを行う。
+// 「バスが近づいたら知らせる」（Web Push）の登録まわり。送信は worker の
+// Cron が毎分チェックして行う。購読はワンショットで、登録時にこの画面が
+// 「次のバス」（発車予定・行き先ラベル・RT 照合キー）を一緒に送り、
+// サーバーはそのバスの予測発車10分前に1通だけ送る。
 // 使える条件: サーバーに VAPID 鍵がある（/api/push/key が enabled）、
 // PushManager が使える（iOS はホーム画面に追加したアプリでのみ有効）、
 // Service Worker の登録がある（pushManager は SW 経由で使うため。
@@ -556,6 +558,18 @@ async function togglePush(btn, stop) {
       renderDepartures();
       return;
     }
+    // ワンショット購読の対象は「次のバス」。今の表示（路線・行き先の
+    // 絞り込み込み）で一番近い便を選び、その発車予定と RT 照合キーを
+    // 一緒に送る。対象の便が無ければ、許可を聞く前にここで止める。
+    const nowSec = Date.now() / 1000;
+    const next = matchingBuses(selection, nowSec).matches
+      .filter(bus => bus.predicted >= nowSec)
+      .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled)[0];
+    if (!next) {
+      note("本日の対象のバスはもうありません。");
+      btn.disabled = false;
+      return;
+    }
     const permission = await Notification.requestPermission();
     if (permission !== "granted") {
       note("通知が許可されませんでした。ブラウザの設定で許可してください。");
@@ -565,9 +579,22 @@ async function togglePush(btn, stop) {
     const sub = subscription ?? await pushRegistration.pushManager.subscribe({
       userVisibleOnly: true, applicationServerKey: pushKeyBytes(pushPublicKey),
     });
+    const watch = {
+      ...stop,
+      departAt: next.scheduled * 1000,
+      label: `${data.routes[next.route]} ${data.heads[next.head]}行き`,
+    };
+    const [rtId, rtSequences] = (tripMap[next.index] ?? [])[0] ?? [];
+    if (rtId) {
+      watch.rtTrip = rtId;
+      const seq = rtSequences?.[next.position];
+      if (seq != null) watch.rtSeq = seq;
+      const callStop = data.stops[data.trips[next.index][next.position][0]];
+      watch.rtStopId = callStop.id.slice(callStop.id.indexOf(":") + 1);
+    }
     const response = await fetch("/api/push/subscribe", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ subscription: sub.toJSON(), stop }),
+      body: JSON.stringify({ subscription: sub.toJSON(), stop: watch }),
     });
     if (!response.ok) throw new Error("購読の登録に失敗しました");
     const result = await response.json();

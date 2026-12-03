@@ -345,13 +345,16 @@ export class RtStore {
   }
 }
 
-// --- Web Push の土台 ---
-// 購読の保存（PushStore）と、登録直後の確認通知1通の送信まで。
-// 定期送信ジョブ（バスが10分前に近づいたら送る）は次段で、ここには無い。
+// --- Web Push ---
+// 購読の保存（PushStore）、登録直後の確認通知1通、そして定期送信
+// ジョブ（Cron から毎分 PushStore.runNotifications を呼び、対象バスの
+// 予測発車が10分以内に入った購読へ1通だけ送る）。
+// 購読はワンショット: 登録時に「次のバス」（発車予定・行き先ラベル・
+// RT 照合キー）を一緒に保存し、送ったら再送せず、発車を過ぎたら掃除する。
 // VAPID 鍵は env の secret（VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY /
 // VAPID_SUBJECT）で渡す。未設定なら /api/push/key が enabled:false を
 // 返し、画面側は通知ボタン自体を出さない。登録だけは鍵なしでも受け、
-// テスト送信は鍵がある時だけ行う。
+// テスト送信と定期送信は鍵がある時だけ行う。
 // 鍵の形式: PUBLIC は非圧縮点（65バイト）の base64url、PRIVATE は
 // 秘密スカラー d（32バイト）の base64url。
 
@@ -452,9 +455,55 @@ export async function sendPush(subscription, payload, env, fetcher = fetch) {
   return response.status;
 }
 
+// 通知を出すのは「予測発車まで10分以内」に入ってから。
+export const PUSH_LEAD_MS = 10 * 60 * 1000;
+
+// 購読（watch）の予測発車時刻（ミリ秒）。RtStore のスナップショットに
+// 対象便があれば、停留所イベントの実時刻 → イベント／便の遅れを
+// 予定に足した時刻、の順で推定し、無ければ時刻表の予定どおり。
+// rtTrips は RtStore の trips（キー "slug:tripId"）そのもの。
+export function predictDepartureMs(watch, rtTrips) {
+  let ms = watch.departAt;
+  const trip = watch.rtTrip && rtTrips ? rtTrips[watch.rtTrip] : undefined;
+  if (trip) {
+    const bySeq = watch.rtSeq != null ? trip.sequence?.[watch.rtSeq] : undefined;
+    const event = bySeq && (!bySeq.stopId || bySeq.stopId === watch.rtStopId)
+      ? bySeq : trip.stops?.[watch.rtStopId];
+    const reported = event?.dep ?? event?.arr;
+    if (reported != null) ms = reported * 1000;
+    else {
+      const delay = event?.delay ?? trip.delay;
+      if (delay != null) ms = watch.departAt + delay * 1000;
+    }
+  }
+  return ms;
+}
+
+// 1件の購読について、この分の Cron でどうするか。
+// "send" = 今送る / "keep" = まだ（または送信済みで）残す /
+// "drop" = 発車を過ぎた・形式が古いので掃除する。
+export function decideWatch(watch, rtTrips, nowMs) {
+  if (!Number.isFinite(watch?.departAt)) return "drop";
+  const predicted = predictDepartureMs(watch, rtTrips);
+  if (nowMs > predicted) return "drop";
+  if (watch.sentAt) return "keep";
+  return predicted - nowMs <= PUSH_LEAD_MS ? "send" : "keep";
+}
+
+function pushPayloadFor(watch, rtTrips, nowMs) {
+  const minutes = Math.max(1, Math.round((predictDepartureMs(watch, rtTrips) - nowMs) / 60000));
+  const params = new URLSearchParams(watch.id ? { stop: watch.id } : { name: watch.name ?? "" });
+  return {
+    title: "Kumamoto BusDoko",
+    body: `${watch.name ?? "バス停"} ${watch.label ?? "バス"} あと約${minutes}分で発車します`,
+    url: `/?${params}`,
+  };
+}
+
 // 購読の保存先。RtStore とは別クラスにしてある（役割も更新頻度も違う）。
 // 1 endpoint = 1 レコード（キー s:<endpoint の SHA-256>）で、その中に
-// 通知対象のバス停（stop: { name?, id? }）の配列を持つ。
+// 通知対象のバス停（stop: { name?, id?, departAt?, label?, rtTrip?,
+// rtStopId?, rtSeq?, sentAt? }）の配列を持つ。
 export class PushStore {
   constructor(state, env) {
     this.state = state;
@@ -480,10 +529,19 @@ export class PushStore {
     const record = await this.state.storage.get(key)
       ?? { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, stops: [] };
     record.keys = { p256dh: keys.p256dh, auth: keys.auth };
-    const label = JSON.stringify({ name: stop.name ?? null, id: stop.id ?? null });
-    if (!record.stops.some(s => JSON.stringify({ name: s.name ?? null, id: s.id ?? null }) === label)) {
-      record.stops.push({ name: stop.name ?? undefined, id: stop.id ?? undefined });
-    }
+    // ワンショット購読: バス停が同じ再登録は「次のバス」の付け替え
+    // （古い対象は捨てる）。行き先ラベルや RT 照合キーは任意で、
+    // 形が合うものだけ長さを区切って取り込む。
+    const entry = { name: stop.name ?? undefined, id: stop.id ?? undefined };
+    if (Number.isFinite(stop.departAt)) entry.departAt = stop.departAt;
+    if (typeof stop.label === "string" && stop.label) entry.label = stop.label.slice(0, 100);
+    if (typeof stop.rtTrip === "string" && stop.rtTrip) entry.rtTrip = stop.rtTrip.slice(0, 200);
+    if (typeof stop.rtStopId === "string" && stop.rtStopId) entry.rtStopId = stop.rtStopId.slice(0, 100);
+    if (Number.isFinite(stop.rtSeq)) entry.rtSeq = stop.rtSeq;
+    const label = JSON.stringify({ name: entry.name ?? null, id: entry.id ?? null });
+    record.stops = (record.stops ?? []).filter(
+      s => JSON.stringify({ name: s.name ?? null, id: s.id ?? null }) !== label);
+    record.stops.push(entry);
     if (record.stops.length > 20) record.stops = record.stops.slice(-20);
     record.updatedAt = Date.now();
     await this.state.storage.put(key, record);
@@ -521,8 +579,69 @@ export class PushStore {
     return Response.json({ ok: true, stops: record.stops.length });
   }
 
+  // Cron（毎分）からの定期送信。未送信の購読を走査し、予測発車まで
+  // 10分以内に入ったものへ1通送って送信済みにし、発車を過ぎた購読は
+  // 掃除する。VAPID 鍵が未設定の環境では送信をスキップして落ちない。
+  async runNotifications(now = Date.now()) {
+    const result = { sent: 0, dropped: 0, skipped: false };
+    if (!pushConfigured(this.env)) {
+      result.skipped = true;
+      return result;
+    }
+    let rtTrips = null;
+    try {
+      const stub = this.env.RT_STORE?.get(this.env.RT_STORE.idFromName("global"));
+      if (stub) {
+        const response = await stub.fetch(new Request("https://rt.internal/api/rt"));
+        if (response.ok) rtTrips = (await response.json()).trips ?? null;
+      }
+    } catch { rtTrips = null; } // RT が取れなければ時刻表の予定で判定する
+    const entries = await this.state.storage.list({ prefix: "s:" });
+    for (const [key, record] of entries) {
+      let changed = false;
+      let dead = false;
+      const kept = [];
+      for (const watch of record.stops ?? []) {
+        const decision = decideWatch(watch, rtTrips, now);
+        if (decision === "drop") {
+          result.dropped++;
+          changed = true;
+          continue;
+        }
+        if (decision === "send") {
+          changed = true;
+          try {
+            await sendPush(record, JSON.stringify(pushPayloadFor(watch, rtTrips, now)), this.env);
+            watch.sentAt = now;
+            result.sent++;
+          } catch (error) {
+            // 購読そのものが消えている（404/410）なら記録ごと捨てる。
+            // 一時的な失敗は未送信のまま残し、次の分に再試行する。
+            if (/HTTP (404|410)/.test(error.message)) { dead = true; break; }
+          }
+        }
+        kept.push(watch);
+      }
+      if (dead || !kept.length) {
+        await this.state.storage.delete(key);
+        if (dead) result.dropped++;
+      } else if (changed) {
+        record.stops = kept;
+        await this.state.storage.put(key, record);
+      }
+    }
+    return result;
+  }
+
   async fetch(request) {
-    if (new URL(request.url).pathname !== "/api/push/subscribe") {
+    const pathname = new URL(request.url).pathname;
+    if (pathname === "/api/push/run") {
+      // Worker の scheduled ハンドラだけが叩く内部経路（外向きの
+      // ルーティングには無いので、通常のリクエストは届かない）。
+      if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+      return Response.json(await this.runNotifications());
+    }
+    if (pathname !== "/api/push/subscribe") {
       return Response.json({ error: "not found" }, { status: 404 });
     }
     let body;
@@ -571,5 +690,12 @@ export default {
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
     const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
     return stub.fetch(request);
+  },
+
+  // 毎分の Cron: PushStore に未送信の購読を走査させ、発車10分前に
+  // 入った対象へ通知を送る。判定と送信は PushStore 側にある。
+  async scheduled(event, env) {
+    const stub = env.PUSH_STORE.get(env.PUSH_STORE.idFromName("global"));
+    await stub.fetch(new Request("https://push.internal/api/push/run", { method: "POST" }));
   },
 };
