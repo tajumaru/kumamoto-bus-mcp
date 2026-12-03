@@ -1,1 +1,1 @@
-{"name":"kumamoto-busdoko-cloudflare","private":true,"scripts":{"test":"node tools/test-decode.mjs && node tools/test-data.mjs && node tools/test-page.mjs"},"type":"module"}
+{"name":"kumamoto-busdoko-cloudflare","private":true,"scripts":{"test":"node tools/test-decode.mjs && node tools/test-data.mjs && node tools/test-page.mjs && node tools/test-push.mjs"},"type":"module"}

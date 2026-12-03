@@ -7,8 +7,15 @@ directory = "./public"
 binding = "ASSETS"
 
 [durable_objects]
-bindings = [{ name = "RT_STORE", class_name = "RtStore" }]
+bindings = [
+  { name = "RT_STORE", class_name = "RtStore" },
+  { name = "PUSH_STORE", class_name = "PushStore" },
+]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RtStore"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["PushStore"]
