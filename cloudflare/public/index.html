@@ -206,6 +206,8 @@
   .alight-banner { background: var(--alert); color: #fff; font-weight: 800; border-radius: .6rem; padding: .6rem .8rem; margin: .5rem 0 .1rem; }
   .badge { background: var(--primary); color: var(--primary-ink); border-radius: .35rem; padding: .05rem .5rem; font-size: .78rem; font-weight: 800; letter-spacing: .06em; }
   .clickable { cursor: pointer; }
+  #to-top { position: fixed; right: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); z-index: 900; width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%; border: 1.5px solid var(--accent); background: var(--primary); color: var(--primary-ink); font-size: 1.15rem; line-height: 1; display: grid; place-items: center; opacity: .92; box-shadow: 0 2px 8px rgba(38, 36, 31, .3); }
+  #to-top:hover { background: var(--primary-dark); }
   [hidden] { display: none !important; }
 </style>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
@@ -400,6 +402,7 @@
   地図・地名・施設検索 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>。
   経路 <a href="https://project-osrm.org/">OSRM</a>。
 </footer>
+<button id="to-top" type="button" aria-label="トップへ戻る" hidden>↑</button>
 <script>
 "use strict";
 
@@ -3906,6 +3909,15 @@ async function start() {
   setInterval(() => paintRtStatus(), 1000);
 }
 start();
+
+// 「トップへ戻る」ボタン：ある程度スクロールした時だけ右下に出し、押すと先頭へ滑らかに戻る。
+{
+  const toTop = $("to-top");
+  const syncToTop = () => { toTop.hidden = window.scrollY < 400; };
+  window.addEventListener("scroll", syncToTop, { passive: true });
+  syncToTop();
+  toTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+}
 
 // Service Worker（画面と時刻表データのキャッシュで起動を速くする）。
 // 対応ブラウザでのみ登録し、失敗しても通常動作に影響させない。
