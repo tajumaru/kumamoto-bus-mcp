@@ -166,34 +166,46 @@ export function decodeFeed(input, type) {
   }[type];
   if (!entity) throw new Error("フィードの種類が不明です");
   let header = false;
+  let timestamp = null;
   new Reader(new Uint8Array(input)).read({
-    10: r => { r.message().read({ 10: h => { header = Boolean(h.string()); } }); },
+    10: r => {
+      r.message().read({
+        10: h => { header = Boolean(h.string()); },
+        24: h => { timestamp = h.int(); },
+      });
+    },
     18: r => r.message().read(entity),
   });
   if (!header) throw new Error("GTFS-RT のヘッダーがありません");
+  result.timestamp = timestamp;
   return result;
 }
 
 export async function loadFeed(slug, type, fetcher = fetch) {
-  // The realtime files are served through a cache that can hand the
-  // Worker a snapshot over an hour old while a direct fetch gets the
-  // current one (measured: buses that were running showed as finished
-  // in the app). A unique query and no-cache header ask for the
-  // current file every time.
+  // The serving side has more than one copy of these files and they
+  // are not equally fresh: the Worker can be handed a snapshot over
+  // an hour old (running buses then look finished and lose their
+  // realtime data) while another fetch gets the current one. The
+  // feed header carries its own timestamp, so freshness is checkable:
+  // retry while the snapshot is stale and keep the freshest copy.
   const url = `https://km.bus-vision.jp/realtime/${slug}_${feeds[type]}.bin?t=${Date.now()}`;
   let lastError;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  let best = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const response = await fetcher(url, {
         signal: AbortSignal.timeout(8000),
         headers: { "Cache-Control": "no-cache" },
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return decodeFeed(await response.arrayBuffer(), type);
+      const entries = decodeFeed(await response.arrayBuffer(), type);
+      if (!best || (entries.timestamp ?? 0) > (best.timestamp ?? 0)) best = entries;
+      if (entries.timestamp && Date.now() / 1000 - entries.timestamp <= 120) return entries;
     } catch (error) {
       lastError = error;
     }
   }
+  if (best) return best;
   throw new Error(`${slug}/${feeds[type]}: ${lastError.message}`, { cause: lastError });
 }
 
