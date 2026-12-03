@@ -187,8 +187,20 @@ const agencies = {
 };
 const jst = 9 * 3600;
 const daySeconds = 86400;
+// 濁点・半濁点の有無違い（はし/ばし、たさき/たざき）を吸収するため、
+// 濁音・半濁音を基本のかなに寄せる。クエリ側と検索文字列側の両方に
+// normalize が掛かるので、表記ゆれがあっても照合できる。
+const dakutenFold = {
+  "が": "か", "ぎ": "き", "ぐ": "く", "げ": "け", "ご": "こ",
+  "ざ": "さ", "じ": "し", "ず": "す", "ぜ": "せ", "ぞ": "そ",
+  "だ": "た", "ぢ": "ち", "づ": "つ", "で": "て", "ど": "と",
+  "ば": "は", "び": "ひ", "ぶ": "ふ", "べ": "へ", "ぼ": "ほ",
+  "ぱ": "は", "ぴ": "ひ", "ぷ": "ふ", "ぺ": "へ", "ぽ": "ほ",
+  "ゔ": "う",
+};
 const normalize = value => value.normalize("NFKC").trim().toLowerCase()
-  .replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+  .replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60))
+  .replace(/[がぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽゔ]/g, ch => dakutenFold[ch]);
 const clock = new Intl.DateTimeFormat("ja-JP", {
   timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
