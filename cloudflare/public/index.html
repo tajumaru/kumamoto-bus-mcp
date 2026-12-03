@@ -135,6 +135,9 @@
   li { margin: .45rem 0; }
   .results { list-style: none; padding: 0; }
   .results button { text-align: left; }
+  /* 地名候補の副文（町名レベル）と、近くのバス停候補の「最寄り」目印。 */
+  .place-sub { color: var(--muted); font-size: .85em; margin-left: .3rem; }
+  .near-badge { font-size: .72rem; font-weight: 700; border-radius: 999px; padding: .08rem .55rem; background: var(--primary); color: var(--primary-ink); margin-right: .45rem; }
   .route-heading { font-weight: 700; color: var(--primary); }
   .muted, small, footer { color: var(--muted); }
   .bus { background: white; border: 1px solid var(--line); border-radius: 1rem; padding: .8rem .9rem; margin-top: .6rem; box-shadow: 0 3px 10px rgba(38, 36, 31, .09); }
@@ -348,6 +351,7 @@
     </div>
     <p id="place-status" class="muted" role="status" hidden></p>
     <ul class="results" id="places"></ul>
+    <p id="nearby-heading" class="route-heading" hidden>行き先の近くのバス停（近い順）</p>
     <ul class="results" id="nearby"></ul>
     <div id="route-panel" hidden>
       <p class="route-step"><span class="route-step-num">2</span>出発地を確認する</p>
@@ -3034,10 +3038,14 @@ function showNearby(place) {
   const list = $("nearby");
   list.replaceChildren();
   $("place-status").hidden = false;
-  $("place-status").textContent = `${place.display_name} 周辺のバス停。距離と徒歩時間は直線距離からの目安です。`;
-  for (const { stop, distance } of destinations) {
-    listItem(list, `${stop.name} — ${Math.round(distance)} m・徒歩 約${Math.max(1, Math.ceil(distance / 80))}分`);
-  }
+  $("place-status").textContent = `${placeShortLabel(place).main} 周辺のバス停。距離と徒歩時間は直線距離からの目安です。`;
+  $("nearby-heading").hidden = false;
+  destinations.forEach(({ stop, distance }, index) => {
+    const item = button(`${stop.name} — ${Math.round(distance)} m・徒歩 約${Math.max(1, Math.ceil(distance / 80))}分`,
+      () => selectStop({ stopName: stop.name }));
+    if (index === 0) item.prepend(element("span", "最寄り", "near-badge"));
+    listItem(list, item);
+  });
   routeDestination = {
     place,
     ids,
@@ -3355,6 +3363,7 @@ $("place-form").addEventListener("submit", async event => {
   const places = $("places");
   places.replaceChildren();
   $("nearby").replaceChildren();
+  $("nearby-heading").hidden = true;
   $("route-panel").hidden = true;
   routeDestination = null;
   routeOrigin = null;
@@ -3392,18 +3401,34 @@ $("place-form").addEventListener("submit", async event => {
     }
     if (request.signal.aborted) return;
     status.textContent = results.length ? "行き先を選んでください。" : "周辺に該当する地名が見つかりませんでした。";
-    for (const place of results) listItem(places, button(place.display_name, () => showNearby(place)));
+    for (const place of results) {
+      const { main, sub } = placeShortLabel(place);
+      const item = button(main, () => showNearby(place));
+      if (sub) item.append(element("span", `（${sub}）`, "place-sub"));
+      listItem(places, item);
+    }
   } catch {
     if (!request.signal.aborted) status.textContent = "地名検索に接続できませんでした。";
   }
 });
+
+// 候補ボタンや説明文に出す短い場所名。Nominatim の display_name 全文
+// （〜，町名，区，市，県，郵便番号，日本）は長すぎるため、主文は名前だけ、
+// 副文は町名レベルまでに絞る。Overpass 由来の結果は名前しか持たない。
+function placeShortLabel(place) {
+  const main = (place.name || place.display_name || "").split(",")[0].trim();
+  const address = place.address ?? {};
+  const sub = [address.suburb, address.neighbourhood, address.quarter, address.city_district]
+    .find(value => value && value !== main) ?? "";
+  return { main, sub };
+}
 
 // 地名・施設名の検索ヘルパー。Nominatim の利用ポリシーに沿い、リクエスト
 // 間隔は1秒以上あける（waitPlaceSlot）。Overpass は POST でまとめて問い
 // 合わせ、結果は呼び出し側でキャッシュする。
 async function fetchNominatim(query, signal) {
   const params = new URLSearchParams({
-    q: query, format: "jsonv2", limit: "5", countrycodes: "jp",
+    q: query, format: "jsonv2", limit: "5", countrycodes: "jp", addressdetails: "1",
     viewbox: "130.15,33.22,131.38,32.35", bounded: "1", "accept-language": "ja",
   });
   const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`,
@@ -3518,6 +3543,7 @@ async function searchPoiCategory(key) {
   const places = $("places");
   places.replaceChildren();
   $("nearby").replaceChildren();
+  $("nearby-heading").hidden = true;
   $("route-panel").hidden = true;
   routeDestination = null;
   routeOrigin = null;
