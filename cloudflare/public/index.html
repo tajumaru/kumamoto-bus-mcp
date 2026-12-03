@@ -46,6 +46,8 @@
   main, footer { max-width: 54rem; margin: auto; padding: 1rem; }
   section, aside { background: var(--surface); border-radius: 1rem; margin-bottom: 1rem; padding: 1rem; }
   aside { background: var(--warn); }
+  #data-update { font-weight: 700; }
+  #data-update button { margin-left: .5rem; padding: .3rem .6rem; }
   form, .row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
   input, button { font: inherit; border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; }
   input { min-width: 0; flex: 1 1 12rem; background: white; }
@@ -152,6 +154,10 @@
 </header>
 <main>
   <p id="status" role="status">時刻表を読み込んでいます…</p>
+  <aside id="data-update" aria-label="時刻表データ更新のお知らせ" hidden>
+    <span id="data-update-text"></span>
+    <button type="button" id="data-update-close">閉じる</button>
+  </aside>
   <aside id="alerts" aria-label="運行情報" hidden></aside>
   <section id="usual-section" hidden>
     <h2>いつものバス停</h2>
@@ -2396,14 +2402,53 @@ function buildTripIndexes() {
   });
 }
 
-function showDataPeriod() {
+function dataLastDayText() {
   const lastDay = Math.max(...data.groups.map(group => group.end ?? 0));
-  if (lastDay) {
-    const text = String(lastDay);
-    $("data-period").textContent =
-      `時刻表データは${text.slice(0, 4)}年${Number(text.slice(4, 6))}月${Number(text.slice(6, 8))}日までの分です。`;
+  if (!lastDay) return "";
+  const text = String(lastDay);
+  return `${text.slice(0, 4)}年${Number(text.slice(4, 6))}月${Number(text.slice(6, 8))}日`;
+}
+
+function showDataPeriod() {
+  const last = dataLastDayText();
+  if (last) {
+    $("data-period").textContent = `時刻表データは${last}までの分です。`;
   }
 }
+
+// 時刻表データには版番号が無いので、サービス期間（groups の開始・終了）と
+// 停留所数・便数の組み合わせを指紋として、データの差し替えを検知する。
+const dataFingerprintKey = "kumamoto-bus-data-fingerprint";
+function dataFingerprint() {
+  const periods = data.groups
+    .map(group => `${group.start ?? 0}-${group.end ?? 0}`)
+    .sort()
+    .join(",");
+  return `${periods}|stops:${data.stops.length}|trips:${data.trips ? data.trips.length : 0}`;
+}
+
+// 初回は指紋を保存するだけで知らせない。2回目以降に指紋が変わっていたら
+// 「新しくなりました」の帯を一度だけ出し、表示した時点で指紋を更新する。
+function checkDataUpdate() {
+  const current = dataFingerprint();
+  let saved = null;
+  try {
+    saved = localStorage.getItem(dataFingerprintKey);
+    localStorage.setItem(dataFingerprintKey, current);
+  } catch {
+    // 保存できない環境ではお知らせ自体を出さない（毎回出るのを防ぐ）。
+    return;
+  }
+  if (saved === null || saved === current) return;
+  const last = dataLastDayText();
+  $("data-update-text").textContent =
+    `時刻表データが新しくなりました${last ? `（${last}までの時刻表）` : ""}。`;
+  $("data-update").hidden = false;
+}
+
+$("data-update-close").addEventListener("click", () => {
+  $("data-update").hidden = true;
+});
 
 async function start() {
   const mapping = getJson("./trip-map.json").catch(() => null);
@@ -2454,6 +2499,7 @@ async function start() {
   }
   buildTripIndexes();
   fullLoaded = true;
+  checkDataUpdate();
   $("place-query").disabled = false;
   $("geo-button").disabled = false;
   $("status").hidden = true;
