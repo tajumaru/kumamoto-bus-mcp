@@ -1,0 +1,82 @@
+"""Match the unchanged timetable to IDs in the four original GTFS ZIP files."""
+import csv
+import io
+import json
+import sys
+from collections import defaultdict
+from pathlib import Path
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+WEEK = "monday tuesday wednesday thursday friday saturday sunday".split()
+
+
+def read(archive, name):
+    if name + ".txt" not in archive.namelist():
+        return []
+    return csv.DictReader(io.StringIO(archive.read(name + ".txt").decode("utf-8-sig")))
+
+
+def minutes(value):
+    hour, minute, _ = map(int, value.split(":"))
+    return hour * 60 + minute
+
+
+def calendar_key(slug, mask, start, end, add, remove):
+    return slug, mask, start, end, tuple(sorted(add)), tuple(sorted(remove))
+
+
+def main(directory):
+    data = json.loads((ROOT / "public/data.json").read_text())
+    stop_indices = {stop["id"]: index for index, stop in enumerate(data["stops"])}
+    group_indices = {
+        calendar_key(g["slug"], g["mask"], g["start"], g["end"], g["add"], g["rem"]): i
+        for i, g in enumerate(data["groups"])
+    }
+    signatures = {}
+    for groups in data["times"].values():
+        for group, rows in groups.items():
+            for _, route, head, index in rows:
+                signatures[index] = (int(group), data["routes"][route], data["heads"][head])
+    by_pattern = defaultdict(list)
+    for index, calls in enumerate(data["trips"]):
+        by_pattern[tuple(map(tuple, calls))].append(index)
+    matches = defaultdict(list)
+    for slug in ("kumabus", "toshibus", "sankobus", "dentetsu"):
+        with ZipFile(directory / (slug + ".zip")) as archive:
+            routes = {r["route_id"]: r["route_long_name"] or r["route_short_name"]
+                      for r in read(archive, "routes")}
+            exceptions = defaultdict(lambda: ([], []))
+            for row in read(archive, "calendar_dates"):
+                exceptions[row["service_id"]][int(row["exception_type"]) - 1].append(row["date"])
+            groups = {}
+            for row in read(archive, "calendar"):
+                key = calendar_key(slug, "".join(row[day] for day in WEEK), row["start_date"],
+                                   row["end_date"], *exceptions[row["service_id"]])
+                groups[row["service_id"]] = group_indices.get(key)
+            calls = defaultdict(list)
+            for row in read(archive, "stop_times"):
+                stop = stop_indices.get(slug + ":" + row["stop_id"])
+                time = row["departure_time"] or row["arrival_time"]
+                if stop is not None and time:
+                    calls[row["trip_id"]].append((int(row["stop_sequence"]), stop, minutes(time)))
+            for trip in read(archive, "trips"):
+                trip_id = trip["trip_id"]
+                ordered = sorted(calls[trip_id])
+                pattern = tuple((stop, minute) for _, stop, minute in ordered)
+                group = groups.get(trip["service_id"])
+                signature = (group, routes[trip["route_id"]], trip["trip_headsign"])
+                for index in by_pattern.get(pattern, ()):
+                    if signatures[index] == signature:
+                        sequences = [seq for seq, _, _ in ordered]
+                        entry = [slug + ":" + trip_id]
+                        if sequences != list(range(1, len(ordered) + 1)):
+                            entry.append(sequences)
+                        matches[index].append(entry)
+    output = [matches.get(i) or None for i in range(len(data["trips"]))]
+    print(f"{len(matches)}/{len(output)} trips matched")
+    (ROOT / "public/trip-map.json").write_text(json.dumps(output, separators=(",", ":")) + "\n")
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

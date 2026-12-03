@@ -1,0 +1,279 @@
+const decoder = new TextDecoder();
+export const operators = ["kumabus", "toshibus", "sankobus", "dentetsu"];
+export const feeds = { trips: "trip_update", vehicles: "vpos_update", alerts: "alrt_update" };
+
+class Reader {
+  constructor(bytes, start = 0, end = bytes.length, view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)) {
+    this.bytes = bytes;
+    this.pos = start;
+    this.end = end;
+    this.view = view;
+  }
+
+  advance(size) {
+    const start = this.pos;
+    this.pos += size;
+    if (this.pos > this.end) throw new Error("protobuf のデータが途中で終わりました");
+    return start;
+  }
+
+  int() {
+    let value = 0;
+    let factor = 1;
+    for (let i = 0; i < 10; i++, factor *= 128) {
+      const byte = this.bytes[this.advance(1)];
+      value += (byte & 127) * factor;
+      if (byte < 128) return i < 7 ? value : NaN;
+    }
+    throw new Error("protobuf の整数が不正です");
+  }
+
+  signed() {
+    // A negative int32 occupies ten bytes. Keep its low 32 bits.
+    let value = 0;
+    for (let i = 0; i < 10; i++) {
+      const byte = this.bytes[this.advance(1)];
+      if (i < 5) value |= (byte & 127) << (7 * i);
+      if (byte < 128) return value;
+    }
+    throw new Error("protobuf の整数が不正です");
+  }
+
+  message() {
+    const length = this.int();
+    if (!Number.isSafeInteger(length)) throw new Error("protobuf の長さが不正です");
+    const start = this.advance(length);
+    return new Reader(this.bytes, start, this.pos, this.view);
+  }
+
+  string() {
+    const part = this.message();
+    return decoder.decode(this.bytes.subarray(part.pos, part.end));
+  }
+
+  float() {
+    return this.view.getFloat32(this.advance(4), true);
+  }
+
+  read(handlers) {
+    while (this.pos < this.end) {
+      const tag = this.int();
+      const handler = handlers[tag];
+      if (handler) handler(this);
+      else {
+        switch (tag & 7) {
+          case 0: this.int(); break;
+          case 1: this.advance(8); break;
+          case 2: this.message(); break;
+          case 5: this.advance(4); break;
+          default: throw new Error("protobuf のフィールド形式が不正です");
+        }
+      }
+    }
+  }
+}
+
+function tripDescriptor(reader) {
+  const trip = {};
+  reader.read({
+    10: r => { trip.id = r.string(); },
+    26: r => { trip.date = r.string(); },
+    42: r => { trip.route = r.string(); },
+  });
+  return trip;
+}
+
+function stopEvent(reader) {
+  const event = {};
+  reader.read({
+    8: r => { event.delay = r.signed(); },
+    16: r => { event.time = r.int(); },
+  });
+  return event;
+}
+
+function tripUpdate(reader) {
+  let trip;
+  let delay = null;
+  const stops = Object.create(null);
+  const sequence = Object.create(null);
+  reader.read({
+    10: r => { trip = tripDescriptor(r.message()); },
+    18: r => {
+      let id, seq;
+      let arrival = {}, departure = {};
+      r.message().read({
+        8: s => { seq = s.int(); },
+        18: s => { arrival = stopEvent(s.message()); },
+        26: s => { departure = stopEvent(s.message()); },
+        34: s => { id = s.string(); },
+      });
+      const update = { arr: arrival.time ?? null, dep: departure.time ?? null,
+        delay: departure.delay ?? arrival.delay ?? null, seq };
+      if (id && !Object.hasOwn(stops, id)) stops[id] = update;
+      else if (seq !== undefined) sequence[seq] = { ...update, stopId: id };
+    },
+    40: r => { delay = r.signed(); },
+  });
+  return { trip, delay, stops, sequence };
+}
+
+function vehiclePosition(reader) {
+  let trip;
+  const vehicle = { lat: null, lon: null, stopId: null, seq: null };
+  reader.read({
+    10: r => { trip = tripDescriptor(r.message()); },
+    18: r => r.message().read({
+      13: p => { vehicle.lat = p.float(); },
+      21: p => { vehicle.lon = p.float(); },
+    }),
+    24: r => { vehicle.seq = r.int(); },
+    58: r => { vehicle.stopId = r.string(); },
+  });
+  return { trip, vehicle };
+}
+
+function translated(reader) {
+  let translation;
+  reader.read({ 10: r => {
+    const entry = r.message();
+    if (translation === undefined) {
+      translation = "";
+      entry.read({ 10: t => { translation = t.string(); } });
+    }
+  } });
+  return translation ?? "";
+}
+
+function alertMessage(reader) {
+  const alert = { header: "", description: "", routes: [] };
+  const routes = new Set();
+  reader.read({
+    42: r => r.message().read({ 18: e => routes.add(e.string()) }),
+    82: r => { alert.header = translated(r.message()); },
+    90: r => { alert.description = translated(r.message()); },
+  });
+  alert.routes = [...routes];
+  return alert;
+}
+
+export function decodeFeed(input, type) {
+  const result = [];
+  const entity = {
+    trips: { 26: r => result.push(tripUpdate(r.message())) },
+    vehicles: { 34: r => result.push(vehiclePosition(r.message())) },
+    alerts: { 42: r => result.push(alertMessage(r.message())) },
+  }[type];
+  if (!entity) throw new Error("フィードの種類が不明です");
+  let header = false;
+  new Reader(new Uint8Array(input)).read({
+    10: r => { r.message().read({ 10: h => { header = Boolean(h.string()); } }); },
+    18: r => r.message().read(entity),
+  });
+  if (!header) throw new Error("GTFS-RT のヘッダーがありません");
+  return result;
+}
+
+export async function loadFeed(slug, type, fetcher = fetch) {
+  const url = `https://km.bus-vision.jp/realtime/${slug}_${feeds[type]}.bin`;
+  try {
+    const response = await fetcher(url, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return decodeFeed(await response.arrayBuffer(), type);
+  } catch (error) {
+    throw new Error(`${slug}/${feeds[type]}: ${error.message}`, { cause: error });
+  }
+}
+
+export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000)) {
+  const trips = Object.create(null);
+  const alerts = [];
+  const seenAlerts = new Set();
+  for (const { slug, type, entries } of results) {
+    if (type === "alerts") {
+      for (const entry of entries) {
+        const key = `${(entry.header ?? "").trim()}\n${(entry.description ?? "").trim()}`;
+        if (seenAlerts.has(key)) continue;
+        seenAlerts.add(key);
+        alerts.push(entry);
+      }
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.trip?.id) continue;
+      const id = `${slug}:${entry.trip.id}`;
+      const trip = trips[id] ??= { delay: null, stops: {}, vehicle: null, date: entry.trip.date };
+      trip.date ??= entry.trip.date;
+      if (type === "trips") {
+        trip.delay = entry.delay;
+        trip.stops = entry.stops;
+        if (Object.keys(entry.sequence).length) trip.sequence = entry.sequence;
+      } else if (Number.isFinite(entry.vehicle.lat) && Number.isFinite(entry.vehicle.lon)) {
+        trip.vehicle = entry.vehicle;
+      }
+    }
+  }
+  return { trips, alerts, generatedAt };
+}
+
+async function refresh(cache, key) {
+  const results = await Promise.all(operators.flatMap(slug =>
+    Object.keys(feeds).map(async type => ({ slug, type, entries: await loadFeed(slug, type) }))));
+  const data = combineFeeds(results);
+  // Keep a fallback beyond the 30-second freshness window.
+  const response = Response.json(data, {
+    headers: { "Cache-Control": "public, max-age=86400", "X-Generated-At": String(data.generatedAt) },
+  });
+  await cache.put(key, response);
+  return data;
+}
+
+// Clients only need realtime data for the trips on screen. Filtering here
+// keeps each 30-second poll small: no filter = everything (legacy),
+// ?alerts=1 = alerts only, ?trips=id,id = just those trips plus alerts.
+function filterData(data, url) {
+  if (url.searchParams.has("alerts")) {
+    return { trips: {}, alerts: data.alerts, generatedAt: data.generatedAt };
+  }
+  const wanted = url.searchParams.get("trips");
+  if (!wanted) return data;
+  const keys = new Set(wanted.split(",").filter(Boolean).slice(0, 300));
+  if (!keys.size) return data;
+  const trips = {};
+  for (const key of keys) {
+    if (Object.hasOwn(data.trips, key)) trips[key] = data.trips[key];
+  }
+  return { trips, alerts: data.alerts, generatedAt: data.generatedAt };
+}
+
+export default {
+  async fetch(request, env) {
+    const requestUrl = new URL(request.url);
+    if (requestUrl.pathname !== "/api/rt") return env.ASSETS.fetch(request);
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+
+    const cacheUrl = new URL(request.url);
+    cacheUrl.search = "";
+    const key = new Request(cacheUrl);
+    const cache = caches.default;
+    const cached = await cache.match(key);
+    let data;
+    let stale = false;
+    if (cached && Date.now() / 1000 - Number(cached.headers.get("X-Generated-At")) < 30) {
+      data = await cached.json();
+    } else {
+      try {
+        data = await refresh(cache, key);
+      } catch (error) {
+        if (!cached) {
+          return Response.json({ error: error.message }, { status: 502, headers: { "Cache-Control": "no-store" } });
+        }
+        data = await cached.json();
+        stale = true;
+      }
+    }
+    const headers = { "Cache-Control": "no-store" };
+    if (stale) headers["X-RT-Stale"] = "1";
+    return Response.json(filterData(data, requestUrl), { headers });
+  },
+};

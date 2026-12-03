@@ -4,3 +4,9 @@ logs/
 __pycache__/
 *.pid
 *.pyc
+
+# 熊本バス Webアプリ（cloudflare/）用
+app/
+node_modules/
+.wrangler/
+BRIEF.md

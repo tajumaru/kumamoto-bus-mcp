@@ -1,0 +1,17 @@
+/data.json
+  Cache-Control: public, max-age=86400
+
+/trip-map.json
+  Cache-Control: public, max-age=86400
+
+/manifest.webmanifest
+  Cache-Control: public, max-age=86400
+
+/icon-180.png
+  Cache-Control: public, max-age=2592000, immutable
+
+/icon-192.png
+  Cache-Control: public, max-age=2592000, immutable
+
+/icon-512.png
+  Cache-Control: public, max-age=2592000, immutable

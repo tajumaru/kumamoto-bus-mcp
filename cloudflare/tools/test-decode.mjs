@@ -1,0 +1,126 @@
+// GTFS-RT デコーダーの単体テスト。
+// ライブフィードには依存せず、コード内で組み立てた合成 protobuf ペイロードで
+// decodeFeed / combineFeeds の読み取り結果を検証する（決定的に合否判定できる）。
+import assert from "node:assert/strict";
+import { combineFeeds, decodeFeed } from "../src/worker.js";
+
+// --- 最小の protobuf エンコーダー ---
+const encoder = new TextEncoder();
+
+function varint(value) {
+  let v = BigInt(value) & ((1n << 64n) - 1n);
+  const bytes = [];
+  do {
+    let b = Number(v & 127n);
+    v >>= 7n;
+    if (v) b |= 128;
+    bytes.push(b);
+  } while (v);
+  return bytes;
+}
+
+const tag = (field, wire) => varint((field << 3) | wire);
+const fieldVarint = (field, value) => [...tag(field, 0), ...varint(value)];
+const fieldBytes = (field, payload) => [...tag(field, 2), ...varint(payload.length), ...payload];
+const fieldString = (field, text) => fieldBytes(field, [...encoder.encode(text)]);
+function fieldFloat(field, value) {
+  const bytes = new Uint8Array(4);
+  new DataView(bytes.buffer).setFloat32(0, value, true);
+  return [...tag(field, 5), ...bytes];
+}
+const msg = (...parts) => parts.flat();
+const feedMessage = entity => msg(
+  fieldBytes(1, msg(fieldString(1, "2.0"))), // FeedHeader.gtfs_realtime_version
+  fieldBytes(2, entity), // FeedEntity
+);
+
+// --- 合成フィードの組み立て ---
+const tripDescriptor = msg(
+  fieldString(1, "TEST_TRIP_1"), // trip_id
+  fieldString(3, "20261203"), // start_date
+  fieldString(5, "TEST_ROUTE"), // route_id
+);
+const stopEvent = (delay, time) => msg(fieldVarint(1, delay), fieldVarint(2, time));
+
+const tripsFeed = feedMessage(fieldBytes(3, msg( // FeedEntity.trip_update
+  fieldBytes(1, tripDescriptor),
+  fieldBytes(2, msg( // stop_time_update: seq 1, STOP_A
+    fieldVarint(1, 1),
+    fieldBytes(2, stopEvent(120, 1796200000)), // arrival
+    fieldBytes(3, stopEvent(120, 1796200060)), // departure
+    fieldString(4, "STOP_A"),
+  )),
+  fieldBytes(2, msg( // stop_time_update: seq 2, STOP_B（負の遅れ＝早着）
+    fieldVarint(1, 2),
+    fieldBytes(2, stopEvent(-60, 1796200600)),
+    fieldString(4, "STOP_B"),
+  )),
+  fieldBytes(2, msg( // stop_time_update: seq 3, stop_id なし（sequence 側に入る）
+    fieldVarint(1, 3),
+    fieldBytes(3, stopEvent(30, 1796201200)),
+  )),
+  fieldVarint(5, 300), // TripUpdate.delay
+)));
+
+const vehiclesFeed = feedMessage(fieldBytes(4, msg( // FeedEntity.vehicle
+  fieldBytes(1, tripDescriptor),
+  fieldBytes(2, msg(fieldFloat(1, 32.8), fieldFloat(2, 130.7))), // position
+  fieldVarint(3, 5), // current_stop_sequence
+  fieldString(7, "STOP_C"), // stop_id
+)));
+
+const alertsFeed = feedMessage(fieldBytes(5, msg( // FeedEntity.alert
+  fieldBytes(5, msg(fieldString(2, "TEST_ROUTE"))), // informed_entity.route_id
+  fieldBytes(10, msg(fieldBytes(1, msg(fieldString(1, "テスト見出し"))))), // header_text
+  fieldBytes(11, msg(fieldBytes(1, msg(fieldString(1, "テスト本文"))))), // description_text
+)));
+
+// --- decodeFeed の検証 ---
+const trips = decodeFeed(new Uint8Array(tripsFeed), "trips");
+assert.equal(trips.length, 1, "便の件数");
+assert.equal(trips[0].trip.id, "TEST_TRIP_1");
+assert.equal(trips[0].trip.date, "20261203");
+assert.equal(trips[0].trip.route, "TEST_ROUTE");
+assert.equal(trips[0].delay, 300, "便全体の遅れ");
+assert.equal(trips[0].stops.STOP_A.delay, 120, "STOP_A の遅れ");
+assert.equal(trips[0].stops.STOP_A.arr, 1796200000);
+assert.equal(trips[0].stops.STOP_A.dep, 1796200060);
+assert.equal(trips[0].stops.STOP_B.delay, -60, "負の遅れ（早着）が符号つきで読める");
+assert.equal(trips[0].sequence[3].delay, 30, "stop_id なしの更新は sequence 側に入る");
+assert.equal(trips[0].sequence[3].dep, 1796201200);
+
+const vehicles = decodeFeed(new Uint8Array(vehiclesFeed), "vehicles");
+assert.equal(vehicles.length, 1, "車両の件数");
+assert.equal(vehicles[0].trip.id, "TEST_TRIP_1");
+assert.ok(Math.abs(vehicles[0].vehicle.lat - 32.8) < 1e-4, "緯度");
+assert.ok(Math.abs(vehicles[0].vehicle.lon - 130.7) < 1e-4, "経度");
+assert.equal(vehicles[0].vehicle.seq, 5, "車両の stop sequence");
+assert.equal(vehicles[0].vehicle.stopId, "STOP_C", "車両の現在バス停");
+
+const alerts = decodeFeed(new Uint8Array(alertsFeed), "alerts");
+assert.equal(alerts.length, 1, "お知らせの件数");
+assert.equal(alerts[0].header, "テスト見出し");
+assert.equal(alerts[0].description, "テスト本文");
+assert.deepEqual(alerts[0].routes, ["TEST_ROUTE"]);
+
+// ヘッダーがない入力はエラーになる
+assert.throws(() => decodeFeed(new Uint8Array(0), "trips"), /ヘッダーがありません/);
+assert.throws(() => decodeFeed(new Uint8Array(tripsFeed), "unknown"), /種類が不明/);
+
+// --- combineFeeds の検証（便・車両の統合とお知らせの重複除去） ---
+const combined = combineFeeds([
+  { slug: "testop", type: "trips", entries: trips },
+  { slug: "testop", type: "vehicles", entries: vehicles },
+  { slug: "testop", type: "alerts", entries: alerts },
+  { slug: "testop", type: "alerts", entries: alerts }, // 同一お知らせは1件にまとまる
+], 1700000000);
+const merged = combined.trips["testop:TEST_TRIP_1"];
+assert.ok(merged, "便が slug:trip_id で登録される");
+assert.equal(merged.delay, 300);
+assert.equal(merged.stops.STOP_A.delay, 120);
+assert.equal(merged.vehicle.stopId, "STOP_C");
+assert.equal(merged.date, "20261203");
+assert.equal(combined.alerts.length, 1, "お知らせの重複除去");
+assert.equal(combined.generatedAt, 1700000000);
+
+console.log("test-decode: OK（合成フィードで delay・stop event・vehicle の stopId/seq・alert・統合を検証）");
