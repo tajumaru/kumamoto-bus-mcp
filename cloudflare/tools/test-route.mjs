@@ -105,6 +105,38 @@ const originIds = new Set(["o"]);
   assert.equal(result, null, "徒歩に間に合わない乗り換えは候補にしない");
 }
 
+// --- secondLeg（再レビュー指摘 #4）：後から出て先に着く便を選ぶ ---
+// 乗換駅に 10:00 着。2本目に 10:10発→11:10着 と 10:15発→10:30着 が
+// ある場合、発車が早いだけの前者ではなく、到着が早い後者を採用する。
+{
+  const tripList = [...trips, [[1, 610], [3, 670]], [[1, 615], [3, 630]]];
+  const times = { ...fullTimes, "x-near": { 0: [[610, 0, 0, 4], [615, 0, 0, 5]] } };
+  const env4 = makeEnv(times, tripList);
+  const result = env4.secondLeg(stops[1], start + 600 * 60, day0, destIds, originIds, { budget: 1000 });
+  assert.ok(result, "2本目が見つかる");
+  assert.equal(result.leg2.index, 5, "後発でも先に着く便を選ぶ");
+  assert.equal(result.destArrival, start + 630 * 60);
+}
+// 乗り換え全体でも、先に着く組み合わせが候補に上がる。
+{
+  const tripList = [...trips,
+    [[0, 590], [1, 600]],   // 4: 1本目（出発地→乗換駅 10:00着）
+    [[1, 610], [3, 670]],   // 5: 2本目A 10:10発→11:10着
+    [[1, 615], [3, 630]],   // 6: 2本目B 10:15発→10:30着
+  ];
+  const times = {
+    "o": { 0: [[590, 0, 0, 4]] },
+    "x-near": { 0: [[610, 0, 0, 5], [615, 0, 0, 6]] },
+    "x-far": {},
+    "d": {},
+  };
+  const env5 = makeEnv(times, tripList);
+  const found = env5.transferOptions("出発地", destIds, start + 580 * 60);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].dep2, start + 615 * 60, "2本目は後発・先着の便になる");
+  assert.equal(found[0].destArrival, start + 630 * 60);
+}
+
 // --- transferOptions（指摘 #1 の経路全体） ---
 {
   const found = env.transferOptions("出発地", destIds, start + 590 * 60);

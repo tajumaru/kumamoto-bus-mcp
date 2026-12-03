@@ -1,9 +1,12 @@
 name: bus-data-refresh
 
 # 時刻表データ（cloudflare/public/data.json）と施設データ
-# （cloudflare/public/poi.json）の定期再生成。
+# （cloudflare/public/poi.json）、運賃表（cloudflare/public/fares.json）
+# の定期再生成。
 # GTFS 4フィードから export-data.py で、OSM から build-poi.py で
 # 再生成し、差分があれば PR を作る。
+# 運賃表は停留所・路線の並び順に index で結びついているため、時刻表と
+# 同じ実行で必ず作り直す（並び順のずれは test-data.mjs の版照合でも検出）。
 # 本番へ直接は流さない（PR の CI とマージを経て bus-deploy が反映する）。
 on:
   schedule:
@@ -41,6 +44,8 @@ jobs:
           python3 cloudflare/tools/add-yomi.py cloudflare/public/data.json
           python3 cloudflare/tools/build-trip-map.py "$RUNNER_TEMP/gtfs"
           node cloudflare/tools/build-lite.mjs
+      - name: fares.json（運賃表）を再生成する
+        run: python3 cloudflare/tools/build-fares.py "$RUNNER_TEMP/gtfs"
       - name: poi.json（施設データ）を再生成する
         run: python3 cloudflare/tools/build-poi.py cloudflare/public/poi.json
       - name: 自動テスト
@@ -50,7 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet -- cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/trip-map.json cloudflare/public/route-map.json cloudflare/public/poi.json; then
+          if git diff --quiet -- cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/trip-map.json cloudflare/public/route-map.json cloudflare/public/poi.json cloudflare/public/fares.json; then
             echo "時刻表データに差分なし"
             exit 0
           fi
@@ -58,9 +63,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
-          git add cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/trip-map.json cloudflare/public/route-map.json cloudflare/public/poi.json
+          git add cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/trip-map.json cloudflare/public/route-map.json cloudflare/public/poi.json cloudflare/public/fares.json
           git commit -m "時刻表データを GTFS フィードから再生成"
           git push origin "$branch"
           gh pr create --base main --head "$branch" \
             --title "時刻表データの定期再生成" \
-            --body "bus-data-refresh ワークフローが GTFS 4フィード（km.bus-vision.jp）から data.json / stops-lite.json / trip-map.json / route-map.json を、OSM（Overpass）から poi.json（施設データ）を再生成しました。自動テスト（npm test）は通過しています。内容を確認してからマージしてください（マージで本番に反映されます）。"
+            --body "bus-data-refresh ワークフローが GTFS 4フィード（km.bus-vision.jp）から data.json / stops-lite.json / trip-map.json / route-map.json / fares.json（運賃表）を、OSM（Overpass）から poi.json（施設データ）を再生成しました。自動テスト（npm test）は通過しています。内容を確認してからマージしてください（マージで本番に反映されます）。"

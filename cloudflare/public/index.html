@@ -642,6 +642,16 @@ function smoothRealtime(fresh, keys) {
 // 時点（realtime.feedAt、無ければ generatedAt）から文面を組み立てる。
 // 時刻表だけの表示に落ちている時は、その旨を正直に出す。
 let rtState = "loading";
+// 最後に /api/rt の取得に成功した時刻（epoch 秒）。予測の鮮度判定に使う。
+let rtLastSuccessAt = 0;
+// 予測を使い続ける上限（秒）。取得に失敗し続けて最後の成功からこの
+// 秒数を過ぎたら、古い予測は捨てて時刻表の時刻で表示する（古い遅れ
+// 予測を頼りにバスを逃さないため）。定期更新は30秒周期なので、
+// 180秒は約6回分の失敗にあたる。
+const RT_PREDICTION_TTL = 180;
+function predictionsLive() {
+  return rtLastSuccessAt > 0 && Date.now() / 1000 - rtLastSuccessAt <= RT_PREDICTION_TTL;
+}
 function ageText(at) {
   const age = Math.max(0, Math.floor(Date.now() / 1000) - at);
   if (age < 60) return `${age}秒前`;
@@ -658,19 +668,36 @@ function rtStatusText() {
     return at ? `運行情報 ${timeText(at)} 更新（${ageText(at)}）` : "運行情報を表示しています。";
   }
   if (rtState === "stale") {
+    // 予測の鮮度が切れていたら、時刻は時刻表で表示しているので文面も合わせる。
+    if (at && !predictionsLive()) {
+      return `運行情報を更新できないため、時刻表で表示しています（最後の更新 ${timeText(at)}・${ageText(at)}）`;
+    }
     return at ? `運行情報を更新できないため、${timeText(at)}時点の情報を表示しています（${ageText(at)}）`
       : "運行情報を更新できていません。";
   }
   if (rtState === "offline") {
+    if (at && !predictionsLive()) {
+      return `運行情報に接続できないため、時刻表で表示しています（最後の情報 ${timeText(at)}・${ageText(at)}）`;
+    }
     return at ? `運行情報に接続できないため、${timeText(at)}時点の情報を表示しています（${ageText(at)}）`
       : "リアルタイム情報が取れていないため、時刻表で表示中です。";
   }
   return "運行情報を読み込んでいます…";
 }
 let rtPainted = "";
+let rtFreshPainted = null;
 function paintRtStatus(force = false) {
   const el = $("bus-status");
   if (!el) return;
+  // 予測の鮮度が切れた（または戻った）ら、状態文だけでなく発車表示も
+  // その場で描き直す（文面と時刻表示が食い違わないように）。
+  const fresh = predictionsLive();
+  if (rtFreshPainted !== null && fresh !== rtFreshPainted && fullLoaded) {
+    renderDepartures();
+    updateDetails();
+    renderUsual();
+  }
+  rtFreshPainted = fresh;
   // 共有リンクのコピー完了など、別の文面が表示されている間は触らない。
   if (!force && rtPainted && el.textContent !== rtPainted) return;
   rtPainted = rtStatusText();
@@ -1985,6 +2012,9 @@ function serviceTypeLabel(day) {
 }
 
 function currentTrip(bus) {
+  // 取得に失敗し続けて予測が古くなっていたら、予測自体を返さない
+  // （estimate は時刻表の時刻で計算するようになる）。
+  if (!predictionsLive()) return {};
   for (const [id, sequences] of tripMap[bus.index] ?? []) {
     const trip = Object.hasOwn(realtime.trips, id) ? realtime.trips[id] : undefined;
     if (trip && (!trip.date || trip.date === bus.day.key)) return { trip, sequences };
@@ -2287,8 +2317,11 @@ function secondLeg(xStop, arrival, day0, destinationIds, originIds, state, arriv
     }
   }
   departures.sort((a, b) => a.dep - b.dep);
+  // 発車が早い順ではなく、行き先への到着が最も早い組み合わせを採る
+  // （後から出て先に着く便を落とさない）。到着が同じなら先発を優先する。
+  let best = null;
   for (const leg2 of departures) {
-    if (state.budget-- <= 0) return null;
+    if (state.budget-- <= 0) break;
     const calls = data.trips[leg2.index];
     const position = calls.findIndex(([stopIndex, time]) =>
       data.stops[stopIndex].id === leg2.stopId && time === leg2.minutes);
@@ -2304,12 +2337,14 @@ function secondLeg(xStop, arrival, day0, destinationIds, originIds, state, arriv
     // その便に乗れば済む（遠回り）ので候補にしない。
     if (rest.slice(0, destOffset).some(([stopIndex]) => originIds.has(data.stops[stopIndex].id))) continue;
     const destCall = rest[destOffset];
-    return {
-      leg2, destArrival: leg2.day.start + destCall[1] * 60,
+    const destArrival = leg2.day.start + destCall[1] * 60;
+    if (best && destArrival >= best.destArrival) continue;
+    best = {
+      leg2, destArrival,
       arrStopName: data.stops[destCall[0]].name, transferWalkMinutes: leg2.walkMinutes,
     };
   }
-  return null;
+  return best;
 }
 
 function transferOptions(originName, destinationIds, now, deadline = null, arrivalLimit = () => deadline) {
@@ -4285,6 +4320,7 @@ async function refreshRealtime() {
       rtEtag = response.headers.get("ETag");
       rtState = response.headers.has("X-RT-Stale") ? "stale" : "live";
     }
+    rtLastSuccessAt = Math.floor(Date.now() / 1000);
     rtRetryArmed = true;
   } catch {
     if (generation !== rtGeneration) return;
@@ -4354,6 +4390,12 @@ function ensureFares() {
   if (!faresPromise) {
     faresState = "loading";
     faresPromise = getJson("./fares.json").then(results => {
+      // 運賃表が別の版の時刻表に合わせて作られていたら、停留所・路線の
+      // 並び順がずれて別の運賃を出すおそれがあるので使わない（運賃が
+      // 出ないだけにする）。版の記録が無い古い運賃表は従来どおり使う。
+      if (results.dataVersion && data?.version && results.dataVersion !== data.version) {
+        throw new Error("fares version mismatch");
+      }
       fares = results;
       faresState = "ready";
       renderDepartures();

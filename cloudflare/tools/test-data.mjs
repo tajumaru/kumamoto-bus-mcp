@@ -118,6 +118,11 @@ assert.ok(Buffer.byteLength(liteText) < 1024 * 1024,
 // --- fares: flat（均一運賃）+ zones/base/over（区間運賃）の形と範囲 ---
 const fares = JSON.parse(await readFile(new URL("../public/fares.json", import.meta.url), "utf8"));
 assert.ok(fares && typeof fares === "object" && !Array.isArray(fares), "fares はオブジェクト");
+// 運賃表は停留所・路線の並び順に index で結びつくため、どの版の時刻表に
+// 合わせて作ったか（dataVersion）が本体の版と一致しなければ、件数や
+// 範囲が同じでも別の運賃を出すおそれがある。ずれていたら作り直す。
+assert.equal(fares.dataVersion, data.version,
+  "fares.dataVersion が data.json の版と一致しない（build-fares.py の再実行が必要）");
 for (const [key, price] of Object.entries(fares.flat ?? {})) {
   const index = Number(key);
   assert.ok(Number.isInteger(index) && index >= 0 && index < routes.length, `fares.flat のキー ${key} は路線 index の範囲内`);
