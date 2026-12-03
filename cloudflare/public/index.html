@@ -53,6 +53,9 @@
   form button { background: var(--primary); color: var(--primary-ink); }
   form button:hover { background: var(--primary-dark); }
   a { color: var(--primary); }
+  select { font: inherit; border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; background: white; max-width: 100%; }
+  .calendar-link { border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; text-decoration: none; background: var(--surface); }
+  .calendar-link:hover { background: var(--hover); }
   ul, ol { padding-left: 1.4rem; }
   li { margin: .45rem 0; }
   .results { list-style: none; padding: 0; }
@@ -187,6 +190,11 @@
     <p id="detail-fare" class="muted" hidden></p>
     <p id="detail-status" class="muted" hidden></p>
     <div class="row"><button type="button" id="map-toggle" aria-expanded="false">地図を見る</button></div>
+    <div class="row" id="calendar-row" hidden>
+      <label>降車するバス停 <select id="calendar-alight" aria-label="降車するバス停"></select></label>
+      <a id="calendar-link" class="calendar-link" target="_blank" rel="noopener">カレンダーに追加</a>
+    </div>
+    <p id="calendar-note" class="muted" hidden>カレンダーの予定は時刻表の予定時刻で作ります（遅延は反映されません）。</p>
     <div id="map" aria-label="運行経路と車両位置" hidden></div>
     <p id="now-summary" class="now-summary" hidden></p>
     <ol id="route-list"></ol>
@@ -1404,6 +1412,7 @@ function updateDetails() {
     applyRouteSplit(at, calls);
     drawStopMarkers(calls, at, live);
   }
+  renderCalendarLink();
 }
 
 // 運賃は全区間均一が確認できた路線だけ fares.json に入っている。
@@ -1413,6 +1422,68 @@ function renderDetailFare(bus) {
   detailFare.hidden = !fares[bus.route];
   if (fares[bus.route]) detailFare.textContent = `運賃 ${fares[bus.route]}円（全区間均一）`;
 }
+
+// カレンダー登録。予定の組み立て（calendarEvent）と登録先URLの生成
+// （googleCalendarUrl）を分けてあるので、.ics ダウンロードへ切り替える
+// 時は URL 生成だけ差し替える。時刻は時刻表の予定（scheduled）を使い、
+// 遅延予測は反映しない。
+function calendarEvent(bus, alightPosition) {
+  const calls = data.trips[bus.index];
+  const board = calls[bus.position];
+  const alight = calls[alightPosition];
+  const start = bus.day.start + board[1] * 60;
+  let end = bus.day.start + alight[1] * 60;
+  if (end <= start) end = start + 60;
+  return {
+    title: `バス：${data.stops[board[0]].name}→${data.stops[alight[0]].name}`,
+    start,
+    end,
+    details: `${data.routes[bus.route]} ／ ${data.heads[bus.head]}行き（時刻表の予定時刻です。遅延は反映されません）`,
+    location: data.stops[board[0]].name,
+  };
+}
+
+const calendarStamp = epoch =>
+  new Date(epoch * 1000).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+
+function googleCalendarUrl(event) {
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: event.title,
+    dates: `${calendarStamp(event.start)}/${calendarStamp(event.end)}`,
+    details: event.details,
+    location: event.location,
+  });
+  return `https://calendar.google.com/calendar/render?${params}`;
+}
+
+function renderCalendarLink() {
+  const row = $("calendar-row");
+  const note = $("calendar-note");
+  const calls = activeBus ? data.trips[activeBus.index] : undefined;
+  if (!calls || activeBus.position >= calls.length - 1) {
+    row.hidden = true;
+    note.hidden = true;
+    return;
+  }
+  const select = $("calendar-alight");
+  const key = `${activeBus.index}:${activeBus.day.key}:${activeBus.position}`;
+  if (select.dataset.bus !== key) {
+    select.dataset.bus = key;
+    select.replaceChildren();
+    for (let position = activeBus.position + 1; position < calls.length; position++) {
+      const option = element("option", data.stops[calls[position][0]].name);
+      option.value = position;
+      select.append(option);
+    }
+    select.value = String(calls.length - 1);
+  }
+  $("calendar-link").href = googleCalendarUrl(calendarEvent(activeBus, Number(select.value)));
+  row.hidden = false;
+  note.hidden = false;
+}
+
+$("calendar-alight").addEventListener("change", renderCalendarLink);
 
 async function showBus(bus) {
   activeBus = bus;
