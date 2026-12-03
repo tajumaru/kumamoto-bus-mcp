@@ -56,6 +56,7 @@
   li { margin: .45rem 0; }
   .results { list-style: none; padding: 0; }
   .results button { text-align: left; }
+  .route-heading { font-weight: 700; color: var(--primary); }
   .muted, small, footer { color: var(--muted); }
   .bus { border-top: 1px solid var(--line); padding: .65rem .35rem; border-radius: .6rem; }
   /* 発車カードの行は折り返さない：カウントダウン・終バス・バッジは
@@ -223,6 +224,7 @@ const clock = new Intl.DateTimeFormat("ja-JP", {
 const timeText = seconds => clock.format(seconds * 1000);
 let data, tripMap = [], routeMap = [], stopsById, stopsByName, stopsByLabel, stopSearch;
 let stopIndexById, stopRoutes = [];
+let routeCodeIndex = new Map();
 let selection, activeBus;
 let expressOnly = false;
 let headFilter = null;
@@ -672,16 +674,90 @@ function selectStop(target, updateUrl = true) {
   if (updateUrl) $("stop-title").focus();
 }
 
+// 路線番号（系統記号）から路線を引けるようにする。
+// data.routes の文字列は "C9-4：経由…" の形で、"：" より前が番号。
+// "C7-1/C7-7" のような複合表記は "/" で割って、どちらの番号でも引けるようにする。
+// 番号でないもの（経由の "→" 連結や日本語ラベル）は対象外。
+function buildRouteCodeIndex() {
+  routeCodeIndex = new Map();
+  data.routes.forEach((raw, route) => {
+    const head = String(raw).split("：")[0];
+    if (head.includes("→")) return;
+    for (const label of head.split("/")) {
+      const code = label.trim();
+      if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(code)) continue;
+      const key = code.toLowerCase().replace(/-/g, "");
+      if (!routeCodeIndex.has(key)) routeCodeIndex.set(key, { label: code, routes: new Set() });
+      routeCodeIndex.get(key).routes.add(route);
+    }
+  });
+}
+
+// 検索語が路線番号らしい（英字で始まる英数字とハイフン）時だけ照合する。
+// ハイフンの有無は吸収し（"K1" でも "K-1" に当たる）、完全一致を前方一致より前に出す。
+// バス停名・よみの検索文字列は日本語なので、英数字の検索語が名前検索と競合することはない。
+function matchRouteCodes(query) {
+  if (!/^[a-z][a-z0-9-]*$/.test(query)) return [];
+  const key = query.replace(/-/g, "");
+  if (key.length < 2) return [];
+  const exact = [];
+  const prefix = [];
+  for (const [codeKey, entry] of routeCodeIndex) {
+    if (codeKey === key) exact.push(entry);
+    else if (codeKey.startsWith(key)) prefix.push(entry);
+  }
+  prefix.sort((a, b) => a.label.localeCompare(b.label));
+  return [...exact, ...prefix];
+}
+
+// 指定した路線の集合が停まるバス停を、同名は1つにまとめて返す。
+function stopsForRoutes(routes) {
+  const seen = new Set();
+  const stops = [];
+  data.stops.forEach((stop, index) => {
+    const passing = stopRoutes[index];
+    if (!passing || ![...passing].some(route => routes.has(route))) return;
+    if (seen.has(stop.name)) return;
+    seen.add(stop.name);
+    stops.push(stop);
+  });
+  return stops;
+}
+
 function renderStopResults(query, limit) {
-  const results = stopSearch.filter(({ search }) => search.includes(query))
-    .sort((a, b) => Number(b.search.startsWith(query)) - Number(a.search.startsWith(query)));
-  const grouped = [...new Map(results.map(({ stop }) => [stop.name, stop])).values()];
   const list = $("stop-results");
   list.replaceChildren();
-  for (const stop of grouped.slice(0, limit)) {
-    listItem(list, button(stop.name, () => selectStop({ stopName: stop.name })));
+  let shown = 0;
+  let total = 0;
+  const routeNames = new Set();
+  const codeMatches = matchRouteCodes(query);
+  // 番号が複数当たった時は、1つの番号が枠を使い切らないよう番号ごとに上限を分ける。
+  const perGroup = codeMatches.length > 1 ? Math.max(3, Math.floor(limit / codeMatches.length)) : limit;
+  for (const entry of codeMatches) {
+    const stops = stopsForRoutes(entry.routes);
+    if (!stops.length) continue;
+    total += stops.length;
+    if (shown < limit) listItem(list, element("span", `${entry.label} のバス停`, "route-heading"));
+    let groupShown = 0;
+    for (const stop of stops) {
+      routeNames.add(stop.name);
+      if (shown >= limit || groupShown >= perGroup) continue;
+      listItem(list, button(stop.name, () => selectStop({ stopName: stop.name })));
+      shown++;
+      groupShown++;
+    }
   }
-  return grouped.length;
+  const results = stopSearch.filter(({ search }) => search.includes(query))
+    .sort((a, b) => Number(b.search.startsWith(query)) - Number(a.search.startsWith(query)));
+  const grouped = [...new Map(results.map(({ stop }) => [stop.name, stop])).values()]
+    .filter(stop => !routeNames.has(stop.name));
+  total += grouped.length;
+  for (const stop of grouped) {
+    if (shown >= limit) break;
+    listItem(list, button(stop.name, () => selectStop({ stopName: stop.name })));
+    shown++;
+  }
+  return total;
 }
 
 $("stop-form").addEventListener("submit", event => {
@@ -1614,6 +1690,7 @@ async function start() {
         (stopRoutes[stopIndex] ??= new Set()).add(route);
       }
     });
+    buildRouteCodeIndex();
     $("stop-query").disabled = false;
     $("place-query").disabled = false;
     $("geo-button").disabled = false;
