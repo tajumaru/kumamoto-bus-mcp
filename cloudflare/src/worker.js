@@ -295,17 +295,44 @@ export class RtStore {
     this.state = state;
     this.data = null;
     this.loading = null;
+    // 永続化の節約（Durable Objects 無料枠の書き込み行数対策）：
+    // 全便を20秒ごとに書き直すと1日の上限を使い切ってしまうため、
+    // 保存は最大5分に1回・変わった便だけに絞る。通常の応答は
+    // メモリ上の this.data から返すので、保存が失敗しても
+    // （上限到達など）表示は止めない。
+    this.persistedJson = null;
+    this.lastPersistAt = 0;
+    this.lastError = null;
+    this.lastErrorAt = null;
+    this.lastSuccessAt = null;
+  }
+
+  noteError(error) {
+    this.lastError = String(error?.message ?? error);
+    this.lastErrorAt = Date.now();
   }
 
   async load() {
     if (this.data) return this.data;
-    const meta = await this.state.storage.get("meta");
-    if (!meta) return null;
-    const entries = await this.state.storage.list({ prefix: "t:" });
-    const trips = {};
-    for (const [key, trip] of entries) trips[key.slice(2)] = trip;
-    this.data = { trips, alerts: meta.alerts, generatedAt: meta.generatedAt };
-    return this.data;
+    try {
+      const meta = await this.state.storage.get("meta");
+      if (!meta) return null;
+      const entries = await this.state.storage.list({ prefix: "t:" });
+      const trips = {};
+      const persisted = new Map();
+      for (const [key, trip] of entries) {
+        trips[key.slice(2)] = trip;
+        persisted.set(key.slice(2), JSON.stringify(trip));
+      }
+      this.persistedJson = persisted;
+      this.lastPersistAt = Date.now();
+      this.data = { trips, alerts: meta.alerts, generatedAt: meta.generatedAt };
+      return this.data;
+    } catch (error) {
+      // 保存まわりの障害（上限到達など）で応答自体を落とさない。
+      this.noteError(error);
+      return null;
+    }
   }
 
   async refresh() {
@@ -315,19 +342,48 @@ export class RtStore {
     const fresh = combineFeeds(results);
     for (const trip of Object.values(fresh.trips)) trip.lastSeen = fresh.generatedAt;
     const data = mergeWithPrevious(fresh, previous);
-    const puts = { meta: { alerts: data.alerts, generatedAt: data.generatedAt } };
-    for (const [id, trip] of Object.entries(data.trips)) puts[`t:${id}`] = trip;
-    await this.state.storage.put(puts);
-    if (previous) {
-      const gone = Object.keys(previous.trips).filter(id => !(id in data.trips)).map(id => `t:${id}`);
-      if (gone.length) await this.state.storage.delete(gone);
-    }
     this.data = data;
+    this.lastSuccessAt = Date.now();
+    await this.persist(data);
     return data;
+  }
+
+  // 保存は最大5分に1回、変わった便だけ。失敗しても例外にしない
+  // （メモリから応答できる）。失敗は lastError に残して /api/diag で見える。
+  async persist(data) {
+    const now = Date.now();
+    if (this.persistedJson && now - this.lastPersistAt < 300000) return;
+    try {
+      const puts = { meta: { alerts: data.alerts, generatedAt: data.generatedAt } };
+      const next = new Map();
+      for (const [id, trip] of Object.entries(data.trips)) {
+        const json = JSON.stringify(trip);
+        next.set(id, json);
+        if (!this.persistedJson || this.persistedJson.get(id) !== json) puts[`t:${id}`] = trip;
+      }
+      await this.state.storage.put(puts);
+      if (this.persistedJson) {
+        const gone = [...this.persistedJson.keys()].filter(id => !next.has(id)).map(id => `t:${id}`);
+        if (gone.length) await this.state.storage.delete(gone);
+      }
+      this.persistedJson = next;
+      this.lastPersistAt = now;
+    } catch (error) {
+      this.noteError(error);
+    }
   }
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/diag") {
+      return Response.json({
+        generatedAt: this.data?.generatedAt ?? null,
+        trips: this.data ? Object.keys(this.data.trips).length : 0,
+        lastSuccessAt: this.lastSuccessAt,
+        lastError: this.lastError,
+        lastErrorAt: this.lastErrorAt,
+      }, { headers: { "Cache-Control": "no-store" } });
+    }
     let data = await this.load();
     const fresh = data && Date.now() / 1000 - data.generatedAt < 20;
     if (!fresh) {
@@ -461,8 +517,17 @@ export async function sendPush(subscription, payload, env, fetcher = fetch) {
   return response.status;
 }
 
-// 通知を出すのは「予測発車まで10分以内」に入ってから。
-export const PUSH_LEAD_MS = 10 * 60 * 1000;
+// 通知を出すのは「予測発車まで◯分以内」に入ってから。◯分は購読ごとに
+// 5／10／15分から選べる。未指定・不正な値の購読（旧レコードを含む）は
+// 既定の10分として扱う。
+export const PUSH_LEAD_MINUTES = [5, 10, 15];
+export const DEFAULT_PUSH_LEAD_MINUTES = 10;
+
+export function leadMsFor(watch) {
+  const minutes = PUSH_LEAD_MINUTES.includes(watch?.leadMinutes)
+    ? watch.leadMinutes : DEFAULT_PUSH_LEAD_MINUTES;
+  return minutes * 60 * 1000;
+}
 
 // 購読（watch）の予測発車時刻（ミリ秒）。RtStore のスナップショットに
 // 対象便があれば、停留所イベントの実時刻 → イベント／便の遅れを
@@ -493,7 +558,7 @@ export function decideWatch(watch, rtTrips, nowMs) {
   const predicted = predictDepartureMs(watch, rtTrips);
   if (nowMs > predicted) return "drop";
   if (watch.sentAt) return "keep";
-  return predicted - nowMs <= PUSH_LEAD_MS ? "send" : "keep";
+  return predicted - nowMs <= leadMsFor(watch) ? "send" : "keep";
 }
 
 // 毎日購読の先頭エポックに対する予測発車時刻。RT の実時刻・遅れは
@@ -547,7 +612,7 @@ function pushPayloadFor(watch, rtTrips, nowMs) {
 // 購読の保存先。RtStore とは別クラスにしてある（役割も更新頻度も違う）。
 // 1 endpoint = 1 レコード（キー s:<endpoint の SHA-256>）で、その中に
 // 通知対象のバス停（stop: { name?, id?, departAt?, label?, rtTrip?,
-// rtStopId?, rtSeq?, sentAt?, kind?, upcoming? }）の配列を持つ。
+// rtStopId?, rtSeq?, leadMinutes?, sentAt?, kind?, upcoming? }）の配列を持つ。
 // kind: "daily" のものは upcoming（発車エポックの配列）を持ち、
 // 先頭が次の対象になる。リストが尽きたものは休眠として残る。
 export class PushStore {
@@ -598,6 +663,7 @@ export class PushStore {
     if (typeof stop.rtTrip === "string" && stop.rtTrip) entry.rtTrip = stop.rtTrip.slice(0, 200);
     if (typeof stop.rtStopId === "string" && stop.rtStopId) entry.rtStopId = stop.rtStopId.slice(0, 100);
     if (Number.isFinite(stop.rtSeq)) entry.rtSeq = stop.rtSeq;
+    if (PUSH_LEAD_MINUTES.includes(stop.leadMinutes)) entry.leadMinutes = stop.leadMinutes;
     const label = JSON.stringify({ name: entry.name ?? null, id: entry.id ?? null });
     record.stops = (record.stops ?? []).filter(
       s => JSON.stringify({ name: s.name ?? null, id: s.id ?? null }) !== label);
@@ -641,10 +707,10 @@ export class PushStore {
   }
 
   // Cron（毎分）からの定期送信。未送信の購読を走査し、予測発車まで
-  // 10分以内に入ったものへ1通送って送信済みにし、発車を過ぎた購読は
-  // 掃除する。毎日購読だけは掃除せず、先頭を次の発車へ進める
-  // （リストが尽きたら休眠として残す）。VAPID 鍵が未設定の環境では
-  // 送信をスキップして落ちない。
+  // 購読ごとの leadMinutes（既定10分）以内に入ったものへ1通送って
+  // 送信済みにし、発車を過ぎた購読は掃除する。毎日購読だけは掃除せず、
+  // 先頭を次の発車へ進める（リストが尽きたら休眠として残す）。
+  // VAPID 鍵が未設定の環境では送信をスキップして落ちない。
   async runNotifications(now = Date.now()) {
     const result = { sent: 0, dropped: 0, skipped: false };
     if (!pushConfigured(this.env)) {
@@ -668,12 +734,13 @@ export class PushStore {
         if (watch.kind === "daily") {
           // 毎日購読: 過ぎた発車を落として先頭を進める。リストが
           // 尽きたら休眠（送らず、記録は残す。クライアントが次に
-          // アプリを開いた時に再充填する）。先頭が10分以内に
-          // 入ったら、その発車について1通だけ送る。
+          // アプリを開いた時に再充填する）。先頭が購読ごとの
+          // leadMinutes（既定10分）以内に入ったら、その発車について
+          // 1通だけ送る。
           const { state, changed: advanced } = advanceDailyWatch(watch, rtTrips, now);
           if (advanced) changed = true;
           if (state === "active" && !watch.sentAt
-            && predictDailyMs(watch, rtTrips) - now <= PUSH_LEAD_MS) {
+            && predictDailyMs(watch, rtTrips) - now <= leadMsFor(watch)) {
             try {
               await sendPush(record, JSON.stringify(pushPayloadFor(watch, rtTrips, now)), this.env);
               watch.sentAt = now;
@@ -770,7 +837,7 @@ export default {
       const stub = env.PUSH_STORE.get(env.PUSH_STORE.idFromName("global"));
       return stub.fetch(request);
     }
-    if (requestUrl.pathname !== "/api/rt") return env.ASSETS.fetch(request);
+    if (requestUrl.pathname !== "/api/rt" && requestUrl.pathname !== "/api/diag") return env.ASSETS.fetch(request);
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
     const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
     return stub.fetch(request);

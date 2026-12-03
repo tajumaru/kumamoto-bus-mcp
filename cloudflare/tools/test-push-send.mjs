@@ -1,6 +1,6 @@
 // src/worker.js の Web Push 定期送信（Cron）のテスト。
-// - decideWatch / predictDepartureMs の送信判定（10分以内で送る、
-//   11分では送らない、RT の遅れ・実時刻での推定）
+// - decideWatch / predictDepartureMs の送信判定（既定は10分以内で送る、
+//   11分では送らない、購読ごとの leadMinutes、RT の遅れ・実時刻での推定）
 // - PushStore.runNotifications の一巡（送信→再送しない→発車後の掃除）
 // - VAPID 鍵未設定なら送信をスキップして落ちないこと
 // - worker.scheduled が PushStore の /api/push/run を叩くこと
@@ -20,6 +20,14 @@ assert.equal(decideWatch({ ...watchAt(5), sentAt: NOW - MIN }, null, NOW), "keep
 assert.equal(decideWatch(watchAt(0), null, NOW + 1), "drop", "発車を過ぎたら掃除する");
 assert.equal(decideWatch({ ...watchAt(5), sentAt: NOW - MIN }, null, NOW + 6 * MIN), "drop", "送信済みでも発車後は掃除する");
 assert.equal(decideWatch({ name: "旧形式" }, null, NOW), "drop", "departAt の無い旧購読は掃除する");
+
+// --- decideWatch: 購読ごとの leadMinutes ---
+assert.equal(decideWatch({ ...watchAt(5), leadMinutes: 5 }, null, NOW), "send", "5分設定はちょうど5分前で送る");
+assert.equal(decideWatch({ ...watchAt(6), leadMinutes: 5 }, null, NOW), "keep", "5分設定は6分前では送らない");
+assert.equal(decideWatch({ ...watchAt(12), leadMinutes: 15 }, null, NOW), "send", "15分設定は12分前でも送る");
+assert.equal(decideWatch({ ...watchAt(16), leadMinutes: 15 }, null, NOW), "keep", "15分設定は16分前では送らない");
+assert.equal(decideWatch({ ...watchAt(9), leadMinutes: 7 }, null, NOW), "send", "不正な leadMinutes は既定10分で扱う（9分前は送る）");
+assert.equal(decideWatch({ ...watchAt(11), leadMinutes: 7 }, null, NOW), "keep", "不正な leadMinutes は既定10分で扱う（11分前は送らない）");
 
 // --- predictDepartureMs: RT での推定 ---
 const rtWatch = { name: "x", departAt: NOW + 15 * MIN, rtTrip: "sankobus:t1", rtStopId: "123" };
@@ -174,6 +182,36 @@ try {
   const nearHead = { kind: "daily", departAt: NOW + 15 * MIN, upcoming: [NOW + 15 * MIN], rtTrip: "sankobus:t1", rtStopId: "123" };
   assert.equal(predictDailyMs(nearHead, eventTrips), NOW + 8 * MIN, "今日の発車には RT 実時刻を適用する");
 
+  // leadMinutes=5 の購読は、8分先では送らず5分内に入ってから送る。
+  // （同じバス停名の再登録なので、前の対象は付け替えられる）
+  await post({ subscription, stop: { name: "保田窪本町", departAt: NOW + 8 * MIN, label: "熊本駅前行き", leadMinutes: 5 } });
+  const leadRecord = [...storage.map.values()][0];
+  assert.equal(leadRecord.stops.at(-1).leadMinutes, 5, "leadMinutes がレコードに保存される");
+  pushCalls = 0;
+  result = await store.runNotifications(NOW);
+  assert.equal(result.sent, 0, "5分設定は8分先では送らない");
+  result = await store.runNotifications(NOW + 3 * MIN);
+  assert.equal(result.sent, 1, "5分設定は5分前に入ったら送る");
+  assert.equal(pushCalls, 1);
+
+  // leadMinutes=15 の購読は、12分先でも送る。
+  await post({ subscription, stop: { name: "保田窪本町", departAt: NOW + 12 * MIN, label: "熊本駅前行き", leadMinutes: 15 } });
+  result = await store.runNotifications(NOW);
+  assert.equal(result.sent, 1, "15分設定は12分先でも送る");
+
+  // 毎日×タイミング: leadMinutes=5 の毎日購読は、8分先では送らず
+  // 5分内に入ってから送る（先頭の発車について）。
+  await postDaily({ subscription, stop: {
+    name: "保田窪本町", id: "sankobus:123", kind: "daily", leadMinutes: 5,
+    upcoming: [NOW + 8 * MIN, NOW + DAY + 8 * MIN], label: "熊本駅前行き",
+  } });
+  assert.equal(dailyWatch().leadMinutes, 5, "毎日購読にも leadMinutes が保存される");
+  pushCalls = 0;
+  result = await dailyStore.runNotifications(NOW);
+  assert.equal(result.sent, 0, "毎日×5分設定は8分先では送らない");
+  result = await dailyStore.runNotifications(NOW + 3 * MIN);
+  assert.equal(result.sent, 1, "毎日×5分設定は5分前に入ったら送る");
+
   // 鍵未設定の環境ではスキップして落ちない。
   const bareStorage = new FakeStorage();
   const bare = new PushStore({ storage: bareStorage }, {});
@@ -198,4 +236,4 @@ const scheduledEnv = {
 await worker.scheduled({}, scheduledEnv);
 assert.equal(runPath, "/api/push/run", "Cron が PushStore の定期送信を呼ぶ");
 
-console.log("test-push-send: OK（送信判定、RT推定、送信→再送なし→掃除、毎日購読の消費・休眠・再充填、鍵未設定スキップ、Cron接続）");
+console.log("test-push-send: OK（送信判定、leadMinutes、RT推定、送信→再送なし→掃除、毎日購読の消費・休眠・再充填、毎日×タイミング、鍵未設定スキップ、Cron接続）");
