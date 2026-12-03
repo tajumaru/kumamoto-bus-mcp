@@ -132,7 +132,6 @@
   .itin-row time { flex: none; font-size: 1.2rem; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .itin-stop { font-weight: 700; min-width: 0; }
   .itin-tag { flex: none; margin-left: auto; white-space: nowrap; font-size: .78rem; font-weight: 800; border-radius: 999px; padding: .08rem .55rem; background: var(--primary); color: var(--primary-ink); }
-  .itin-tag.direct { background: transparent; color: var(--muted); border: 1.5px solid var(--muted); }
   .itin-change { margin: .35rem 0 .1rem; color: var(--muted); font-weight: 650; }
   .itin-walk { margin: .3rem 0 0; color: var(--muted); font-size: .9rem; font-weight: 650; }
   /* 徒歩の目安カード：歩いた方が早い時だけ、旅程の一番上に控えめに出す。 */
@@ -3347,8 +3346,7 @@ function directCard(candidate, now) {
   const top = element("div", undefined, "itin-row");
   top.append(
     element("time", `${dayPrefixOf(candidate.dep, now)}${timeText(candidate.dep)}`),
-    element("span", `${candidate.originName} 発`, "itin-stop"),
-    element("span", "乗り換えなし", "itin-tag direct"));
+    element("span", `${candidate.originName} 発`, "itin-stop"));
   card.append(top, element("p", routeLineLabel(candidate.route, candidate.head), "line"));
   if (candidate.walkOriginMinutes) {
     card.append(element("p",
