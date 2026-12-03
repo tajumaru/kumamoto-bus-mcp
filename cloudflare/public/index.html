@@ -818,7 +818,14 @@ function matchingBuses(target, now) {
   const anchor = target.stopId ? stopsById.get(target.stopId) : undefined;
   const ids = target.ids ?? (anchor ? stopsByLabel.get(groupKey(anchor)) ?? [target.stopId]
     : stopsByName.get(target.stopName));
-  const matches = ids.flatMap(id => busesAtStop(id, target, days));
+  const all = ids.flatMap(id => busesAtStop(id, target, days));
+  // 今日の便（深夜帯の前日サービス分を含む day.start <= midnight）が
+  // 1本でも残っている間は、翌日分（day.start > midnight）を混ぜない。
+  // 翌日分は今日の便が全部終わった（終バス通過後）時だけ出す。
+  // 発車リスト・現在地・いつものバス停はすべてこの収集を通るので、
+  // ここで揃えれば表示ごとに結果がずれない。
+  const hasTodayLeft = all.some(bus => bus.day.start <= midnight && bus.predicted >= now);
+  const matches = hasTodayLeft ? all.filter(bus => bus.day.start <= midnight) : all;
   return { matches, midnight };
 }
 
