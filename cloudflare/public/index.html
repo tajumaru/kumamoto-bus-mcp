@@ -286,6 +286,20 @@
     background-size: 100% 100%, 26px 26px, 26px 26px, 100% 100%; }
   #map { height: min(50vh, 25rem); min-height: 15rem; border-radius: .65rem; margin-top: .75rem; }
   .stop-label { font-weight: 700; padding: .05rem .4rem; }
+  /* 地図のピン（divIcon・外部画像なし）。熊本城ブラック＋金で統一する。
+     車両マーカー（オレンジの丸＋「バス」ラベル）は対象外で従来どおり。 */
+  .map-pin { border-radius: 50%; box-sizing: border-box; box-shadow: 0 1px 4px rgba(38, 36, 31, .45); }
+  /* バス停：黒地に金の縁。小さいので縁を太めにして視認性を優先する。 */
+  .map-pin-stop { width: 15px; height: 15px; background: #26251f; border: 2.5px solid var(--accent); }
+  /* 通過済み：色を落として未通過と判別できるようにする。 */
+  .map-pin-stop.passed { background: #8a8a8a; border-color: #d8d2bd; opacity: .75; box-shadow: none; }
+  /* 終点：ひと回り大きく、金の芯。 */
+  .map-pin-stop.end { width: 19px; height: 19px; background: radial-gradient(circle, var(--accent) 0 32%, #26251f 38% 100%); }
+  /* 乗車停留所：金地に黒の縁と黒の芯で一番目立たせる。 */
+  .map-pin-stop.boarding { width: 23px; height: 23px; background: radial-gradient(circle, #26251f 0 30%, var(--accent) 38% 100%); border: 3px solid #26251f; }
+  /* 現在地：白地に黒の縁、金の芯と金のハロー。バス停ピンとは芯と地の
+     明暗が逆なので、重なっても判別できる。 */
+  .map-pin-me { width: 17px; height: 17px; background: radial-gradient(circle, var(--accent) 0 30%, #fbf9f3 38% 100%); border: 3px solid #26251f; box-shadow: 0 0 0 5px rgba(201, 162, 39, .35), 0 1px 4px rgba(38, 36, 31, .45); }
   /* 行き先の地図ポップアップ：画面全体に重ねるモーダル。地図本体は
      #map と同じ地理院タイルで、行き先と最寄りバス停を重ねる。 */
   .place-map-modal { position: fixed; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; place-items: center; padding: .75rem; }
@@ -295,8 +309,13 @@
      下に押し出されないようにする。 */
   .place-map-title { font-weight: 800; font-size: 1.05rem; margin: 0; flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   #place-map { height: min(68dvh, 34rem); min-height: 18rem; border-radius: .65rem; }
-  .place-pin-shift { transform: translate(-50%, -130%); }
-  .place-pin { display: inline-block; background: var(--alert); color: #fff; font-weight: 800; font-size: .8rem; border: 2px solid #fff; border-radius: 999px; padding: .18rem .6rem; box-shadow: 0 1px 6px rgba(38, 36, 31, .45); white-space: nowrap; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; }
+  /* 目的地：黒地＋金の縁のしずくピン（先端が場所の座標）の上に、
+     同じ配色の「目的地」バッジを重ねる。バッジの文字は長い施設名でも
+     1行で省略する（名前折り返しの統一ルール）。 */
+  .place-pin-wrap { position: relative; width: 40px; height: 54px; }
+  .place-pin { position: absolute; top: 0; left: 50%; transform: translateX(-50%); display: inline-block; background: #26251f; color: var(--primary-ink); font-weight: 800; font-size: .8rem; border: 1.5px solid var(--accent); border-radius: 999px; padding: .18rem .6rem; box-shadow: 0 1px 6px rgba(38, 36, 31, .45); white-space: nowrap; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; }
+  .place-pin-mark { position: absolute; bottom: 0; left: 50%; width: 26px; height: 26px; transform: translateX(-50%) rotate(-45deg); background: #26251f; border: 2.5px solid var(--accent); border-radius: 50% 50% 50% 0; box-shadow: 0 1px 5px rgba(38, 36, 31, .45); box-sizing: border-box; }
+  .place-pin-mark::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: var(--accent); }
   #route-list { list-style: none; padding: 0; margin: 0; }
   #route-list li { display: flex; align-items: flex-start; gap: .6rem; padding: .38rem 0; position: relative; }
   #route-list li::before { content: ""; position: absolute; left: calc(4.4rem - 1.5px); top: 0; bottom: 0; width: 3px; background: var(--line); }
@@ -3505,10 +3524,32 @@ function removeRoute() {
   myLocationLayer = undefined;
 }
 
-// 経由する停留所を地図に丸マーカーで出す。線だけでは「どの停留所を
+// 地図のピン（divIcon・外部画像なし）。配色は熊本城ブラック＋金に統一し、
+// 種類ごとに地と芯の明暗・大きさを変えて、重なっても判別できるようにする。
+// 車両マーカー（オレンジの丸＋「バス」ラベル）は対象外で従来どおり。
+function pinIcon(className, size) {
+  return L.divIcon({
+    className: "",
+    html: `<div class="map-pin ${className}"></div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -size / 2],
+  });
+}
+function stopPinIcon(variant) {
+  if (variant === "boarding") return pinIcon("map-pin-stop boarding", 23);
+  if (variant === "end") return pinIcon("map-pin-stop end", 19);
+  if (variant === "passed") return pinIcon("map-pin-stop passed", 15);
+  return pinIcon("map-pin-stop", 15);
+}
+function mePinIcon() {
+  return pinIcon("map-pin-me", 17);
+}
+
+// 経由する停留所を地図にピンで出す。線だけでは「どの停留所を
 // 通って、自分の乗る停留所がどこか」が分からないため。
-// 通過済み（車両の現在位置 at 以前）はグレー、まだ先は白抜き＋青縁。
-// 乗車停留所はアクセント色で大きく、名前ラベルを常時表示する。
+// 通過済み（車両の現在位置 at 以前）は色を落としたピン、まだ先は
+// 黒地＋金の縁のピン。乗車停留所は金地で大きく、名前ラベルを常時表示する。
 // 終点も名前ラベルを常時表示する。updateDetails のたびに作り直すので、
 // リアルタイム更新で線が描き直されても二重描画にはならない。
 function drawStopMarkers(calls, at, live) {
@@ -3522,8 +3563,6 @@ function drawStopMarkers(calls, at, live) {
       : stopsByName.get(selection.stopName));
     for (const id of ids ?? []) boardingIds.add(id);
   }
-  const accent = getComputedStyle(document.documentElement)
-    .getPropertyValue("--accent").trim() || "#c9a227";
   const group = L.layerGroup();
   for (const [position, [index]] of calls.entries()) {
     const stop = data.stops[index];
@@ -3533,25 +3572,17 @@ function drawStopMarkers(calls, at, live) {
     const passed = !boarding && at >= 0 && position <= at;
     let marker;
     if (boarding) {
-      marker = L.circleMarker([stop.lat, stop.lon], {
-        radius: 10, color: "#fff", weight: 3, fillColor: accent, fillOpacity: 1,
-      });
+      marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon("boarding") });
       marker.bindTooltip(element("span", stop.name),
-        { permanent: true, direction: "top", offset: [0, -10], className: "stop-label" });
+        { permanent: true, direction: "top", offset: [0, -13], className: "stop-label" });
     } else if (terminus) {
-      marker = L.circleMarker([stop.lat, stop.lon], {
-        radius: 7, color: "#0b5fff", weight: 2, fillColor: "#fff", fillOpacity: 1,
-      });
+      marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon("end") });
       marker.bindTooltip(element("span", stop.name),
-        { permanent: true, direction: "top", offset: [0, -7], className: "stop-label" });
+        { permanent: true, direction: "top", offset: [0, -11], className: "stop-label" });
     } else if (passed) {
-      marker = L.circleMarker([stop.lat, stop.lon], {
-        radius: 5, color: "#8a8a8a", weight: 2, fillColor: "#8a8a8a", fillOpacity: 0.7,
-      });
+      marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon("passed") });
     } else {
-      marker = L.circleMarker([stop.lat, stop.lon], {
-        radius: 5, color: "#0b5fff", weight: 2, fillColor: "#fff", fillOpacity: 1,
-      });
+      marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon("") });
     }
     const call = estimate(activeBus, position, false, live);
     const popup = element("div");
@@ -3653,7 +3684,7 @@ function applyRouteSplit(at, calls) {
   routeLine.setLatLngs(routeLatLngs.slice(split));
 }
 
-// 地図を開いた時、端末の現在地が取れれば自分の位置も青い丸で出す。
+// 地図を開いた時、端末の現在地が取れれば自分の位置もピンで出す。
 // 取れない・許可されない時は静かに何もしない（エラー表示はしない）。
 // 表示範囲は路線に合わせたままで、現在地へは寄せない。
 function showMyLocation(request) {
@@ -3663,9 +3694,8 @@ function showMyLocation(request) {
     const { latitude, longitude } = position.coords;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
     myLocationLayer?.remove();
-    myLocationLayer = L.circleMarker([latitude, longitude], {
-      radius: 8, color: "#fff", weight: 3, fillColor: "#2f7cf6", fillOpacity: 1,
-    }).addTo(map).bindTooltip("現在地", { direction: "top", offset: [0, -8], className: "stop-label" });
+    myLocationLayer = L.marker([latitude, longitude], { icon: mePinIcon() })
+      .addTo(map).bindTooltip("現在地", { direction: "top", offset: [0, -10], className: "stop-label" });
   }, () => {}, { timeout: 10000, maximumAge: 60000 });
 }
 
@@ -3990,28 +4020,29 @@ function openPlaceMap() {
   placeMapLayer?.remove();
   const group = L.layerGroup();
   const bounds = [[lat, lon]];
-  // 行き先：赤い「目的地」バッジを場所の真上に立てる。
+  // 行き先：しずくピンの先端を場所の座標に合わせ、上に「目的地」
+  // バッジを重ねる（どちらも熊本城ブラック＋金）。
   L.marker([lat, lon], {
     icon: L.divIcon({
       className: "",
-      html: '<div class="place-pin-shift"><span class="place-pin">目的地</span></div>',
+      html: '<div class="place-pin-wrap"><span class="place-pin">目的地</span><span class="place-pin-mark"></span></div>',
+      iconSize: [40, 54],
+      iconAnchor: [20, 54],
     }),
   }).addTo(group).bindTooltip(element("span", placeShortLabel(place).main),
     { permanent: true, direction: "bottom", offset: [0, 8], className: "stop-label" });
-  // 一覧に出ている最寄りバス停（詳細画面の地図と同じ青丸＋名前）。
+  // 一覧に出ている最寄りバス停（詳細画面の地図と同じピン＋名前）。
   for (const { stop } of destination.stops ?? []) {
     if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) continue;
-    L.circleMarker([stop.lat, stop.lon], {
-      radius: 7, color: "#0b5fff", weight: 2, fillColor: "#fff", fillOpacity: 1,
-    }).addTo(group).bindTooltip(element("span", stop.name),
-      { permanent: true, direction: "top", offset: [0, -7], className: "stop-label" });
+    L.marker([stop.lat, stop.lon], { icon: stopPinIcon("") })
+      .addTo(group).bindTooltip(element("span", stop.name),
+        { permanent: true, direction: "top", offset: [0, -9], className: "stop-label" });
     bounds.push([stop.lat, stop.lon]);
   }
   // 現在地が既に分かっている時だけ重ねる（新たに取得はしない）。
   if (lastPosition && Date.now() - lastPosition.at < 300000) {
-    L.circleMarker([lastPosition.lat, lastPosition.lon], {
-      radius: 8, color: "#fff", weight: 3, fillColor: "#2f7cf6", fillOpacity: 1,
-    }).addTo(group).bindTooltip("現在地", { direction: "top", offset: [0, -8], className: "stop-label" });
+    L.marker([lastPosition.lat, lastPosition.lon], { icon: mePinIcon() })
+      .addTo(group).bindTooltip("現在地", { direction: "top", offset: [0, -10], className: "stop-label" });
     bounds.push([lastPosition.lat, lastPosition.lon]);
   }
   placeMapLayer = group.addTo(placeMap);
