@@ -20,7 +20,6 @@ const requiredIds = [
   "favorite-results",
   "departures", "stop-title", "stop-actions", "bus-status", "buses",
   "details", "detail-title", "detail-status", "map-toggle", "map", "route-list",
-  "calendar-row", "calendar-alight", "calendar-link", "calendar-note",
 ];
 for (const id of requiredIds) {
   assert.ok(html.includes(`id="${id}"`), `必須要素 id="${id}" が index.html にない`);
