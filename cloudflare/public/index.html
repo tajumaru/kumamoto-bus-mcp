@@ -161,6 +161,19 @@
   .bus .row .last, .bus .row .badge { flex: none; white-space: nowrap; }
   .chip { border: 1.5px solid var(--line); background: white; border-radius: 999px; padding: .38rem .75rem; font-size: .9rem; box-shadow: none; }
   .chip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); font-weight: 700; }
+  /* バス停画面の操作整理：副次ボタン（全便表示・読み上げ）は操作ボタンの
+     行と分け、小さめの別行にまとめる。行き先・のりばの絞り込みは
+     見出し付きの別行に小さめのチップで並べる。 */
+  .sub-actions { flex-basis: 100%; margin-top: .15rem; }
+  .sub-actions button { font-size: .88rem; padding: .38rem .8rem; box-shadow: none; }
+  .filters { flex-basis: 100%; }
+  .filters .row { gap: .35rem; }
+  .filters .row + .row { margin-top: .45rem; }
+  .filter-label { font-size: .82rem; font-weight: 700; color: var(--muted); }
+  .chip.small { padding: .26rem .6rem; font-size: .82rem; }
+  /* 通知の選択肢（今日だけ／毎日・◯分前）は展開した時だけ、
+     ボタンの下の行に出す。 */
+  .push-options { flex-basis: 100%; }
   /* 近くの施設カテゴリ：1行に収まる控えめな並びにする。 */
   .poi-cats { flex-wrap: nowrap; gap: .35rem; margin-top: .6rem; overflow-x: auto; scrollbar-width: none; }
   .poi-cats::-webkit-scrollbar { display: none; }
@@ -1302,6 +1315,7 @@ let pushStops = (() => {
 })();
 let pushNote = null;
 let pushKindChoice = "once"; // 登録時の「今日だけ／毎日」の選択（再描画をまたいで保持）
+let pushOptionsFor = null; // 通知の選択肢を展開中のバス停（未展開なら null、バス停ごとに覚える）
 
 // 通知タイミング（何分前に知らせるか）の選択。端末ごとに覚える。
 const pushLeadKey = "kumamoto-bus-push-lead";
@@ -1442,8 +1456,15 @@ function renderPushAction(actions) {
   if (!stop.name && !stop.id) return;
   const entry = pushStops.find(other => samePushStop(other, stop));
   const subscribed = !!entry;
-  const btn = button(subscribed ? "通知をやめる" : `近づいたら知らせる（${pushLeadMinutes}分前）`,
-    () => void togglePush(btn, stop));
+  // 既定ではボタン1つだけ出す。未登録の時は、まず押して選択肢
+  // （今日だけ／毎日・◯分前）をその場に展開し、選んでからもう一度
+  // 押して登録する。
+  const optionsOpen = !subscribed && pushOptionsFor !== null && samePushStop(pushOptionsFor, stop);
+  const btn = button(subscribed ? "通知をやめる"
+      : optionsOpen ? `近づいたら知らせる（${pushLeadMinutes}分前）` : "近づいたら知らせる",
+    subscribed || optionsOpen
+      ? () => void togglePush(btn, stop)
+      : () => { pushOptionsFor = stop; renderDepartures(); });
   if (!pushRegistration) {
     btn.disabled = true;
     btn.title = "通知はホーム画面に追加したアプリで使えます";
@@ -1456,8 +1477,10 @@ function renderPushAction(actions) {
     actions.append(element("small",
       entry.kind === "daily" ? "毎日お知らせ中" : "今日のバスだけお知らせ中", "muted"));
     actions.append(element("small", `${leadMinutesOf(entry)}分前に知らせます`, "muted"));
-  } else {
-    // 未登録の時だけ「今日だけ／毎日」とタイミングの選択を出す。
+  } else if (optionsOpen) {
+    // 展開した時だけ「今日だけ／毎日」とタイミングの選択を、
+    // ボタンの下の行に出す。
+    const options = element("div", undefined, "row push-options");
     const kind = element("select");
     kind.setAttribute("aria-label", "通知の対象");
     for (const [value, label] of [["once", "今日だけ"], ["daily", "毎日"]]) {
@@ -1468,7 +1491,7 @@ function renderPushAction(actions) {
     kind.value = pushKindChoice;
     kind.disabled = !pushRegistration;
     kind.addEventListener("change", () => { pushKindChoice = kind.value; });
-    actions.append(kind);
+    options.append(kind);
     const select = element("select");
     select.setAttribute("aria-label", "通知するタイミング");
     for (const minutes of pushLeadOptions) {
@@ -1483,7 +1506,9 @@ function renderPushAction(actions) {
       savePushLead();
       renderDepartures();
     });
-    actions.append(select);
+    options.append(select);
+    options.append(button("閉じる", () => { pushOptionsFor = null; renderDepartures(); }));
+    actions.append(options);
   }
   actions.append(pushNote);
   // iOS のブラウザ内表示では通知が届かない（ホーム画面に追加した
@@ -1512,6 +1537,7 @@ async function togglePush(btn, stop) {
       pushStops = pushStops.filter(other => !samePushStop(other, stop));
       if (!pushStops.length && subscription) await subscription.unsubscribe();
       savePushStops();
+      pushOptionsFor = null;
       renderDepartures();
       return;
     }
@@ -1583,6 +1609,7 @@ async function togglePush(btn, stop) {
     const result = await response.json();
     pushStops.push({ ...localEntry, leadMinutes: pushLeadMinutes });
     savePushStops();
+    pushOptionsFor = null;
     renderDepartures();
     note(result.testSent ? "登録しました。確認の通知を送りました。"
       : "登録しました。（確認通知はサーバー設定後に届きます）");
@@ -2496,18 +2523,26 @@ function renderDepartures() {
   // 「今日の全便」との切替。全便モードでも行き先チップと
   // 高速・特急・空港の絞り込みはそのまま効かせる。
   const fullday = fulldayMode ? fulldayBuses(selection, now) : null;
+  // 副次ボタン（全便表示・読み上げ）は操作ボタンの行と分け、小さめの
+  // 別行にまとめる。絞り込みはさらに下の、見出し付きの行に置く。
+  const subActions = element("div", undefined, "row sub-actions");
   const modeToggle = button(fulldayMode ? "これからの便に戻る" : "今日の全便を見る", () => {
     fulldayMode = !fulldayMode;
     renderDepartures();
     if (fulldayMode) $("buses").querySelector(".fd-next")?.scrollIntoView({ block: "center" });
   });
   modeToggle.setAttribute("aria-pressed", String(fulldayMode));
-  actions.append(modeToggle);
+  subActions.append(modeToggle);
+  actions.append(subActions);
+  const filters = element("div", undefined, "filters");
   const pool = fullday ? fullday.buses : matches;
   if (pool.some(bus => routeBadge(bus))) {
     const toggle = button("高速・特急・空港のみ", () => { expressOnly = !expressOnly; renderDepartures(); });
     toggle.setAttribute("aria-pressed", String(expressOnly));
-    actions.append(toggle);
+    toggle.classList.add("chip", "small");
+    const row = element("div", undefined, "row");
+    row.append(toggle);
+    filters.append(row);
   }
   const last = lastDepartures(pool);
   const upcomingAll = matches.filter(bus => bus.predicted >= now)
@@ -2521,15 +2556,18 @@ function renderDepartures() {
   const headKeys = [...new Set(chipSource.map(bus => String(bus.head)))];
   if (headFilter !== null && !headKeys.includes(headFilter)) headFilter = null;
   if (headKeys.length >= 2) {
+    const row = element("div", undefined, "row");
+    row.append(element("span", "行き先で絞る", "filter-label"));
     for (const key of headKeys) {
       const chip = button(`${data.heads[key]}行き`, () => {
         headFilter = headFilter === key ? null : key;
         renderDepartures();
       });
-      chip.classList.add("chip");
+      chip.classList.add("chip", "small");
       chip.setAttribute("aria-pressed", String(headFilter === key));
-      actions.append(chip);
+      row.append(chip);
     }
+    filters.append(row);
   }
   // のりばチップ：同名バス停に複数ののりば（pf）があり、それぞれから
   // 発車がある時にだけ並べる。pf を持つ発車が1種類だけのバス停や、
@@ -2539,16 +2577,20 @@ function renderDepartures() {
     .sort((a, b) => a.localeCompare(b, "ja", { numeric: true }));
   if (platformFilter !== null && !pfKeys.includes(platformFilter)) platformFilter = null;
   if (pfKeys.length >= 2) {
+    const row = element("div", undefined, "row");
+    row.append(element("span", "のりばで絞る", "filter-label"));
     for (const key of pfKeys) {
       const chip = button(`${key}のりば`, () => {
         platformFilter = platformFilter === key ? null : key;
         renderDepartures();
       });
-      chip.classList.add("chip");
+      chip.classList.add("chip", "small");
       chip.setAttribute("aria-pressed", String(platformFilter === key));
-      actions.append(chip);
+      row.append(chip);
     }
+    filters.append(row);
   }
+  if (filters.childElementCount) actions.append(filters);
   const upcoming = upcomingAll.filter(bus =>
     (!expressOnly || routeBadge(bus)) && (headFilter === null || String(bus.head) === headFilter) &&
     (platformFilter === null || pfOf(bus) === platformFilter));
@@ -2561,7 +2603,7 @@ function renderDepartures() {
     nextDay: bus.day.start > midnight,
   }));
   if ("speechSynthesis" in window) {
-    actions.append(button(speechSpeaking ? "読み上げを止める" : "読み上げ", toggleSpeech));
+    subActions.append(button(speechSpeaking ? "読み上げを止める" : "読み上げ", toggleSpeech));
   }
   if (fullday) {
     renderFullday(fullday, last, now);
