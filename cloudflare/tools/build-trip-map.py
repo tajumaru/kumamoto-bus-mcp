@@ -1,4 +1,4 @@
-"""Match the unchanged timetable to IDs in the four original GTFS ZIP files."""
+"""Match the unchanged timetable to IDs in the source GTFS ZIP files."""
 import csv
 import io
 import json
@@ -50,8 +50,11 @@ def main(directory):
     for index, name in enumerate(data["routes"]):
         name_to_indices[name].append(index)
     route_ids = defaultdict(set)
-    for slug in ("kumabus", "toshibus", "sankobus", "dentetsu"):
-        with ZipFile(directory / (slug + ".zip")) as archive:
+    for slug in ("kumabus", "toshibus", "sankobus", "dentetsu", "shiden"):
+        archive_path = directory / (slug + ".zip")
+        if slug == "shiden" and not archive_path.is_file():
+            continue
+        with ZipFile(archive_path) as archive:
             routes = {r["route_id"]: r["route_long_name"] or r["route_short_name"]
                       for r in read(archive, "routes")}
             for route_id, long_name in routes.items():
