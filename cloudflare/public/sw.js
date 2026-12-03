@@ -9,7 +9,7 @@
 // /api/ はリアルタイム情報なので絶対にキャッシュしない。
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
-const CACHE_NAME = "busdoko-v14";
+const CACHE_NAME = "busdoko-v15";
 
 self.addEventListener("install", event => {
   // 新しい SW を待機させず、すぐ有効化する。

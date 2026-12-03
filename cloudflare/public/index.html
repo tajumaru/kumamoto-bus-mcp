@@ -1362,6 +1362,20 @@ function savePushStops() {
   try { localStorage.setItem(pushStopsKey, JSON.stringify(pushStops)); } catch {}
 }
 
+// 「今日だけ」の通知は対象便の発車時刻（departAt）を端末側にも持ち、
+// 過ぎたら登録表示を自動で落とす。サーバー側も発車後に予約を掃除
+// するが、端末の表示だけが残り続けないための二重化。発車時刻を
+// 持たない旧レコードと「毎日」の登録は対象にしない。
+function pruneExpiredPushStops() {
+  const now = Date.now();
+  const kept = pushStops.filter(entry => entry.kind === "daily"
+    || !Number.isFinite(entry.departAt) || entry.departAt > now);
+  if (kept.length !== pushStops.length) {
+    pushStops = kept;
+    savePushStops();
+  }
+}
+
 async function initPush() {
   try {
     const response = await fetch("/api/push/key");
@@ -1465,6 +1479,7 @@ function pushKeyBytes(value) {
 
 function renderPushAction(actions) {
   if (!pushPublicKey) return; // サーバー未設定なら機能自体を出さない
+  pruneExpiredPushStops(); // 過ぎた「今日だけ」の登録表示はここで落とす
   const stop = pushStopOf(selection);
   if (!stop.name && !stop.id) return;
   const entry = pushStops.find(other => samePushStop(other, stop));
@@ -1542,10 +1557,21 @@ async function togglePush(btn, stop) {
     const subscription = await pushRegistration.pushManager.getSubscription();
     if (pushStops.some(other => samePushStop(other, stop))) {
       if (subscription) {
-        await fetch("/api/push/subscribe", {
-          method: "DELETE", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ endpoint: subscription.endpoint, stop }),
-        });
+        // サーバー側の解除が成功した時だけ端末の表示を変える。
+        // 失敗したのに表示だけ消すと、サーバーに残った予約から
+        // 通知が届き続けてしまう。
+        let response = null;
+        try {
+          response = await fetch("/api/push/subscribe", {
+            method: "DELETE", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ endpoint: subscription.endpoint, stop }),
+          });
+        } catch { response = null; }
+        if (!response?.ok) {
+          note("通知の解除に失敗しました。");
+          btn.disabled = false;
+          return;
+        }
       }
       pushStops = pushStops.filter(other => !samePushStop(other, stop));
       if (!pushStops.length && subscription) await subscription.unsubscribe();
@@ -1591,7 +1617,9 @@ async function togglePush(btn, stop) {
     }
     // 「毎日」の時は、対象便の今後7日分の発車エポックも一緒に送る。
     // 端末側の購読一覧には、再充填に必要な便の特定情報を持たせる。
-    let localEntry = stop;
+    // 「今日だけ」は対象便の発車時刻も持たせ、過ぎたら登録表示を
+    // 落とせるようにする（pruneExpiredPushStops）。
+    let localEntry = { ...stop, departAt: watch.departAt };
     if (pushKindChoice === "daily") {
       const anchor = {
         id: next.stopId, trip: next.index,

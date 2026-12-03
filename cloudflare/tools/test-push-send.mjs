@@ -45,6 +45,17 @@ const seqWatch = { ...rtWatch, rtSeq: 7 };
 const seqTrips = { "sankobus:t1": { delay: 0, stops: {}, sequence: { 7: { dep: (NOW + 3 * MIN) / 1000, stopId: "123" } } } };
 assert.equal(predictDepartureMs(seqWatch, seqTrips), NOW + 3 * MIN, "停車順のイベントも使う");
 
+// --- 日付違いの RT を当てない（翌日の便に今日の予測を使わない） ---
+const DAY_MS = 24 * 3600 * 1000;
+const nextDayWatch = { name: "x", departAt: NOW + DAY_MS + 5 * MIN, rtTrip: "sankobus:t1", rtStopId: "123" };
+const todayEventTrips = { "sankobus:t1": { delay: 0, stops: { "123": { dep: (NOW + 5 * MIN) / 1000, delay: 0 } } } };
+assert.equal(predictDepartureMs(nextDayWatch, todayEventTrips), NOW + DAY_MS + 5 * MIN,
+  "翌日の便には今日の RT 実時刻を使わず予定どおり");
+assert.equal(decideWatch(nextDayWatch, todayEventTrips, NOW), "keep",
+  "今日の便の予測では翌日の通知を送らない");
+assert.equal(decideWatch(nextDayWatch, todayEventTrips, NOW + 10 * MIN), "keep",
+  "今日の便が発車済みでも翌日の予約は消さない");
+
 // --- runNotifications: 購読→送信→再送なし→掃除 ---
 const vapidKeys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
 const vapidPublic = new Uint8Array(await crypto.subtle.exportKey("raw", vapidKeys.publicKey));
@@ -182,6 +193,25 @@ try {
   const nearHead = { kind: "daily", departAt: NOW + 15 * MIN, upcoming: [NOW + 15 * MIN], rtTrip: "sankobus:t1", rtStopId: "123" };
   assert.equal(predictDailyMs(nearHead, eventTrips), NOW + 8 * MIN, "今日の発車には RT 実時刻を適用する");
 
+  // 翌日の便へのワンショット登録が、今日の RT で誤送信・誤掃除されない。
+  const nextDayStorage = new FakeStorage();
+  const nextDayStore = new PushStore({ storage: nextDayStorage }, env);
+  rtTrips["sankobus:t1"] = { delay: 0, stops: { "123": { dep: (NOW + 5 * MIN) / 1000, delay: 0 } } };
+  await nextDayStore.fetch(new Request("https://x/api/push/subscribe", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ subscription, stop: {
+      name: "保田窪本町", id: "sankobus:123", departAt: NOW + DAY + 5 * MIN,
+      label: "熊本駅前行き", rtTrip: "sankobus:t1", rtStopId: "123",
+    } }),
+  }));
+  pushCalls = 0;
+  result = await nextDayStore.runNotifications(NOW);
+  assert.equal(result.sent, 0, "翌日の登録は今日の予測では送らない");
+  result = await nextDayStore.runNotifications(NOW + 10 * MIN);
+  assert.deepEqual([result.sent, result.dropped], [0, 0], "今日の便が過ぎても翌日の予約は消さない");
+  assert.equal(nextDayStorage.map.size, 1, "翌日の予約が残る");
+  delete rtTrips["sankobus:t1"];
+
   // leadMinutes=5 の購読は、8分先では送らず5分内に入ってから送る。
   // （同じバス停名の再登録なので、前の対象は付け替えられる）
   await post({ subscription, stop: { name: "保田窪本町", departAt: NOW + 8 * MIN, label: "熊本駅前行き", leadMinutes: 5 } });
@@ -236,4 +266,4 @@ const scheduledEnv = {
 await worker.scheduled({}, scheduledEnv);
 assert.equal(runPath, "/api/push/run", "Cron が PushStore の定期送信を呼ぶ");
 
-console.log("test-push-send: OK（送信判定、leadMinutes、RT推定、送信→再送なし→掃除、毎日購読の消費・休眠・再充填、毎日×タイミング、鍵未設定スキップ、Cron接続）");
+console.log("test-push-send: OK（送信判定、leadMinutes、RT推定、日付違いのRTを当てない、送信→再送なし→掃除、毎日購読の消費・休眠・再充填、毎日×タイミング、鍵未設定スキップ、Cron接続）");
