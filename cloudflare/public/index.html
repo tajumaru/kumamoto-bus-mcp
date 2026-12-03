@@ -1189,6 +1189,17 @@ function currentTrip(bus) {
   return {};
 }
 
+// 遅れの傾向：Worker が日々の実績を蓄積し、条件（観測5日以上・平均
+// 3分以上の遅れ）を満たした便にだけ /api/rt の trends が付いてくる。
+// データが貯まるまでは trends 自体が無い＝何も出ないのが正しい挙動。
+function trendNote(bus) {
+  for (const [id] of tripMap[bus.index] ?? []) {
+    const trend = realtime.trends?.[id];
+    if (trend) return `いつも${Math.round(trend.avg / 60)}分ほど遅れがち`;
+  }
+  return null;
+}
+
 // バスの現在位置は、車両位置フィードではなく予測イベントから出す。
 // 車両位置は会社によって長く止まったままのことがあり（産交では
 // 現在位置のイベントが30分以上過去の車両が大半）、「今ここ」が
@@ -1631,6 +1642,8 @@ function renderDepartures() {
     const sub = via || (chainOnly ? rawRoute : "");
     if (sub) card.append(element("small", `経由：${sub}`, "muted"));
     if (fares[bus.route]) card.append(element("small", `運賃 ${fares[bus.route]}円（全区間均一）`, "muted"));
+    const trend = trendNote(bus);
+    if (trend) card.append(element("small", trend, "muted"));
     if (!stop) {
       const cardStop = stopsById.get(bus.stopId);
       const label = stopLabel(cardStop);
