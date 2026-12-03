@@ -110,4 +110,13 @@ assert.deepEqual(lite.groups, groups, "stops-lite.json の groups が data.json 
 assert.ok(Buffer.byteLength(liteText) < 1024 * 1024,
   `stops-lite.json は 1MiB 以下（現在 ${Buffer.byteLength(liteText)} バイト）`);
 
+// --- fares: 全区間均一が確認できた路線だけが、路線 index → 金額で入っていること ---
+const fares = JSON.parse(await readFile(new URL("../public/fares.json", import.meta.url), "utf8"));
+assert.ok(fares && typeof fares === "object" && !Array.isArray(fares), "fares はオブジェクト");
+for (const [key, price] of Object.entries(fares)) {
+  const index = Number(key);
+  assert.ok(Number.isInteger(index) && index >= 0 && index < routes.length, `fares のキー ${key} は路線 index の範囲内`);
+  assert.ok(Number.isInteger(price) && price > 0, `fares[${key}] は正の整数（円）`);
+}
+
 console.log(`test-data: OK（バス停 ${stops.length} 件、便 ${trips.length} 件、times ${rowCount} 行の参照整合性を確認）`);

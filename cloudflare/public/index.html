@@ -16,7 +16,7 @@
 <style>
   :root { color-scheme: light; font-family: system-ui, sans-serif;
     --ink: #26241f; --bg: #eceae4; --surface: #fbf9f3; --primary: #33322e; --primary-dark: #26251f;
-    --primary-ink: #f3efe4; --accent: #c9a227; --line: #d8d2bd; --muted: #6f6a5c; --warn: #f5edd3; --hover: #e8e2cf;
+    --primary-ink: #f3efe4; --accent: #c9a227; --line: #d8d2bd; --muted: #6f6a5c; --warn: #f5edd3; --hover: #e8e2cf; --alert: #b3261e;
     color: var(--ink); background: var(--bg); }
   :root[data-theme="a"] { --ink: #221d1a; --bg: #f7f1e6; --surface: #fffdf8; --primary: #c22f1d; --primary-dark: #9c2413; --primary-ink: #ffffff; --accent: #7a1d10; --line: #e3d5c3; --muted: #77685f; --warn: #fff3d6; --hover: #fbe9e2; }
   :root[data-theme="c"] { --ink: #162e2a; --bg: #eef4f0; --surface: #ffffff; --primary: #123e35; --primary-dark: #0d2f28; --primary-ink: #ffffff; --accent: #1d6a4f; --line: #dbe6df; --muted: #4c635a; --warn: #fff1cf; --hover: #d7eee2; }
@@ -30,6 +30,7 @@
   .led-sub { font-family: "Courier New", monospace; color: #c9a227; font-size: .8rem; letter-spacing: .34em; margin-top: .3rem; }
   .led-art { position: absolute; right: .4rem; bottom: 0; z-index: 0; }
   .header-note { margin: .65rem 0 0; }
+  .service-type { font-weight: 700; }
   .themes { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .7rem; }
   .themes button { display: inline-flex; align-items: center; gap: .35rem; background: transparent; color: var(--primary-ink); border: 1.5px solid var(--primary-ink); opacity: .85; padding: .28rem .6rem; border-radius: 999px; font-size: .82rem; }
   .themes button::before { content: ""; width: .7rem; height: .7rem; border-radius: 50%; background: var(--dot, #888); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18), 0 0 0 1px rgba(255, 255, 255, .35); flex: none; }
@@ -56,6 +57,7 @@
   li { margin: .45rem 0; }
   .results { list-style: none; padding: 0; }
   .results button { text-align: left; }
+  .route-heading { font-weight: 700; color: var(--primary); }
   .muted, small, footer { color: var(--muted); }
   .bus { border-top: 1px solid var(--line); padding: .65rem .35rem; border-radius: .6rem; }
   /* 発車カードの行は折り返さない：カウントダウン・終バス・バッジは
@@ -73,7 +75,10 @@
   .go { color: var(--accent); font-weight: 700; margin-left: auto; white-space: nowrap; }
   .bus time { font-size: 1.3rem; font-weight: 750; }
   .bus:last-child { padding-bottom: 0; }
-  .last { font-weight: bold; color: #884022; }
+  .last { font-weight: 800; color: #fff; background: var(--alert); border-radius: 999px; padding: .05rem .55rem; font-size: .78rem; }
+  .delay-late { color: var(--alert); font-weight: 700; }
+  #bus-status.rt-old { color: var(--alert); font-weight: 700; }
+  .tl-chip.delay-late { background: var(--alert); color: #fff; }
   details.alert { border-top: 1px solid var(--line); padding: .5rem 0; }
   details.alert summary { cursor: pointer; font-weight: 650; }
   .rel-badge { display: inline-block; margin-left: .5rem; padding: .05rem .45rem; border-radius: 999px; background: var(--primary); color: var(--primary-ink); font-size: .72rem; font-weight: 700; vertical-align: .12em; }
@@ -130,6 +135,7 @@
     </div>
   </div>
   <p class="header-note">熊本市内の4社のバスをまとめて探せます。</p>
+  <p class="header-note service-type" id="service-type" hidden></p>
   <div class="themes" role="group" aria-label="デザイン切り替え">
     <button type="button" data-theme-pick="a">火の国レッド</button>
     <button type="button" data-theme-pick="b">熊本城ブラック</button>
@@ -178,6 +184,7 @@
   </section>
   <section id="details" hidden>
     <h2 id="detail-title" tabindex="-1">経由バス停</h2>
+    <p id="detail-fare" class="muted" hidden></p>
     <p id="detail-status" class="muted" hidden></p>
     <div class="row"><button type="button" id="map-toggle" aria-expanded="false">地図を見る</button></div>
     <div id="map" aria-label="運行経路と車両位置" hidden></div>
@@ -221,11 +228,12 @@ const clock = new Intl.DateTimeFormat("ja-JP", {
   timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
 const timeText = seconds => clock.format(seconds * 1000);
-let data, tripMap = [], routeMap = [], stopsById, stopsByName, stopsByLabel, stopSearch;
+let data, tripMap = [], routeMap = [], fares = {}, stopsById, stopsByName, stopsByLabel, stopSearch;
 // 起動の分割読み込み: stops-lite.json（バス停索引のみ）が届いた段階では
 // data に trips / times が無い。発車表示まわりは fullLoaded を見て判断する。
 let fullLoaded = false;
 let stopIndexById, stopRoutes = [];
+let routeCodeIndex = new Map();
 let selection, activeBus;
 let expressOnly = false;
 let headFilter = null;
@@ -250,8 +258,42 @@ function smoothRealtime(fresh, keys) {
     if (gen - seen > 150) tripSeenAt.delete(id);
   }
 }
-let realtimeStatus = "運行情報を読み込んでいます…";
-let map, routeLine, routeCasing, routePassedLine, routeLatLngs, routeStopsLayer, vehicleLayer, routeRequest;
+// 運行情報の鮮度表示。状態（live/stale/offline）と表示中データの
+// 生成時刻（realtime.generatedAt）から文面を組み立てる。時刻表だけの
+// 表示に落ちている時は、その旨を正直に出す。
+let rtState = "loading";
+function ageText(at) {
+  const age = Math.max(0, Math.floor(Date.now() / 1000) - at);
+  if (age < 60) return `${age}秒前`;
+  if (age < 3600) return `${Math.floor(age / 60)}分前`;
+  return `${Math.floor(age / 3600)}時間前`;
+}
+function rtStatusText() {
+  const at = realtime.generatedAt;
+  if (rtState === "live") {
+    return at ? `運行情報 ${timeText(at)} 更新（${ageText(at)}）` : "運行情報を表示しています。";
+  }
+  if (rtState === "stale") {
+    return at ? `運行情報を更新できないため、${timeText(at)}時点の情報を表示しています（${ageText(at)}）`
+      : "運行情報を更新できていません。";
+  }
+  if (rtState === "offline") {
+    return at ? `運行情報に接続できないため、${timeText(at)}時点の情報を表示しています（${ageText(at)}）`
+      : "リアルタイム情報が取れていないため、時刻表で表示中です。";
+  }
+  return "運行情報を読み込んでいます…";
+}
+let rtPainted = "";
+function paintRtStatus(force = false) {
+  const el = $("bus-status");
+  if (!el) return;
+  // 共有リンクのコピー完了など、別の文面が表示されている間は触らない。
+  if (!force && rtPainted && el.textContent !== rtPainted) return;
+  rtPainted = rtStatusText();
+  el.textContent = rtPainted;
+  el.classList.toggle("rt-old", rtState === "stale" || rtState === "offline");
+}
+let map, routeLine, routeCasing, routePassedLine, routeLatLngs, routeStopsLayer, vehicleLayer, myLocationLayer, routeRequest;
 let placeRequest;
 let placeLastRequest = -Infinity;
 const placeCache = new Map();
@@ -430,6 +472,20 @@ function usualNames() {
   return names.slice(0, 3);
 }
 
+// 路線お気に入り（バス停×路線×行き先）。ホームにも次便を出すために、
+// stop 単位のお気に入りとは分けて取り出す。
+function lineFavorites() {
+  const result = [];
+  for (const entry of favorites) {
+    const favorite = favoriteSelection(entry);
+    if (favorite.route === undefined && favorite.head === undefined) continue;
+    if (!favorite.stopId || !stopsById.has(favorite.stopId)) continue;
+    if (result.some(other => sameFavorite(other, favorite))) continue;
+    result.push(favorite);
+  }
+  return result;
+}
+
 function removeUsual(name) {
   usualStops = usualStops.filter(e => e.name !== name);
   try { localStorage.setItem(usualKey, JSON.stringify(usualStops)); } catch {}
@@ -448,8 +504,9 @@ function renderUsual() {
   const section = $("usual-section");
   if (!section) return;
   const names = data ? usualNames() : [];
-  section.hidden = !names.length;
-  if (!names.length) return;
+  const lines = data ? lineFavorites() : [];
+  section.hidden = !names.length && !lines.length;
+  if (!names.length && !lines.length) return;
   const box = $("usual-stops");
   box.replaceChildren();
   const now = Date.now() / 1000;
@@ -466,6 +523,42 @@ function renderUsual() {
       continue;
     }
     const { matches, midnight } = matchingBuses({ stopName: name }, now);
+    const upcoming = matches.filter(bus => bus.predicted >= now)
+      .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
+    if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
+    for (const bus of upcoming) {
+      const row = element("div", undefined, "row");
+      row.append(
+        element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
+        element("span", `${data.heads[bus.head]}行き`, "dest"),
+        element("span", countdownText(bus.predicted, now), "cd"),
+      );
+      if (bus.live) row.append(element("small", "予測"));
+      card.append(row);
+    }
+    box.append(card);
+  }
+  for (const favorite of lines) {
+    const stop = stopsById.get(favorite.stopId);
+    const card = element("article", undefined, "bus");
+    const titleRow = element("div", undefined, "row");
+    const title = button(stopLabel(stop), () => selectStop({ ...favorite }), undefined);
+    title.classList.add("usual-title");
+    titleRow.append(title);
+    card.append(titleRow);
+    const rawRoute = String(data.routes[favorite.route]);
+    const [routeName, ...viaParts] = rawRoute.split("：");
+    const chainOnly = !viaParts.length && rawRoute.includes("→");
+    const headName = favorite.head !== undefined ? data.heads[favorite.head] : undefined;
+    card.append(element("p", headName
+      ? (chainOnly ? `${headName}行き` : `${routeName} ／ ${headName}行き`)
+      : routeName, "line"));
+    if (!fullLoaded) {
+      card.append(element("p", "発車時刻を読み込んでいます…", "muted"));
+      box.append(card);
+      continue;
+    }
+    const { matches, midnight } = matchingBuses(favorite, now);
     const upcoming = matches.filter(bus => bus.predicted >= now)
       .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
     if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
@@ -516,16 +609,27 @@ function savePushStops() {
 }
 
 async function initPush() {
-  if (!("PushManager" in window) || !("Notification" in window) || !("serviceWorker" in navigator)) return;
   try {
     const response = await fetch("/api/push/key");
     if (!response.ok) return;
     const info = await response.json();
     if (!info.enabled || !info.publicKey) return;
     pushPublicKey = info.publicKey;
-    pushRegistration = (await navigator.serviceWorker.getRegistration()) ?? null;
   } catch { return; }
+  // Push が実際に使える環境（iOS はホーム画面に追加したアプリ内だけ）では
+  // Service Worker の登録も拾う。使えない環境でも、サーバーが有効なら
+  // ボタンと「ホーム画面への追加が必要」の案内を出すため再描画はする。
+  if (("PushManager" in window) && ("Notification" in window) && ("serviceWorker" in navigator)) {
+    try {
+      pushRegistration = (await navigator.serviceWorker.getRegistration()) ?? null;
+    } catch { return; }
+  }
   if (selection) renderDepartures();
+}
+
+// ホーム画面に追加したアプリとして開いているかどうか。
+function isStandalone() {
+  return window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
 }
 
 function pushKeyBytes(value) {
@@ -547,6 +651,12 @@ function renderPushAction(actions) {
   }
   pushNote = element("span", "", "muted");
   actions.append(btn, pushNote);
+  // iOS のブラウザ内表示では通知が届かない（ホーム画面に追加した
+  // アプリでのみ有効）。standalone でなく通知も使えない状態の時だけ
+  // 理由を小さく添える。standalone や通知が使える環境では出さない。
+  if (!pushRegistration && !isStandalone()) {
+    actions.append(element("small", "通知を使うにはホーム画面への追加が必要です", "muted"));
+  }
 }
 
 async function togglePush(btn, stop) {
@@ -657,7 +767,7 @@ async function shareStop() {
     await navigator.clipboard.writeText(url);
     status.textContent = "リンクをコピーしました。";
     setTimeout(() => {
-      if (status.textContent === "リンクをコピーしました。") status.textContent = realtimeStatus;
+      if (status.textContent === "リンクをコピーしました。") paintRtStatus(true);
     }, 3000);
   } catch {
     status.textContent = `共有リンク: ${url}`;
@@ -680,16 +790,90 @@ function selectStop(target, updateUrl = true) {
   if (updateUrl) $("stop-title").focus();
 }
 
+// 路線番号（系統記号）から路線を引けるようにする。
+// data.routes の文字列は "C9-4：経由…" の形で、"：" より前が番号。
+// "C7-1/C7-7" のような複合表記は "/" で割って、どちらの番号でも引けるようにする。
+// 番号でないもの（経由の "→" 連結や日本語ラベル）は対象外。
+function buildRouteCodeIndex() {
+  routeCodeIndex = new Map();
+  data.routes.forEach((raw, route) => {
+    const head = String(raw).split("：")[0];
+    if (head.includes("→")) return;
+    for (const label of head.split("/")) {
+      const code = label.trim();
+      if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(code)) continue;
+      const key = code.toLowerCase().replace(/-/g, "");
+      if (!routeCodeIndex.has(key)) routeCodeIndex.set(key, { label: code, routes: new Set() });
+      routeCodeIndex.get(key).routes.add(route);
+    }
+  });
+}
+
+// 検索語が路線番号らしい（英字で始まる英数字とハイフン）時だけ照合する。
+// ハイフンの有無は吸収し（"K1" でも "K-1" に当たる）、完全一致を前方一致より前に出す。
+// バス停名・よみの検索文字列は日本語なので、英数字の検索語が名前検索と競合することはない。
+function matchRouteCodes(query) {
+  if (!/^[a-z][a-z0-9-]*$/.test(query)) return [];
+  const key = query.replace(/-/g, "");
+  if (key.length < 2) return [];
+  const exact = [];
+  const prefix = [];
+  for (const [codeKey, entry] of routeCodeIndex) {
+    if (codeKey === key) exact.push(entry);
+    else if (codeKey.startsWith(key)) prefix.push(entry);
+  }
+  prefix.sort((a, b) => a.label.localeCompare(b.label));
+  return [...exact, ...prefix];
+}
+
+// 指定した路線の集合が停まるバス停を、同名は1つにまとめて返す。
+function stopsForRoutes(routes) {
+  const seen = new Set();
+  const stops = [];
+  data.stops.forEach((stop, index) => {
+    const passing = stopRoutes[index];
+    if (!passing || ![...passing].some(route => routes.has(route))) return;
+    if (seen.has(stop.name)) return;
+    seen.add(stop.name);
+    stops.push(stop);
+  });
+  return stops;
+}
+
 function renderStopResults(query, limit) {
-  const results = stopSearch.filter(({ search }) => search.includes(query))
-    .sort((a, b) => Number(b.search.startsWith(query)) - Number(a.search.startsWith(query)));
-  const grouped = [...new Map(results.map(({ stop }) => [stop.name, stop])).values()];
   const list = $("stop-results");
   list.replaceChildren();
-  for (const stop of grouped.slice(0, limit)) {
-    listItem(list, button(stop.name, () => selectStop({ stopName: stop.name })));
+  let shown = 0;
+  let total = 0;
+  const routeNames = new Set();
+  const codeMatches = matchRouteCodes(query);
+  // 番号が複数当たった時は、1つの番号が枠を使い切らないよう番号ごとに上限を分ける。
+  const perGroup = codeMatches.length > 1 ? Math.max(3, Math.floor(limit / codeMatches.length)) : limit;
+  for (const entry of codeMatches) {
+    const stops = stopsForRoutes(entry.routes);
+    if (!stops.length) continue;
+    total += stops.length;
+    if (shown < limit) listItem(list, element("span", `${entry.label} のバス停`, "route-heading"));
+    let groupShown = 0;
+    for (const stop of stops) {
+      routeNames.add(stop.name);
+      if (shown >= limit || groupShown >= perGroup) continue;
+      listItem(list, button(stop.name, () => selectStop({ stopName: stop.name })));
+      shown++;
+      groupShown++;
+    }
   }
-  return grouped.length;
+  const results = stopSearch.filter(({ search }) => search.includes(query))
+    .sort((a, b) => Number(b.search.startsWith(query)) - Number(a.search.startsWith(query)));
+  const grouped = [...new Map(results.map(({ stop }) => [stop.name, stop])).values()]
+    .filter(stop => !routeNames.has(stop.name));
+  total += grouped.length;
+  for (const stop of grouped) {
+    if (shown >= limit) break;
+    listItem(list, button(stop.name, () => selectStop({ stopName: stop.name })));
+    shown++;
+  }
+  return total;
 }
 
 $("stop-form").addEventListener("submit", event => {
@@ -765,6 +949,25 @@ function runsOn(group, day) {
   if (group.rem.includes(day.key)) return false;
   return group.add.includes(day.key) ||
     (day.key >= group.start && day.key <= group.end && group.mask[day.weekday] === "1");
+}
+
+// ダイヤ種別の判定。グループの mask を「平日系（月〜金のビットのみ）」
+// 「土曜系（土のビット）」「日曜系（日のビット）」の3種に分け、今日
+// 運行する全グループが1種にそろう時だけ種別を返す。年末年始や祝日で
+// 会社ごとにパターンが割れる日は種別を断定できないので null（表示
+// しない）。実データ（2026-12〜2027-03の96日）では88日が全社一致し、
+// 割れたのは年末年始5日と祝日3日だけだった。
+function serviceTypeLabel(day) {
+  const families = new Set();
+  for (const group of data.groups) {
+    if (!runsOn(group, day)) continue;
+    const saturday = group.mask[5] === "1";
+    const sunday = group.mask[6] === "1";
+    families.add(sunday && saturday ? "weekend" : sunday ? "holiday" : saturday ? "saturday" : "weekday");
+    if (families.size > 1) return null;
+  }
+  if (families.size !== 1) return null;
+  return { weekday: "平日ダイヤ", saturday: "土曜ダイヤ", holiday: "日曜・祝日ダイヤ" }[[...families][0]] ?? null;
 }
 
 function currentTrip(bus) {
@@ -1029,7 +1232,7 @@ function renderDepartures() {
     actions.append(element("span", "行き先付近に停まる直通バス", "muted"),
       button("直通の絞り込みを解除", () => selectStop(origin)));
   }
-  $("bus-status").textContent = realtimeStatus;
+  paintRtStatus(true);
   list.replaceChildren();
   if (!fullLoaded) {
     // バス停索引だけ届いた段階では発車時刻を出せない。バス停名と
@@ -1087,7 +1290,8 @@ function renderDepartures() {
     const countdown = countdownText(bus.predicted, now);
     row.append(element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
       element("span", countdown, "cd"));
-    if (bus.live) row.append(element("small", `予測（定刻 ${timeText(bus.scheduled)}・${delayText(bus.delay)}）`));
+    if (bus.live) row.append(element("small", `予測（定刻 ${timeText(bus.scheduled)}・${delayText(bus.delay)}）`,
+      (bus.delay ?? 0) >= 300 ? "delay-late" : undefined));
     if (last.get([bus.day.key, bus.stopId, bus.route, bus.head].join(":")) === bus.scheduled) {
       row.append(element("span", "終バス", "last"));
     }
@@ -1102,6 +1306,7 @@ function renderDepartures() {
       : `${routeName} ／ ${data.heads[bus.head]}行き`, "line"));
     const sub = via || (chainOnly ? rawRoute : "");
     if (sub) card.append(element("small", `経由：${sub}`, "muted"));
+    if (fares[bus.route]) card.append(element("small", `運賃 ${fares[bus.route]}円（全区間均一）`, "muted"));
     if (!stop) {
       const label = stopLabel(stopsById.get(bus.stopId));
       const distance = selection.distances?.[bus.stopId];
@@ -1170,6 +1375,7 @@ function updateDetails() {
       item.append(element("span", "ここから乗車", "tl-chip"));
       const wait = Math.round((call.predicted - Date.now() / 1000) / 60);
       item.append(element("span", wait < 0 ? "発車済み" : wait === 0 ? "まもなく" : `あと${wait}分`, "tl-chip"));
+      if ((call.delay ?? 0) >= 300) item.append(element("span", delayText(call.delay), "tl-chip delay-late"));
     }
     if (terminus) item.append(element("span", "終点", "tl-chip end"));
     list.append(item);
@@ -1200,6 +1406,14 @@ function updateDetails() {
   }
 }
 
+// 運賃は全区間均一が確認できた路線だけ fares.json に入っている。
+// 区間制の路線は乗降停留所で金額が変わるため、路線単位では出さない。
+function renderDetailFare(bus) {
+  const detailFare = $("detail-fare");
+  detailFare.hidden = !fares[bus.route];
+  if (fares[bus.route]) detailFare.textContent = `運賃 ${fares[bus.route]}円（全区間均一）`;
+}
+
 async function showBus(bus) {
   activeBus = bus;
   renderDepartures();
@@ -1208,8 +1422,10 @@ async function showBus(bus) {
   routeRequest = request;
   const details = $("details");
   details.hidden = false;
-  $("detail-title").textContent = `${data.heads[bus.head]}行きの経由バス停`;
+  const [detailRouteName, ...detailVia] = String(data.routes[bus.route]).split("：");
+  $("detail-title").textContent = `${detailVia.length ? `${detailRouteName} ／ ` : ""}${data.heads[bus.head]}行きの経由バス停`;
   $("detail-title").focus();
+  renderDetailFare(bus);
   $("detail-status").hidden = true;
   mapBusIndex = null;
   $("map").hidden = true;
@@ -1236,6 +1452,8 @@ function removeRoute() {
   routeStopsLayer?.remove();
   routeStopsLayer = undefined;
   routeLatLngs = undefined;
+  myLocationLayer?.remove();
+  myLocationLayer = undefined;
 }
 
 // 経由する停留所を地図に丸マーカーで出す。線だけでは「どの停留所を
@@ -1316,6 +1534,22 @@ function applyRouteSplit(at, calls) {
   routeLine.setLatLngs(routeLatLngs.slice(split));
 }
 
+// 地図を開いた時、端末の現在地が取れれば自分の位置も青い丸で出す。
+// 取れない・許可されない時は静かに何もしない（エラー表示はしない）。
+// 表示範囲は路線に合わせたままで、現在地へは寄せない。
+function showMyLocation(request) {
+  if (!navigator.geolocation || !map) return;
+  navigator.geolocation.getCurrentPosition(position => {
+    if (request.signal.aborted || !map) return;
+    const { latitude, longitude } = position.coords;
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+    myLocationLayer?.remove();
+    myLocationLayer = L.circleMarker([latitude, longitude], {
+      radius: 8, color: "#fff", weight: 3, fillColor: "#2f7cf6", fillOpacity: 1,
+    }).addTo(map).bindTooltip("現在地", { direction: "top", offset: [0, -8], className: "stop-label" });
+  }, () => {}, { timeout: 10000, maximumAge: 60000 });
+}
+
 async function loadMap(bus, request) {
   if (!window.L) {
     $("detail-status").hidden = false;
@@ -1343,6 +1577,7 @@ async function loadMap(bus, request) {
   map.invalidateSize();
   map.fitBounds(routeLine.getBounds(), { padding: [25, 25], maxZoom: 16 });
   updateDetails();
+  showMyLocation(request);
   if (points.length < 2) return;
   const coordinates = points.map(([lat, lon]) => `${lon},${lat}`).join(";");
   try {
@@ -1517,6 +1752,7 @@ function currentRtKeys() {
   };
   // トップの「いつものバス停」のカウントダウンにも実データを渡す。
   if (data) for (const name of usualNames()) collect({ stopName: name }, 4);
+  if (data) for (const favorite of lineFavorites()) collect(favorite, 4);
   if (!selection) return [...keys].slice(0, 300);
   let upcoming = matchingBuses(selection, now).matches.filter(bus => bus.predicted >= now)
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
@@ -1562,13 +1798,9 @@ async function refreshRealtime() {
     const fresh = await response.json();
     if (keys.length) smoothRealtime(fresh, keys);
     realtime = fresh;
-    realtimeStatus = response.headers.has("X-RT-Stale")
-      ? `運行情報を更新できないため、${timeText(realtime.generatedAt)}時点の情報を表示しています。`
-      : `運行情報 ${timeText(realtime.generatedAt)} 更新`;
+    rtState = response.headers.has("X-RT-Stale") ? "stale" : "live";
   } catch {
-    realtimeStatus = realtime.generatedAt
-      ? `運行情報に接続できないため、${timeText(realtime.generatedAt)}時点の情報を表示しています。`
-      : "運行情報に接続できないため、時刻表を表示しています。";
+    rtState = "offline";
   }
   const banner = $("alerts");
   const alerts = realtime.alerts.filter(alert => alert.header || alert.description);
@@ -1646,6 +1878,7 @@ function showDataPeriod() {
 async function start() {
   const mapping = getJson("./trip-map.json").catch(() => null);
   const routeMapping = getJson("./route-map.json").catch(() => null);
+  const fareData = getJson("./fares.json").catch(() => null);
   // 起動の分割読み込み: data.json（約19MB）は裏で読み始めておき、
   // バス停索引だけの stops-lite.json（約1MB）を先に受け取って
   // 検索を使えるようにする。本体が届いたら発車表示を有効化する。
@@ -1663,9 +1896,17 @@ async function start() {
     }
   }
   buildStopIndexes();
+  buildRouteCodeIndex();
   $("stop-query").disabled = false;
   $("status").textContent = "バス停を検索できます。発車時刻のデータを読み込んでいます…";
   showDataPeriod();
+  const liteNow = Date.now() / 1000;
+  const liteMidnight = Math.floor((liteNow + jst) / daySeconds) * daySeconds - jst;
+  const typeLabel = serviceTypeLabel(serviceDay(liteMidnight));
+  if (typeLabel) {
+    $("service-type").textContent = `本日は${typeLabel}です。`;
+    $("service-type").hidden = false;
+  }
   renderFavorites();
   renderUsual();
   try {
@@ -1699,8 +1940,15 @@ async function start() {
     $("status").hidden = false;
     $("status").textContent = "便の照合データを取得できませんでした。";
   }
+  const fareResults = await fareData;
+  if (fareResults) {
+    fares = fareResults;
+    renderDepartures();
+    if (activeBus) renderDetailFare(activeBus);
+  }
   void refreshRealtime();
   setInterval(refreshRealtime, 30000);
+  setInterval(() => paintRtStatus(), 1000);
 }
 start();
 
