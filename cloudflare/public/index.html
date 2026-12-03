@@ -165,6 +165,10 @@
   .poi-cats { flex-wrap: nowrap; gap: .35rem; margin-top: .6rem; overflow-x: auto; scrollbar-width: none; }
   .poi-cats::-webkit-scrollbar { display: none; }
   .poi-chip { padding: .28rem .5rem; font-size: .82rem; white-space: nowrap; }
+  /* お気に入りの場所：登録がある時だけ、行き先から探すの先頭に小さく並べる。 */
+  .place-favs { flex-wrap: wrap; gap: .35rem; margin-top: .6rem; align-items: center; }
+  .place-favs-label { font-size: .82rem; color: var(--muted); }
+  .place-fav-chip { padding: .28rem .5rem; font-size: .82rem; white-space: nowrap; }
   .usual-title { font-size: 1.05rem; font-weight: 700; }
   .bus.clickable:active { background: var(--hover); }
   .bus.selected { background: var(--hover); }
@@ -337,6 +341,7 @@
       <h2>行き先から探す</h2>
       <button type="button" id="route-reset" hidden>リセット</button>
     </div>
+    <div class="row place-favs" id="place-favs" hidden></div>
     <p class="route-step"><span class="route-step-num">1</span>行きたい場所を入れる</p>
     <form id="place-form">
       <div class="bar">
@@ -365,6 +370,9 @@
       </div>
     </div>
     <p id="place-status" class="muted" role="status" hidden></p>
+    <div class="row" id="place-fav-row" hidden>
+      <button type="button" id="place-fav-toggle"></button>
+    </div>
     <ul class="results" id="places"></ul>
     <p id="nearby-heading" class="route-heading" hidden>行き先の近くのバス停（近い順）</p>
     <ul class="results" id="nearby"></ul>
@@ -428,6 +436,7 @@ const $ = id => document.getElementById(id);
 // 通知タイミングの設定値だけは移す）。壊れたリンクは黙って無視する。
 const settingsTransferKeys = [
   "kumamoto-bus-favs-v1",   // お気に入り（バス停・路線）
+  "kumamoto-bus-place-favs", // お気に入りの場所
   "kumamoto-bus-usual",     // いつものバス停
   "kumamoto-bus-recent",    // 最近見たバス停
   "kumamoto-bus-font",      // 文字サイズ
@@ -443,7 +452,7 @@ const settingsValueRules = {
   "kumamoto-bus-push-lead": ["5", "10", "15"],
 };
 // JSON 配列として保存されている設定。配列でない値は取り込まない。
-const settingsJsonKeys = ["kumamoto-bus-favs-v1", "kumamoto-bus-usual", "kumamoto-bus-recent"];
+const settingsJsonKeys = ["kumamoto-bus-favs-v1", "kumamoto-bus-place-favs", "kumamoto-bus-usual", "kumamoto-bus-recent"];
 
 function encodeSettingsText(text) {
   const bytes = new TextEncoder().encode(text);
@@ -3218,6 +3227,91 @@ function distanceMeters(lat, lon, stop) {
   return 12742000 * Math.asin(Math.min(1, Math.sqrt(distance)));
 }
 
+// 「お気に入りの場所」: 行き先として選んだ施設・地名を ☆ で登録し、
+// 行き先から探すの先頭に小さく並べる。押すとその場所を選び直した
+// 状態（近くのバス停と行き方）になる。保存はバス停のお気に入りと
+// 同じ流儀で localStorage。登録が無い時は一切出さない。
+const placeFavKey = "kumamoto-bus-place-favs";
+let placeFavorites = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(placeFavKey));
+    return Array.isArray(saved) ? saved.filter(e => e && typeof e.name === "string"
+      && Number.isFinite(e.lat) && Number.isFinite(e.lon)) : [];
+  } catch { return []; }
+})();
+
+function savePlaceFavorites() {
+  try { localStorage.setItem(placeFavKey, JSON.stringify(placeFavorites)); } catch {}
+}
+
+function placeFavoriteEntry(place) {
+  const lat = Number(place.lat);
+  const lon = Number(place.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return { name: placeShortLabel(place).main, lat, lon };
+}
+
+// 同じ場所の判定：名前が同じで、座標が 100m 以内なら同一とみなす
+// （検索経路によって座標が少しずれるため）。
+function samePlaceFavorite(a, b) {
+  return a.name === b.name && distanceMeters(a.lat, a.lon, b) < 100;
+}
+
+function isPlaceFavorite(place) {
+  const entry = placeFavoriteEntry(place);
+  return entry !== null && placeFavorites.some(other => samePlaceFavorite(other, entry));
+}
+
+function togglePlaceFavorite(place) {
+  const entry = placeFavoriteEntry(place);
+  if (!entry || !entry.name) return;
+  if (placeFavorites.some(other => samePlaceFavorite(other, entry))) {
+    placeFavorites = placeFavorites.filter(other => !samePlaceFavorite(other, entry));
+  } else {
+    placeFavorites = [entry, ...placeFavorites].slice(0, 10);
+  }
+  savePlaceFavorites();
+  renderPlaceFavorites();
+  updatePlaceFavoriteToggle();
+}
+
+function renderPlaceFavorites() {
+  const box = $("place-favs");
+  if (!box) return;
+  box.replaceChildren();
+  box.hidden = !placeFavorites.length;
+  if (!placeFavorites.length) return;
+  box.append(element("span", "お気に入りの場所", "place-favs-label"));
+  for (const entry of placeFavorites) {
+    const chip = button(entry.name, () => {
+      if (!data) return;
+      $("place-query").value = entry.name;
+      showNearby({ name: entry.name, display_name: entry.name, lat: entry.lat, lon: entry.lon });
+    });
+    chip.classList.add("chip", "place-fav-chip");
+    box.append(chip);
+  }
+}
+
+// 場所を選んだ時だけ、その場所の ☆ トグルを場所名表示の下に出す。
+function updatePlaceFavoriteToggle() {
+  const row = $("place-fav-row");
+  const place = routeDestination?.place;
+  if (!place) {
+    if (row) row.hidden = true;
+    return;
+  }
+  row.hidden = false;
+  $("place-fav-toggle").textContent = isPlaceFavorite(place)
+    ? "★ お気に入りの場所（押すと解除）"
+    : "☆ この場所をお気に入りに登録";
+}
+
+$("place-fav-toggle")?.addEventListener("click", () => {
+  const place = routeDestination?.place;
+  if (place) togglePlaceFavorite(place);
+});
+
 function showNearby(place) {
   const nearest = data.stops.filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
     .map(stop => ({ stop, distance: distanceMeters(Number(place.lat), Number(place.lon), stop) }))
@@ -3280,6 +3374,7 @@ function showNearby(place) {
   $("route-results").replaceChildren(
     element("p", "出発地が決まると、ここに行き方が出ます。", "muted"));
   setRouteOriginFromGeo();
+  updatePlaceFavoriteToggle();
 }
 
 // 「行き先から探す」の状態。目的地は地名検索で選んだ場所の最寄り
@@ -3683,6 +3778,7 @@ function resetRouteSearch() {
   status.textContent = "";
   routeDestination = null;
   routeOrigin = null;
+  $("place-fav-row").hidden = true;
   $("route-panel").hidden = true;
   $("route-origin-form").hidden = true;
   $("route-origin-query").value = "";
@@ -3727,6 +3823,7 @@ $("place-form").addEventListener("submit", async event => {
   $("nearby").replaceChildren();
   $("nearby-heading").hidden = true;
   $("route-panel").hidden = true;
+  $("place-fav-row").hidden = true;
   routeDestination = null;
   routeOrigin = null;
   placeRequest?.abort();
@@ -3921,6 +4018,7 @@ async function searchPoiCategory(key) {
   $("nearby").replaceChildren();
   $("nearby-heading").hidden = true;
   $("route-panel").hidden = true;
+  $("place-fav-row").hidden = true;
   routeDestination = null;
   routeOrigin = null;
   placeRequest?.abort();
@@ -4302,6 +4400,7 @@ async function start() {
     $("service-type").hidden = false;
   }
   renderFavorites();
+  renderPlaceFavorites();
   renderUsual();
   void finishStartupSplash();
   try {
