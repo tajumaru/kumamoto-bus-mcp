@@ -4,6 +4,7 @@
 // - 保存が失敗しても（Durable Objects 無料枠の書き込み上限を模擬）
 //   メモリから応答し続け、失敗は /api/diag の lastError に残る
 // - 読み取りが失敗しても落ちずに取り込み直して応答する
+// - DO 再起動直後（メモリ空）でも diag は保存済みの実態を返す
 import assert from "node:assert/strict";
 import { RtStore } from "../src/worker.js";
 
@@ -112,7 +113,15 @@ try {
   const body3 = await res3.json();
   assert.ok(Object.keys(body3.trips).length >= 1, "読み取り失敗でも便が返る");
 
-  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag）");
+  // 5) DO 再起動直後（新しいインスタンス＝メモリ空）でも、diag は
+  //    保存済みのスナップショットを読み込んで実態を返す
+  const store1b = newStore(storage1);
+  assert.equal(store1b.data, null, "新しいインスタンスのメモリは空");
+  const diag1b = await (await store1b.fetch(diagRequest())).json();
+  assert.equal(diag1b.generatedAt, body1.generatedAt, "再起動直後でも diag に保存済みの generatedAt が返る");
+  assert.equal(diag1b.trips, Object.keys(body1.trips).length, "再起動直後でも diag に保存済みの便数が返る");
+
+  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag）");
 } finally {
   globalThis.fetch = realFetch;
 }

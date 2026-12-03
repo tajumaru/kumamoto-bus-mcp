@@ -519,6 +519,10 @@ export class RtStore {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === "/api/diag") {
+      // DO が再起動（evict）された直後はメモリが空でも、保存済みの
+      // 実態を返すため、まず load() で取り込んでから答える。
+      // load() は失敗しても例外にせず null を返すので、ここも落ちない。
+      await this.load();
       return Response.json({
         generatedAt: this.data?.generatedAt ?? null,
         trips: this.data ? Object.keys(this.data.trips).length : 0,
