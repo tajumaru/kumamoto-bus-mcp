@@ -4067,11 +4067,21 @@ function openPlaceMap() {
         { permanent: true, direction: "top", offset: [0, -9], className: "stop-label" });
     bounds.push([stop.lat, stop.lon]);
   }
-  // 現在地が既に分かっている時だけ重ねる（新たに取得はしない）。
-  if (lastPosition && Date.now() - lastPosition.at < 300000) {
-    L.marker([lastPosition.lat, lastPosition.lon], { icon: mePinIcon() })
+  // 現在地：分かっていれば重ね、無ければ開いたついでに取りに行く
+  // （取れない・許可されない時は静かに何もしない）。
+  const addMe = (position) => {
+    L.marker([position.lat, position.lon], { icon: mePinIcon() })
       .addTo(group).bindTooltip("現在地", { direction: "top", offset: [0, -10], className: "stop-label" });
-    bounds.push([lastPosition.lat, lastPosition.lon]);
+    bounds.push([position.lat, position.lon]);
+  };
+  if (lastPosition && Date.now() - lastPosition.at < 300000) {
+    addMe(lastPosition);
+  } else {
+    void currentPosition().then(position => {
+      if (!position || placeMapLayer !== group || $("place-map-modal").hidden) return;
+      addMe(position);
+      placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
+    });
   }
   placeMapLayer = group.addTo(placeMap);
   placeMap.invalidateSize();
