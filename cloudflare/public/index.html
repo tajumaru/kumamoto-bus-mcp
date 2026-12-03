@@ -48,6 +48,9 @@
   aside { background: var(--warn); }
   #data-update { font-weight: 700; }
   #data-update button { margin-left: .5rem; padding: .3rem .6rem; }
+  #install-guide p { margin: .3rem 0; }
+  #install-guide .install-title { font-weight: 700; }
+  #install-guide button { margin-top: .4rem; padding: .3rem .6rem; }
   form, .row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
   input, button { font: inherit; border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; }
   input { min-width: 0; flex: 1 1 12rem; background: white; }
@@ -171,6 +174,12 @@
     <button type="button" id="data-update-close">閉じる</button>
   </aside>
   <aside id="alerts" aria-label="運行情報" hidden></aside>
+  <aside id="install-guide" aria-label="ホーム画面への追加のご案内" hidden>
+    <p class="install-title">ホーム画面に追加すると、バスが近づいたときに通知で知らせられます。</p>
+    <p id="install-ios">iPhone／iPad の場合：下の共有ボタン（四角から上向き矢印が出たマーク）を押して、「ホーム画面に追加」を選んでください。</p>
+    <p id="install-android">Android の場合：右上のメニュー（点が縦に3つのボタン）を開いて、「ホーム画面に追加」または「アプリをインストール」を選んでください。</p>
+    <button type="button" id="install-guide-close">閉じる</button>
+  </aside>
   <section id="usual-section" hidden>
     <h2>いつものバス停</h2>
     <div id="usual-stops"></div>
@@ -930,7 +939,10 @@ function renderPushAction(actions) {
   // iOS のブラウザ内表示では通知が届かない（ホーム画面に追加した
   // アプリでのみ有効）。standalone でなく通知も使えない状態の時だけ
   // 理由を小さく添える。standalone や通知が使える環境では出さない。
-  if (!pushRegistration && !isStandalone()) {
+  // 追加の手順はホーム画面上部の案内カード（#install-guide）が出すので、
+  // カードが表示中のあいだはここでは重ねて出さず、カードを閉じた後に
+  // だけこの小さな注記で理由を残す。
+  if (!pushRegistration && !isStandalone() && installGuideDismissed()) {
     actions.append(element("small", "通知を使うにはホーム画面への追加が必要です", "muted"));
   }
 }
@@ -2802,6 +2814,41 @@ function checkDataUpdate() {
 $("data-update-close").addEventListener("click", () => {
   $("data-update").hidden = true;
 });
+
+// ホーム画面への追加の案内。プッシュ通知は standalone（ホーム画面に
+// 追加したアプリ）でないと使えないため、ブラウザで開いている人にだけ
+// 追加の手順をカードで出す。「閉じる」で localStorage に記録して
+// 二度と出さない。localStorage が使えない環境では毎回出るのを避けて
+// カード自体を出さない（その場合は通知ボタンの近くの小さな注記が残る）。
+const installGuideKey = "kumamoto-bus-install-guide-dismissed";
+function installGuideDismissed() {
+  try {
+    return localStorage.getItem(installGuideKey) === "1";
+  } catch {
+    return true;
+  }
+}
+
+function showInstallGuide() {
+  if (isStandalone() || installGuideDismissed()) return;
+  const ua = navigator.userAgent ?? "";
+  const isIos = /iPhone|iPad|iPod/.test(ua)
+    || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/.test(ua);
+  // 判定できた OS の手順だけを出す。どちらでもなければ両方出す。
+  $("install-ios").hidden = isAndroid && !isIos;
+  $("install-android").hidden = isIos && !isAndroid;
+  $("install-guide").hidden = false;
+}
+
+$("install-guide-close").addEventListener("click", () => {
+  $("install-guide").hidden = true;
+  try { localStorage.setItem(installGuideKey, "1"); } catch {}
+  // カードを閉じた後は、通知ボタンの近くに小さな注記で理由を残す。
+  if (selection) renderDepartures();
+});
+
+showInstallGuide();
 
 async function start() {
   const mapping = getJson("./trip-map.json").catch(() => null);
