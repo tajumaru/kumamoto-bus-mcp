@@ -5,6 +5,10 @@
 そこで fares.json は次の形にする:
 
 {
+  "dataVersion": data.json の version（内容の SHA-256）,
+      どの版の時刻表（停留所・路線の並び順）に合わせて作ったかの記録。
+      時刻表だけが差し替わって並び順がずれると別の運賃を出すため、
+      テストとクライアントがこの値で照合する。
   "flat":  {data路線index: 金額},
       全区間均一が証明できた路線だけ（従来どおり）。
   "zones": [dataバス停index -> ゾーンindex],
@@ -204,7 +208,8 @@ def main(directory):
             if len(values) == 1:
                 flat[index] = values.pop()
 
-    result = {"flat": flat, "zones": zones, "base": base, "over": over}
+    result = {"dataVersion": data.get("version", ""), "flat": flat,
+              "zones": zones, "base": base, "over": over}
     (ROOT / "public/fares.json").write_text(
         json.dumps(result, separators=(",", ":"), sort_keys=True) + "\n")
     print(f"flat: {len(flat)}/{len(data['routes'])} routes")
