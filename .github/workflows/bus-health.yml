@@ -1,0 +1,56 @@
+name: bus-health
+
+# 本番のリアルタイムデータが生きているかを GitHub 側だけで見張る。
+# 走行中の便が異常に少ない状態が続くと Issue を立て、回復したら閉じる。
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 本番APIの走行中便数を数える
+        id: count
+        run: |
+          curl -s 'https://kumamoto-bus.tajumaru.workers.dev/api/rt' -o rt.json
+          node -e "
+            const fs = require('fs');
+            const rt = JSON.parse(fs.readFileSync('rt.json', 'utf8'));
+            const now = rt.generatedAt;
+            let running = 0;
+            for (const t of Object.values(rt.trips)) {
+              const evs = Object.values(t.stops ?? {});
+              if (!evs.length) continue;
+              const first = Math.min(...evs.map(s => s.arr ?? s.dep ?? Infinity));
+              const last = Math.max(...evs.map(s => s.arr ?? s.dep ?? 0));
+              if (first <= now && now <= last) running++;
+            }
+            const hour = Number(new Date((now + 32400) * 1000).toISOString().slice(11, 13));
+            const inService = hour >= 6 && hour < 23;
+            const healthy = !inService || running >= 30;
+            console.log('走行中:', running, 'JST時:', hour, '健全:', healthy);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'running=' + running + '\nhealthy=' + healthy + '\n');
+          "
+      - name: 異常なら Issue を立て、回復なら閉じる
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEALTHY: ${{ steps.count.outputs.healthy }}
+          RUNNING: ${{ steps.count.outputs.running }}
+        run: |
+          gh label create bus-health --repo "$GITHUB_REPOSITORY" --color c22f1d --force >/dev/null 2>&1 || true
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label bus-health --state open --json number --jq '.[0].number // empty')
+          if [ "$HEALTHY" = "false" ] && [ -z "$open" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --label bus-health \
+              --title 'BusDoko リアルタイム健全性アラート' \
+              --body "本番APIの走行中便数が ${RUNNING} 便まで減っています（通常は昼間200〜300便）。配信側の古いスナップショット再発か、フィード障害の可能性があります。回復を検知したらこの Issue は自動で閉じます。"
+          fi
+          if [ "$HEALTHY" = "true" ] && [ -n "$open" ]; then
+            gh issue close "$open" --repo "$GITHUB_REPOSITORY" \
+              --comment "回復しました（走行中 ${RUNNING} 便）。"
+          fi

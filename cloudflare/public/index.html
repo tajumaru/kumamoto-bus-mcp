@@ -147,6 +147,7 @@
   </section>
 </main>
 <footer>
+  <span id="data-period"></span>
   バスきたくまさん（熊本県バス協会）・各事業者のGTFSデータを使用。時刻表の表示用に加工しています。
   <a href="https://km.bus-vision.jp/gtfs/kumabus/gtfsFeed">熊本バス GTFS</a>
   <a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>。
@@ -267,6 +268,12 @@ function sameFavorite(a, b) {
   return a.stopId === b.stopId && a.stopName === b.stopName && a.route === b.route && a.head === b.head;
 }
 
+function saveFavorites() {
+  localStorage.setItem(favoriteKey, JSON.stringify(favorites));
+  localStorage.removeItem("favorites");
+  localStorage.removeItem("busFavorites");
+}
+
 function toggleFavorite(target) {
   if (favorites.some(entry => sameFavorite(favoriteSelection(entry), target))) {
     favorites = favorites.filter(entry => !sameFavorite(favoriteSelection(entry), target));
@@ -275,9 +282,7 @@ function toggleFavorite(target) {
       { t: "line", sid: target.stopId, rid: Number(target.route), hid: Number(target.head) });
   }
   try {
-    localStorage.setItem(favoriteKey, JSON.stringify(favorites));
-    localStorage.removeItem("favorites");
-    localStorage.removeItem("busFavorites");
+    saveFavorites();
   } catch {
     $("status").hidden = false;
     $("status").textContent = "この端末ではお気に入りを保存できません。";
@@ -353,6 +358,20 @@ function usualNames() {
   return names.slice(0, 3);
 }
 
+function removeUsual(name) {
+  usualStops = usualStops.filter(e => e.name !== name);
+  try { localStorage.setItem(usualKey, JSON.stringify(usualStops)); } catch {}
+  favorites = favorites.filter(entry => {
+    const favorite = favoriteSelection(entry);
+    if (favorite.route !== undefined || favorite.head !== undefined) return true;
+    const favName = favorite.stopName ?? (favorite.stopId ? stopsById.get(favorite.stopId)?.name : undefined);
+    return favName !== name;
+  });
+  try { saveFavorites(); } catch {}
+  renderFavorites();
+  renderUsual();
+}
+
 function renderUsual() {
   const section = $("usual-section");
   if (!section) return;
@@ -364,8 +383,11 @@ function renderUsual() {
   const now = Date.now() / 1000;
   for (const name of names) {
     const card = element("article", undefined, "bus");
-    card.append(button(name, () => selectStop({ stopName: name }), undefined));
-    card.firstChild.classList.add("usual-title");
+    const titleRow = element("div", undefined, "row");
+    const title = button(name, () => selectStop({ stopName: name }), undefined);
+    title.classList.add("usual-title");
+    titleRow.append(title, button("消す", () => removeUsual(name)));
+    card.append(titleRow);
     const { matches, midnight } = matchingBuses({ stopName: name }, now);
     const upcoming = matches.filter(bus => bus.predicted >= now)
       .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
@@ -770,6 +792,15 @@ function updateDetails() {
       vehicleLayer = L.circleMarker([lat, lon], {
         radius: 9, color: "#fff", weight: 2, fillColor: "#b7481d", fillOpacity: 1,
       }).addTo(map).bindTooltip("バスの現在位置");
+    } else if (at >= 0) {
+      // GPS が古くて使えない時は、運行イベントから割り出した
+      // 現在の停留所の位置に推定として印を出す。
+      const stop = data.stops[calls[at][0]];
+      if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
+        vehicleLayer = L.circleMarker([stop.lat, stop.lon], {
+          radius: 9, color: "#fff", weight: 2, fillColor: "#b7481d", fillOpacity: 0.55,
+        }).addTo(map).bindTooltip("バスの現在位置（推定）");
+      }
     }
   }
 }
@@ -1044,6 +1075,12 @@ async function start() {
     $("place-query").disabled = false;
     $("geo-button").disabled = false;
     $("status").hidden = true;
+    const lastDay = Math.max(...data.groups.map(group => group.end ?? 0));
+    if (lastDay) {
+      const text = String(lastDay);
+      $("data-period").textContent =
+        `時刻表データは${text.slice(0, 4)}年${Number(text.slice(4, 6))}月${Number(text.slice(6, 8))}日までの分です。`;
+    }
     renderFavorites();
     renderUsual();
     const params = new URLSearchParams(location.search);
