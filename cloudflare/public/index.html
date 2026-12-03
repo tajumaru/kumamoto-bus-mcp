@@ -16,7 +16,7 @@
 <style>
   :root { color-scheme: light; font-family: system-ui, sans-serif;
     --ink: #26241f; --bg: #eceae4; --surface: #fbf9f3; --primary: #33322e; --primary-dark: #26251f;
-    --primary-ink: #f3efe4; --accent: #c9a227; --line: #d8d2bd; --muted: #6f6a5c; --warn: #f5edd3; --hover: #e8e2cf;
+    --primary-ink: #f3efe4; --accent: #c9a227; --line: #d8d2bd; --muted: #6f6a5c; --warn: #f5edd3; --hover: #e8e2cf; --alert: #b3261e;
     color: var(--ink); background: var(--bg); }
   :root[data-theme="a"] { --ink: #221d1a; --bg: #f7f1e6; --surface: #fffdf8; --primary: #c22f1d; --primary-dark: #9c2413; --primary-ink: #ffffff; --accent: #7a1d10; --line: #e3d5c3; --muted: #77685f; --warn: #fff3d6; --hover: #fbe9e2; }
   :root[data-theme="c"] { --ink: #162e2a; --bg: #eef4f0; --surface: #ffffff; --primary: #123e35; --primary-dark: #0d2f28; --primary-ink: #ffffff; --accent: #1d6a4f; --line: #dbe6df; --muted: #4c635a; --warn: #fff1cf; --hover: #d7eee2; }
@@ -74,7 +74,10 @@
   .go { color: var(--accent); font-weight: 700; margin-left: auto; white-space: nowrap; }
   .bus time { font-size: 1.3rem; font-weight: 750; }
   .bus:last-child { padding-bottom: 0; }
-  .last { font-weight: bold; color: #884022; }
+  .last { font-weight: 800; color: #fff; background: var(--alert); border-radius: 999px; padding: .05rem .55rem; font-size: .78rem; }
+  .delay-late { color: var(--alert); font-weight: 700; }
+  #bus-status.rt-old { color: var(--alert); font-weight: 700; }
+  .tl-chip.delay-late { background: var(--alert); color: #fff; }
   details.alert { border-top: 1px solid var(--line); padding: .5rem 0; }
   details.alert summary { cursor: pointer; font-weight: 650; }
   .rel-badge { display: inline-block; margin-left: .5rem; padding: .05rem .45rem; border-radius: 999px; background: var(--primary); color: var(--primary-ink); font-size: .72rem; font-weight: 700; vertical-align: .12em; }
@@ -249,7 +252,41 @@ function smoothRealtime(fresh, keys) {
     if (gen - seen > 150) tripSeenAt.delete(id);
   }
 }
-let realtimeStatus = "運行情報を読み込んでいます…";
+// 運行情報の鮮度表示。状態（live/stale/offline）と表示中データの
+// 生成時刻（realtime.generatedAt）から文面を組み立てる。時刻表だけの
+// 表示に落ちている時は、その旨を正直に出す。
+let rtState = "loading";
+function ageText(at) {
+  const age = Math.max(0, Math.floor(Date.now() / 1000) - at);
+  if (age < 60) return `${age}秒前`;
+  if (age < 3600) return `${Math.floor(age / 60)}分前`;
+  return `${Math.floor(age / 3600)}時間前`;
+}
+function rtStatusText() {
+  const at = realtime.generatedAt;
+  if (rtState === "live") {
+    return at ? `運行情報 ${timeText(at)} 更新（${ageText(at)}）` : "運行情報を表示しています。";
+  }
+  if (rtState === "stale") {
+    return at ? `運行情報を更新できないため、${timeText(at)}時点の情報を表示しています（${ageText(at)}）`
+      : "運行情報を更新できていません。";
+  }
+  if (rtState === "offline") {
+    return at ? `運行情報に接続できないため、${timeText(at)}時点の情報を表示しています（${ageText(at)}）`
+      : "リアルタイム情報が取れていないため、時刻表で表示中です。";
+  }
+  return "運行情報を読み込んでいます…";
+}
+let rtPainted = "";
+function paintRtStatus(force = false) {
+  const el = $("bus-status");
+  if (!el) return;
+  // 共有リンクのコピー完了など、別の文面が表示されている間は触らない。
+  if (!force && rtPainted && el.textContent !== rtPainted) return;
+  rtPainted = rtStatusText();
+  el.textContent = rtPainted;
+  el.classList.toggle("rt-old", rtState === "stale" || rtState === "offline");
+}
 let map, routeLine, routeCasing, routePassedLine, routeLatLngs, routeStopsLayer, vehicleLayer, myLocationLayer, routeRequest;
 let placeRequest;
 let placeLastRequest = -Infinity;
@@ -714,7 +751,7 @@ async function shareStop() {
     await navigator.clipboard.writeText(url);
     status.textContent = "リンクをコピーしました。";
     setTimeout(() => {
-      if (status.textContent === "リンクをコピーしました。") status.textContent = realtimeStatus;
+      if (status.textContent === "リンクをコピーしました。") paintRtStatus(true);
     }, 3000);
   } catch {
     status.textContent = `共有リンク: ${url}`;
@@ -1160,7 +1197,7 @@ function renderDepartures() {
     actions.append(element("span", "行き先付近に停まる直通バス", "muted"),
       button("直通の絞り込みを解除", () => selectStop(origin)));
   }
-  $("bus-status").textContent = realtimeStatus;
+  paintRtStatus(true);
   list.replaceChildren();
   const now = Date.now() / 1000;
   const { matches, midnight } = matchingBuses(selection, now);
@@ -1211,7 +1248,8 @@ function renderDepartures() {
     const countdown = countdownText(bus.predicted, now);
     row.append(element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
       element("span", countdown, "cd"));
-    if (bus.live) row.append(element("small", `予測（定刻 ${timeText(bus.scheduled)}・${delayText(bus.delay)}）`));
+    if (bus.live) row.append(element("small", `予測（定刻 ${timeText(bus.scheduled)}・${delayText(bus.delay)}）`,
+      (bus.delay ?? 0) >= 300 ? "delay-late" : undefined));
     if (last.get([bus.day.key, bus.stopId, bus.route, bus.head].join(":")) === bus.scheduled) {
       row.append(element("span", "終バス", "last"));
     }
@@ -1294,6 +1332,7 @@ function updateDetails() {
       item.append(element("span", "ここから乗車", "tl-chip"));
       const wait = Math.round((call.predicted - Date.now() / 1000) / 60);
       item.append(element("span", wait < 0 ? "発車済み" : wait === 0 ? "まもなく" : `あと${wait}分`, "tl-chip"));
+      if ((call.delay ?? 0) >= 300) item.append(element("span", delayText(call.delay), "tl-chip delay-late"));
     }
     if (terminus) item.append(element("span", "終点", "tl-chip end"));
     list.append(item);
@@ -1706,13 +1745,9 @@ async function refreshRealtime() {
     const fresh = await response.json();
     if (keys.length) smoothRealtime(fresh, keys);
     realtime = fresh;
-    realtimeStatus = response.headers.has("X-RT-Stale")
-      ? `運行情報を更新できないため、${timeText(realtime.generatedAt)}時点の情報を表示しています。`
-      : `運行情報 ${timeText(realtime.generatedAt)} 更新`;
+    rtState = response.headers.has("X-RT-Stale") ? "stale" : "live";
   } catch {
-    realtimeStatus = realtime.generatedAt
-      ? `運行情報に接続できないため、${timeText(realtime.generatedAt)}時点の情報を表示しています。`
-      : "運行情報に接続できないため、時刻表を表示しています。";
+    rtState = "offline";
   }
   const banner = $("alerts");
   const alerts = realtime.alerts.filter(alert => alert.header || alert.description);
@@ -1801,6 +1836,7 @@ async function start() {
     }
     void refreshRealtime();
     setInterval(refreshRealtime, 30000);
+    setInterval(() => paintRtStatus(), 1000);
   } catch {
     $("status").textContent = "時刻表を読み込めませんでした。ページを再読み込みしてください。";
   }
