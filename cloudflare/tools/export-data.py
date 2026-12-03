@@ -34,6 +34,7 @@
     出力先の既定は ../public/data.json
 """
 import csv
+import hashlib
 import io
 import json
 import sys
@@ -204,13 +205,40 @@ def main(directory, output):
         "trips": trips,
         "times": times,
     }
-    output.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+    content = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    output.write_text(content, encoding="utf-8")
+    write_chunks(output, data, hashlib.sha256(content.encode("utf-8")).hexdigest())
     rows = sum(len(rows) for by_group in times.values() for rows in by_group.values())
     print(f"stops {len(stops)} / routes {len(routes)} / heads {len(heads)} / "
           f"groups {len(groups)} / trips {len(trips)} / times {rows} 行 -> {output}")
 
 
+def write_chunks(output, data, version):
+    count = 32
+    for kind, keys, values in (
+        ("times", [stop["id"] for stop in data["stops"]], data["times"]),
+        ("trips", list(range(len(data["trips"]))), data["trips"]),
+    ):
+        directory = output.parent / f"{kind}-chunks"
+        directory.mkdir(exist_ok=True)
+        buckets = [{} for _ in range(count)]
+        for index, key in enumerate(keys):
+            if kind == "times" and key not in values:
+                continue
+            buckets[index * count // len(keys)][key] = values[key]
+        for index, bucket in enumerate(buckets):
+            payload = {"version": version, kind: bucket}
+            (directory / f"{kind}-{index}.json").write_text(
+                json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
+            )
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--chunks-only"]:
+        output = Path(sys.argv[2])
+        data = json.loads(output.read_text(encoding="utf-8"))
+        write_chunks(output, data, data["version"])
+        sys.exit(0)
     directory = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
     output = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "public/data.json"
     main(directory, output)

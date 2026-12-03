@@ -38,7 +38,7 @@ jobs:
             curl --fail --silent --show-error --location --retry 2 --max-time 120 \
               "https://km.bus-vision.jp/gtfs/$slug/gtfsFeed" -o "$RUNNER_TEMP/gtfs/$slug.zip"
           done
-      - name: data.json を再生成する
+      - name: 時刻表と分割ファイルを再生成する
         run: |
           python3 cloudflare/tools/export-data.py "$RUNNER_TEMP/gtfs" cloudflare/public/data.json
           python3 cloudflare/tools/add-yomi.py cloudflare/public/data.json
@@ -55,7 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet -- cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/trip-map.json cloudflare/public/route-map.json cloudflare/public/poi.json cloudflare/public/fares.json; then
+          if [ -z "$(git status --porcelain -- cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/trip-map.json cloudflare/public/route-map.json cloudflare/public/poi.json cloudflare/public/fares.json cloudflare/public/times-chunks cloudflare/public/trips-chunks)" ]; then
             echo "時刻表データに差分なし"
             exit 0
           fi
@@ -63,9 +63,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
-          git add cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/trip-map.json cloudflare/public/route-map.json cloudflare/public/poi.json cloudflare/public/fares.json
+          git add cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/trip-map.json cloudflare/public/route-map.json cloudflare/public/poi.json cloudflare/public/fares.json cloudflare/public/times-chunks cloudflare/public/trips-chunks
           git commit -m "時刻表データを GTFS フィードから再生成"
           git push origin "$branch"
           gh pr create --base main --head "$branch" \
             --title "時刻表データの定期再生成" \
-            --body "bus-data-refresh ワークフローが GTFS 4フィード（km.bus-vision.jp）から data.json / stops-lite.json / trip-map.json / route-map.json / fares.json（運賃表）を、OSM（Overpass）から poi.json（施設データ）を再生成しました。自動テスト（npm test）は通過しています。内容を確認してからマージしてください（マージで本番に反映されます）。"
+            --body "bus-data-refresh ワークフローが GTFS 4フィード（km.bus-vision.jp）から data.json / stops-lite.json / times-chunks / trips-chunks / trip-map.json / route-map.json / fares.json（運賃表）を、OSM（Overpass）から poi.json（施設データ）を再生成しました。自動テスト（npm test）は通過しています。内容を確認してからマージしてください（マージで本番に反映されます）。"
