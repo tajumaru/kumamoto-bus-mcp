@@ -2112,10 +2112,25 @@ function stopsReachingDestinations(destinationIds) {
   return stops;
 }
 
+// 同名でも別の場所にあるのりばへ乗り換える場合の徒歩時間（分）。
+// 同じレコード同士、または 50m 以内（同じ停留所の向かいののりば等）は
+// 移動なしとして 0 を返す。座標が無いレコード同士も 0 として扱い、
+// 候補を落とさない。徒歩速度は他の表示と同じ 80m/分で数える。
+function transferWalkMinutes(fromStop, toStop) {
+  if (!fromStop || !toStop || fromStop.id === toStop.id) return 0;
+  if (!Number.isFinite(fromStop.lat) || !Number.isFinite(fromStop.lon) ||
+      !Number.isFinite(toStop.lat) || !Number.isFinite(toStop.lon)) return 0;
+  const distance = distanceMeters(fromStop.lat, fromStop.lon, toStop);
+  return distance <= 50 ? 0 : Math.ceil(distance / 80);
+}
+
 function secondLeg(xStop, arrival, day0, destinationIds, originIds, state) {
   const days = [day0, serviceDay(day0.start + daySeconds)];
   const departures = [];
   for (const xid of stopsByName.get(xStop.name) ?? [xStop.id]) {
+    // 2本目が離れたのりばから出る場合は、のりば間の徒歩を待ち時間で
+    // まかなえる便だけを候補にする（間に合わない乗り換えを出さない）。
+    const walkMinutes = transferWalkMinutes(xStop, stopsById.get(xid));
     for (const [group, rows] of Object.entries(data.times[xid] ?? {})) {
       for (const day of days) {
         if (!runsOn(data.groups[group], day)) continue;
@@ -2123,8 +2138,8 @@ function secondLeg(xStop, arrival, day0, destinationIds, originIds, state) {
           if (state.budget-- <= 0) return null;
           const dep = day.start + minutes * 60;
           const wait = dep - arrival;
-          if (wait < 0 || wait > 3600) continue;
-          departures.push({ dep, wait, day, minutes, route, head, index, stopId: xid });
+          if (wait < walkMinutes * 60 || wait > 3600) continue;
+          departures.push({ dep, wait, day, minutes, route, head, index, stopId: xid, walkMinutes });
         }
       }
     }
@@ -2143,7 +2158,10 @@ function secondLeg(xStop, arrival, day0, destinationIds, originIds, state) {
     // その便に乗れば済む（遠回り）ので候補にしない。
     if (rest.slice(0, destOffset).some(([stopIndex]) => originIds.has(data.stops[stopIndex].id))) continue;
     const destCall = rest[destOffset];
-    return { leg2, destArrival: leg2.day.start + destCall[1] * 60, arrStopName: data.stops[destCall[0]].name };
+    return {
+      leg2, destArrival: leg2.day.start + destCall[1] * 60,
+      arrStopName: data.stops[destCall[0]].name, transferWalkMinutes: leg2.walkMinutes,
+    };
   }
   return null;
 }
@@ -2198,6 +2216,7 @@ function transferOptions(originName, destinationIds, now) {
         transferName: xStop.name, transferIds: stopsByName.get(xStop.name) ?? [xStop.id],
         dep2: result.leg2.dep, route2: result.leg2.route, head2: result.leg2.head,
         wait: result.leg2.wait, destArrival: result.destArrival, arrStopName: result.arrStopName,
+        transferWalkMinutes: result.transferWalkMinutes,
       });
       break;
     }
@@ -2233,6 +2252,18 @@ function arriveByDeadline(now) {
   let deadline = midnight + hours * 3600 + minutes * 60;
   if (deadline <= now) deadline += daySeconds;
   return deadline;
+}
+
+// 「出発する時間」の入力を、その日の絶対時刻（秒）に直す。未入力・
+// 書式が不正・すでに過ぎている場合は null（＝いまから探す）。
+// 出発モードではこの時刻より前に出る便は候補にしない。
+function departStartAt(now, value) {
+  if (!value) return null;
+  const [hours, minutes] = value.split(":").map(Number);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const at = midnight + hours * 3600 + minutes * 60;
+  return at > now ? at : null;
 }
 
 // 締切までに目的地側の停留所へ着く直通便を、到着が締切に近い順
@@ -3324,7 +3355,10 @@ function directCard(candidate, now) {
       `${candidate.arrStopName}から目的地まで徒歩 約${candidate.walkDestMinutes}分です。`, "itin-walk"));
   }
   return clickableCard(card,
-    () => selectStop({ stopName: candidate.originName, destinations: routeDestination.ids }),
+    // この便を見つけた探索で使った到着側のバス停群で発車一覧を絞る。
+    // 徒歩圏まで広げて見つけた便は、最初の候補群（routeDestination.ids）
+    // では絞り込みから漏れて一覧に出てこないため。
+    () => selectStop({ stopName: candidate.originName, destinations: candidate.destIds ?? routeDestination.ids }),
     `${candidate.originName} ${timeText(candidate.dep)}発、${candidate.arrStopName} ${timeText(candidate.arr)}着の直通便`);
 }
 
@@ -3337,9 +3371,13 @@ function transferCard(t, now) {
     element("time", `${dayPrefixOf(t.dep1, now)}${timeText(t.dep1)}`),
     element("span", `${t.originName} 発`, "itin-stop"),
     element("span", "乗り換え1回", "itin-tag"));
+  // 待ち時間は実態どおりに出す（0分を「約1分」とは言わない）。
+  // 離れたのりばへの乗り換えは、のりば間の徒歩も併記する。
+  const waitText = t.wait < 60 ? "待ちなし" : `待ち約${Math.round(t.wait / 60)}分`;
+  const walkText = t.transferWalkMinutes ? `・のりば間 徒歩約${t.transferWalkMinutes}分` : "";
   card.append(top,
     element("p", routeLineLabel(t.route1, t.head1), "line"),
-    element("p", `↓ ${t.transferName}で乗り換え（待ち約${Math.max(1, Math.round(t.wait / 60))}分）`, "itin-change"));
+    element("p", `↓ ${t.transferName}で乗り換え（${waitText}${walkText}）`, "itin-change"));
   if (t.walkOriginMinutes) {
     card.append(element("p",
       `出発の${t.originName}は、現在地から徒歩 約${t.walkOriginMinutes}分です。`, "itin-walk"));
@@ -3381,19 +3419,38 @@ function collectRouteCards(originName, directIds, transferIds, now, deadline, ma
     }
     return candidate;
   };
+  // 代替の出発バス停（徒歩圏）を使う組み合わせでは、歩いて着く前に
+  // 出てしまう便は候補にしない。now は探索の起点時刻（出発時刻の
+  // 指定があればその時刻、いま探す場合は現在時刻）。
+  const earliest = marks.walkOriginMinutes ? now + marks.walkOriginMinutes * 60 : null;
+  // 到着側のバス停から目的地まで歩く時間（秒）。徒歩圏の名簿に無い
+  // バス停は距離が分からないので 0 とし、候補を落とさない。
+  const destWalkSeconds = stopName => {
+    const distance = routeDestination.walkByName.get(stopName);
+    return distance === undefined ? 0 : Math.max(1, Math.ceil(distance / 80)) * 60;
+  };
   if (deadline !== null) {
     for (const candidate of arriveByOptions(originName, directIds, deadline, now)) {
+      if (earliest !== null && candidate.dep < earliest) continue;
+      // バス停に着いてから目的地まで歩くと締切を過ぎる便は出さない。
+      if (candidate.arr + destWalkSeconds(candidate.arrStopName) > deadline) continue;
+      candidate.destIds = directIds;
       cards.push({ arr: candidate.arr, node: directCard(mark(candidate), now) });
     }
     for (const t of transferOptions(originName, transferIds, now)) {
-      if (t.destArrival <= deadline) cards.push({ arr: t.destArrival, node: transferCard(mark(t), now) });
+      if (earliest !== null && t.dep1 < earliest) continue;
+      if (t.destArrival + destWalkSeconds(t.arrStopName) > deadline) continue;
+      cards.push({ arr: t.destArrival, node: transferCard(mark(t), now) });
     }
     cards.sort((a, b) => b.arr - a.arr);
   } else {
     for (const candidate of directOptions(originName, directIds, now)) {
+      if (earliest !== null && candidate.dep < earliest) continue;
+      candidate.destIds = directIds;
       cards.push({ arr: candidate.arr, node: directCard(mark(candidate), now) });
     }
     for (const t of transferOptions(originName, transferIds, now)) {
+      if (earliest !== null && t.dep1 < earliest) continue;
       cards.push({ arr: t.destArrival, node: transferCard(mark(t), now) });
     }
     cards.sort((a, b) => a.arr - b.arr);
@@ -3418,6 +3475,9 @@ function renderRouteResults() {
   const { ids, nearIds, wideIds } = routeDestination;
   const originName = routeOrigin.name;
   let deadline = null;
+  // 探索の起点時刻。出発モードで未来の時刻が指定されていればその時刻
+  // から探し、指定された時刻より前の便は出さない。
+  let searchFrom = now;
   if (arriveBySelected()) {
     deadline = arriveByDeadline(now);
     if (deadline === null) {
@@ -3426,6 +3486,12 @@ function renderRouteResults() {
     }
     box.append(element("p",
       `${dayPrefixOf(deadline, now)}${$("arrive-by-time").value} までに着く便（着く時刻が締切に近い順）`, "muted"));
+  } else {
+    const startAt = departStartAt(now, $("arrive-by-time").value);
+    if (startAt !== null) {
+      searchFrom = startAt;
+      box.append(element("p", `${timeText(searchFrom)} から出発する便`, "muted"));
+    }
   }
   const hasWide = [...wideIds].some(id => !ids.has(id));
   const attempts = [{ originName, directIds: ids, transferIds: nearIds, marks: {}, note: null }];
@@ -3454,7 +3520,7 @@ function renderRouteResults() {
   let usedNote = null;
   for (const attempt of attempts) {
     cards = collectRouteCards(attempt.originName, attempt.directIds, attempt.transferIds,
-      now, deadline, attempt.marks);
+      searchFrom, deadline, attempt.marks);
     if (cards.length) { usedNote = attempt.note; break; }
   }
   if (!cards.length) {
