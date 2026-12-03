@@ -82,11 +82,11 @@
   a { color: var(--primary); }
   select { font: inherit; border: 1px solid var(--line); border-radius: 999px; padding: .5rem .8rem; background: white; max-width: 100%; }
   /* 検索フォームの統合バー（A案）：入力・音声・検索を1本の pill バーにまとめる。 */
-  .bar { display: flex; align-items: center; gap: .35rem; flex: 1 1 100%; background: white;
+  .bar { display: flex; align-items: center; gap: .35rem; flex: 1 1 100%; min-width: 0; width: 100%; background: white;
     border: 1px solid var(--line); border-radius: 999px; padding: .32rem .32rem .32rem .8rem;
     box-shadow: 0 5px 16px rgba(38, 36, 31, .13); }
   .bar .bar-icon { flex: none; color: var(--muted); }
-  .bar input { flex: 1 1 auto; border: 0; outline: 0; background: transparent; padding: .45rem 0; border-radius: 0; }
+  .bar input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; background: transparent; padding: .45rem 0; border-radius: 0; }
   .bar input::placeholder { color: #a39c88; }
   .bar-go { flex: none; border: 0; border-radius: 999px; background: var(--primary); color: var(--primary-ink);
     font-weight: 700; padding: .62rem 1.05rem; box-shadow: none; }
