@@ -1,6 +1,6 @@
-# 熊本バス案内
+# Kumamoto BusDoko（くまもとバスどこ？）
 
-このフォルダーから、時刻表とリアルタイム運行情報を見られる熊本バス案内を Cloudflare Workers に公開できます。
+このフォルダーから、時刻表とリアルタイム運行情報を見られるKumamoto BusDokoを Cloudflare Workers に公開できます。
 
 ## 手元で試す
 
