@@ -468,6 +468,27 @@ function sharePath(target) {
   return "?" + params;
 }
 
+async function shareStop() {
+  if (!selection) return;
+  const url = new URL(sharePath(selection), location.href).href;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: document.title, url });
+    } catch { /* 共有をやめた時はそのまま */ }
+    return;
+  }
+  const status = $("bus-status");
+  try {
+    await navigator.clipboard.writeText(url);
+    status.textContent = "リンクをコピーしました。";
+    setTimeout(() => {
+      if (status.textContent === "リンクをコピーしました。") status.textContent = realtimeStatus;
+    }, 3000);
+  } catch {
+    status.textContent = `共有リンク: ${url}`;
+  }
+}
+
 function selectStop(target, updateUrl = true) {
   if (!target.ids?.length && !stopsById.has(target.stopId) && !stopsByName.has(target.stopName)) return;
   recordUsual(target);
@@ -544,9 +565,15 @@ $("geo-button").addEventListener("click", () => {
       return;
     }
     status.hidden = true;
+    const distances = {};
+    for (const { stop, distance } of near) {
+      const rounded = distance >= 100 ? Math.round(distance / 10) * 10 : Math.round(distance);
+      for (const id of stopsByName.get(stop.name) ?? [stop.id]) distances[id] = rounded;
+    }
     selectStop({
       stopName: "現在地付近のバス停",
       ids: near.flatMap(({ stop }) => stopsByName.get(stop.name) ?? [stop.id]),
+      distances,
     }, false);
   }, () => {
     status.textContent = "現在地を取得できませんでした。位置情報の許可を確認してください。";
@@ -696,7 +723,7 @@ function renderDepartures() {
   $("departures").hidden = false;
   $("stop-title").textContent = stop ? stopLabel(stop) : selection.stopName;
   actions.replaceChildren();
-  if (!selection.ids) actions.append(favoriteButton(origin, "バス停"));
+  if (!selection.ids) actions.append(favoriteButton(origin, "バス停"), button("共有", shareStop));
   if (selection.route !== undefined || selection.head !== undefined) {
     actions.append(button("すべての路線", () => selectStop({ ...origin, destinations: selection.destinations })));
   }
@@ -753,7 +780,11 @@ function renderDepartures() {
       : `${routeName} ／ ${data.heads[bus.head]}行き`, "line"));
     const sub = via || (chainOnly ? rawRoute : "");
     if (sub) card.append(element("small", `経由：${sub}`, "muted"));
-    if (!stop) card.append(element("p", stopLabel(stopsById.get(bus.stopId)), "muted"));
+    if (!stop) {
+      const label = stopLabel(stopsById.get(bus.stopId));
+      const distance = selection.distances?.[bus.stopId];
+      card.append(element("p", distance === undefined ? label : `${label}（約${distance}m）`, "muted"));
+    }
     const buttons = element("div", undefined, "row");
     buttons.append(favoriteButton(line, "路線"), element("span", "経由を見る ›", "go"));
     card.append(buttons);
