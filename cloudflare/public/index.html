@@ -1530,6 +1530,8 @@ function showMyLocation(request) {
   }, () => {}, { timeout: 10000, maximumAge: 60000 });
 }
 
+const mapTileKey = "kumamoto-bus-map-tile";
+
 async function loadMap(bus, request) {
   if (!window.L) {
     $("detail-status").hidden = false;
@@ -1543,9 +1545,34 @@ async function loadMap(bus, request) {
   $("map").hidden = false;
   if (!map) {
     map = L.map("map");
-    L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
-      maxZoom: 18, attribution: '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>',
-    }).addTo(map);
+    // 地理院タイルは標準／淡色／写真を切り替えられる。淡色は色数が少なく、
+    // 青い路線ラインが埋もれにくい。選択は次回も維持する。
+    // 路線ラインやマーカーはタイルとは別レイヤーなので、切替の影響を受けない。
+    const tileAttribution = '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
+    const tileLayers = {
+      std: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
+        maxZoom: 18, attribution: tileAttribution,
+      }),
+      pale: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
+        maxZoom: 18, attribution: tileAttribution,
+      }),
+      photo: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
+        maxZoom: 18,
+        attribution: '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル（航空写真）</a>',
+      }),
+    };
+    let tileKey = "std";
+    try { tileKey = localStorage.getItem(mapTileKey) || "std"; } catch { /* 読めない環境では標準 */ }
+    if (!tileLayers[tileKey]) tileKey = "std";
+    tileLayers[tileKey].addTo(map);
+    L.control.layers(
+      { "標準": tileLayers.std, "淡色": tileLayers.pale, "写真": tileLayers.photo },
+      null, { collapsed: false },
+    ).addTo(map);
+    map.on("baselayerchange", event => {
+      const key = Object.keys(tileLayers).find(name => tileLayers[name] === event.layer);
+      if (key) { try { localStorage.setItem(mapTileKey, key); } catch { /* 保存できない環境では切り替えだけ行う */ } }
+    });
   }
   removeRoute();
   routeLatLngs = points;
