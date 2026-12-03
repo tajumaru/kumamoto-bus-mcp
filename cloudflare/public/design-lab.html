@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ヘッダー案くらべ | Kumamoto BusDoko</title>
+<style>
+  body { margin: 0; font-family: sans-serif; background: #e8e4da; color: #222; }
+  main { max-width: 30rem; margin: auto; padding: 1rem; }
+  h2.lab { font-size: 1rem; margin: 1.4rem 0 .4rem; }
+  p.lab { margin: 0 0 .5rem; font-size: .85rem; color: #555; }
+  .frame { border-radius: .8rem; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.18); background: #fff; }
+  .frame .body { padding: .7rem 1rem; font-size: .8rem; color: #666; }
+
+  /* A: 方向幕LED */
+  .a-sign { background: #141414; padding: .9rem 1rem 1rem; border-bottom: 6px solid #000; }
+  .a-row { display: flex; align-items: center; gap: .7rem; }
+  .a-plate { background: #f5f2ea; color: #141414; font-weight: 900; font-size: 1.5rem;
+    border-radius: .3rem; padding: .15rem .5rem; line-height: 1.1; }
+  .a-led { color: #ffb03a; font-weight: 800; font-size: 1.45rem; letter-spacing: .04em;
+    text-shadow: 0 0 6px rgba(255,150,40,.75), 0 0 2px rgba(255,170,60,.9); }
+  .a-sub { color: #ffb03a; opacity: .75; font-size: .68rem; letter-spacing: .35em; margin-top: .35rem; }
+
+  /* B: 熊本城＋バス */
+  .b-band { position: relative; background: linear-gradient(180deg, #3a382f, #23221d); padding: .8rem 1rem .9rem; overflow: hidden; }
+  .b-title { color: #f3ead2; font-weight: 900; font-size: 1.5rem; position: relative; z-index: 2; }
+  .b-sub { color: #c9a227; font-size: .68rem; letter-spacing: .35em; margin-top: .3rem; position: relative; z-index: 2; }
+  .b-art { position: absolute; right: .4rem; bottom: 0; z-index: 1; opacity: .95; }
+
+  /* C: 市松レッド */
+  .c-check { height: 14px; background:
+    conic-gradient(#c22f1d 0 25%, #1c1c1c 0 50%, #c22f1d 0 75%, #1c1c1c 0) 0 0/28px 28px; }
+  .c-band { background: #1c1c1c; padding: .85rem 1rem 1rem; display: flex; align-items: center; gap: .8rem; }
+  .c-disc { width: 52px; height: 52px; border-radius: 50%; background: #c22f1d; flex: none;
+    display: flex; align-items: center; justify-content: center; }
+  .c-title { color: #fff; font-weight: 900; font-size: 1.4rem; }
+  .c-sub { color: #e8b4ac; font-size: .68rem; letter-spacing: .35em; margin-top: .25rem; }
+
+  /* D: 今のまま */
+  .d-led { background: #33322e; padding: .9rem 1rem 1rem; }
+  .d-title { color: #ffb03a; font-weight: 800; font-size: 1.45rem; text-shadow: 0 0 6px rgba(255,150,40,.6); }
+  .d-sub { color: #c9a227; font-size: .68rem; letter-spacing: .35em; margin-top: .35rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1 style="font-size:1.2rem">ヘッダー案くらべ</h1>
+  <p class="lab">気に入った案の記号（A・B・C）を教えてください。今のままが良ければ D。</p>
+
+  <h2 class="lab">A：方向幕（行き先表示）風</h2>
+  <div class="frame">
+    <div class="a-sign">
+      <div class="a-row">
+        <div class="a-plate">熊</div>
+        <div>
+          <div class="a-led">くまもとバスどこ？</div>
+          <div class="a-sub">KUMAMOTO BUSDOKO</div>
+        </div>
+      </div>
+    </div>
+    <div class="body">バスの行き先表示そのもの。左の「熊」のプレートが系統番号っぽい味。</div>
+  </div>
+
+  <h2 class="lab">B：熊本城シルエット＋バス</h2>
+  <div class="frame">
+    <div class="b-band">
+      <svg class="b-art" width="190" height="86" viewBox="0 0 320 120" aria-hidden="true">
+        <path d="M28 120 Q109 98 190 120 Z" fill="#17161a"/>
+        <path d="M60 108 L64 84 L56 84 L78 66 L72 62 L92 48 L86 44 L104 30 L100 24 L118 24 L114 30 L132 44 L126 48 L146 62 L140 66 L162 84 L154 84 L158 108 Z" fill="#17161a"/>
+        <rect x="102" y="52" width="5" height="7" fill="#c9a227"/>
+        <rect x="112" y="70" width="5" height="7" fill="#c9a227"/>
+        <rect x="94" y="70" width="5" height="7" fill="#c9a227"/>
+        <g>
+          <rect x="216" y="34" width="86" height="66" rx="12" fill="#f5f2ea"/>
+          <rect x="226" y="42" width="66" height="10" rx="3" fill="#33322e"/>
+          <rect x="226" y="58" width="66" height="20" rx="3" fill="#8fc7dd"/>
+          <circle cx="238" cy="90" r="6" fill="#ffd94d"/>
+          <circle cx="280" cy="90" r="6" fill="#ffd94d"/>
+          <rect x="248" y="86" width="22" height="7" rx="3" fill="#33322e"/>
+        </g>
+      </svg>
+      <div class="b-title">くまもとバスどこ？</div>
+      <div class="b-sub">KUMAMOTO BUSDOKO</div>
+    </div>
+    <div class="body">熊本城の天守シルエットと、バスの正面イラスト。熊本らしさは一番強い。</div>
+  </div>
+
+  <h2 class="lab">C：市松レッド</h2>
+  <div class="frame">
+    <div class="c-check"></div>
+    <div class="c-band">
+      <div class="c-disc">
+        <svg width="34" height="34" viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="8" y="8" width="48" height="42" rx="9" fill="#fff"/>
+          <rect x="14" y="14" width="36" height="7" rx="2" fill="#1c1c1c"/>
+          <rect x="14" y="25" width="36" height="13" rx="2" fill="#8fc7dd"/>
+          <circle cx="20" cy="44" r="3.5" fill="#ffd94d"/>
+          <circle cx="44" cy="44" r="3.5" fill="#ffd94d"/>
+        </svg>
+      </div>
+      <div>
+        <div class="c-title">くまもとバスどこ？</div>
+        <div class="c-sub">KUMAMOTO BUSDOKO</div>
+      </div>
+    </div>
+    <div class="body">赤と黒の市松模様（火の国・くまモンの色合いだけ借りた）。すっきりして小さい画面でも崩れない。</div>
+  </div>
+
+  <h2 class="lab">D：今のまま</h2>
+  <div class="frame">
+    <div class="d-led">
+      <div class="d-title">くまもとバスどこ？</div>
+      <div class="d-sub">KUMAMOTO BUSDOKO</div>
+    </div>
+    <div class="body">現在のLED風ヘッダー。</div>
+  </div>
+</main>
+</body>
+</html>
