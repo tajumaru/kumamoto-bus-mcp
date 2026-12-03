@@ -516,6 +516,22 @@ export class RtStore {
     }
   }
 
+  // /api/rt の応答を組み立てる。本文に ETag を付け、クライアントの
+  // If-None-Match が一致したら本文なしの 304 を返す（30秒ポーリングの
+  // 大半はスナップショット不変なので、通信量がほぼゼロになる）。
+  // stale 時は 304 にも X-RT-Stale を付け、クライアントが状態表示を
+  // 維持できるようにする。
+  async rtResponse(request, data, url, stale) {
+    const text = JSON.stringify(await this.withTrends(data, url));
+    const etag = etagFor(text);
+    const headers = { "Cache-Control": "no-store", ETag: etag };
+    if (stale) headers["X-RT-Stale"] = "1";
+    if (etagMatches(request.headers.get("If-None-Match"), etag)) {
+      return new Response(null, { status: 304, headers });
+    }
+    return new Response(text, { headers: { ...headers, "Content-Type": "application/json" } });
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === "/api/diag") {
@@ -541,10 +557,10 @@ export class RtStore {
         if (!data) {
           return Response.json({ error: error.message }, { status: 502, headers: { "Cache-Control": "no-store" } });
         }
-        return Response.json(await this.withTrends(data, url), { headers: { "Cache-Control": "no-store", "X-RT-Stale": "1" } });
+        return this.rtResponse(request, data, url, true);
       }
     }
-    return Response.json(await this.withTrends(data, url), { headers: { "Cache-Control": "no-store" } });
+    return this.rtResponse(request, data, url, false);
   }
 }
 
@@ -950,6 +966,29 @@ export class PushStore {
     if (request.method === "DELETE") return this.unsubscribe(body);
     return new Response(null, { status: 405, headers: { Allow: "POST, DELETE" } });
   }
+}
+
+// /api/rt の条件付き取得（ETag / 304）用に、応答本文から検証子を作る。
+// 本文がそのまま材料なので、?trips= などの絞り条件が違えば本文が違い、
+// ETag も自然に変わる。本文が一致すれば ETag も一致する。
+function etagFor(text) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `"${(h2 >>> 0).toString(16).padStart(8, "0")}${(h1 >>> 0).toString(16).padStart(8, "0")}"`;
+}
+
+function etagMatches(header, etag) {
+  if (!header) return false;
+  return header.split(",").some(part => {
+    const value = part.trim().replace(/^W\//, "");
+    return value === "*" || value === etag;
+  });
 }
 
 // Clients only need realtime data for the trips on screen. Filtering here

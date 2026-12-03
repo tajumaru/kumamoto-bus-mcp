@@ -121,7 +121,27 @@ try {
   assert.equal(diag1b.generatedAt, body1.generatedAt, "再起動直後でも diag に保存済みの generatedAt が返る");
   assert.equal(diag1b.trips, Object.keys(body1.trips).length, "再起動直後でも diag に保存済みの便数が返る");
 
-  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag）");
+  // 6) ETag / 304：応答に ETag が付き、If-None-Match が一致すれば
+  //    本文なしの 304 が返る。絞り条件が違えば ETag も変わり 304 に
+  //    ならない。不一致の ETag では通常どおり 200 で返す。
+  const resNow = await store1.fetch(rtRequest());
+  assert.equal(resNow.status, 200, "ETag 確認用の取得は 200");
+  const etagNow = resNow.headers.get("ETag");
+  assert.ok(etagNow, "応答に ETag が付く");
+  const res304 = await store1.fetch(new Request("https://rt.internal/api/rt",
+    { headers: { "If-None-Match": etagNow } }));
+  assert.equal(res304.status, 304, "ETag 一致で 304");
+  assert.equal(await res304.text(), "", "304 に本文はない");
+  assert.equal(res304.headers.get("ETag"), etagNow, "304 にも同じ ETag が付く");
+  const resAlerts = await store1.fetch(new Request("https://rt.internal/api/rt?alerts=1",
+    { headers: { "If-None-Match": etagNow } }));
+  assert.equal(resAlerts.status, 200, "絞り条件が違えば 304 にならない");
+  assert.notEqual(resAlerts.headers.get("ETag"), etagNow, "絞り条件が違えば ETag も変わる");
+  const resWrong = await store1.fetch(new Request("https://rt.internal/api/rt",
+    { headers: { "If-None-Match": '"deadbeefdeadbeef"' } }));
+  assert.equal(resWrong.status, 200, "ETag 不一致では 200");
+
+  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304）");
 } finally {
   globalThis.fetch = realFetch;
 }
