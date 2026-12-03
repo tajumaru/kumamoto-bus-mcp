@@ -4611,6 +4611,23 @@ function placeShortLabel(place) {
 // 名前がちょうど一致するものがある場合だけ返す。それ以外は空を返し、
 // 呼び出し側が従来の地名検索に進む。読み込み失敗時も空を返す。
 // 「地名 施設名」の形は、施設名だけでも探す（従来のフォールバックと同じ）。
+function nearestStopName(lat, lon) {
+  if (!data?.stops) return null;
+  let best = null;
+  let bestDistance = 500;
+  for (const stop of data.stops) {
+    const d = distanceMeters(lat, lon, stop);
+    if (d < bestDistance) { bestDistance = d; best = stop; }
+  }
+  return best?.name ?? null;
+}
+
+function poiLabel(name, branch, lat, lon) {
+  if (branch) return `${name} ${branch}`;
+  const near = nearestStopName(lat, lon);
+  return near ? `${name}（${near}近く）` : name;
+}
+
 async function searchPoiPlaces(query) {
   let poiData;
   try { poiData = await loadPoiData(); } catch { return []; }
@@ -4626,11 +4643,12 @@ async function searchPoiPlaces(query) {
         const key = `${name}:${lat}:${lon}`;
         if (seen.has(key)) continue;
         const label = branch ? `${name} ${branch}` : name;
+        const displayLabel = poiLabel(name, branch, lat, lon);
         const normalized = normalize(label);
         if (!normalized.includes(needle)) continue;
         seen.add(key);
         const rank = normalized === needle ? 0 : normalized.startsWith(needle) ? 1 : 2;
-        matches.push({ name, lat, lon, display_name: label, rank });
+        matches.push({ name, lat, lon, display_name: displayLabel, rank });
       }
     }
     const exact = matches.some(match => match.rank === 0);
@@ -4873,7 +4891,7 @@ async function searchPoiCategory(key) {
     if (request.signal.aborted) return;
     const results = (poiData[key] ?? [])
       .map(([name, lat, lon, branch]) => ({
-        lat, lon, display_name: branch ? `${name} ${branch}` : name, distance: distanceMeters(center.lat, center.lon, { lat, lon }),
+        lat, lon, display_name: poiLabel(name, branch, lat, lon), distance: distanceMeters(center.lat, center.lon, { lat, lon }),
       }))
       .filter(poi => poi.distance <= 10000)
       .sort((a, b) => a.distance - b.distance).slice(0, 10);
