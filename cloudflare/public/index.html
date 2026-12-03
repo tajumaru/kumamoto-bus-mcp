@@ -373,6 +373,7 @@
       <button type="button" class="chip poi-chip" data-poi="pharmacy">薬局</button>
       <button type="button" class="chip poi-chip" data-poi="station">駅</button>
       <button type="button" class="chip poi-chip" data-poi="school">学校</button>
+      <button type="button" class="chip poi-chip" data-poi="mall">商業施設</button>
     </div>
     <div class="route-time">
       <p class="route-time-heading">時間を指定する</p>
@@ -4152,7 +4153,13 @@ $("place-form").addEventListener("submit", async event => {
   const request = new AbortController();
   placeRequest = request;
   try {
-    let results = placeCache.get(query);
+    // 同梱の施設データ（poi.json）に名前があれば、外部の地名検索より
+    // 先に候補にする。通信なしで即ヒットし、「サクラマチ」のような
+    // 施設名が地名検索では拾えない問題も避けられる。ヒットしない時と
+    // 読み込めない時は、従来の地名検索にそのまま進む。
+    let results = await searchPoiPlaces(query);
+    if (request.signal.aborted) return;
+    if (!results.length) results = placeCache.get(query);
     if (!results) {
       if (performance.now() - placeLastRequest < 1000) {
         status.textContent = "少し待ってから再検索してください。";
@@ -4186,11 +4193,15 @@ $("place-form").addEventListener("submit", async event => {
       if (!searchFailed && !request.signal.aborted) placeCache.set(query, results);
     }
     if (request.signal.aborted) return;
-    status.textContent = results.length ? "行き先を選んでください。" : "周辺に該当する地名が見つかりませんでした。";
-    for (const place of results) {
+    const display = dedupePlaces(results);
+    status.textContent = display.length ? "行き先を選んでください。" : "周辺に該当する地名が見つかりませんでした。";
+    const supplements = placeSupplements(display);
+    for (const place of display) {
       const { main, sub } = placeShortLabel(place);
       const item = button(main, () => showNearby(place));
-      if (sub) item.append(element("span", `（${sub}）`, "place-sub"));
+      const supplement = supplements.get(place);
+      if (supplement) item.append(element("span", `（${supplement}）`, "place-sub"));
+      else if (sub) item.append(element("span", `（${sub}）`, "place-sub"));
       listItem(places, item);
     }
   } catch {
@@ -4207,6 +4218,112 @@ function placeShortLabel(place) {
   const sub = [address.suburb, address.neighbourhood, address.quarter, address.city_district]
     .find(value => value && value !== main) ?? "";
   return { main, sub };
+}
+
+// 同梱の施設データ（poi.json）を名前で探す。バス停検索と同じ normalize
+// で照合するので、ひらがな・カタカナの揺れは吸収される。ヒットが多すぎる
+// 汎用語（「熊本」「病院」など）は施設探しではなく地名探しとみなし、
+// 名前がちょうど一致するものがある場合だけ返す。それ以外は空を返し、
+// 呼び出し側が従来の地名検索に進む。読み込み失敗時も空を返す。
+// 「地名 施設名」の形は、施設名だけでも探す（従来のフォールバックと同じ）。
+async function searchPoiPlaces(query) {
+  let poiData;
+  try { poiData = await loadPoiData(); } catch { return []; }
+  const tokens = query.split(/\s+/).filter(Boolean);
+  const terms = tokens.length > 1 ? [query, tokens[tokens.length - 1]] : [query];
+  for (const term of terms) {
+    const needle = normalize(term);
+    if (!needle) continue;
+    const matches = [];
+    const seen = new Set();
+    for (const entries of Object.values(poiData)) {
+      for (const [name, lat, lon] of entries) {
+        const key = `${name}:${lat}:${lon}`;
+        if (seen.has(key)) continue;
+        const normalized = normalize(name);
+        if (!normalized.includes(needle)) continue;
+        seen.add(key);
+        const rank = normalized === needle ? 0 : normalized.startsWith(needle) ? 1 : 2;
+        matches.push({ name, lat, lon, display_name: name, rank });
+      }
+    }
+    const exact = matches.some(match => match.rank === 0);
+    if (!matches.length || (matches.length > 10 && !exact)) continue;
+    matches.sort((a, b) => a.rank - b.rank);
+    return matches.slice(0, 10).map(({ rank, ...place }) => place);
+  }
+  return [];
+}
+
+// 同じ名前で座標がごく近い（100m以内）候補は、同じ施設の重複として
+// 1つにまとめる（建物の way と入口の node が別々に返るケースなど）。
+function dedupePlaces(places) {
+  const kept = [];
+  for (const place of places) {
+    const main = placeShortLabel(place).main;
+    const duplicate = kept.some(other =>
+      placeShortLabel(other).main === main &&
+      distanceMeters(Number(place.lat), Number(place.lon),
+        { lat: Number(other.lat), lon: Number(other.lon) }) < 100);
+    if (!duplicate) kept.push(place);
+  }
+  return kept;
+}
+
+// 同じ名前の候補が複数ある時だけ、各候補に判別用の補足を付ける。
+// 住所（丁目レベルまで）で区別できればそれを使い、できなければ
+// 最寄りのバス停と徒歩の目安にする。名前が1つだけの候補には何も
+// 付けない（画面をごちゃごちゃさせない）。
+function placeSupplements(places) {
+  const groups = new Map();
+  for (const place of places) {
+    const main = placeShortLabel(place).main;
+    if (!groups.has(main)) groups.set(main, []);
+    groups.get(main).push(place);
+  }
+  const supplements = new Map();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const labels = group.map(placeDetailLabel);
+    if (labels.every(label => label) && new Set(labels).size === group.length) {
+      group.forEach((place, index) => supplements.set(place, labels[index]));
+    } else {
+      for (const place of group) {
+        const label = nearestStopLabel(place);
+        if (label) supplements.set(place, label);
+      }
+    }
+  }
+  return supplements;
+}
+
+// 判別用の住所ラベル。通常の補足より細かく、丁目レベルまで使う
+// （例：町名だけでは区別できない同名施設を「向島2丁目」で分ける）。
+// Nominatim の住所は地域で形が違うため、具体的なものから順に試す。
+function placeDetailLabel(place) {
+  const address = place.address ?? {};
+  const main = placeShortLabel(place).main;
+  const candidates = [];
+  if (address.quarter && address.neighbourhood && address.neighbourhood !== address.quarter &&
+      !address.neighbourhood.includes(address.quarter)) {
+    candidates.push(address.quarter + address.neighbourhood);
+  }
+  candidates.push(address.neighbourhood, address.quarter, address.suburb, address.city_district);
+  return candidates.find(value => value && value !== main) ?? "";
+}
+
+// 住所を持たない候補（poi.json 由来など）の判別用ラベル。アプリ内の
+// バス停データから最寄りのバス停と、そこまでの徒歩の目安を出す。
+function nearestStopLabel(place) {
+  if (!data) return "";
+  let best = null;
+  for (const stop of data.stops) {
+    if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) continue;
+    const distance = distanceMeters(Number(place.lat), Number(place.lon), stop);
+    if (!best || distance < best.distance) best = { name: stop.name, distance };
+  }
+  if (!best) return "";
+  return `最寄り：${best.name}バス停・徒歩約${Math.max(1, Math.ceil(best.distance / 80))}分`;
 }
 
 // 地名・施設名の検索ヘルパー。Nominatim の利用ポリシーに沿い、リクエスト
@@ -4288,7 +4405,8 @@ async function overpassNameSearch(name, signal) {
 // 最大10件・半径10km以内を #places に出す。
 // 施設を選んだら一覧は畳んで、通常の「場所→近くのバス停→経路」に接続する。
 // カテゴリと OSM タグの対応（poi.json 側で集約済み）：
-//   hospital = 病院＋診療所、school = 小・中・高・幼稚園・保育園・大学等。
+//   hospital = 病院＋診療所、school = 小・中・高・幼稚園・保育園・大学等、
+//   mall = ショッピングモール・デパート類。
 const poiCategories = {
   hospital: { label: "病院" },
   supermarket: { label: "スーパー" },
@@ -4296,6 +4414,7 @@ const poiCategories = {
   pharmacy: { label: "薬局" },
   station: { label: "駅" },
   school: { label: "学校" },
+  mall: { label: "商業施設" },
 };
 let poiDataPromise = null;
 
