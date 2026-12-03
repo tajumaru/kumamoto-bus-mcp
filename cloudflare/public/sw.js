@@ -4,7 +4,9 @@
 // 裏側でネットワークから取り直して次回表示に備える
 // （data.json はダイヤ改正で差し替わるため、この方式が必須）。
 // /api/ はリアルタイム情報なので絶対にキャッシュしない。
-const CACHE_NAME = "busdoko-v1";
+// あわせて、サーバーからの Web Push を受けて通知を表示する
+// （push / notificationclick ハンドラ）。
+const CACHE_NAME = "busdoko-v2";
 
 self.addEventListener("install", () => {
   // 新しい SW を待機させず、すぐ有効化する。
@@ -19,6 +21,54 @@ self.addEventListener("activate", event => {
       .filter(name => name.startsWith("busdoko-") && name !== CACHE_NAME)
       .map(name => caches.delete(name)));
     await self.clients.claim();
+  })());
+});
+
+self.addEventListener("push", event => {
+  // ペイロードは { title, body, url? } の JSON。壊れていても
+  // 通知自体は必ず出す（出さないとブラウザに嫌われる）。
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    try {
+      payload = { body: event.data ? event.data.text() : "" };
+    } catch {
+      payload = {};
+    }
+  }
+  const title = typeof payload.title === "string" && payload.title
+    ? payload.title : "Kumamoto BusDoko";
+  const options = {
+    body: typeof payload.body === "string" ? payload.body : "",
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
+    data: { url: typeof payload.url === "string" && payload.url ? payload.url : "/" },
+  };
+  event.waitUntil((async () => {
+    try {
+      await self.registration.showNotification(title, options);
+    } catch {
+      // 表示に失敗しても SW を落とさない。
+    }
+  })());
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || "/";
+  const url = new URL(target, self.location.origin).href;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of windows) {
+      if (new URL(client.url).origin !== self.location.origin) continue;
+      // 既に開いているアプリがあれば、遷移してから前面に出す。
+      try {
+        if (client.url !== url && "navigate" in client) await client.navigate(url);
+      } catch { /* 遷移できなくてもフォーカスは試す */ }
+      return client.focus();
+    }
+    return self.clients.openWindow(url);
   })());
 });
 
