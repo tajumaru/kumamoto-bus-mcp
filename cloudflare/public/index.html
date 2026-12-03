@@ -796,8 +796,9 @@ function renderUsual() {
 
 // 「バスが近づいたら知らせる」（Web Push）の登録まわり。送信は worker の
 // Cron が毎分チェックして行う。購読はワンショットで、登録時にこの画面が
-// 「次のバス」（発車予定・行き先ラベル・RT 照合キー）を一緒に送り、
-// サーバーはそのバスの予測発車10分前に1通だけ送る。
+// 「次のバス」（発車予定・行き先ラベル・RT 照合キー・通知タイミング）を
+// 一緒に送り、サーバーはそのバスの予測発車の◯分前（5／10／15分から
+// 選択、既定10分）に1通だけ送る。
 // 使える条件: サーバーに VAPID 鍵がある（/api/push/key が enabled）、
 // PushManager が使える（iOS はホーム画面に追加したアプリでのみ有効）、
 // Service Worker の登録がある（pushManager は SW 経由で使うため。
@@ -812,6 +813,25 @@ let pushStops = (() => {
   } catch { return []; }
 })();
 let pushNote = null;
+
+// 通知タイミング（何分前に知らせるか）の選択。端末ごとに覚える。
+const pushLeadKey = "kumamoto-bus-push-lead";
+const pushLeadOptions = [5, 10, 15];
+let pushLeadMinutes = (() => {
+  try {
+    const saved = Number(localStorage.getItem(pushLeadKey));
+    return pushLeadOptions.includes(saved) ? saved : 10;
+  } catch { return 10; }
+})();
+
+function savePushLead() {
+  try { localStorage.setItem(pushLeadKey, String(pushLeadMinutes)); } catch {}
+}
+
+// 購読中レコードに記録されたタイミング（旧レコードは未記録＝10分）。
+function leadMinutesOf(entry) {
+  return pushLeadOptions.includes(entry?.leadMinutes) ? entry.leadMinutes : 10;
+}
 
 function pushStopOf(target) {
   const stop = target.stopId ? stopsById?.get(target.stopId) : undefined;
@@ -860,15 +880,38 @@ function renderPushAction(actions) {
   if (!pushPublicKey) return; // サーバー未設定なら機能自体を出さない
   const stop = pushStopOf(selection);
   if (!stop.name && !stop.id) return;
-  const subscribed = pushStops.some(other => samePushStop(other, stop));
-  const btn = button(subscribed ? "通知をやめる" : "近づいたら知らせる（10分前）",
+  const entry = pushStops.find(other => samePushStop(other, stop));
+  const subscribed = !!entry;
+  const btn = button(subscribed ? "通知をやめる" : `近づいたら知らせる（${pushLeadMinutes}分前）`,
     () => void togglePush(btn, stop));
   if (!pushRegistration) {
     btn.disabled = true;
     btn.title = "通知はホーム画面に追加したアプリで使えます";
   }
   pushNote = element("span", "", "muted");
-  actions.append(btn, pushNote);
+  actions.append(btn);
+  if (subscribed) {
+    // 登録済みのタイミングを添える（変更は一度やめて登録し直す形）。
+    actions.append(element("small", `${leadMinutesOf(entry)}分前に知らせます`, "muted"));
+  } else {
+    // 未登録の時だけ、何分前に知らせるかを選べるようにする。
+    const select = element("select");
+    select.setAttribute("aria-label", "通知するタイミング");
+    for (const minutes of pushLeadOptions) {
+      const option = element("option", `${minutes}分前`);
+      option.value = String(minutes);
+      select.append(option);
+    }
+    select.value = String(pushLeadMinutes);
+    select.disabled = !pushRegistration;
+    select.addEventListener("change", () => {
+      pushLeadMinutes = Number(select.value);
+      savePushLead();
+      renderDepartures();
+    });
+    actions.append(select);
+  }
+  actions.append(pushNote);
   // iOS のブラウザ内表示では通知が届かない（ホーム画面に追加した
   // アプリでのみ有効）。standalone でなく通知も使えない状態の時だけ
   // 理由を小さく添える。standalone や通知が使える環境では出さない。
@@ -920,6 +963,7 @@ async function togglePush(btn, stop) {
       ...stop,
       departAt: next.scheduled * 1000,
       label: `${data.routes[next.route]} ${data.heads[next.head]}行き`,
+      leadMinutes: pushLeadMinutes,
     };
     const [rtId, rtSequences] = (tripMap[next.index] ?? [])[0] ?? [];
     if (rtId) {
@@ -935,7 +979,7 @@ async function togglePush(btn, stop) {
     });
     if (!response.ok) throw new Error("購読の登録に失敗しました");
     const result = await response.json();
-    pushStops.push(stop);
+    pushStops.push({ ...stop, leadMinutes: pushLeadMinutes });
     savePushStops();
     renderDepartures();
     note(result.testSent ? "登録しました。確認の通知を送りました。"
