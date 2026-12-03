@@ -255,6 +255,7 @@ let speechBuses = [];
 let speechSpeaking = false;
 let expressOnly = false;
 let headFilter = null;
+let platformFilter = null;
 let realtime = { trips: {}, alerts: [] };
 const tripSeenAt = new Map();
 
@@ -986,6 +987,7 @@ function selectStop(target, updateUrl = true) {
   recordUsual(target);
   recordRecent(target);
   headFilter = null;
+  platformFilter = null;
   selection = target;
   activeBus = undefined;
   $("details").hidden = true;
@@ -1582,8 +1584,27 @@ function renderDepartures() {
       actions.append(chip);
     }
   }
+  // のりばチップ：同名バス停に複数ののりば（pf）があり、それぞれから
+  // 発車がある時にだけ並べる。pf を持つ発車が1種類だけのバス停や、
+  // pf が無いバス停では出さない。
+  const pfOf = bus => stopsById.get(bus.stopId)?.pf ?? "";
+  const pfKeys = [...new Set(upcomingAll.map(pfOf).filter(pf => pf !== ""))]
+    .sort((a, b) => a.localeCompare(b, "ja", { numeric: true }));
+  if (platformFilter !== null && !pfKeys.includes(platformFilter)) platformFilter = null;
+  if (pfKeys.length >= 2) {
+    for (const key of pfKeys) {
+      const chip = button(`${key}のりば`, () => {
+        platformFilter = platformFilter === key ? null : key;
+        renderDepartures();
+      });
+      chip.classList.add("chip");
+      chip.setAttribute("aria-pressed", String(platformFilter === key));
+      actions.append(chip);
+    }
+  }
   const upcoming = upcomingAll.filter(bus =>
-    (!expressOnly || routeBadge(bus)) && (headFilter === null || String(bus.head) === headFilter));
+    (!expressOnly || routeBadge(bus)) && (headFilter === null || String(bus.head) === headFilter) &&
+    (platformFilter === null || pfOf(bus) === platformFilter));
   // 読み上げ用に、画面に出ている先頭2本を控える。あと何分は押した
   // 時点で数え直すので、予測時刻と遅れだけを持っておく。
   speechBuses = upcoming.slice(0, 2).map(bus => ({
@@ -1596,10 +1617,12 @@ function renderDepartures() {
     actions.append(button(speechSpeaking ? "読み上げを止める" : "読み上げ", toggleSpeech));
   }
   const today = upcoming.filter(bus => bus.day.start <= midnight);
-  if (!upcoming.length && (expressOnly || headFilter !== null)) {
+  if (!upcoming.length && (expressOnly || headFilter !== null || platformFilter !== null)) {
     list.append(element("p", headFilter !== null
       ? "この行き先の便は、この先の時刻表にありません。"
-      : "高速・特急・空港の便は、この先の時刻表にありません。"));
+      : platformFilter !== null
+        ? "こののりばの便は、この先の時刻表にありません。"
+        : "高速・特急・空港の便は、この先の時刻表にありません。"));
   } else {
     if (!today.length) {
       const hadService = matches.some(bus => bus.day.start === midnight);
