@@ -146,14 +146,22 @@ function translated(reader) {
 }
 
 function alertMessage(reader) {
-  const alert = { header: "", description: "", routes: [] };
+  const alert = { header: "", description: "", routes: [], stops: [] };
   const routes = new Set();
+  const stops = new Set();
   reader.read({
-    42: r => r.message().read({ 18: e => routes.add(e.string()) }),
+    // informed_entity: route_id (field 2) と stop_id (field 5) を拾い、
+    // trip (field 4) があればその route_id も対象に含める。
+    42: r => r.message().read({
+      18: e => routes.add(e.string()),
+      34: e => e.message().read({ 42: t => routes.add(t.string()) }),
+      42: e => stops.add(e.string()),
+    }),
     82: r => { alert.header = translated(r.message()); },
     90: r => { alert.description = translated(r.message()); },
   });
   alert.routes = [...routes];
+  alert.stops = [...stops];
   return alert;
 }
 
@@ -212,14 +220,27 @@ export async function loadFeed(slug, type, fetcher = fetch) {
 export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000)) {
   const trips = Object.create(null);
   const alerts = [];
-  const seenAlerts = new Set();
+  const seenAlerts = new Map();
   for (const { slug, type, entries } of results) {
     if (type === "alerts") {
       for (const entry of entries) {
         const key = `${(entry.header ?? "").trim()}\n${(entry.description ?? "").trim()}`;
-        if (seenAlerts.has(key)) continue;
-        seenAlerts.add(key);
-        alerts.push(entry);
+        // route_id は末尾の日付あり・なしの揺れがあるので落として揃え、
+        // 事業者 slug を前置して data 側の ID と突き合わせられる形にする
+        // （バス停は data 側が "slug:stop_id" 形式なので同じ前置で一致する）。
+        const routes = (entry.routes ?? []).map(id => `${slug}:${id.replace(/_\d{8}$/, "")}`);
+        const stops = (entry.stops ?? []).map(id => `${slug}:${id}`);
+        const existing = seenAlerts.get(key);
+        if (existing) {
+          // 同じお知らせが複数事業者から来たら、対象路線・バス停は合算する。
+          existing.routes = [...new Set([...existing.routes, ...routes])];
+          existing.stops = [...new Set([...existing.stops, ...stops])];
+          continue;
+        }
+        const alert = { header: entry.header, description: entry.description,
+          routes: [...new Set(routes)], stops: [...new Set(stops)] };
+        seenAlerts.set(key, alert);
+        alerts.push(alert);
       }
       continue;
     }

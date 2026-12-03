@@ -59,6 +59,7 @@
   .last { font-weight: bold; color: #884022; }
   details.alert { border-top: 1px solid var(--line); padding: .5rem 0; }
   details.alert summary { cursor: pointer; font-weight: 650; }
+  .rel-badge { display: inline-block; margin-left: .5rem; padding: .05rem .45rem; border-radius: 999px; background: var(--primary); color: var(--primary-ink); font-size: .72rem; font-weight: 700; vertical-align: .12em; }
   details.alert p { margin: .45rem 0 0; }
   .bus .line { font-size: 1.08rem; font-weight: 650; margin: .2rem 0; }
   #map { height: min(50vh, 25rem); min-height: 15rem; border-radius: .65rem; margin-top: .75rem; }
@@ -170,7 +171,8 @@ const clock = new Intl.DateTimeFormat("ja-JP", {
   timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
 const timeText = seconds => clock.format(seconds * 1000);
-let data, tripMap = [], stopsById, stopsByName, stopsByLabel, stopSearch;
+let data, tripMap = [], routeMap = [], stopsById, stopsByName, stopsByLabel, stopSearch;
+let stopIndexById, stopRoutes = [];
 let selection, activeBus;
 let expressOnly = false;
 let realtime = { trips: {}, alerts: [] };
@@ -1015,6 +1017,30 @@ function currentRtKeys() {
   return [...keys].slice(0, 300);
 }
 
+// 選択中のバス停に関係するアラートを返す。アラート側の対象バス停が
+// 一致するか、そのバス停を通る路線（route-map.json で GTFS の route_id に
+// 対応づけたもの）が対象に含まれていれば関係ありとする。対応づけが
+// 取れないアラートは対象外のまま（従来表示）。
+function relatedAlerts(alerts) {
+  const related = new Set();
+  if (!selection || !data) return related;
+  const anchor = selection.stopId ? stopsById.get(selection.stopId) : undefined;
+  const ids = selection.ids ?? (anchor ? stopsByLabel.get(groupKey(anchor)) ?? [selection.stopId]
+    : stopsByName.get(selection.stopName)) ?? [];
+  const idSet = new Set(ids);
+  const routeIds = new Set();
+  for (const id of ids) {
+    for (const route of stopRoutes[stopIndexById.get(id)] ?? []) {
+      for (const routeId of routeMap[route] ?? []) routeIds.add(routeId);
+    }
+  }
+  for (const alert of alerts) {
+    if ((alert.stops ?? []).some(id => idSet.has(id))
+      || (alert.routes ?? []).some(id => routeIds.has(id))) related.add(alert);
+  }
+  return related;
+}
+
 async function refreshRealtime() {
   if (document.hidden) return;
   try {
@@ -1037,9 +1063,13 @@ async function refreshRealtime() {
   const alerts = realtime.alerts.filter(alert => alert.header || alert.description);
   banner.hidden = !alerts.length;
   banner.replaceChildren(element("h2", "運行情報"));
-  for (const alert of alerts) {
+  const related = relatedAlerts(alerts);
+  const ordered = [...alerts].sort((a, b) => Number(related.has(b)) - Number(related.has(a)));
+  for (const alert of ordered) {
     const box = element("details", undefined, "alert");
-    box.append(element("summary", alert.header || "お知らせ"));
+    const summary = element("summary", alert.header || "お知らせ");
+    if (related.has(alert)) summary.append(element("span", "このバス停に関係", "rel-badge"));
+    box.append(summary);
     if (alert.description) box.append(element("p", alert.description));
     banner.append(box);
   }
@@ -1057,6 +1087,7 @@ async function getJson(url) {
 async function start() {
   try {
     const mapping = getJson("./trip-map.json").catch(() => null);
+    const routeMapping = getJson("./route-map.json").catch(() => null);
     data = await getJson("./data.json");
     stopsById = new Map(data.stops.map(stop => [stop.id, stop]));
     stopsByName = new Map();
@@ -1071,6 +1102,23 @@ async function start() {
       stopsByLabel.get(key).push(stop.id);
     }
     stopSearch = data.stops.map(stop => ({ stop, search: normalize(`${stop.name}\n${stop.yomi ?? ""}`) }));
+    // バス停ごとに「通る路線」（降車のみの停車も含む）を用意する。
+    // 便→路線は times の行から引けるので、便の停車列を走査して集める。
+    stopIndexById = new Map(data.stops.map((stop, index) => [stop.id, index]));
+    const tripRoute = new Map();
+    for (const per of Object.values(data.times)) {
+      for (const rows of Object.values(per)) {
+        for (const row of rows) tripRoute.set(row[3], row[1]);
+      }
+    }
+    stopRoutes = data.stops.map(() => null);
+    data.trips.forEach((calls, tripIndex) => {
+      const route = tripRoute.get(tripIndex);
+      if (route === undefined) return;
+      for (const [stopIndex] of calls) {
+        (stopRoutes[stopIndex] ??= new Set()).add(route);
+      }
+    });
     $("stop-query").disabled = false;
     $("place-query").disabled = false;
     $("geo-button").disabled = false;
@@ -1088,6 +1136,8 @@ async function start() {
       head: params.get("head") ?? undefined }, false);
     const loadResults = await mapping;
     if (loadResults) tripMap = loadResults;
+    const routeResults = await routeMapping;
+    if (routeResults) routeMap = routeResults;
     else {
       $("status").hidden = false;
       $("status").textContent = "便の照合データを取得できませんでした。";
