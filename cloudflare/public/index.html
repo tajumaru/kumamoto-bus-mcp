@@ -178,6 +178,7 @@
   </section>
   <section id="details" hidden>
     <h2 id="detail-title" tabindex="-1">経由バス停</h2>
+    <p id="detail-fare" class="muted" hidden></p>
     <p id="detail-status" class="muted" hidden></p>
     <div class="row"><button type="button" id="map-toggle" aria-expanded="false">地図を見る</button></div>
     <div id="map" aria-label="運行経路と車両位置" hidden></div>
@@ -221,7 +222,7 @@ const clock = new Intl.DateTimeFormat("ja-JP", {
   timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
 const timeText = seconds => clock.format(seconds * 1000);
-let data, tripMap = [], routeMap = [], stopsById, stopsByName, stopsByLabel, stopSearch;
+let data, tripMap = [], routeMap = [], fares = {}, stopsById, stopsByName, stopsByLabel, stopSearch;
 let stopIndexById, stopRoutes = [];
 let selection, activeBus;
 let expressOnly = false;
@@ -1087,6 +1088,7 @@ function renderDepartures() {
       : `${routeName} ／ ${data.heads[bus.head]}行き`, "line"));
     const sub = via || (chainOnly ? rawRoute : "");
     if (sub) card.append(element("small", `経由：${sub}`, "muted"));
+    if (fares[bus.route]) card.append(element("small", `運賃 ${fares[bus.route]}円（全区間均一）`, "muted"));
     if (!stop) {
       const label = stopLabel(stopsById.get(bus.stopId));
       const distance = selection.distances?.[bus.stopId];
@@ -1185,6 +1187,14 @@ function updateDetails() {
   }
 }
 
+// 運賃は全区間均一が確認できた路線だけ fares.json に入っている。
+// 区間制の路線は乗降停留所で金額が変わるため、路線単位では出さない。
+function renderDetailFare(bus) {
+  const detailFare = $("detail-fare");
+  detailFare.hidden = !fares[bus.route];
+  if (fares[bus.route]) detailFare.textContent = `運賃 ${fares[bus.route]}円（全区間均一）`;
+}
+
 async function showBus(bus) {
   activeBus = bus;
   renderDepartures();
@@ -1195,6 +1205,7 @@ async function showBus(bus) {
   details.hidden = false;
   $("detail-title").textContent = `${data.heads[bus.head]}行きの経由バス停`;
   $("detail-title").focus();
+  renderDetailFare(bus);
   $("detail-status").hidden = true;
   mapBusIndex = null;
   $("map").hidden = true;
@@ -1583,6 +1594,7 @@ async function start() {
   try {
     const mapping = getJson("./trip-map.json").catch(() => null);
     const routeMapping = getJson("./route-map.json").catch(() => null);
+    const fareData = getJson("./fares.json").catch(() => null);
     data = await getJson("./data.json");
     stopsById = new Map(data.stops.map(stop => [stop.id, stop]));
     stopsByName = new Map();
@@ -1634,6 +1646,12 @@ async function start() {
     if (loadResults) tripMap = loadResults;
     const routeResults = await routeMapping;
     if (routeResults) routeMap = routeResults;
+    const fareResults = await fareData;
+    if (fareResults) {
+      fares = fareResults;
+      renderDepartures();
+      if (activeBus) renderDetailFare(activeBus);
+    }
     else {
       $("status").hidden = false;
       $("status").textContent = "便の照合データを取得できませんでした。";
