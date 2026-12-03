@@ -13,7 +13,9 @@ const html = await readFile(new URL("../public/index.html", import.meta.url), "u
 // --- 主要 id の存在（JS が getElementById 相当で掴む要素） ---
 const requiredIds = [
   "status", "alerts", "service-type",
+  "data-update", "data-update-text", "data-update-close",
   "stop-form", "stop-query", "stop-results", "geo-button", "geo-status",
+  "voice-button", "voice-status",
   "place-form", "place-query", "place-status", "places", "nearby",
   "favorite-results",
   "departures", "stop-title", "stop-actions", "bus-status", "buses",
