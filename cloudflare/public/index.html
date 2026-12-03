@@ -170,6 +170,10 @@
   footer a { color: var(--accent); }
   #data-period { display: block; color: #f3ead2; font-weight: 700; margin-bottom: .25rem; }
   .bus { background: white; border: 1px solid var(--line); border-radius: 1rem; padding: .8rem .9rem; margin-top: .6rem; box-shadow: 0 3px 10px rgba(38, 36, 31, .09); }
+  .bus .row .go { margin-left: auto; }
+  /* いつものバス停カードは、中のピルや発車行がカードの縁に
+     張り付いて見えないよう、内側の余白を広めにする。 */
+  #usual-stops .bus { padding: 1rem 1.15rem; }
   /* 発車カードの行は折り返さない：カウントダウン・終バス・バッジは
      常に右側に残し、窮屈な時は注記や行き先を省略表示にする。 */
   .bus .row { flex-wrap: nowrap; }
@@ -1913,7 +1917,7 @@ function renderFavorites() {
     listItem(list, button(label + (suffix ? " / " + suffix : ""), () => selectStop(favorite)),
       button("削除", () => toggleFavorite(favorite)));
   }
-  if (!list.children.length) listItem(list, element("span", "バス停の画面の ☆ や、発車カードの「☆ 路線」を押すと、ここに表示されます。", "muted"));
+  if (!list.children.length) listItem(list, element("span", "バス停の画面の ☆ や、発車カードの ☆ を押すと、ここに表示されます。", "muted"));
 }
 
 function sharePath(target) {
@@ -3092,6 +3096,7 @@ function renderDepartures() {
     }
     const badge = routeBadge(bus);
     if (badge) row.append(element("span", badge, "badge"));
+    row.append(favoriteIconButton(line));
     const rawRoute = String(data.routes[bus.route]);
     const [routeName, ...viaParts] = rawRoute.split("：");
     const via = viaParts.join("：");
@@ -3114,7 +3119,7 @@ function renderDepartures() {
       card.append(labelNode);
     }
     const buttons = element("div", undefined, "row");
-    buttons.append(favoriteButton(line, "路線"), element("span", "経由を見る ›", "go"));
+    buttons.append(element("span", "経由を見る ›", "go"));
     card.append(buttons);
     if (activeBus && activeBus.index === bus.index && activeBus.day.key === bus.day.key &&
       activeBus.stopId === bus.stopId && activeBus.scheduled === bus.scheduled) {
