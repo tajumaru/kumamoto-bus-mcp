@@ -3,14 +3,26 @@
 // 2回目以降の起動を速くする。表示は手元のキャッシュを使い、
 // 裏側でネットワークから取り直して次回表示に備える
 // （data.json はダイヤ改正で差し替わるため、この方式が必須）。
+// キャッシュ対象には、起動時に先読みする検索用の軽量データ
+// （stops-lite.json）も含まれる。fetch ハンドラが同一オリジンの
+// GET を一律に扱うほか、install 時にも lite を先に入れておく。
 // /api/ はリアルタイム情報なので絶対にキャッシュしない。
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
-const CACHE_NAME = "busdoko-v2";
+const CACHE_NAME = "busdoko-v3";
 
-self.addEventListener("install", () => {
+self.addEventListener("install", event => {
   // 新しい SW を待機させず、すぐ有効化する。
   self.skipWaiting();
+  // 検索用の軽量データは install の時点でキャッシュに入れておき、
+  // 次回起動でネットワークを待たずに検索を使えるようにする。
+  // 失敗しても SW の有効化は止めない。
+  event.waitUntil((async () => {
+    try {
+      const cache = await caches.open(CACHE_NAME);
+      await cache.add(new Request("/stops-lite.json", { cache: "reload" }));
+    } catch { /* オフライン等では諦める（fetch ハンドラ側で拾える） */ }
+  })());
 });
 
 self.addEventListener("activate", event => {
