@@ -190,8 +190,9 @@ for (const category of poiCategories) {
   assert.ok(Array.isArray(entries) && entries.length >= poiMinimums[category],
     `poi.${category} は${poiMinimums[category]}件以上（現在 ${entries?.length} 件）`);
   entries.forEach((entry, index) => {
-    assert.ok(Array.isArray(entry) && entry.length === 3, `poi.${category}[${index}] は [名前, 緯度, 経度]`);
-    const [name, lat, lon] = entry;
+    assert.ok(Array.isArray(entry) && (entry.length === 3 || entry.length === 4), `poi.${category}[${index}] は [名前, 緯度, 経度, 店舗名?]`);
+    const [name, lat, lon, branch] = entry;
+    assert.ok(branch === undefined || (typeof branch === "string" && branch.length > 0), `poi.${category}[${index}] の店舗名は空でない文字列`);
     assert.ok(typeof name === "string" && name.length > 0, `poi.${category}[${index}] の名前は空でない文字列`);
     assert.ok(Number.isFinite(lat) && lat >= 32.35 && lat <= 33.22, `poi.${category}[${index}] の緯度が範囲外: ${lat}`);
     assert.ok(Number.isFinite(lon) && lon >= 130.15 && lon <= 131.38, `poi.${category}[${index}] の経度が範囲外: ${lon}`);

@@ -4462,14 +4462,15 @@ async function searchPoiPlaces(query) {
     const matches = [];
     const seen = new Set();
     for (const entries of Object.values(poiData)) {
-      for (const [name, lat, lon] of entries) {
+      for (const [name, lat, lon, branch] of entries) {
         const key = `${name}:${lat}:${lon}`;
         if (seen.has(key)) continue;
-        const normalized = normalize(name);
+        const label = branch ? `${name} ${branch}` : name;
+        const normalized = normalize(label);
         if (!normalized.includes(needle)) continue;
         seen.add(key);
         const rank = normalized === needle ? 0 : normalized.startsWith(needle) ? 1 : 2;
-        matches.push({ name, lat, lon, display_name: name, rank });
+        matches.push({ name, lat, lon, display_name: label, rank });
       }
     }
     const exact = matches.some(match => match.rank === 0);
@@ -4710,8 +4711,8 @@ async function searchPoiCategory(key) {
     const poiData = await loadPoiData();
     if (request.signal.aborted) return;
     const results = (poiData[key] ?? [])
-      .map(([name, lat, lon]) => ({
-        lat, lon, display_name: name, distance: distanceMeters(center.lat, center.lon, { lat, lon }),
+      .map(([name, lat, lon, branch]) => ({
+        lat, lon, display_name: branch ? `${name} ${branch}` : name, distance: distanceMeters(center.lat, center.lon, { lat, lon }),
       }))
       .filter(poi => poi.distance <= 10000)
       .sort((a, b) => a.distance - b.distance).slice(0, 10);
