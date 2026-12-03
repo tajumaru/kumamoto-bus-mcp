@@ -1764,10 +1764,11 @@ $("geo-button").addEventListener("click", () => {
   const status = $("geo-status");
   status.hidden = false;
   if (!navigator.geolocation) {
-    status.textContent = "この端末では現在地を使えません。";
+    status.textContent = "この端末では現在地を使えません。バス停名から探してください。";
+    status.scrollIntoView({ behavior: "smooth", block: "nearest" });
     return;
   }
-  status.textContent = "現在地を取得しています…";
+  status.textContent = "現在地を探しています…";
   navigator.geolocation.getCurrentPosition(position => {
     const { latitude, longitude } = position.coords;
     const nearest = data.stops.filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
@@ -1783,7 +1784,8 @@ $("geo-button").addEventListener("click", () => {
     }
     const near = picked.filter((item, index) => item.distance <= 800 || index < 2).slice(0, 4);
     if (!near.length) {
-      status.textContent = "近くのバス停が見つかりませんでした。";
+      status.textContent = "近くにバス停が見つかりませんでした。バス停名からも探せます。";
+      status.scrollIntoView({ behavior: "smooth", block: "nearest" });
       return;
     }
     status.hidden = true;
@@ -1797,8 +1799,16 @@ $("geo-button").addEventListener("click", () => {
       ids: near.flatMap(({ stop }) => stopsByName.get(stop.name) ?? [stop.id]),
       distances,
     }, false);
-  }, () => {
-    status.textContent = "現在地を取得できませんでした。位置情報の許可を確認してください。";
+    // 結果はボタンから離れた下のセクションに出るので、見出しが見える
+    // 位置まで滑らかにスクロールして「何が起きたか」を伝える。
+    $("stop-title").scrollIntoView({ behavior: "smooth", block: "start" });
+  }, error => {
+    // 「探しています…」の表示はここで必ず置き換える（残さない）。
+    status.textContent = (error && error.code === error.TIMEOUT
+      ? "現在地の取得に時間がかかりすぎました。"
+      : "現在地を取得できませんでした。位置情報の許可を確認してください。")
+      + "バス停名からも探せます。";
+    status.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, { timeout: 10000, maximumAge: 60000 });
 });
 
