@@ -563,6 +563,12 @@ let data, tripMap = [], routeMap = [], fares = {}, stopsById, stopsByName, stops
 // 起動の分割読み込み: stops-lite.json（バス停索引のみ）が届いた段階では
 // data に trips / times が無い。発車表示まわりは fullLoaded を見て判断する。
 let fullLoaded = false;
+// 遅延読み込みの状態。trip-map / route-map は発車案内が使えるように
+// なってから、fares は運賃を表示する詳細画面を開いてから読む。
+// 初回表示（lite と data.json）と帯域を取り合わないための分割で、
+// 読み手は ensureTripMap / ensureRouteMap / ensureFares。
+let tripMapPromise = null, routeMapPromise = null, faresPromise = null;
+let faresState = "idle"; // idle | loading | ready | failed
 let stopIndexById, stopRoutes = [];
 let routeCodeIndex = new Map();
 let selection, activeBus;
@@ -2603,6 +2609,17 @@ function updateDetails() {
 // 区間制の路線は乗降停留所で金額が変わるため、路線単位では出さない。
 function renderDetailFare(bus) {
   const detailFare = $("detail-fare");
+  // 運賃データの遅延読み込み中・失敗時は、その旨だけを短く出す。
+  if (faresState === "loading") {
+    detailFare.hidden = false;
+    detailFare.textContent = "運賃を読み込んでいます…";
+    return;
+  }
+  if (faresState === "failed") {
+    detailFare.hidden = false;
+    detailFare.textContent = "運賃を取得できませんでした。";
+    return;
+  }
   detailFare.hidden = !fares.flat?.[bus.route];
   if (fares.flat?.[bus.route]) detailFare.textContent = `運賃 ${fares.flat[bus.route]}円（全区間均一）`;
 }
@@ -2714,6 +2731,8 @@ async function showBus(bus) {
   const [detailRouteName, ...detailVia] = String(data.routes[bus.route]).split("：");
   $("detail-title").textContent = `${detailVia.length ? `${detailRouteName} ／ ` : ""}${data.heads[bus.head]}行きの経由バス停`;
   $("detail-title").focus();
+  // 運賃データは詳細画面を開いたこの時点で初めて読み始める。
+  void ensureFares();
   renderDetailFare(bus);
   $("detail-status").hidden = true;
   mapBusIndex = null;
@@ -3699,6 +3718,53 @@ async function getJson(url) {
   return response.json();
 }
 
+// trip-map.json（便と RT の照合表）は発車案内の実データ表示に使う。
+// data.json が届くまでは読み始めず、初回の帯域を lite と data.json に
+// 譲る。失敗しても時刻表ベースの表示は続く（照合できないだけ）。
+function ensureTripMap() {
+  if (!tripMapPromise) {
+    tripMapPromise = getJson("./trip-map.json").then(results => {
+      if (results) tripMap = results;
+      return results;
+    }).catch(() => null);
+  }
+  return tripMapPromise;
+}
+
+// route-map.json（アラートと路線の対応づけ）も trip-map と同じ扱い。
+function ensureRouteMap() {
+  if (!routeMapPromise) {
+    routeMapPromise = getJson("./route-map.json").then(results => {
+      if (results) routeMap = results;
+      return results;
+    }).catch(() => null);
+  }
+  return routeMapPromise;
+}
+
+// fares.json（約3.4MB）は運賃を表示する詳細画面を開くまで読まない。
+// 届いたら発車カードと詳細の運賃表示を作り直す。失敗しても運賃が
+// 出ないだけで他の表示は止めず、次の詳細表示で再試行する。
+function ensureFares() {
+  if (faresState === "failed") faresPromise = null;
+  if (!faresPromise) {
+    faresState = "loading";
+    faresPromise = getJson("./fares.json").then(results => {
+      fares = results;
+      faresState = "ready";
+      renderDepartures();
+      if (activeBus) renderDetailFare(activeBus);
+      updateDetails();
+      return results;
+    }).catch(() => {
+      faresState = "failed";
+      if (activeBus) renderDetailFare(activeBus);
+      return null;
+    });
+  }
+  return faresPromise;
+}
+
 // バス停まわりの索引（検索・お気に入り・いつものバス停で使う）。
 // stops-lite.json の内容だけで作れる。
 function buildStopIndexes() {
@@ -3833,9 +3899,6 @@ async function finishStartupSplash() {
 }
 
 async function start() {
-  const mapping = getJson("./trip-map.json").catch(() => null);
-  const routeMapping = getJson("./route-map.json").catch(() => null);
-  const fareData = getJson("./fares.json").catch(() => null);
   // 起動の分割読み込み: data.json（約19MB）は裏で読み始めておき、
   // バス停索引だけの stops-lite.json（約1MB）を先に受け取って
   // 検索を使えるようにする。本体が届いたら発車表示を有効化する。
@@ -3893,20 +3956,14 @@ async function start() {
   const params = new URLSearchParams(location.search);
   selectStop({ stopId: params.get("stop"), stopName: params.get("name") ?? undefined, route: params.get("route") ?? undefined,
     head: params.get("head") ?? undefined }, false);
-  const loadResults = await mapping;
-  if (loadResults) tripMap = loadResults;
-  const routeResults = await routeMapping;
-  if (routeResults) routeMap = routeResults;
-  else {
+  // 照合データ（trip-map / route-map）は、発車案内が使えるように
+  // なったこの時点で読み始める。初回は lite と data.json を優先し、
+  // 帯域を取り合わない。fares はここでも読まない（詳細画面で読む）。
+  await ensureTripMap();
+  const routeResults = await ensureRouteMap();
+  if (!routeResults) {
     $("status").hidden = false;
     $("status").textContent = "便の照合データを取得できませんでした。";
-  }
-  const fareResults = await fareData;
-  if (fareResults) {
-    fares = fareResults;
-    renderDepartures();
-    if (activeBus) renderDetailFare(activeBus);
-    updateDetails();
   }
   void refreshRealtime();
   setInterval(refreshRealtime, 30000);
