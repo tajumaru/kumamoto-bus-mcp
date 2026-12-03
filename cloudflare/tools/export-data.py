@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GTFS 4フィードから public/data.json を生成する（再構築版）。
+"""GTFS フィードから public/data.json を生成する（再構築版）。
 
 元の生成スクリプトが失われていたため、現行 data.json と GTFS フィードの
 突き合わせから仕様を逆推定して再実装した。再現している仕様は次のとおり。
@@ -42,7 +42,7 @@ from collections import defaultdict
 from pathlib import Path
 from zipfile import ZipFile
 
-FEEDS = ("kumabus", "toshibus", "sankobus", "dentetsu")  # 出現順に使う走査の順
+FEEDS = ("kumabus", "toshibus", "sankobus", "dentetsu", "shiden")  # 出現順に使う走査の順
 WEEK = "monday tuesday wednesday thursday friday saturday sunday".split()
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -70,10 +70,11 @@ def minutes(value):
 
 
 def main(directory, output):
-    archives = {slug: ZipFile(directory / (slug + ".zip")) for slug in FEEDS}
+    slugs = [slug for slug in FEEDS if slug != "shiden" or (directory / "shiden.zip").is_file()]
+    archives = {slug: ZipFile(directory / (slug + ".zip")) for slug in slugs}
     try:
         feeds = {}
-        for slug in FEEDS:
+        for slug in slugs:
             archive = archives[slug]
             exceptions = defaultdict(lambda: ([], []))
             for row in read(archive, "calendar_dates"):
@@ -100,7 +101,7 @@ def main(directory, output):
         return (slug, "".join(row[day] for day in WEEK), row["start_date"], row["end_date"],
                 tuple(sorted(add)), tuple(sorted(rem)))
 
-    for slug in FEEDS:
+    for slug in slugs:
         for row in feeds[slug]["calendar"]:
             key = group_key(slug, row, feeds[slug]["exceptions"])
             if key not in group_indices:
@@ -113,7 +114,7 @@ def main(directory, output):
 
     # --- stops（slug 昇順 → 名前 → stop_id） ---
     stops = []
-    for slug in sorted(FEEDS):
+    for slug in sorted(slugs):
         for row in feeds[slug]["stops"]:
             stops.append({
                 "id": slug + ":" + row["stop_id"],
@@ -132,21 +133,21 @@ def main(directory, output):
     # --- routes（slug 昇順 → route_id 昇順） ---
     routes = []
     route_indices = {}  # (slug, route_id) -> route index
-    for slug in sorted(FEEDS):
+    for slug in sorted(slugs):
         for row in sorted(feeds[slug]["routes"], key=lambda r: r["route_id"]):
             route_indices[(slug, row["route_id"])] = len(routes)
             routes.append(row["route_long_name"] or row["route_short_name"])
 
     # --- 対象便の確定（calendar に無い service の便は除外） ---
     included = {}  # slug -> [trip rows]
-    for slug in FEEDS:
+    for slug in slugs:
         included[slug] = [trip for trip in feeds[slug]["trips"]
                           if (slug, trip["service_id"]) in service_group]
 
     # --- heads（フィード順 × trips.txt 出現順の初出） ---
     heads = []
     head_indices = {}
-    for slug in FEEDS:
+    for slug in slugs:
         for trip in included[slug]:
             head = trip["trip_headsign"]
             if head not in head_indices:
@@ -155,7 +156,7 @@ def main(directory, output):
 
     # --- trips（slug 昇順 → trip_id 昇順） ---
     calls = defaultdict(list)  # (slug, trip_id) -> [(sequence, stop_id, minutes, pickup)]
-    for slug in FEEDS:
+    for slug in slugs:
         for row in feeds[slug]["stop_times"]:
             time = row["departure_time"] or row["arrival_time"]
             if time:
@@ -165,7 +166,7 @@ def main(directory, output):
     trips = []
     trip_indices = {}  # (slug, trip_id) -> trip index
     trip_meta = {}     # trip index -> (group index, route index, head index)
-    for slug in sorted(FEEDS):
+    for slug in sorted(slugs):
         for trip in sorted(included[slug], key=lambda t: t["trip_id"]):
             ordered = sorted(calls[(slug, trip["trip_id"])])
             pattern = [[stop_indices[slug + ":" + stop_id], minute]
@@ -180,7 +181,7 @@ def main(directory, output):
 
     # --- times（フィード順 × stop_times.txt ファイル順に走査） ---
     times = {}
-    for slug in FEEDS:
+    for slug in slugs:
         trip_by_id = {trip["trip_id"]: trip for trip in included[slug]}
         for row in feeds[slug]["stop_times"]:
             trip = trip_by_id.get(row["trip_id"])

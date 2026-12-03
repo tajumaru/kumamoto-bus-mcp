@@ -48,7 +48,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-SLUGS = ("kumabus", "toshibus", "sankobus", "dentetsu")
+SLUGS = ("kumabus", "toshibus", "sankobus", "dentetsu", "shiden")
 CONFLICT = -1
 
 
@@ -75,7 +75,8 @@ def feed_tables(directory, slug):
         stop_zone = {row["stop_id"]: row["zone_id"] for row in read(archive, "stops")
                      if row.get("zone_id")}
         tables = defaultdict(dict)
-        for row in read(archive, "fare_rules"):
+        rules = list(read(archive, "fare_rules"))
+        for row in rules:
             price = prices.get(row["fare_id"])
             origin, destination = row["origin_id"], row["destination_id"]
             if price is None or not origin or not destination:
@@ -100,6 +101,16 @@ def feed_tables(directory, slug):
                 for j in range(i + 1, len(zones)):
                     if zones[i] and zones[j]:
                         offered[route].add((zones[i], zones[j]))
+    # 市電の運賃ルールは路線・ゾーンの指定がなく全区間に適用される。
+    if slug == "shiden" and all(
+        not any(rule.get(field) for field in ("route_id", "origin_id", "destination_id", "contains_id"))
+        for rule in rules
+    ):
+        global_prices = {prices.get(rule["fare_id"]) for rule in rules}
+        if len(global_prices) == 1 and None not in global_prices:
+            price = global_prices.pop()
+            for route, pairs in offered.items():
+                tables[route] = dict.fromkeys(pairs, price)
     return tables, offered, stop_zone
 
 
@@ -126,7 +137,8 @@ def verified_flat_fares(feeds):
 def main(directory):
     data = json.loads((ROOT / "public/data.json").read_text())
     route_map = json.loads((ROOT / "public/route-map.json").read_text())
-    feeds = {slug: feed_tables(directory, slug) for slug in SLUGS}
+    slugs = [slug for slug in SLUGS if slug != "shiden" or (directory / "shiden.zip").is_file()]
+    feeds = {slug: feed_tables(directory, slug) for slug in slugs}
 
     # ゾーン通し番号（slug:zone_id のソート順で固定する）
     zone_keys = sorted({slug + ":" + zone

@@ -22,7 +22,7 @@ const routeSource = html.slice(reachStart, html.indexOf("\n}\n", transferStart) 
 const factory = new Function(
   "data", "stopsByName", "stopsById", "runsOn", "serviceDay", "jst", "daySeconds",
   `const ensureTimesForStops = () => null, ensureTripsFor = () => null, routesAtStops = () => null, fullLoadFailed = false;
-${sliceFunction("distanceMeters")}\n${routeSource}\n${sliceFunction("departStartAt")}\n` +
+${sliceFunction("isTramStop")}\n${sliceFunction("distanceMeters")}\n${routeSource}\n${sliceFunction("departStartAt")}\n` +
   "return { transferWalkMinutes, secondLeg, transferOptions, departStartAt };",
 );
 
@@ -182,7 +182,7 @@ const originIds = new Set(["o"]);
   const stopIds = new Map(stops.map(stop => [stop.id, stop]));
   const stopNames = new Map([["乗換駅", ["x-near", "x-far"]]]);
   const lastBusFactory = new Function("data", "stopsById", "stopsByName", "runsOn",
-    ["lastDepartureKey", "lastDepartures", "isLastDeparture"].map(sliceFunction).join("\n") +
+    ["isTramStop", "lastDepartureKey", "lastDepartures", "isLastDeparture"].map(sliceFunction).join("\n") +
     "return { lastDepartures, isLastDeparture };");
   const { lastDepartures, isLastDeparture } = lastBusFactory({
     heads: ["目的地", "目的地"], groups: [{}],
@@ -252,11 +252,11 @@ const routeFactory = new Function(
   "data", "stopsByName", "stopsById", "runsOn", "serviceDay", "jst", "daySeconds",
   "routeDestination", "directCard", "transferCard", "walkTransferCard",
   `const ensureTimesForStops = () => null, ensureTripsFor = () => null, routesAtStops = () => null, fullLoadFailed = false;
-${sliceFunction("distanceMeters")}\n${routeSource}\n` +
+${sliceFunction("isTramStop")}\n${sliceFunction("distanceMeters")}\n${routeSource}\n` +
   `${sliceFunction("arriveByOptions")}\n${sliceFunction("directOptions")}\n` +
   `${sliceFunction("transferWalkOption")}\nasync ${sliceFunction("collectRouteCards")}\n` +
   "const ensureStopDepartures = () => null;" +
-  "return { collectRouteCards: (...args) => collectRouteCards(...args, routeDestination, () => true) };",
+  "return { collectRouteCards: (origin, ids, now, deadline, marks, tram) => collectRouteCards(origin, ids, now, deadline, marks, routeDestination, () => true, tram) };",
 );
 
 function makeRouteEnv(stopList, tripList, times, walkByName = new Map(), place = null) {
@@ -273,6 +273,28 @@ function makeRouteEnv(stopList, tripList, times, walkByName = new Map(), place =
 }
 
 const at = minutes => start + minutes * 60;
+
+// 同名の発着地でも、市電の早着便がバスの候補枠を使わない。
+{
+  const stopList = [
+    { id: "bus-start", name: "出発地" },
+    { id: "tram-start", name: "出発地", agency: "shiden" },
+    { id: "bus-end", name: "目的地" },
+    { id: "tram-end", name: "目的地", agency: "shiden" },
+  ];
+  const times = {
+    "bus-start": { 0: [[610, 0, 0, 0]] },
+    "tram-start": { 0: [[600, 1, 0, 1]] },
+  };
+  const env = makeRouteEnv(stopList, [[[0, 610], [2, 640]], [[1, 600], [3, 620]]], times);
+  const ids = new Set(["bus-end", "tram-end"]);
+  for (const deadline of [null, at(645)]) {
+    const bus = await env.collectRouteCards("出発地", ids, at(590), deadline, {}, false);
+    const tram = await env.collectRouteCards("出発地", ids, at(590), deadline, {}, true);
+    assert.deepEqual(new Set(bus.map(card => card.node.route)), new Set([0]));
+    assert.deepEqual(new Set(tram.map(card => card.node.route)), new Set([1]));
+  }
+}
 
 // 出発モード：同じ初便の直通（10:07着）より遅い乗り換え（10:24着）は
 // 出さない。直通より早く着く乗り換え（10:05着）は残す。

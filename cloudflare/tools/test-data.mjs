@@ -31,6 +31,18 @@ stops.forEach((stop, index) => {
   assert.ok(stop.yomi.length > 0, `stops[${index}].yomi は空でない`);
 });
 
+// 熊本市電の公式フィードの内訳（方面別69レコード、35駅）。
+const tramStops = stops.filter(stop => stop.agency === "shiden");
+assert.equal(tramStops.length, 69);
+assert.equal(new Set(tramStops.map(stop => stop.name)).size, 35);
+const suidocho = stops.filter(stop => stop.name === "水道町");
+assert.ok(suidocho.some(stop => stop.agency === "shiden" && times[stop.id]), "水道町に市電の発車がある");
+assert.ok(suidocho.some(stop => stop.agency !== "shiden" && times[stop.id]), "水道町にバスの発車がある");
+assert.equal(trips.filter(trip => stops[trip[0]?.[0]]?.agency === "shiden").length, 1139);
+const tramRoutes = new Set(tramStops.flatMap(stop =>
+  Object.values(times[stop.id] ?? {}).flatMap(rows => rows.map(([, route]) => route))));
+assert.deepEqual([...tramRoutes].map(route => routes[route]).sort(), ["A系統", "B系統"]);
+
 // 運行日グループ
 groups.forEach((group, index) => {
   assert.equal(typeof group.slug, "string", `groups[${index}].slug`);
@@ -147,6 +159,9 @@ assert.ok(fares && typeof fares === "object" && !Array.isArray(fares), "fares �
 // 範囲が同じでも別の運賃を出すおそれがある。ずれていたら作り直す。
 assert.equal(fares.dataVersion, data.version,
   "fares.dataVersion が data.json の版と一致しない（build-fares.py の再実行が必要）");
+for (const route of tramRoutes) {
+  assert.equal(fares.flat?.[route], 200, `市電 ${routes[route]} は全区間200円`);
+}
 for (const [key, price] of Object.entries(fares.flat ?? {})) {
   const index = Number(key);
   assert.ok(Number.isInteger(index) && index >= 0 && index < routes.length, `fares.flat のキー ${key} は路線 index の範囲内`);

@@ -29,6 +29,7 @@ const factory = new Function(
     "let rtLastSuccessAt = 0;",
     "const RT_PREDICTION_TTL = 180;",
     sliceFunction("predictionsLive"),
+    sliceFunction("isTramStop"),
     sliceFunction("currentTrip"),
     sliceFunction("eventPosition"),
     sliceFunction("estimate"),

@@ -23,7 +23,7 @@ function sliceLine(marker) {
 const factory = new Function(
   "data", "tripMap", "realtime", "timeText",
   `${sliceLine("let rtLastSuccessAt")}${sliceLine("const RT_PREDICTION_TTL")}` +
-  `${sliceFunction("predictionsLive")}\n${sliceFunction("currentTrip")}\n` +
+  `const stopsById = new Map(data.stops.map(stop => [stop.id, stop]));\n${sliceFunction("isTramStop")}\n${sliceFunction("predictionsLive")}\n${sliceFunction("currentTrip")}\n` +
   `${sliceFunction("eventPosition")}\n${sliceFunction("estimate")}\n` +
   `${sliceFunction("ageText")}\nlet rtState = "live";\n${sliceFunction("rtStatusText")}\n` +
   "return { currentTrip, estimate, predictionsLive, rtStatusText, " +
@@ -36,6 +36,7 @@ const stops = [
   { id: "op:100_1", name: "始発", lat: 32.8, lon: 130.7 },
   { id: "op:200_1", name: "終点", lat: 32.81, lon: 130.7 },
 ];
+stops.push({ id: "shiden:1_1", agency: "shiden" });
 const data = { stops, trips: [[[0, 600], [1, 630]]] };
 const tripMap = { 0: [["rt-trip-1", [1, 2]]] };
 const nowSec = Math.floor(Date.now() / 1000);
@@ -51,6 +52,10 @@ const scheduled = start + 600 * 60;
 // 最後の成功が直近なら、予測（10分遅れ）が使われる。
 env.setLastSuccess(nowSec);
 assert.equal(env.predictionsLive(), true);
+const tramTiming = env.estimate({ ...bus, stopId: "shiden:1_1" }, 0, true);
+assert.deepEqual(tramTiming, { scheduled, predicted: scheduled, delay: null, live: false },
+  "市電の発車は予測情報があっても定刻を使う");
+
 {
   const est = env.estimate(bus, 0);
   assert.equal(est.live, true);
