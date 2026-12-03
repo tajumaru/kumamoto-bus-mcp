@@ -220,29 +220,33 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
   return { trips, alerts, generatedAt };
 }
 
-// Buses flicker in and out of the source feeds between refresh cycles:
-// a vehicle that was present one cycle can be missing from the next one
-// or two, then come back. Without a grace period those buses vanish
-// from the app (and silently fall back to timetable-only times), so any
-// trip missing from the fresh merge is carried over from the previous
-// merge. The cache only ever holds the raw fresh merge, so a carried
-// trip survives exactly one extra cycle and then ages out if the feed
-// keeps not reporting it.
+// Buses flicker in and out of the source feeds: a vehicle that was
+// present in one refresh can be missing from the next few, then come
+// back. Without a grace period those buses vanish from the app (and
+// silently fall back to timetable-only times). So trips missing from
+// the fresh merge are carried over from the previous merge, stamped
+// with when the feed last actually reported them (lastSeen), and only
+// while that stamp is under 150 seconds old — a bus that really ended
+// its run ages out instead of lingering.
 export function mergeWithPrevious(fresh, previous) {
   if (!previous?.trips) return fresh;
   let trips = null;
   for (const [id, trip] of Object.entries(previous.trips)) {
     if (id in fresh.trips) continue;
+    const lastSeen = trip.lastSeen ?? previous.generatedAt ?? 0;
+    if (fresh.generatedAt - lastSeen > 150) continue;
     trips ??= { ...fresh.trips };
-    trips[id] = trip;
+    trips[id] = { ...trip, lastSeen };
   }
   return trips ? { ...fresh, trips } : fresh;
 }
 
-async function refresh(cache, key) {
+async function refresh(cache, key, previous = null) {
   const results = await Promise.all(operators.flatMap(slug =>
     Object.keys(feeds).map(async type => ({ slug, type, entries: await loadFeed(slug, type) }))));
-  const data = combineFeeds(results);
+  const fresh = combineFeeds(results);
+  for (const trip of Object.values(fresh.trips)) trip.lastSeen = fresh.generatedAt;
+  const data = mergeWithPrevious(fresh, previous);
   // Keep a fallback beyond the 30-second freshness window.
   const response = Response.json(data, {
     headers: { "Cache-Control": "public, max-age=86400", "X-Generated-At": String(data.generatedAt) },
@@ -287,7 +291,7 @@ export default {
       data = cachedData;
     } else {
       try {
-        data = mergeWithPrevious(await refresh(cache, key), cachedData);
+        data = await refresh(cache, key, cachedData);
       } catch (error) {
         if (!cachedData) {
           return Response.json({ error: error.message }, { status: 502, headers: { "Cache-Control": "no-store" } });
