@@ -71,6 +71,11 @@ const vehiclesFeed = feedMessage(fieldBytes(4, msg( // FeedEntity.vehicle
 
 const alertsFeed = feedMessage(fieldBytes(5, msg( // FeedEntity.alert
   fieldBytes(5, msg(fieldString(2, "TEST_ROUTE"))), // informed_entity.route_id
+  fieldBytes(5, msg(fieldString(5, "STOP_A"))), // informed_entity.stop_id
+  fieldBytes(5, msg(fieldBytes(4, msg( // informed_entity.trip（route_id は日付つき）
+    fieldString(1, "TEST_TRIP_9"),
+    fieldString(5, "TEST_ROUTE2_1_20261203"),
+  )))),
   fieldBytes(10, msg(fieldBytes(1, msg(fieldString(1, "テスト見出し"))))), // header_text
   fieldBytes(11, msg(fieldBytes(1, msg(fieldString(1, "テスト本文"))))), // description_text
 )));
@@ -101,7 +106,9 @@ const alerts = decodeFeed(new Uint8Array(alertsFeed), "alerts");
 assert.equal(alerts.length, 1, "お知らせの件数");
 assert.equal(alerts[0].header, "テスト見出し");
 assert.equal(alerts[0].description, "テスト本文");
-assert.deepEqual(alerts[0].routes, ["TEST_ROUTE"]);
+assert.deepEqual(alerts[0].routes, ["TEST_ROUTE", "TEST_ROUTE2_1_20261203"],
+  "informed_entity の route_id（trip 経由も含む）が生のまま読める");
+assert.deepEqual(alerts[0].stops, ["STOP_A"], "informed_entity の stop_id が読める");
 
 // ヘッダーがない入力はエラーになる
 assert.throws(() => decodeFeed(new Uint8Array(0), "trips"), /ヘッダーがありません/);
@@ -121,7 +128,25 @@ assert.equal(merged.stops.STOP_A.delay, 120);
 assert.equal(merged.vehicle.stopId, "STOP_C");
 assert.equal(merged.date, "20261203");
 assert.equal(combined.alerts.length, 1, "お知らせの重複除去");
+assert.deepEqual(combined.alerts[0].routes, ["testop:TEST_ROUTE", "testop:TEST_ROUTE2_1"],
+  "route_id は slug 前置＋日付落ちで正規化される");
+assert.deepEqual(combined.alerts[0].stops, ["testop:STOP_A"],
+  "stop_id は slug 前置で data 側の ID と一致する形になる");
 assert.equal(combined.generatedAt, 1700000000);
+
+// 同じお知らせが別事業者から来たら、対象路線・バス停は合算される
+const alertsOther = decodeFeed(new Uint8Array(feedMessage(fieldBytes(5, msg(
+  fieldBytes(5, msg(fieldString(5, "STOP_Z"))),
+  fieldBytes(10, msg(fieldBytes(1, msg(fieldString(1, "テスト見出し"))))),
+  fieldBytes(11, msg(fieldBytes(1, msg(fieldString(1, "テスト本文"))))),
+)))), "alerts");
+const mergedAlerts = combineFeeds([
+  { slug: "testop", type: "alerts", entries: alerts },
+  { slug: "otherop", type: "alerts", entries: alertsOther },
+], 1700000000);
+assert.equal(mergedAlerts.alerts.length, 1, "同一お知らせは事業者をまたいでも1件");
+assert.deepEqual(mergedAlerts.alerts[0].stops, ["testop:STOP_A", "otherop:STOP_Z"],
+  "重複したお知らせの対象バス停は合算される");
 
 // --- mergeWithPrevious：今回欠けた便は、最終確認から150秒以内なら前回分から残す ---
 const mkTrips = (op, n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${op}:T${i}`, { delay: null, stops: {}, vehicle: null }]));
