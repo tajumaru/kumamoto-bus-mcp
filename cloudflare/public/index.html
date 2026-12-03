@@ -427,6 +427,20 @@ function usualNames() {
   return names.slice(0, 3);
 }
 
+// 路線お気に入り（バス停×路線×行き先）。ホームにも次便を出すために、
+// stop 単位のお気に入りとは分けて取り出す。
+function lineFavorites() {
+  const result = [];
+  for (const entry of favorites) {
+    const favorite = favoriteSelection(entry);
+    if (favorite.route === undefined && favorite.head === undefined) continue;
+    if (!favorite.stopId || !stopsById.has(favorite.stopId)) continue;
+    if (result.some(other => sameFavorite(other, favorite))) continue;
+    result.push(favorite);
+  }
+  return result;
+}
+
 function removeUsual(name) {
   usualStops = usualStops.filter(e => e.name !== name);
   try { localStorage.setItem(usualKey, JSON.stringify(usualStops)); } catch {}
@@ -445,8 +459,9 @@ function renderUsual() {
   const section = $("usual-section");
   if (!section) return;
   const names = data ? usualNames() : [];
-  section.hidden = !names.length;
-  if (!names.length) return;
+  const lines = data ? lineFavorites() : [];
+  section.hidden = !names.length && !lines.length;
+  if (!names.length && !lines.length) return;
   const box = $("usual-stops");
   box.replaceChildren();
   const now = Date.now() / 1000;
@@ -458,6 +473,37 @@ function renderUsual() {
     titleRow.append(title, button("消す", () => removeUsual(name)));
     card.append(titleRow);
     const { matches, midnight } = matchingBuses({ stopName: name }, now);
+    const upcoming = matches.filter(bus => bus.predicted >= now)
+      .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
+    if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
+    for (const bus of upcoming) {
+      const row = element("div", undefined, "row");
+      row.append(
+        element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
+        element("span", `${data.heads[bus.head]}行き`, "dest"),
+        element("span", countdownText(bus.predicted, now), "cd"),
+      );
+      if (bus.live) row.append(element("small", "予測"));
+      card.append(row);
+    }
+    box.append(card);
+  }
+  for (const favorite of lines) {
+    const stop = stopsById.get(favorite.stopId);
+    const card = element("article", undefined, "bus");
+    const titleRow = element("div", undefined, "row");
+    const title = button(stopLabel(stop), () => selectStop({ ...favorite }), undefined);
+    title.classList.add("usual-title");
+    titleRow.append(title);
+    card.append(titleRow);
+    const rawRoute = String(data.routes[favorite.route]);
+    const [routeName, ...viaParts] = rawRoute.split("：");
+    const chainOnly = !viaParts.length && rawRoute.includes("→");
+    const headName = favorite.head !== undefined ? data.heads[favorite.head] : undefined;
+    card.append(element("p", headName
+      ? (chainOnly ? `${headName}行き` : `${routeName} ／ ${headName}行き`)
+      : routeName, "line"));
+    const { matches, midnight } = matchingBuses(favorite, now);
     const upcoming = matches.filter(bus => bus.predicted >= now)
       .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
     if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
@@ -1503,6 +1549,7 @@ function currentRtKeys() {
   };
   // トップの「いつものバス停」のカウントダウンにも実データを渡す。
   if (data) for (const name of usualNames()) collect({ stopName: name }, 4);
+  if (data) for (const favorite of lineFavorites()) collect(favorite, 4);
   if (!selection) return [...keys].slice(0, 300);
   let upcoming = matchingBuses(selection, now).matches.filter(bus => bus.predicted >= now)
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
