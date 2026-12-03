@@ -4877,6 +4877,9 @@ async function start() {
   // 遅れた・失敗した時にいつまでも入力できないため、ここで開ける。
   // 経路の計算自体は本体到着後（未着なら準備中の表示で案内する）。
   $("place-query").disabled = false;
+  // 現在地ボタンも同じ理由でここで開ける（最寄りバス停の選択まで
+  // は lite で完結し、発車時刻は本体の到着後に描き直される）。
+  $("geo-button").disabled = false;
   renderRecentStops();
   $("status").textContent = "バス停を検索できます。発車時刻のデータを読み込んでいます…";
   showDataPeriod();
@@ -4934,7 +4937,6 @@ async function start() {
   fullLoaded = true;
   renderRouteResults();
   checkDataUpdate();
-  $("geo-button").disabled = false;
   $("status").hidden = true;
   renderUsual();
   if (selection) renderDepartures();
