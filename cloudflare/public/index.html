@@ -56,6 +56,7 @@
   li { margin: .45rem 0; }
   .results { list-style: none; padding: 0; }
   .results button { text-align: left; }
+  .route-heading { font-weight: 700; color: var(--primary); }
   .muted, small, footer { color: var(--muted); }
   .bus { border-top: 1px solid var(--line); padding: .65rem .35rem; border-radius: .6rem; }
   /* 発車カードの行は折り返さない：カウントダウン・終バス・バッジは
@@ -226,6 +227,7 @@ const clock = new Intl.DateTimeFormat("ja-JP", {
 const timeText = seconds => clock.format(seconds * 1000);
 let data, tripMap = [], routeMap = [], stopsById, stopsByName, stopsByLabel, stopSearch;
 let stopIndexById, stopRoutes = [];
+let routeCodeIndex = new Map();
 let selection, activeBus;
 let expressOnly = false;
 let headFilter = null;
@@ -285,7 +287,7 @@ function paintRtStatus(force = false) {
   el.textContent = rtPainted;
   el.classList.toggle("rt-old", rtState === "stale" || rtState === "offline");
 }
-let map, routeLine, routeCasing, routePassedLine, routeLatLngs, routeStopsLayer, vehicleLayer, routeRequest;
+let map, routeLine, routeCasing, routePassedLine, routeLatLngs, routeStopsLayer, vehicleLayer, myLocationLayer, routeRequest;
 let placeRequest;
 let placeLastRequest = -Infinity;
 const placeCache = new Map();
@@ -464,6 +466,20 @@ function usualNames() {
   return names.slice(0, 3);
 }
 
+// 路線お気に入り（バス停×路線×行き先）。ホームにも次便を出すために、
+// stop 単位のお気に入りとは分けて取り出す。
+function lineFavorites() {
+  const result = [];
+  for (const entry of favorites) {
+    const favorite = favoriteSelection(entry);
+    if (favorite.route === undefined && favorite.head === undefined) continue;
+    if (!favorite.stopId || !stopsById.has(favorite.stopId)) continue;
+    if (result.some(other => sameFavorite(other, favorite))) continue;
+    result.push(favorite);
+  }
+  return result;
+}
+
 function removeUsual(name) {
   usualStops = usualStops.filter(e => e.name !== name);
   try { localStorage.setItem(usualKey, JSON.stringify(usualStops)); } catch {}
@@ -482,8 +498,9 @@ function renderUsual() {
   const section = $("usual-section");
   if (!section) return;
   const names = data ? usualNames() : [];
-  section.hidden = !names.length;
-  if (!names.length) return;
+  const lines = data ? lineFavorites() : [];
+  section.hidden = !names.length && !lines.length;
+  if (!names.length && !lines.length) return;
   const box = $("usual-stops");
   box.replaceChildren();
   const now = Date.now() / 1000;
@@ -495,6 +512,37 @@ function renderUsual() {
     titleRow.append(title, button("消す", () => removeUsual(name)));
     card.append(titleRow);
     const { matches, midnight } = matchingBuses({ stopName: name }, now);
+    const upcoming = matches.filter(bus => bus.predicted >= now)
+      .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
+    if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
+    for (const bus of upcoming) {
+      const row = element("div", undefined, "row");
+      row.append(
+        element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
+        element("span", `${data.heads[bus.head]}行き`, "dest"),
+        element("span", countdownText(bus.predicted, now), "cd"),
+      );
+      if (bus.live) row.append(element("small", "予測"));
+      card.append(row);
+    }
+    box.append(card);
+  }
+  for (const favorite of lines) {
+    const stop = stopsById.get(favorite.stopId);
+    const card = element("article", undefined, "bus");
+    const titleRow = element("div", undefined, "row");
+    const title = button(stopLabel(stop), () => selectStop({ ...favorite }), undefined);
+    title.classList.add("usual-title");
+    titleRow.append(title);
+    card.append(titleRow);
+    const rawRoute = String(data.routes[favorite.route]);
+    const [routeName, ...viaParts] = rawRoute.split("：");
+    const chainOnly = !viaParts.length && rawRoute.includes("→");
+    const headName = favorite.head !== undefined ? data.heads[favorite.head] : undefined;
+    card.append(element("p", headName
+      ? (chainOnly ? `${headName}行き` : `${routeName} ／ ${headName}行き`)
+      : routeName, "line"));
+    const { matches, midnight } = matchingBuses(favorite, now);
     const upcoming = matches.filter(bus => bus.predicted >= now)
       .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
     if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
@@ -545,16 +593,27 @@ function savePushStops() {
 }
 
 async function initPush() {
-  if (!("PushManager" in window) || !("Notification" in window) || !("serviceWorker" in navigator)) return;
   try {
     const response = await fetch("/api/push/key");
     if (!response.ok) return;
     const info = await response.json();
     if (!info.enabled || !info.publicKey) return;
     pushPublicKey = info.publicKey;
-    pushRegistration = (await navigator.serviceWorker.getRegistration()) ?? null;
   } catch { return; }
+  // Push が実際に使える環境（iOS はホーム画面に追加したアプリ内だけ）では
+  // Service Worker の登録も拾う。使えない環境でも、サーバーが有効なら
+  // ボタンと「ホーム画面への追加が必要」の案内を出すため再描画はする。
+  if (("PushManager" in window) && ("Notification" in window) && ("serviceWorker" in navigator)) {
+    try {
+      pushRegistration = (await navigator.serviceWorker.getRegistration()) ?? null;
+    } catch { return; }
+  }
   if (selection) renderDepartures();
+}
+
+// ホーム画面に追加したアプリとして開いているかどうか。
+function isStandalone() {
+  return window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
 }
 
 function pushKeyBytes(value) {
@@ -576,6 +635,12 @@ function renderPushAction(actions) {
   }
   pushNote = element("span", "", "muted");
   actions.append(btn, pushNote);
+  // iOS のブラウザ内表示では通知が届かない（ホーム画面に追加した
+  // アプリでのみ有効）。standalone でなく通知も使えない状態の時だけ
+  // 理由を小さく添える。standalone や通知が使える環境では出さない。
+  if (!pushRegistration && !isStandalone()) {
+    actions.append(element("small", "通知を使うにはホーム画面への追加が必要です", "muted"));
+  }
 }
 
 async function togglePush(btn, stop) {
@@ -709,16 +774,90 @@ function selectStop(target, updateUrl = true) {
   if (updateUrl) $("stop-title").focus();
 }
 
+// 路線番号（系統記号）から路線を引けるようにする。
+// data.routes の文字列は "C9-4：経由…" の形で、"：" より前が番号。
+// "C7-1/C7-7" のような複合表記は "/" で割って、どちらの番号でも引けるようにする。
+// 番号でないもの（経由の "→" 連結や日本語ラベル）は対象外。
+function buildRouteCodeIndex() {
+  routeCodeIndex = new Map();
+  data.routes.forEach((raw, route) => {
+    const head = String(raw).split("：")[0];
+    if (head.includes("→")) return;
+    for (const label of head.split("/")) {
+      const code = label.trim();
+      if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(code)) continue;
+      const key = code.toLowerCase().replace(/-/g, "");
+      if (!routeCodeIndex.has(key)) routeCodeIndex.set(key, { label: code, routes: new Set() });
+      routeCodeIndex.get(key).routes.add(route);
+    }
+  });
+}
+
+// 検索語が路線番号らしい（英字で始まる英数字とハイフン）時だけ照合する。
+// ハイフンの有無は吸収し（"K1" でも "K-1" に当たる）、完全一致を前方一致より前に出す。
+// バス停名・よみの検索文字列は日本語なので、英数字の検索語が名前検索と競合することはない。
+function matchRouteCodes(query) {
+  if (!/^[a-z][a-z0-9-]*$/.test(query)) return [];
+  const key = query.replace(/-/g, "");
+  if (key.length < 2) return [];
+  const exact = [];
+  const prefix = [];
+  for (const [codeKey, entry] of routeCodeIndex) {
+    if (codeKey === key) exact.push(entry);
+    else if (codeKey.startsWith(key)) prefix.push(entry);
+  }
+  prefix.sort((a, b) => a.label.localeCompare(b.label));
+  return [...exact, ...prefix];
+}
+
+// 指定した路線の集合が停まるバス停を、同名は1つにまとめて返す。
+function stopsForRoutes(routes) {
+  const seen = new Set();
+  const stops = [];
+  data.stops.forEach((stop, index) => {
+    const passing = stopRoutes[index];
+    if (!passing || ![...passing].some(route => routes.has(route))) return;
+    if (seen.has(stop.name)) return;
+    seen.add(stop.name);
+    stops.push(stop);
+  });
+  return stops;
+}
+
 function renderStopResults(query, limit) {
-  const results = stopSearch.filter(({ search }) => search.includes(query))
-    .sort((a, b) => Number(b.search.startsWith(query)) - Number(a.search.startsWith(query)));
-  const grouped = [...new Map(results.map(({ stop }) => [stop.name, stop])).values()];
   const list = $("stop-results");
   list.replaceChildren();
-  for (const stop of grouped.slice(0, limit)) {
-    listItem(list, button(stop.name, () => selectStop({ stopName: stop.name })));
+  let shown = 0;
+  let total = 0;
+  const routeNames = new Set();
+  const codeMatches = matchRouteCodes(query);
+  // 番号が複数当たった時は、1つの番号が枠を使い切らないよう番号ごとに上限を分ける。
+  const perGroup = codeMatches.length > 1 ? Math.max(3, Math.floor(limit / codeMatches.length)) : limit;
+  for (const entry of codeMatches) {
+    const stops = stopsForRoutes(entry.routes);
+    if (!stops.length) continue;
+    total += stops.length;
+    if (shown < limit) listItem(list, element("span", `${entry.label} のバス停`, "route-heading"));
+    let groupShown = 0;
+    for (const stop of stops) {
+      routeNames.add(stop.name);
+      if (shown >= limit || groupShown >= perGroup) continue;
+      listItem(list, button(stop.name, () => selectStop({ stopName: stop.name })));
+      shown++;
+      groupShown++;
+    }
   }
-  return grouped.length;
+  const results = stopSearch.filter(({ search }) => search.includes(query))
+    .sort((a, b) => Number(b.search.startsWith(query)) - Number(a.search.startsWith(query)));
+  const grouped = [...new Map(results.map(({ stop }) => [stop.name, stop])).values()]
+    .filter(stop => !routeNames.has(stop.name));
+  total += grouped.length;
+  for (const stop of grouped) {
+    if (shown >= limit) break;
+    listItem(list, button(stop.name, () => selectStop({ stopName: stop.name })));
+    shown++;
+  }
+  return total;
 }
 
 $("stop-form").addEventListener("submit", event => {
@@ -1261,6 +1400,8 @@ function removeRoute() {
   routeStopsLayer?.remove();
   routeStopsLayer = undefined;
   routeLatLngs = undefined;
+  myLocationLayer?.remove();
+  myLocationLayer = undefined;
 }
 
 // 経由する停留所を地図に丸マーカーで出す。線だけでは「どの停留所を
@@ -1341,6 +1482,22 @@ function applyRouteSplit(at, calls) {
   routeLine.setLatLngs(routeLatLngs.slice(split));
 }
 
+// 地図を開いた時、端末の現在地が取れれば自分の位置も青い丸で出す。
+// 取れない・許可されない時は静かに何もしない（エラー表示はしない）。
+// 表示範囲は路線に合わせたままで、現在地へは寄せない。
+function showMyLocation(request) {
+  if (!navigator.geolocation || !map) return;
+  navigator.geolocation.getCurrentPosition(position => {
+    if (request.signal.aborted || !map) return;
+    const { latitude, longitude } = position.coords;
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+    myLocationLayer?.remove();
+    myLocationLayer = L.circleMarker([latitude, longitude], {
+      radius: 8, color: "#fff", weight: 3, fillColor: "#2f7cf6", fillOpacity: 1,
+    }).addTo(map).bindTooltip("現在地", { direction: "top", offset: [0, -8], className: "stop-label" });
+  }, () => {}, { timeout: 10000, maximumAge: 60000 });
+}
+
 async function loadMap(bus, request) {
   if (!window.L) {
     $("detail-status").hidden = false;
@@ -1368,6 +1525,7 @@ async function loadMap(bus, request) {
   map.invalidateSize();
   map.fitBounds(routeLine.getBounds(), { padding: [25, 25], maxZoom: 16 });
   updateDetails();
+  showMyLocation(request);
   if (points.length < 2) return;
   const coordinates = points.map(([lat, lon]) => `${lon},${lat}`).join(";");
   try {
@@ -1542,6 +1700,7 @@ function currentRtKeys() {
   };
   // トップの「いつものバス停」のカウントダウンにも実データを渡す。
   if (data) for (const name of usualNames()) collect({ stopName: name }, 4);
+  if (data) for (const favorite of lineFavorites()) collect(favorite, 4);
   if (!selection) return [...keys].slice(0, 300);
   let upcoming = matchingBuses(selection, now).matches.filter(bus => bus.predicted >= now)
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
@@ -1650,6 +1809,7 @@ async function start() {
         (stopRoutes[stopIndex] ??= new Set()).add(route);
       }
     });
+    buildRouteCodeIndex();
     $("stop-query").disabled = false;
     $("place-query").disabled = false;
     $("geo-button").disabled = false;
