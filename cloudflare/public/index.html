@@ -398,6 +398,7 @@
   <section id="details" hidden>
     <h2 id="detail-title" tabindex="-1">経由バス停</h2>
     <p id="detail-fare" class="muted" hidden></p>
+    <p id="detail-trend" class="muted" hidden></p>
     <p id="detail-status" class="muted" hidden></p>
     <p id="alight-banner" class="alight-banner" role="alert" hidden></p>
     <div class="row"><button type="button" id="map-toggle" aria-expanded="false">地図を見る</button></div>
@@ -1963,6 +1964,24 @@ function trendNote(bus) {
   return null;
 }
 
+// 蓄積途中（観測1〜4日）の便は、詳細画面にだけ小さく「記録中」と出す。
+// 発車カードには出さない（うるさくしないため）。条件を満たした便は
+// trendNote 側に出るので、ここでは扱わない。記録が無い便は何も出ない。
+function trendProgressNote(bus) {
+  for (const [id] of tripMap[bus.index] ?? []) {
+    const progress = realtime.trendProgress?.[id];
+    if (progress) return `遅れ傾向を記録中です（${progress.days}日分）`;
+  }
+  return null;
+}
+
+function renderDetailTrend(bus) {
+  const detailTrend = $("detail-trend");
+  const note = trendProgressNote(bus);
+  detailTrend.hidden = !note;
+  if (note) detailTrend.textContent = note;
+}
+
 // バスの現在位置は、車両位置フィードではなく予測イベントから出す。
 // 車両位置は会社によって長く止まったままのことがあり（産交では
 // 現在位置のイベントが30分以上過去の車両が大半）、「今ここ」が
@@ -2700,6 +2719,7 @@ function delayText(seconds) {
 
 function updateDetails() {
   if (!activeBus) return;
+  renderDetailTrend(activeBus);
   const list = $("route-list");
   list.replaceChildren();
   const live = currentTrip(activeBus);
@@ -2913,6 +2933,7 @@ async function showBus(bus) {
   // 運賃データは詳細画面を開いたこの時点で初めて読み始める。
   void ensureFares();
   renderDetailFare(bus);
+  renderDetailTrend(bus);
   $("detail-status").hidden = true;
   mapBusIndex = null;
   $("map").hidden = true;

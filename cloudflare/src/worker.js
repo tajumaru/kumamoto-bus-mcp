@@ -306,6 +306,8 @@ export function mergeWithPrevious(fresh, previous) {
 // 表示条件（観測 TREND_MIN_DAYS 日以上・平均遅れ TREND_MIN_DELAY_SEC
 // 以上）を満たした便だけを /api/rt の応答に trends として混ぜる。
 // データが貯まるまでは trends 自体が付かない＝画面には何も出ない。
+// 蓄積途中の便は日数だけを trendProgress として混ぜ、詳細画面が
+// 「記録中」と出す（発車カードには出さない）。
 export const TREND_MIN_DAYS = 5;
 export const TREND_MIN_DELAY_SEC = 180;
 export const TREND_KEEP_DAYS = 14;
@@ -448,17 +450,30 @@ export class RtStore {
   }
 
   // /api/rt の応答に、表示条件を満たした便の傾向だけを trends として
-  // 混ぜる（?trips= で要求された便だけを引く）。
+  // 混ぜる（?trips= で要求された便だけを引く）。蓄積途中（観測
+  // 1〜TREND_MIN_DAYS-1 日）の便は日数だけを trendProgress として
+  // 混ぜる。詳細画面が「記録中」と出すためで、表示条件（閾値）は
+  // trends 側と変えていない。記録の無い便には何も付けない。
   async withTrends(data, url) {
     const body = filterData(data, url);
     const wanted = url.searchParams.get("trips");
     if (!wanted) return body;
     const trends = {};
+    const trendProgress = {};
     for (const id of wanted.split(",").filter(Boolean).slice(0, 300)) {
-      const display = trendForDisplay(await this.trendRecord(id));
-      if (display) trends[id] = display;
+      const record = await this.trendRecord(id);
+      const display = trendForDisplay(record);
+      if (display) {
+        trends[id] = display;
+        continue;
+      }
+      const summary = summarizeTrend(record);
+      if (summary && summary.days < TREND_MIN_DAYS) {
+        trendProgress[id] = { days: summary.days };
+      }
     }
     if (Object.keys(trends).length) body.trends = trends;
+    if (Object.keys(trendProgress).length) body.trendProgress = trendProgress;
     return body;
   }
 

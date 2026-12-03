@@ -22,7 +22,7 @@ const requiredIds = [
   "time-mode-depart", "time-mode-arrive", "time-label", "arrive-by-time",
   "favorite-results",
   "departures", "stop-title", "stop-actions", "bus-status", "buses",
-  "details", "detail-title", "detail-status", "map-toggle", "map", "route-list",
+  "details", "detail-title", "detail-trend", "detail-status", "map-toggle", "map", "route-list",
 ];
 for (const id of requiredIds) {
   assert.ok(html.includes(`id="${id}"`), `必須要素 id="${id}" が index.html にない`);
