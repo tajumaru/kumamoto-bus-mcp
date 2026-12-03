@@ -22,7 +22,7 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-assert.match(sw, /const CACHE_NAME = "busdoko-v35";/, "キャッシュ名は busdoko-v35");
+assert.match(sw, /const CACHE_NAME = "busdoko-v36";/, "キャッシュ名は busdoko-v36");
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
 assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を先読みキャッシュする");
@@ -58,7 +58,7 @@ assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を
   }
   assert.equal(await visit("/?stop=1"), "old");
   assert.deepEqual([...entries], [[`${origin}/`, "new"]]);
-  assert.equal(cacheName, "busdoko-v35");
+  assert.equal(cacheName, "busdoko-v36");
   for (const path of ["/times-chunks/times-0.json", "/trips-chunks/trips-31.json"]) {
     assert.equal(await visit(path), "new");
     assert.equal(cacheName, "busdoko-data");
