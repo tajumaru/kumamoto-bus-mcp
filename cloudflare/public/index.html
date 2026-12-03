@@ -218,7 +218,7 @@ function smoothRealtime(fresh, keys) {
   }
 }
 let realtimeStatus = "運行情報を読み込んでいます…";
-let map, routeLine, vehicleLayer, routeRequest;
+let map, routeLine, routeCasing, routePassedLine, routeLatLngs, vehicleLayer, routeRequest;
 let placeRequest;
 let placeLastRequest = -Infinity;
 const placeCache = new Map();
@@ -825,6 +825,7 @@ function updateDetails() {
         }).addTo(map).bindTooltip("バスの現在位置（推定）");
       }
     }
+    applyRouteSplit(at, calls);
   }
 }
 
@@ -843,8 +844,7 @@ async function showBus(bus) {
   $("map").hidden = true;
   $("map-toggle").textContent = "地図を見る";
   $("map-toggle").setAttribute("aria-expanded", "false");
-  routeLine?.remove();
-  routeLine = undefined;
+  removeRoute();
   vehicleLayer?.remove();
   vehicleLayer = undefined;
   updateDetails();
@@ -852,6 +852,38 @@ async function showBus(bus) {
 }
 
 let mapBusIndex = null;
+
+// 路線ライン一式（白い縁取り・通過済み区間・主ライン）と
+// その土台の座標列をまとめて取り除く。
+function removeRoute() {
+  routeLine?.remove();
+  routeLine = undefined;
+  routeCasing?.remove();
+  routeCasing = undefined;
+  routePassedLine?.remove();
+  routePassedLine = undefined;
+  routeLatLngs = undefined;
+}
+
+// 現在位置（calls の at 番目の停留所）より前を通過済み区間として
+// グレーで描き直し、残りを主ラインの色で残す。
+// 現在位置が取れない時（at < 0）は全線を主ラインのままにする。
+function applyRouteSplit(at, calls) {
+  if (!routeLine || !routeLatLngs?.length) return;
+  let split = 0;
+  if (at > 0 && calls?.length) {
+    const stop = data.stops[calls[Math.min(at, calls.length - 1)][0]];
+    if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
+      let best = Infinity;
+      for (const [index, [lat, lon]] of routeLatLngs.entries()) {
+        const distance = (lat - stop.lat) ** 2 + (lon - stop.lon) ** 2;
+        if (distance < best) { best = distance; split = index; }
+      }
+    }
+  }
+  routePassedLine?.setLatLngs(split > 0 ? routeLatLngs.slice(0, split + 1) : []);
+  routeLine.setLatLngs(routeLatLngs.slice(split));
+}
 
 async function loadMap(bus, request) {
   if (!window.L) {
@@ -870,8 +902,13 @@ async function loadMap(bus, request) {
       maxZoom: 18, attribution: '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>',
     }).addTo(map);
   }
-  routeLine?.remove();
-  routeLine = L.polyline(points, { color: "#17664f", weight: 4, dashArray: "5 6" }).addTo(map);
+  removeRoute();
+  routeLatLngs = points;
+  // 地図の道路色（赤・緑・紫）に埋もれないよう、白い縁取りを下に敷き、
+  // 主ラインは実線の青にする。通過済み区間は別レイヤーでグレーに描く。
+  routeCasing = L.polyline(points, { color: "#ffffff", weight: 10, opacity: 0.85 }).addTo(map);
+  routePassedLine = L.polyline([], { color: "#8a8a8a", weight: 5 }).addTo(map);
+  routeLine = L.polyline(points, { color: "#0b5fff", weight: 5 }).addTo(map);
   map.invalidateSize();
   map.fitBounds(routeLine.getBounds(), { padding: [25, 25], maxZoom: 16 });
   updateDetails();
@@ -887,8 +924,11 @@ async function loadMap(bus, request) {
     const geometry = result.routes?.[0]?.geometry?.coordinates;
     if (!geometry?.length) throw new Error();
     if (request.signal.aborted) return;
-    routeLine.setLatLngs(geometry.map(([lon, lat]) => [lat, lon])).setStyle({ dashArray: null });
-    map.fitBounds(routeLine.getBounds(), { padding: [25, 25], maxZoom: 16 });
+    const geometryLatLngs = geometry.map(([lon, lat]) => [lat, lon]);
+    routeLatLngs = geometryLatLngs;
+    routeCasing?.setLatLngs(geometryLatLngs);
+    updateDetails();
+    map.fitBounds(L.latLngBounds(geometryLatLngs), { padding: [25, 25], maxZoom: 16 });
   } catch {
     if (!request.signal.aborted) {
       $("detail-status").hidden = false;
