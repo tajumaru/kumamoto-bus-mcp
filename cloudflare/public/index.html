@@ -23,9 +23,11 @@
   * { box-sizing: border-box; }
   body { margin: 0; }
   header { background: var(--primary); color: var(--primary-ink); padding: 1.4rem max(1rem, calc((100% - 52rem) / 2)); border-bottom: 5px solid var(--accent); }
-  .led { background: #0b0b0d; border: 3px solid rgba(255, 255, 255, .28); border-radius: .6rem; padding: .7rem 1rem; text-align: center; }
-  .led-title { font-family: "Courier New", monospace; font-weight: 900; font-size: clamp(1.6rem, 6vw, 2.2rem); letter-spacing: .16em; color: #ffb000; text-shadow: 0 0 6px rgba(255, 176, 0, .8), 0 0 18px rgba(255, 140, 0, .4); }
-  .led-sub { font-family: "Courier New", monospace; color: #ffcf4d; font-size: .8rem; letter-spacing: .34em; margin-top: .25rem; }
+  .led { position: relative; overflow: hidden; background: linear-gradient(180deg, #171713, #0b0b0d); border: 3px solid rgba(255, 255, 255, .28); border-radius: .6rem; padding: .8rem 1rem; }
+  .led-text { position: relative; z-index: 1; }
+  .led-title { font-weight: 900; font-size: clamp(1.55rem, 6vw, 2.1rem); letter-spacing: .05em; color: #f3ead2; }
+  .led-sub { font-family: "Courier New", monospace; color: #c9a227; font-size: .8rem; letter-spacing: .34em; margin-top: .3rem; }
+  .led-art { position: absolute; right: .4rem; bottom: 0; z-index: 0; }
   .header-note { margin: .65rem 0 0; }
   .themes { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .7rem; }
   .themes button { background: transparent; color: var(--primary-ink); border: 1.5px solid var(--primary-ink); opacity: .8; }
@@ -88,8 +90,25 @@
 <body>
 <header>
   <div class="led">
-    <h1 class="led-title">くまもとバスどこ？</h1>
-    <div class="led-sub">KUMAMOTO BUSDOKO</div>
+    <svg class="led-art" width="190" height="86" viewBox="0 0 320 120" aria-hidden="true">
+      <path d="M28 120 Q109 98 190 120 Z" fill="#2a2822"/>
+      <path d="M60 108 L64 84 L56 84 L78 66 L72 62 L92 48 L86 44 L104 30 L100 24 L118 24 L114 30 L132 44 L126 48 L146 62 L140 66 L162 84 L154 84 L158 108 Z" fill="#2a2822"/>
+      <rect x="102" y="52" width="5" height="7" fill="#c9a227"/>
+      <rect x="112" y="70" width="5" height="7" fill="#c9a227"/>
+      <rect x="94" y="70" width="5" height="7" fill="#c9a227"/>
+      <g>
+        <rect x="216" y="34" width="86" height="66" rx="12" fill="#f5f2ea"/>
+        <rect x="226" y="42" width="66" height="10" rx="3" fill="#33322e"/>
+        <rect x="226" y="58" width="66" height="20" rx="3" fill="#8fc7dd"/>
+        <circle cx="238" cy="90" r="6" fill="#ffd94d"/>
+        <circle cx="280" cy="90" r="6" fill="#ffd94d"/>
+        <rect x="248" y="86" width="22" height="7" rx="3" fill="#33322e"/>
+      </g>
+    </svg>
+    <div class="led-text">
+      <h1 class="led-title">くまもとバスどこ？</h1>
+      <div class="led-sub">KUMAMOTO BUSDOKO</div>
+    </div>
   </div>
   <p class="header-note">熊本市内の4社のバスをまとめて探せます。</p>
   <div class="themes" role="group" aria-label="デザイン切り替え">
