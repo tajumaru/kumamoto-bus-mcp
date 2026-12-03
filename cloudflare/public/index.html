@@ -138,6 +138,10 @@
   /* 地名候補の副文（町名レベル）と、近くのバス停候補の「最寄り」目印。 */
   .place-sub { color: var(--muted); font-size: .85em; margin-left: .3rem; }
   .near-badge { font-size: .72rem; font-weight: 700; border-radius: 999px; padding: .08rem .55rem; background: var(--primary); color: var(--primary-ink); margin-right: .45rem; }
+  /* バス停検索の候補だけ、縦の間延びを抑える：候補同士の間隔と
+     ボタンの上下の余白を少し締める（行き先候補など他のリストは対象外）。 */
+  #stop-results li { margin: .25rem 0; }
+  #stop-results button { padding-top: .4rem; padding-bottom: .4rem; }
   .route-heading { font-weight: 700; color: var(--primary); }
   .muted, small, footer { color: var(--muted); }
   .bus { background: white; border: 1px solid var(--line); border-radius: 1rem; padding: .8rem .9rem; margin-top: .6rem; box-shadow: 0 3px 10px rgba(38, 36, 31, .09); }
