@@ -1099,6 +1099,16 @@ async function start() {
   }
 }
 start();
+
+// Service Worker（画面と時刻表データのキャッシュで起動を速くする）。
+// 対応ブラウザでのみ登録し、失敗しても通常動作に影響させない。
+if ("serviceWorker" in navigator) {
+  const registerServiceWorker = () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  };
+  if (document.readyState === "complete") registerServiceWorker();
+  else window.addEventListener("load", registerServiceWorker);
+}
 </script>
 </body>
 </html>
