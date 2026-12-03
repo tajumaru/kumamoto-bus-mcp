@@ -60,7 +60,10 @@
   @media (prefers-reduced-motion: reduce) {
     .startup-bar::before { animation: none; }
   }
-  .header-note { margin: .65rem 0 0; }
+  /* 上余白だけを指定する。margin の一括指定だと、全面背景化で付けた
+     左右余白（.header-note の margin-left/right）まで 0 に戻ってしまい、
+     「本日は○○ダイヤです」が左端で見切れる。 */
+  .header-note { margin-top: .65rem; }
   .service-type { font-weight: 700; }
   .themes { display: flex; gap: .4rem; flex-wrap: nowrap; margin-top: .7rem; }
   .themes button { white-space: nowrap; min-width: 0; }
