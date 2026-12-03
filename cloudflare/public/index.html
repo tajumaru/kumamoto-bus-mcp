@@ -108,6 +108,8 @@
   #geo-button:hover { background: none; }
   #geo-button:disabled { opacity: .55; }
   #arrive-by-time { flex: 0 1 9rem; border: 1px solid var(--line); border-radius: 999px; padding: .5rem .8rem; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }
+  /* 時刻入力の見出し：出発／着きたいのどちらを探しているか常時示す。 */
+  .time-label { font-weight: 700; }
   /* 行き先から探す：手順（1→2→3）を数字で追えるようにする。 */
   .route-step { display: flex; align-items: center; gap: .45rem; font-weight: 700; margin: .9rem 0 .55rem; }
   .route-step:first-of-type { margin-top: 0; }
@@ -317,9 +319,13 @@
         <button class="bar-go">地名検索</button>
       </div>
     </form>
+    <div class="row" role="group" aria-label="時間の探し方">
+      <button type="button" class="chip" id="time-mode-depart" aria-pressed="true">出発する時間で探す</button>
+      <button type="button" class="chip" id="time-mode-arrive" aria-pressed="false">着きたい時間で探す</button>
+    </div>
     <div class="row">
-      <input type="time" id="arrive-by-time" aria-label="到着したい時刻">
-      <label><input type="checkbox" id="arrive-by-enabled"> までに着く便を探す（逆算）</label>
+      <label class="time-label" id="time-label" for="arrive-by-time">出発する時間</label>
+      <input type="time" id="arrive-by-time" aria-label="出発する時間">
     </div>
     <p id="place-status" class="muted" role="status" hidden></p>
     <ul class="results" id="places"></ul>
@@ -2071,11 +2077,27 @@ function transferOptions(originName, destinationIds, now) {
   return found;
 }
 
+// 時刻の探し方は2択チップで選ぶ。状態は「着きたい時間で探す」チップの
+// aria-pressed が持ち、時刻入力の見出しも選んだ方に合わせて切り替える。
+// 既定は「出発する時間で探す」（いまから乗れる便を探す）。
+function arriveBySelected() {
+  return $("time-mode-arrive").getAttribute("aria-pressed") === "true";
+}
+
+function setTimeMode(arrive) {
+  $("time-mode-depart").setAttribute("aria-pressed", String(!arrive));
+  $("time-mode-arrive").setAttribute("aria-pressed", String(arrive));
+  const label = arrive ? "着きたい時間" : "出発する時間";
+  $("time-label").textContent = label;
+  $("arrive-by-time").setAttribute("aria-label", label);
+  renderRouteResults();
+}
+
 // 到着時刻の逆算（行き先から探す用）。時刻表ベースで計算し、遅れは
 // 反映されない。締切は今日の指定時刻とし、すでに過ぎていたら翌日の
 // 同じ時刻として扱う（例：夜に「8時までに着く」と指定したら翌朝）。
 function arriveByDeadline(now) {
-  if (!$("arrive-by-enabled").checked) return null;
+  if (!arriveBySelected()) return null;
   const value = $("arrive-by-time").value;
   if (!value) return null;
   const [hours, minutes] = value.split(":").map(Number);
@@ -3172,10 +3194,10 @@ function renderRouteResults() {
   const { ids, nearIds } = routeDestination;
   const originName = routeOrigin.name;
   const cards = [];
-  if ($("arrive-by-enabled").checked) {
+  if (arriveBySelected()) {
     const deadline = arriveByDeadline(now);
     if (deadline === null) {
-      box.append(element("p", "到着したい時刻を入力してください。", "muted"));
+      box.append(element("p", "着きたい時刻を入力してください。", "muted"));
       return;
     }
     box.append(element("p",
@@ -3205,7 +3227,8 @@ function renderRouteResults() {
     "時刻は時刻表ベースの目安です。バスの遅れは反映されません。カードを押すと、出発バス停の発車一覧が開きます。", "muted"));
 }
 
-$("arrive-by-enabled").addEventListener("change", renderRouteResults);
+$("time-mode-depart").addEventListener("click", () => setTimeMode(false));
+$("time-mode-arrive").addEventListener("click", () => setTimeMode(true));
 $("arrive-by-time").addEventListener("change", renderRouteResults);
 
 $("place-form").addEventListener("submit", async event => {
