@@ -3613,25 +3613,35 @@ async function overpassNameSearch(name, signal) {
   }
 }
 
-// 近くの施設（カテゴリ）検索。現在地（取れなければ今見ているバス停付近）を
-// 中心に Overpass で半径5kmを探し、近い順に最大10件を #places に出す。
+// 近くの施設（カテゴリ）検索。施設データは時刻表と同じく静的データ
+// （poi.json、tools/build-poi.py が OSM から生成して同梱）から端末内で
+// 探す。実行時に Overpass へ問い合わせると応答が遅く不安定で
+// 「探しています…」のまま固まることがあったため、実行時の問い合わせは
+// やめた。現在地（取れなければ今見ているバス停付近）を中心に、近い順に
+// 最大10件・半径10km以内を #places に出す。
 // 施設を選んだら一覧は畳んで、通常の「場所→近くのバス停→経路」に接続する。
+// カテゴリと OSM タグの対応（poi.json 側で集約済み）：
+//   hospital = 病院＋診療所、school = 小・中・高・幼稚園・保育園・大学等。
 const poiCategories = {
-  hospital: { label: "病院", filters: ['["amenity"="hospital"]'] },
-  supermarket: { label: "スーパー", filters: ['["shop"="supermarket"]'] },
-  convenience: { label: "コンビニ", filters: ['["shop"="convenience"]'] },
-  pharmacy: { label: "薬局", filters: ['["amenity"="pharmacy"]'] },
-  station: { label: "駅", filters: ['["railway"="station"]'] },
-  // 学校は小・中・高（school）、幼稚園・保育園（kindergarten / childcare）、
-  // 大学・短大等（university / college）を1つのチップにまとめる。
-  school: {
-    label: "学校",
-    filters: [
-      '["amenity"="school"]', '["amenity"="kindergarten"]', '["amenity"="childcare"]',
-      '["amenity"="university"]', '["amenity"="college"]',
-    ],
-  },
+  hospital: { label: "病院" },
+  supermarket: { label: "スーパー" },
+  convenience: { label: "コンビニ" },
+  pharmacy: { label: "薬局" },
+  station: { label: "駅" },
+  school: { label: "学校" },
 };
+let poiDataPromise = null;
+
+function loadPoiData() {
+  if (!poiDataPromise) {
+    // 初回だけ取得して使い回す。失敗したら次回また試せるよう戻す。
+    poiDataPromise = getJson("./poi.json").catch(error => {
+      poiDataPromise = null;
+      throw error;
+    });
+  }
+  return poiDataPromise;
+}
 let lastPosition = null;
 
 function currentPosition() {
@@ -3685,23 +3695,21 @@ async function searchPoiCategory(key) {
   }
   status.textContent = `近くの${category.label}を探しています…`;
   try {
-    const sets = category.filters
-      .map(filter => `nwr${filter}(around:5000,${center.lat},${center.lon});`).join("");
-    const ql = `[out:json][timeout:20];(${sets});out center 80;`;
-    const json = await overpassQuery(ql, request.signal);
+    const poiData = await loadPoiData();
     if (request.signal.aborted) return;
     const nearestByName = new Map();
-    for (const place of overpassPlaces(json)) {
-      const distance = distanceMeters(center.lat, center.lon, place);
-      const known = nearestByName.get(place.display_name);
+    for (const [name, lat, lon] of poiData[key] ?? []) {
+      const distance = distanceMeters(center.lat, center.lon, { lat, lon });
+      if (distance > 10000) continue;
+      const known = nearestByName.get(name);
       if (!known || known.distance > distance) {
-        nearestByName.set(place.display_name, { ...place, distance });
+        nearestByName.set(name, { lat, lon, display_name: name, distance });
       }
     }
     const results = [...nearestByName.values()]
       .sort((a, b) => a.distance - b.distance).slice(0, 10);
     if (!results.length) {
-      status.textContent = `${centerNote}の半径5km以内に${category.label}が見つかりませんでした。`;
+      status.textContent = `${centerNote}の半径10km以内に${category.label}が見つかりませんでした。`;
       return;
     }
     status.textContent = `${centerNote}の近くの${category.label}です。行き先を選んでください。`;
@@ -3713,7 +3721,7 @@ async function searchPoiCategory(key) {
     }
   } catch {
     if (!request.signal.aborted) {
-      status.textContent = "施設の検索に接続できませんでした。少し待ってからお試しください。";
+      status.textContent = "施設データを読み込めませんでした。ページを再読み込みしてからお試しください。";
     }
   }
 }
