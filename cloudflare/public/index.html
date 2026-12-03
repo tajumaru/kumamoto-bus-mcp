@@ -603,8 +603,8 @@ function smoothRealtime(fresh, keys) {
   }
 }
 // 運行情報の鮮度表示。状態（live/stale/offline）と表示中データの
-// 生成時刻（realtime.generatedAt）から文面を組み立てる。時刻表だけの
-// 表示に落ちている時は、その旨を正直に出す。
+// 時点（realtime.feedAt、無ければ generatedAt）から文面を組み立てる。
+// 時刻表だけの表示に落ちている時は、その旨を正直に出す。
 let rtState = "loading";
 function ageText(at) {
   const age = Math.max(0, Math.floor(Date.now() / 1000) - at);
@@ -613,7 +613,11 @@ function ageText(at) {
   return `${Math.floor(age / 3600)}時間前`;
 }
 function rtStatusText() {
-  const at = realtime.generatedAt;
+  // 表示する時刻は、サーバーが組み立てた時刻（generatedAt）ではなく
+  // フィード自体の時点（feedAt）。上流が古いデータを返し続けても、
+  // その古さがそのまま見えるようにする。feedAt が無い応答では
+  // generatedAt に落とす。
+  const at = realtime.feedAt ?? realtime.generatedAt;
   if (rtState === "live") {
     return at ? `運行情報 ${timeText(at)} 更新（${ageText(at)}）` : "運行情報を表示しています。";
   }
