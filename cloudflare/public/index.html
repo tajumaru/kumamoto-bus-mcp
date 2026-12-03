@@ -58,7 +58,8 @@
   }
   .header-note { margin: .65rem 0 0; }
   .service-type { font-weight: 700; }
-  .themes { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .7rem; }
+  .themes { display: flex; gap: .4rem; flex-wrap: nowrap; margin-top: .7rem; }
+  .themes button { white-space: nowrap; min-width: 0; }
   .themes button { display: inline-flex; align-items: center; gap: .35rem; background: transparent; color: var(--primary-ink); border: 1.5px solid var(--primary-ink); opacity: .85; padding: .28rem .6rem; border-radius: 999px; font-size: .82rem; }
   .themes button[aria-pressed="true"] { background: var(--primary-ink); color: var(--primary); opacity: 1; font-weight: 700; }
   .romaji { display: block; font-size: .75em; font-weight: 400; color: var(--muted); letter-spacing: .03em; }
@@ -300,13 +301,10 @@
       <div class="led-sub">KUMAMOTO BUSDOKO</div>
     </div>
   </div>
-  <p class="header-note">熊本市内の4社のバスをまとめて探せます。</p>
   <p class="header-note service-type" id="service-type" hidden></p>
   <div class="themes" role="group" aria-label="表示切り替え">
     <button type="button" class="font-toggle" data-font-toggle aria-pressed="false">文字：標準</button>
     <button type="button" class="romaji-toggle" data-romaji-toggle aria-pressed="false">ローマ字：オフ</button>
-  </div>
-  <div class="themes">
     <button type="button" class="plain-toggle" id="settings-share">設定を移す</button>
   </div>
   <p class="header-note" id="settings-share-status" role="status" hidden></p>
