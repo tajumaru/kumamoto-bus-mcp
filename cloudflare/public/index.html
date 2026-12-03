@@ -1193,7 +1193,8 @@ async function showBus(bus) {
   routeRequest = request;
   const details = $("details");
   details.hidden = false;
-  $("detail-title").textContent = `${data.heads[bus.head]}行きの経由バス停`;
+  const [detailRouteName, ...detailVia] = String(data.routes[bus.route]).split("：");
+  $("detail-title").textContent = `${detailVia.length ? `${detailRouteName} ／ ` : ""}${data.heads[bus.head]}行きの経由バス停`;
   $("detail-title").focus();
   $("detail-status").hidden = true;
   mapBusIndex = null;
