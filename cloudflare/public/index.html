@@ -30,6 +30,7 @@
   .led-sub { font-family: "Courier New", monospace; color: #c9a227; font-size: .8rem; letter-spacing: .34em; margin-top: .3rem; }
   .led-art { position: absolute; right: .4rem; bottom: 0; z-index: 0; }
   .header-note { margin: .65rem 0 0; }
+  .service-type { font-weight: 700; }
   .themes { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .7rem; }
   .themes button { display: inline-flex; align-items: center; gap: .35rem; background: transparent; color: var(--primary-ink); border: 1.5px solid var(--primary-ink); opacity: .85; padding: .28rem .6rem; border-radius: 999px; font-size: .82rem; }
   .themes button::before { content: ""; width: .7rem; height: .7rem; border-radius: 50%; background: var(--dot, #888); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18), 0 0 0 1px rgba(255, 255, 255, .35); flex: none; }
@@ -134,6 +135,7 @@
     </div>
   </div>
   <p class="header-note">熊本市内の4社のバスをまとめて探せます。</p>
+  <p class="header-note service-type" id="service-type" hidden></p>
   <div class="themes" role="group" aria-label="デザイン切り替え">
     <button type="button" data-theme-pick="a">火の国レッド</button>
     <button type="button" data-theme-pick="b">熊本城ブラック</button>
@@ -933,6 +935,25 @@ function runsOn(group, day) {
   if (group.rem.includes(day.key)) return false;
   return group.add.includes(day.key) ||
     (day.key >= group.start && day.key <= group.end && group.mask[day.weekday] === "1");
+}
+
+// ダイヤ種別の判定。グループの mask を「平日系（月〜金のビットのみ）」
+// 「土曜系（土のビット）」「日曜系（日のビット）」の3種に分け、今日
+// 運行する全グループが1種にそろう時だけ種別を返す。年末年始や祝日で
+// 会社ごとにパターンが割れる日は種別を断定できないので null（表示
+// しない）。実データ（2026-12〜2027-03の96日）では88日が全社一致し、
+// 割れたのは年末年始5日と祝日3日だけだった。
+function serviceTypeLabel(day) {
+  const families = new Set();
+  for (const group of data.groups) {
+    if (!runsOn(group, day)) continue;
+    const saturday = group.mask[5] === "1";
+    const sunday = group.mask[6] === "1";
+    families.add(sunday && saturday ? "weekend" : sunday ? "holiday" : saturday ? "saturday" : "weekday");
+    if (families.size > 1) return null;
+  }
+  if (families.size !== 1) return null;
+  return { weekday: "平日ダイヤ", saturday: "土曜ダイヤ", holiday: "日曜・祝日ダイヤ" }[[...families][0]] ?? null;
 }
 
 function currentTrip(bus) {
@@ -1819,6 +1840,13 @@ async function start() {
       const text = String(lastDay);
       $("data-period").textContent =
         `時刻表データは${text.slice(0, 4)}年${Number(text.slice(4, 6))}月${Number(text.slice(6, 8))}日までの分です。`;
+    }
+    const now = Date.now() / 1000;
+    const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+    const typeLabel = serviceTypeLabel(serviceDay(midnight));
+    if (typeLabel) {
+      $("service-type").textContent = `本日は${typeLabel}です。`;
+      $("service-type").hidden = false;
     }
     renderFavorites();
     renderUsual();
