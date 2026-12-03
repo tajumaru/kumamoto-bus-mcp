@@ -22,9 +22,10 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-assert.match(sw, /const CACHE_NAME = "busdoko-v2";/, "キャッシュ名は busdoko-v2");
+assert.match(sw, /const CACHE_NAME = "busdoko-v3";/, "キャッシュ名は busdoko-v3");
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
+assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を先読みキャッシュする");
 
 // --- Push の受け口 ---
 assert.ok(sw.includes('addEventListener("push"'), "push ハンドラがある");

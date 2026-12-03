@@ -5,6 +5,8 @@ import { readFile } from "node:fs/promises";
 
 const data = JSON.parse(await readFile(new URL("../public/data.json", import.meta.url), "utf8"));
 const tripMap = JSON.parse(await readFile(new URL("../public/trip-map.json", import.meta.url), "utf8"));
+const liteText = await readFile(new URL("../public/stops-lite.json", import.meta.url), "utf8");
+const lite = JSON.parse(liteText);
 
 const { stops, routes, heads, groups, trips, times } = data;
 
@@ -90,6 +92,23 @@ tripMap.forEach((entries, index) => {
     }
   }
 });
+
+// --- stops-lite.json: 起動時に先読みする軽量版が data.json と一致すること ---
+// lite は { stops, routes, heads, groups } のみで、trips / times を含まない。
+// stops は空の pf を省いた形で入っているので、比較時は data 側も揃える。
+assert.deepEqual(Object.keys(lite).sort(), ["groups", "heads", "routes", "stops"],
+  "stops-lite.json のキーは stops/routes/heads/groups のみ");
+const slimStops = stops.map(stop => {
+  if (stop.pf) return stop;
+  const { pf, ...rest } = stop;
+  return rest;
+});
+assert.deepEqual(lite.stops, slimStops, "stops-lite.json の stops が data.json と一致しない（build-lite.mjs の再実行が必要）");
+assert.deepEqual(lite.routes, routes, "stops-lite.json の routes が data.json と一致しない");
+assert.deepEqual(lite.heads, heads, "stops-lite.json の heads が data.json と一致しない");
+assert.deepEqual(lite.groups, groups, "stops-lite.json の groups が data.json と一致しない");
+assert.ok(Buffer.byteLength(liteText) < 1024 * 1024,
+  `stops-lite.json は 1MiB 以下（現在 ${Buffer.byteLength(liteText)} バイト）`);
 
 // --- fares: flat（均一運賃）+ zones/base/over（区間運賃）の形と範囲 ---
 const fares = JSON.parse(await readFile(new URL("../public/fares.json", import.meta.url), "utf8"));
