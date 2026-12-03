@@ -49,21 +49,47 @@
   #data-update { font-weight: 700; }
   #data-update button { margin-left: .5rem; padding: .3rem .6rem; }
   form, .row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
-  input, button { font: inherit; border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; }
-  input { min-width: 0; flex: 1 1 12rem; background: white; }
-  button { background: var(--surface); color: var(--primary); cursor: pointer; }
-  button:hover, button[aria-pressed="true"] { background: var(--hover); }
-  form button { background: var(--primary); color: var(--primary-ink); }
-  form button:hover { background: var(--primary-dark); }
+  input, button { font: inherit; }
+  input { min-width: 0; flex: 1 1 12rem; background: white; border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; }
+  button { background: white; color: var(--primary); border: 1px solid var(--line); border-radius: 999px; padding: .5rem .95rem; cursor: pointer; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }
+  button:hover { background: var(--hover); }
+  button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); font-weight: 700; }
   a { color: var(--primary); }
-  select { font: inherit; border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; background: white; max-width: 100%; }
+  select { font: inherit; border: 1px solid var(--line); border-radius: 999px; padding: .5rem .8rem; background: white; max-width: 100%; }
+  /* 検索フォームの統合バー（A案）：入力・音声・検索を1本の pill バーにまとめる。 */
+  .bar { display: flex; align-items: center; gap: .35rem; flex: 1 1 100%; background: white;
+    border: 1px solid var(--line); border-radius: 999px; padding: .32rem .32rem .32rem .8rem;
+    box-shadow: 0 5px 16px rgba(38, 36, 31, .13); }
+  .bar .bar-icon { flex: none; color: var(--muted); }
+  .bar input { flex: 1 1 auto; border: 0; outline: 0; background: transparent; padding: .45rem 0; border-radius: 0; }
+  .bar input::placeholder { color: #a39c88; }
+  .bar-go { flex: none; border: 0; border-radius: 999px; background: var(--primary); color: var(--primary-ink);
+    font-weight: 700; padding: .62rem 1.05rem; box-shadow: none; }
+  .bar-go:hover { background: var(--primary-dark); }
+  /* 音声ボタンはバー内の丸いマイクボタンにする。JS が textContent で
+     「音声で検索／聞き取り中…」を差し替えるので、文字は読み上げ用に
+     残したまま font-size: 0 で隠し、アイコンはマスクで currentColor 追随させる。 */
+  #voice-button { flex: none; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; border-radius: 50%;
+    background: var(--surface); color: var(--primary); box-shadow: none; font-size: 0;
+    display: inline-flex; align-items: center; justify-content: center; }
+  #voice-button::before { content: ""; width: 1.05rem; height: 1.05rem; background: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3'/%3E%3C/svg%3E") center / contain no-repeat; }
+  #voice-button:hover { background: var(--hover); }
+  /* 現在地ボタンはバーの下のテキストリンク風（A案）。 */
+  #geo-button { background: none; border: 0; box-shadow: none; border-radius: 0; padding: .3rem .1rem;
+    color: var(--primary); font-weight: 650; display: inline-flex; align-items: center; gap: .3rem; }
+  #geo-button span { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: .25em; }
+  #geo-button:hover { background: none; }
+  #geo-button:disabled { opacity: .55; }
+  #arrive-by-time { flex: 0 1 9rem; border: 1px solid var(--line); border-radius: 999px; padding: .5rem .8rem; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }
   ul, ol { padding-left: 1.4rem; }
   li { margin: .45rem 0; }
   .results { list-style: none; padding: 0; }
   .results button { text-align: left; }
   .route-heading { font-weight: 700; color: var(--primary); }
   .muted, small, footer { color: var(--muted); }
-  .bus { border-top: 1px solid var(--line); padding: .65rem .35rem; border-radius: .6rem; }
+  .bus { background: white; border: 1px solid var(--line); border-radius: 1rem; padding: .8rem .9rem; margin-top: .6rem; box-shadow: 0 3px 10px rgba(38, 36, 31, .09); }
   /* 発車カードの行は折り返さない：カウントダウン・終バス・バッジは
      常に右側に残し、窮屈な時は注記や行き先を省略表示にする。 */
   .bus .row { flex-wrap: nowrap; }
@@ -72,7 +98,8 @@
   .bus .row .dest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bus .row small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bus .row .last, .bus .row .badge { flex: none; white-space: nowrap; }
-  .chip { border-radius: 999px; padding: .3rem .65rem; font-size: .9rem; }
+  .chip { border: 1.5px solid var(--line); background: white; border-radius: 999px; padding: .38rem .75rem; font-size: .9rem; box-shadow: none; }
+  .chip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); font-weight: 700; }
   .usual-title { font-size: 1.05rem; font-weight: 700; }
   .bus.clickable:active { background: var(--hover); }
   .bus.selected { background: var(--hover); }
@@ -82,7 +109,6 @@
   .fd-next-tag { flex: none; margin-left: auto; white-space: nowrap; font-weight: 800; color: #b7481d; }
   .go { color: var(--accent); font-weight: 700; margin-left: auto; white-space: nowrap; }
   .bus time { font-size: 1.3rem; font-weight: 750; }
-  .bus:last-child { padding-bottom: 0; }
   .last { font-weight: 800; color: #fff; background: var(--alert); border-radius: 999px; padding: .05rem .55rem; font-size: .78rem; }
   .delay-late { color: var(--alert); font-weight: 700; }
   .last-soon { color: var(--alert); font-weight: 700; }
@@ -138,13 +164,26 @@
       <rect x="102" y="52" width="5" height="7" fill="#c9a227"/>
       <rect x="112" y="70" width="5" height="7" fill="#c9a227"/>
       <rect x="94" y="70" width="5" height="7" fill="#c9a227"/>
+      <defs>
+        <pattern id="leddots" width="3" height="3" patternUnits="userSpaceOnUse">
+          <circle cx="1.5" cy="1.5" r="0.95" fill="#0a0a0a" fill-opacity="0.55"/>
+        </pattern>
+      </defs>
       <g>
-        <rect x="216" y="34" width="86" height="66" rx="12" fill="#f5f2ea"/>
-        <rect x="226" y="42" width="66" height="10" rx="3" fill="#33322e"/>
-        <rect x="226" y="58" width="66" height="20" rx="3" fill="#8fc7dd"/>
-        <circle cx="238" cy="90" r="6" fill="#ffd94d"/>
-        <circle cx="280" cy="90" r="6" fill="#ffd94d"/>
-        <rect x="248" y="86" width="22" height="7" rx="3" fill="#33322e"/>
+        <rect x="204" y="32" width="100" height="70" rx="11" fill="#0a8cc9"/>
+        <path d="M204 50 L204 43 A11 11 0 0 1 215 32 L293 32 A11 11 0 0 1 304 43 L304 50 Z" fill="#f7f6f2"/>
+        <rect x="212" y="36" width="5" height="4" rx="1" fill="#ffb03a"/>
+        <rect x="291" y="36" width="5" height="4" rx="1" fill="#ffb03a"/>
+        <rect x="211" y="52" width="86" height="15" rx="2" fill="#0a0a0a"/>
+        <text x="254" y="63.5" text-anchor="middle" font-family="'Courier New', monospace" font-size="10" font-weight="bold" letter-spacing="1" fill="#ff9a1f">バスどこ？</text>
+        <rect x="211" y="52" width="86" height="15" fill="url(#leddots)"/>
+        <rect x="212" y="71" width="84" height="16" rx="3" fill="#c4e2ef"/>
+        <rect x="253" y="71" width="2.5" height="16" fill="#0a8cc9"/>
+        <rect x="216" y="89" width="12" height="12" rx="2" fill="#004b93" stroke="#ffffff" stroke-width="1"/>
+        <text x="222" y="98.5" text-anchor="middle" font-size="9" fill="#ffffff">♿</text>
+        <circle cx="240" cy="95" r="5" fill="#ffe98a"/>
+        <circle cx="284" cy="95" r="5" fill="#ffe98a"/>
+        <rect x="250" y="91" width="20" height="6" rx="3" fill="#0b5d88"/>
       </g>
     </svg>
     <div class="led-text">
@@ -176,13 +215,16 @@
   <section>
     <h2>バス停を探す</h2>
     <form id="stop-form">
-      <input id="stop-query" type="search" aria-label="バス停名" placeholder="例：桜町バスターミナル" disabled required>
-      <button type="button" id="voice-button" aria-pressed="false" disabled hidden>音声で検索</button>
-      <button>検索</button>
+      <div class="bar">
+        <svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+        <input id="stop-query" type="search" aria-label="バス停名" placeholder="例：桜町バスターミナル" disabled required>
+        <button type="button" id="voice-button" aria-pressed="false" disabled hidden>音声で検索</button>
+        <button class="bar-go">検索</button>
+      </div>
     </form>
     <p id="voice-status" class="muted" role="status" hidden></p>
     <div class="row">
-      <button type="button" id="geo-button" disabled>現在地から すぐ来るバス</button>
+      <button type="button" id="geo-button" disabled><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg><span>現在地から すぐ来るバス</span></button>
     </div>
     <p id="geo-status" class="muted" role="status" hidden></p>
     <ul class="results" id="stop-results"></ul>
@@ -194,8 +236,11 @@
   <section>
     <h2>行き先から探す</h2>
     <form id="place-form">
-      <input id="place-query" type="search" aria-label="行き先の地名や施設名" placeholder="例：熊本城" disabled required>
-      <button>地名検索</button>
+      <div class="bar">
+        <svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+        <input id="place-query" type="search" aria-label="行き先の地名や施設名" placeholder="例：熊本城" disabled required>
+        <button class="bar-go">地名検索</button>
+      </div>
     </form>
     <div class="row">
       <input type="time" id="arrive-by-time" aria-label="到着したい時刻">
