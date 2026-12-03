@@ -141,7 +141,9 @@
   /* 旅程カード：発→（乗り換え）→着を縦に並べ、時刻とバス停を大きく出す。 */
   .itin-row { display: flex; align-items: baseline; gap: .55rem; }
   .itin-row time { flex: none; font-size: 1.2rem; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .itin-stop { font-weight: 700; min-width: 0; }
+  /* 旅程カードのバス停名は2行まで。長い名前が何行にも伸びて
+     カードの高さがばらつくのを防ぐ（時刻とタグは flex: none で右に残る）。 */
+  .itin-stop { font-weight: 700; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .itin-tag { flex: none; margin-left: auto; white-space: nowrap; font-size: .78rem; font-weight: 800; border-radius: 999px; padding: .08rem .55rem; background: var(--primary); color: var(--primary-ink); }
   .itin-change { margin: .35rem 0 .1rem; color: var(--muted); font-weight: 650; }
   .itin-walk { margin: .3rem 0 0; color: var(--muted); font-size: .9rem; font-weight: 650; }
@@ -197,7 +199,9 @@
   .filters .row { gap: .35rem; }
   .filters .row + .row { margin-top: .45rem; }
   .filter-label { font-size: .82rem; font-weight: 700; color: var(--muted); }
-  .chip.small { padding: .26rem .6rem; font-size: .82rem; }
+  /* 絞り込みチップ内の行き先名・のりば名は1行で省略する。長い名前で
+     チップが縦に伸びたり、行からはみ出したりしないようにする。 */
+  .chip.small { padding: .26rem .6rem; font-size: .82rem; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* 通知の選択肢（今日だけ／毎日・◯分前）は展開した時だけ、
      ボタンの下の行に出す。 */
   .push-options { flex-basis: 100%; }
@@ -208,8 +212,10 @@
   /* お気に入りの場所：登録がある時だけ、行き先から探すの先頭に小さく並べる。 */
   .place-favs { flex-wrap: wrap; gap: .35rem; margin-top: .6rem; align-items: center; }
   .place-favs-label { font-size: .82rem; color: var(--muted); }
-  .place-fav-chip { padding: .28rem .5rem; font-size: .82rem; white-space: nowrap; }
-  .usual-title { font-size: 1.05rem; font-weight: 700; }
+  .place-fav-chip { padding: .28rem .5rem; font-size: .82rem; white-space: nowrap; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  /* いつものバス停カードの見出しは2行まで。横の「消す」を押し出さず、
+     名前側が縮んで省略されるようにする。 */
+  .usual-title { font-size: 1.05rem; font-weight: 700; flex: 1 1 auto; min-width: 0; text-align: left; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .bus.clickable:active { background: var(--hover); }
   .bus.selected { background: var(--hover); }
   /* 今日の全便一覧：過ぎた便は薄く、次のバスは地色とタグで目立たせる。 */
@@ -265,10 +271,12 @@
   .place-map-modal { position: fixed; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; place-items: center; padding: .75rem; }
   .place-map-box { background: var(--surface); border-radius: .8rem; padding: .8rem; width: min(100%, 52rem); max-height: 94dvh; overflow: auto; box-shadow: 0 8px 32px rgba(38, 36, 31, .4); }
   .place-map-head { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; }
-  .place-map-title { font-weight: 800; font-size: 1.05rem; margin: 0; flex: 1 1 auto; min-width: 0; }
+  /* 行き先の地図の見出しは2行まで。長い施設名で閉じるボタンが
+     下に押し出されないようにする。 */
+  .place-map-title { font-weight: 800; font-size: 1.05rem; margin: 0; flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   #place-map { height: min(68dvh, 34rem); min-height: 18rem; border-radius: .65rem; }
   .place-pin-shift { transform: translate(-50%, -130%); }
-  .place-pin { display: inline-block; background: var(--alert); color: #fff; font-weight: 800; font-size: .8rem; border: 2px solid #fff; border-radius: 999px; padding: .18rem .6rem; box-shadow: 0 1px 6px rgba(38, 36, 31, .45); white-space: nowrap; }
+  .place-pin { display: inline-block; background: var(--alert); color: #fff; font-weight: 800; font-size: .8rem; border: 2px solid #fff; border-radius: 999px; padding: .18rem .6rem; box-shadow: 0 1px 6px rgba(38, 36, 31, .45); white-space: nowrap; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; }
   #route-list { list-style: none; padding: 0; margin: 0; }
   #route-list li { display: flex; align-items: flex-start; gap: .6rem; padding: .38rem 0; position: relative; }
   #route-list li::before { content: ""; position: absolute; left: calc(4.4rem - 1.5px); top: 0; bottom: 0; width: 3px; background: var(--line); }
