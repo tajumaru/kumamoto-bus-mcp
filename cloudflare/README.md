@@ -49,3 +49,5 @@ npx wrangler deploy
 ## 出典
 
 バスきたくまさん（熊本県バス協会）と各事業者の GTFS データを使用しています。時刻表の表示用に加工しています。[熊本バスの GTFS](https://km.bus-vision.jp/gtfs/kumabus/gtfsFeed) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)
+
+- プレビュー初回確認：2026-12-03
