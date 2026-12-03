@@ -154,14 +154,17 @@ for (const [key, table] of Object.entries(fares.over ?? {})) {
 // よう件数と形を検証する。下限は OSM 側の増減で揺れるので実績より
 // 十分低く置き、「生成が壊れて空になった」ことだけを検出する。
 const poi = JSON.parse(await readFile(new URL("../public/poi.json", import.meta.url), "utf8"));
-const poiCategories = ["hospital", "supermarket", "convenience", "pharmacy", "station", "school"];
+const poiCategories = ["hospital", "supermarket", "convenience", "pharmacy", "station", "school", "mall"];
 assert.deepEqual(Object.keys(poi).sort(), [...poiCategories].sort(),
-  "poi.json のキーは6カテゴリちょうど");
+  "poi.json のキーは7カテゴリちょうど");
+// カテゴリごとの下限。商業施設（mall）は県内のモール・デパート自体が
+// 少ないため、他のカテゴリより低く置く。
+const poiMinimums = { hospital: 30, supermarket: 30, convenience: 30, pharmacy: 30, station: 30, school: 30, mall: 10 };
 let poiTotal = 0;
 for (const category of poiCategories) {
   const entries = poi[category];
-  assert.ok(Array.isArray(entries) && entries.length >= 30,
-    `poi.${category} は30件以上（現在 ${entries?.length} 件）`);
+  assert.ok(Array.isArray(entries) && entries.length >= poiMinimums[category],
+    `poi.${category} は${poiMinimums[category]}件以上（現在 ${entries?.length} 件）`);
   entries.forEach((entry, index) => {
     assert.ok(Array.isArray(entry) && entry.length === 3, `poi.${category}[${index}] は [名前, 緯度, 経度]`);
     const [name, lat, lon] = entry;
@@ -172,5 +175,10 @@ for (const category of poiCategories) {
   poiTotal += entries.length;
 }
 assert.ok(poiTotal >= 1000, `poi.json は合計1000件以上（現在 ${poiTotal} 件）`);
+// 主要な商業施設が名前で探せること（build-poi.py の NAME_OVERRIDES /
+// EXTRA_PLACES で手当てしている分。再生成で落とさないよう固定する）。
+for (const landmark of ["サクラマチ熊本", "アミュプラザ熊本"]) {
+  assert.ok(poi.mall.some(([name]) => name === landmark), `poi.mall に ${landmark} がある`);
+}
 
 console.log(`test-data: OK（バス停 ${stops.length} 件、便 ${trips.length} 件、times ${rowCount} 行の参照整合性、施設 ${poiTotal} 件を確認）`);

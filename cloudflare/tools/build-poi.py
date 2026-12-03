@@ -23,6 +23,13 @@ Overpass を叩くので、時間がかかってもよい（リトライあり�
     station:     railway=station
     school:      amenity=school / kindergarten / childcare /
                  university / college
+    mall:        shop=mall / department_store / shopping_centre
+- 例外の手当て（OSM 側のタグ付けが実態とずれている主要施設）：
+    * サクラマチ熊本は shop=mall で収録できるが、name が英字表記
+      （SAKURA MACHI Kumamoto）しかないため、NAME_OVERRIDES で日本語の
+      通称に置き換える（利用者は「サクラマチ」で探す）。
+    * アミュプラザ熊本は OSM に施設として未収録（建物は JR熊本駅ビル
+      としてのみ存在）なため、EXTRA_PLACES で座標つきで補う。
 - 名前（name タグ）のある施設だけを収録する。座標は node はそのまま、
   way / relation は中心点（out center）。小数5桁（約1m）に丸める。
 - 出力は {カテゴリ: [[名前, 緯度, 経度], ...]} の軽い形式。
@@ -60,8 +67,24 @@ TAG_RULES = [
     ("school", "amenity", "childcare"),
     ("school", "amenity", "university"),
     ("school", "amenity", "college"),
+    ("mall", "shop", "mall"),
+    ("mall", "shop", "department_store"),
+    ("mall", "shop", "shopping_centre"),
 ]
-CATEGORIES = ["hospital", "supermarket", "convenience", "pharmacy", "station", "school"]
+CATEGORIES = ["hospital", "supermarket", "convenience", "pharmacy", "station", "school", "mall"]
+
+# OSM の name が英字表記しかない主要施設の表示名の置き換え（キー=OSM の
+# name、値=利用者が探す日本語の通称）。
+NAME_OVERRIDES = {
+    "SAKURA MACHI Kumamoto": "サクラマチ熊本",
+}
+
+# OSM に施設として収録されていない主要施設の補完（カテゴリ, 名前, 緯度,
+# 経度）。座標は施設が入る建物の重心。
+EXTRA_PLACES = [
+    # JR熊本駅ビル内の商業施設。OSM では建物名（JR熊本駅ビル）しかない。
+    ("mall", "アミュプラザ熊本", 32.78881, 130.68857),
+]
 
 ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
@@ -127,6 +150,7 @@ def classify(elements, places):
         name = tags.get("name", "").strip()
         if not name:
             continue
+        name = NAME_OVERRIDES.get(name, name)
         lat = element.get("lat")
         lon = element.get("lon")
         if lat is None or lon is None:
@@ -155,6 +179,9 @@ def main():
         print(f"タイル {index}/{len(tile_list)} を取得中…", file=sys.stderr)
         classify(fetch_tile(tile), places)
         time.sleep(2)  # Overpass への礼儀としてタイル間に間隔をあける
+    for category, name, lat, lon in EXTRA_PLACES:
+        entry = (name, lat, lon)
+        places[category][entry] = list(entry)
     result = {}
     for category in CATEGORIES:
         entries = [places[category][key] for key in sorted(places[category])]
