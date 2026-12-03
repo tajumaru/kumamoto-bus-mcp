@@ -3705,6 +3705,59 @@ function transferCard(t, now) {
     `${t.originName} ${timeText(t.dep1)}発、${t.transferName}で乗り換え、${t.arrStopName} ${timeText(t.destArrival)}着`);
 }
 
+// 乗り換え地点で降りて目的地まで歩く案。乗り換え地点への到着時刻は
+// 2本目の発車から待ち時間を引いて求める。歩く方が「待ち＋乗車＋
+// 降車後の徒歩」より早く着き、徒歩が20分以内の時だけ候補にし、
+// それ以外は null を返す。徒歩の換算は他の表示と同じ 80m/分。
+function transferWalkOption(t) {
+  const place = routeDestination?.place;
+  if (!place) return null;
+  const placeLat = Number(place.lat);
+  const placeLon = Number(place.lon);
+  if (!Number.isFinite(placeLat) || !Number.isFinite(placeLon)) return null;
+  let stop = null;
+  for (const id of t.transferIds ?? []) {
+    const candidate = stopsById.get(id);
+    if (candidate && Number.isFinite(candidate.lat) && Number.isFinite(candidate.lon)) {
+      stop = candidate;
+      break;
+    }
+  }
+  if (!stop) return null;
+  const distance = distanceMeters(stop.lat, stop.lon, { lat: placeLat, lon: placeLon });
+  const walkMinutes = Math.max(1, Math.ceil(distance / 80));
+  if (walkMinutes > 20) return null;
+  const arr1 = t.dep2 - t.wait;
+  return { arr1, total: arr1 + distance / 80 * 60, walkMinutes, distance };
+}
+
+// 旅程カード（乗り換え地点で降りて歩く）：1本目 → 降りるバス停と
+// 徒歩 → 目的地への到着時刻・所要時間を並べる。
+function walkTransferCard(t, walk, now) {
+  const card = element("article", undefined, "bus");
+  const top = element("div", undefined, "itin-row");
+  top.append(
+    element("time", `${dayPrefixOf(t.dep1, now)}${timeText(t.dep1)}`),
+    element("span", `${t.originName} 発`, "itin-stop"),
+    element("span", "降りて歩く", "itin-tag"));
+  card.append(top,
+    element("p", routeLineLabel(t.route1, t.head1), "line"),
+    element("p", `↓ ${t.transferName}で降りて、目的地まで徒歩 約${walk.walkMinutes}分（約${Math.round(walk.distance)}m）`, "itin-change"));
+  if (t.walkOriginMinutes) {
+    card.append(element("p",
+      `出発の${t.originName}は、現在地から徒歩 約${t.walkOriginMinutes}分です。`, "itin-walk"));
+  }
+  const bottom = element("div", undefined, "itin-row");
+  bottom.append(
+    element("time", `${dayPrefixOf(walk.total, now)}${timeText(walk.total)}`),
+    element("span", "目的地 着", "itin-stop"),
+    element("span", `所要 約${Math.max(1, Math.round((walk.total - t.dep1) / 60))}分`, "itin-total"));
+  card.append(bottom);
+  return clickableCard(card,
+    () => selectStop({ stopName: t.originName, destinations: new Set(t.transferIds) }),
+    `${t.originName} ${timeText(t.dep1)}発、${t.transferName}で降りて歩く`);
+}
+
 // 1つの出発地×到着側バス停群の組み合わせで、直通と乗り換えを
 // 1つの一覧に混ぜた旅程カードを作る。到着時刻の逆算が有効な時は、
 // 締切までに着く便だけを締切に近い順にする。marks は代替の組み合わせで
@@ -3733,26 +3786,63 @@ function collectRouteCards(originName, destinationIds, now, deadline, marks) {
     return distance === undefined ? 0 : Math.max(1, Math.ceil(distance / 80)) * 60;
   };
   if (deadline !== null) {
+    const directs = [];
     for (const candidate of arriveByOptions(originName, destinationIds, deadline, now)) {
       if (earliest !== null && candidate.dep < earliest) continue;
       // バス停に着いてから目的地まで歩くと締切を過ぎる便は出さない。
       if (candidate.arr + destWalkSeconds(candidate.arrStopName) > deadline) continue;
       candidate.destIds = destinationIds;
+      directs.push(candidate);
       cards.push({ arr: candidate.arr, arrStopName: candidate.arrStopName, node: directCard(mark(candidate), now) });
     }
     const arrivalLimit = stopName => deadline - destWalkSeconds(stopName);
+    // 直通のどれか1本でも「同じか遅く出発して、同じか早く目的地に
+    // 着ける（徒歩込み）」ものがあれば、その候補は直通に劣るので
+    // 出さない。直通より遅く出られる・早く着ける候補は残す。
+    const dominatedByDirect = (dep, total) => directs.some(c => c.dep >= dep &&
+      c.arr + destWalkSeconds(c.arrStopName) <= total);
     for (const t of transferOptions(originName, destinationIds, earliest ?? now, deadline, arrivalLimit)) {
+      const total = t.destArrival + destWalkSeconds(t.arrStopName);
+      // 乗り換え地点で降りて歩く方が早く着く時は、乗り換えカードの
+      // 代わりに歩く案を出す（その案も直通に負ける場合は出さない）。
+      const walk = transferWalkOption(t);
+      if (walk && walk.total < total) {
+        if (dominatedByDirect(t.dep1, walk.total)) continue;
+        cards.push({ arr: walk.total, arrStopName: "", node: walkTransferCard(mark(t), walk, now) });
+        continue;
+      }
+      if (dominatedByDirect(t.dep1, total)) continue;
       cards.push({ arr: t.destArrival, arrStopName: t.arrStopName, node: transferCard(mark(t), now) });
     }
     cards.sort((a, b) => b.arr - a.arr);
   } else {
+    const directs = [];
     for (const candidate of directOptions(originName, destinationIds, now)) {
       if (earliest !== null && candidate.dep < earliest) continue;
       candidate.destIds = destinationIds;
+      directs.push(candidate);
       cards.push({ arr: candidate.arr, arrStopName: candidate.arrStopName, node: directCard(mark(candidate), now) });
+    }
+    // 直通で最も早く目的地に着ける時刻（バス停から目的地までの徒歩
+    // 込み）。それより遅く着く乗り換えは直通に劣るので出さない。
+    // 直通が無い時は従来どおり乗り換えを出す。
+    let bestDirectTotal = Infinity;
+    for (const c of directs) {
+      bestDirectTotal = Math.min(bestDirectTotal,
+        c.arr + destWalkSeconds(c.arrStopName));
     }
     for (const t of transferOptions(originName, destinationIds, now)) {
       if (earliest !== null && t.dep1 < earliest) continue;
+      const total = t.destArrival + destWalkSeconds(t.arrStopName);
+      // 乗り換え地点で降りて歩く方が早く着く時は、乗り換えカードの
+      // 代わりに歩く案を出す（その案も直通に負ける場合は出さない）。
+      const walk = transferWalkOption(t);
+      if (walk && walk.total < total) {
+        if (walk.total > bestDirectTotal) continue;
+        cards.push({ arr: walk.total, arrStopName: "", node: walkTransferCard(mark(t), walk, now) });
+        continue;
+      }
+      if (total > bestDirectTotal) continue;
       cards.push({ arr: t.destArrival, arrStopName: t.arrStopName, node: transferCard(mark(t), now) });
     }
     cards.sort((a, b) => a.arr - b.arr);

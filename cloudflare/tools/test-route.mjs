@@ -214,4 +214,233 @@ const originIds = new Set(["o"]);
   assert.equal(env.departStartAt(now, "abc"), null, "不正な書式は null");
 }
 
+// --- collectRouteCards：直通に支配される乗り換えを出さない ---
+const routeFactory = new Function(
+  "data", "stopsByName", "stopsById", "runsOn", "serviceDay", "jst", "daySeconds",
+  "routeDestination", "directCard", "transferCard", "walkTransferCard",
+  `${sliceFunction("distanceMeters")}\n${routeSource}\n` +
+  `${sliceFunction("arriveByOptions")}\n${sliceFunction("directOptions")}\n` +
+  `${sliceFunction("transferWalkOption")}\n${sliceFunction("collectRouteCards")}\n` +
+  "return { collectRouteCards };",
+);
+
+function makeRouteEnv(stopList, tripList, times, walkByName = new Map(), place = null) {
+  const data = { stops: stopList, trips: tripList, times, groups: [{}], routes: [], heads: [] };
+  const stopsByName = new Map();
+  for (const stop of stopList) {
+    if (!stopsByName.has(stop.name)) stopsByName.set(stop.name, []);
+    stopsByName.get(stop.name).push(stop.id);
+  }
+  const stopsById = new Map(stopList.map(stop => [stop.id, stop]));
+  return routeFactory(data, stopsByName, stopsById, runsOn, serviceDay, jst, daySeconds,
+    { walkByName, place }, candidate => candidate, candidate => candidate,
+    (t, walk) => ({ walkFrom: t.transferName, walkMinutes: walk.walkMinutes, total: walk.total }));
+}
+
+const at = minutes => start + minutes * 60;
+
+// 出発モード：同じ初便の直通（10:07着）より遅い乗り換え（10:24着）は
+// 出さない。直通より早く着く乗り換え（10:05着）は残す。
+{
+  const stopList = [
+    { id: "o", name: "出発地", lat: 32.8, lon: 130.7 },
+    { id: "a", name: "乗換駅A", lat: 32.8, lon: 130.7 },
+    { id: "b", name: "乗換駅B", lat: 32.8, lon: 130.7 },
+    { id: "d", name: "目的地", lat: 32.8, lon: 130.7 },
+  ];
+  const env = makeRouteEnv(stopList, [
+    [[0, 600], [3, 607]],   // 0: 直通
+    [[0, 600], [1, 602]],   // 1: 1本目（A経由）
+    [[1, 618], [3, 624]],   // 2: A経由の2本目（直通より遅い）
+    [[0, 595], [2, 600]],   // 3: 1本目（B経由）
+    [[2, 601], [3, 605]],   // 4: B経由の2本目（直通より早い）
+  ], {
+    "o": { 0: [[600, 0, 0, 0], [600, 0, 0, 1], [595, 0, 0, 3]] },
+    "a": { 0: [[618, 0, 0, 2]] },
+    "b": { 0: [[601, 0, 0, 4]] },
+    "d": {},
+  });
+  const cards = env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {})
+    .filter(card => card.arr < at(1440)); // 翌日分の直通は対象外
+  assert.equal(cards.length, 2, "直通と、直通より早い乗り換えだけが残る");
+  assert.equal(cards[0].node.destArrival, at(605), "直通より早い乗り換えは残る");
+  assert.equal(cards[1].node.arr, at(607), "直通は残る");
+  assert.ok(!cards.some(card => card.node.destArrival === at(624)),
+    "直通より遅い乗り換えは出さない");
+}
+
+// 出発モード：直通が無ければ乗り換えは従来どおり全部出す。
+{
+  const stopList = [
+    { id: "o", name: "出発地", lat: 32.8, lon: 130.7 },
+    { id: "a", name: "乗換駅A", lat: 32.8, lon: 130.7 },
+    { id: "b", name: "乗換駅B", lat: 32.8, lon: 130.7 },
+    { id: "d", name: "目的地", lat: 32.8, lon: 130.7 },
+  ];
+  const env = makeRouteEnv(stopList, [
+    [[0, 600], [1, 602]],
+    [[1, 618], [3, 624]],
+    [[0, 595], [2, 600]],
+    [[2, 601], [3, 605]],
+  ], {
+    "o": { 0: [[600, 0, 0, 0], [595, 0, 0, 2]] },
+    "a": { 0: [[618, 0, 0, 1]] },
+    "b": { 0: [[601, 0, 0, 3]] },
+    "d": {},
+  });
+  const cards = env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {});
+  assert.equal(cards.length, 2, "直通が無い時は乗り換えを従来どおり出す");
+}
+
+// 出発モード：比較はバス停到着ではなく目的地までの徒歩込みで行う。
+// 直通はバス停に10:20着＋徒歩10分＝10:30。バス停には10:25着でも
+// 徒歩0分の乗り換え（10:25）は残し、10:35着の乗り換えは出さない。
+{
+  const stopList = [
+    { id: "o", name: "出発地", lat: 32.8, lon: 130.7 },
+    { id: "x", name: "乗換駅", lat: 32.8, lon: 130.7 },
+    { id: "z", name: "乗換駅2", lat: 32.8, lon: 130.7 },
+    { id: "d1", name: "目的地A", lat: 32.8, lon: 130.7 },
+    { id: "d2", name: "目的地B", lat: 32.8, lon: 130.7 },
+  ];
+  const env = makeRouteEnv(stopList, [
+    [[0, 600], [3, 620]],   // 0: 直通（目的地Aに到着、徒歩10分）
+    [[0, 600], [1, 605]],   // 1: 1本目（乗換駅経由）
+    [[1, 606], [4, 625]],   // 2: 目的地Bに到着（徒歩0分）
+    [[0, 600], [2, 604]],   // 3: 1本目（乗換駅2経由）
+    [[2, 605], [4, 635]],   // 4: 目的地Bに到着（徒歩込みでも直通より遅い）
+  ], {
+    "o": { 0: [[600, 0, 0, 0], [600, 0, 0, 1], [600, 0, 0, 3]] },
+    "x": { 0: [[606, 0, 0, 2]] },
+    "z": { 0: [[605, 0, 0, 4]] },
+    "d1": {}, "d2": {},
+  }, new Map([["目的地A", 800]]));
+  const cards = env.collectRouteCards("出発地", new Set(["d1", "d2"]), at(590), null, {})
+    .filter(card => card.arr < at(1440)); // 翌日分の直通は対象外
+  assert.equal(cards.length, 2, "徒歩込みで直通より早い乗り換えだけが残る");
+  assert.ok(cards.some(card => card.node.destArrival === at(625)),
+    "バス停到着は遅くても徒歩込みで早い乗り換えは残る");
+  assert.ok(!cards.some(card => card.node.destArrival === at(635)),
+    "徒歩込みでも直通より遅い乗り換えは出さない");
+}
+
+// 到着モード：直通と比べて「出発が早くもなく、到着も早くない」
+// 乗り換えは出さない。早く着く乗り換え・遅く出られる乗り換えは残す。
+{
+  const stopList = [
+    { id: "o", name: "出発地", lat: 32.8, lon: 130.7 },
+    { id: "x", name: "乗換駅", lat: 32.8, lon: 130.7 },
+    { id: "y", name: "乗換駅2", lat: 32.8, lon: 130.7 },
+    { id: "z", name: "乗換駅3", lat: 32.8, lon: 130.7 },
+    { id: "d", name: "目的地", lat: 32.8, lon: 130.7 },
+  ];
+  const env = makeRouteEnv(stopList, [
+    [[0, 700], [4, 730]],   // 0: 直通（11:40発・12:10着）
+    [[0, 690], [1, 695]],   // 1: 早く着く乗り換えの1本目
+    [[1, 696], [4, 720]],   // 2: 12:00着（出発は早いが到着も早い）
+    [[0, 695], [2, 700]],   // 3: 支配される乗り換えの1本目
+    [[2, 701], [4, 735]],   // 4: 12:15着（直通より早く出て遅く着く）
+    [[0, 710], [3, 715]],   // 5: 遅く出られる乗り換えの1本目
+    [[3, 716], [4, 740]],   // 6: 12:20着（直通より遅く出られる）
+  ], {
+    "o": { 0: [[700, 0, 0, 0], [690, 0, 0, 1], [695, 0, 0, 3], [710, 0, 0, 5]] },
+    "x": { 0: [[696, 0, 0, 2]] },
+    "y": { 0: [[701, 0, 0, 4]] },
+    "z": { 0: [[716, 0, 0, 6]] },
+    "d": {},
+  });
+  const cards = env.collectRouteCards("出発地", new Set(["d"]), at(600), at(800), {});
+  assert.equal(cards.length, 3, "直通と、支配されない乗り換え2件が残る");
+  assert.ok(cards.some(card => card.node.arr === at(730)), "直通は残る");
+  assert.ok(cards.some(card => card.node.destArrival === at(720)),
+    "直通より早く着く乗り換えは残る");
+  assert.ok(cards.some(card => card.node.destArrival === at(740)),
+    "直通より遅く出られる乗り換えは残る");
+  assert.ok(!cards.some(card => card.node.destArrival === at(735)),
+    "出発が早くもなく到着も早くない乗り換えは出さない");
+}
+
+// --- collectRouteCards：乗り換え地点で降りて歩く方が早い時は歩く案を出す ---
+// 乗換駅から目的地（place）までは直線で約422m＝徒歩約6分。
+const walkStops = [
+  { id: "o", name: "出発地", lat: 32.8, lon: 130.7 },
+  { id: "x", name: "乗換駅", lat: 32.802, lon: 130.7 },
+  { id: "d", name: "目的地", lat: 32.8058, lon: 130.7 },
+];
+const walkPlace = { lat: 32.8058, lon: 130.7 };
+
+// 出発モード：16分待って1分乗る乗り換え（10:27着）より、乗換駅で
+// 降りて歩く方（10:10着＋徒歩約6分）が早いので、歩く案に置き換える。
+{
+  const env = makeRouteEnv(walkStops, [
+    [[0, 600], [1, 610]],   // 0: 1本目（乗換駅 10:10 着）
+    [[1, 626], [2, 627]],   // 1: 2本目（待ち16分・目的地 10:27 着）
+  ], {
+    "o": { 0: [[600, 0, 0, 0]] },
+    "x": { 0: [[626, 0, 0, 1]] },
+    "d": {},
+  }, new Map(), walkPlace);
+  const cards = env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {});
+  assert.equal(cards.length, 1, "乗り換えカードは歩く案に置き換わる");
+  assert.equal(cards[0].node.walkFrom, "乗換駅", "降りるバス停が乗換駅");
+  assert.equal(cards[0].node.walkMinutes, 6, "徒歩は約6分");
+  assert.equal(cards[0].node.destArrival, undefined, "乗り換えカードは出ない");
+}
+
+// 出発モード：乗り換え地点から目的地まで遠い（徒歩39分）時は、
+// 歩く案は出さず乗り換えカードのままにする。
+{
+  const env = makeRouteEnv(walkStops, [
+    [[0, 600], [1, 610]],
+    [[1, 626], [2, 627]],
+  ], {
+    "o": { 0: [[600, 0, 0, 0]] },
+    "x": { 0: [[626, 0, 0, 1]] },
+    "d": {},
+  }, new Map(), { lat: 32.83, lon: 130.7 });
+  const cards = env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {});
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].node.destArrival, at(627), "徒歩が遠い時は乗り換えカードのまま");
+  assert.equal(cards[0].node.walkFrom, undefined, "歩く案は出ない");
+}
+
+// 出発モード：歩く案が乗り換えには勝っても直通（10:12着）に負ける
+// 場合は、歩く案も乗り換えも出さない。
+{
+  const env = makeRouteEnv(walkStops, [
+    [[0, 600], [2, 612]],   // 0: 直通（目的地 10:12 着）
+    [[0, 600], [1, 610]],   // 1: 1本目
+    [[1, 626], [2, 627]],   // 2: 2本目
+  ], {
+    "o": { 0: [[600, 0, 0, 0], [600, 0, 0, 1]] },
+    "x": { 0: [[626, 0, 0, 2]] },
+    "d": {},
+  }, new Map(), walkPlace);
+  const cards = env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {})
+    .filter(card => card.arr < at(1440)); // 翌日分の直通は対象外
+  assert.equal(cards.length, 1, "直通だけが残る");
+  assert.equal(cards[0].node.arr, at(612), "残るのは直通");
+}
+
+// 到着モード：歩く案が直通に支配されない（直通より早く着ける）時は
+// 乗り換えカードの代わりに歩く案を出す。
+{
+  const env = makeRouteEnv(walkStops, [
+    [[0, 700], [2, 730]],   // 0: 直通（11:40発・12:10着）
+    [[0, 690], [1, 695]],   // 1: 1本目（乗換駅 11:35 着）
+    [[1, 711], [2, 712]],   // 2: 2本目（待ち16分・目的地 11:52 着）
+  ], {
+    "o": { 0: [[700, 0, 0, 0], [690, 0, 0, 1]] },
+    "x": { 0: [[711, 0, 0, 2]] },
+    "d": {},
+  }, new Map(), walkPlace);
+  const cards = env.collectRouteCards("出発地", new Set(["d"]), at(600), at(800), {});
+  assert.equal(cards.length, 2, "直通と歩く案が残る");
+  assert.ok(cards.some(card => card.node.arr === at(730)), "直通は残る");
+  assert.ok(cards.some(card => card.node.walkFrom === "乗換駅"),
+    "乗り換えカードの代わりに歩く案が出る");
+  assert.ok(!cards.some(card => card.node.destArrival === at(712)),
+    "乗り換えカードは出ない");
+}
+
 console.log("test-route: OK");
