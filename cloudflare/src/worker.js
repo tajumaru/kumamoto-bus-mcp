@@ -308,7 +308,7 @@ export class RtStore {
   async fetch(request) {
     const url = new URL(request.url);
     let data = await this.load();
-    const fresh = data && Date.now() / 1000 - data.generatedAt < 30;
+    const fresh = data && Date.now() / 1000 - data.generatedAt < 20;
     if (!fresh) {
       try {
         this.loading ??= this.refresh().finally(() => { this.loading = null; });
