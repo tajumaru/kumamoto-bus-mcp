@@ -53,6 +53,9 @@
   form button { background: var(--primary); color: var(--primary-ink); }
   form button:hover { background: var(--primary-dark); }
   a { color: var(--primary); }
+  select { font: inherit; border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; background: white; max-width: 100%; }
+  .calendar-link { border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; text-decoration: none; background: var(--surface); }
+  .calendar-link:hover { background: var(--hover); }
   ul, ol { padding-left: 1.4rem; }
   li { margin: .45rem 0; }
   .results { list-style: none; padding: 0; }
@@ -189,6 +192,11 @@
     <p id="detail-fare" class="muted" hidden></p>
     <p id="detail-status" class="muted" hidden></p>
     <div class="row"><button type="button" id="map-toggle" aria-expanded="false">地図を見る</button></div>
+    <div class="row" id="calendar-row" hidden>
+      <label>降車するバス停 <select id="calendar-alight" aria-label="降車するバス停"></select></label>
+      <a id="calendar-link" class="calendar-link" target="_blank" rel="noopener">カレンダーに追加</a>
+    </div>
+    <p id="calendar-note" class="muted" hidden>カレンダーの予定は時刻表の予定時刻で作ります（遅延は反映されません）。</p>
     <div id="map" aria-label="運行経路と車両位置" hidden></div>
     <p id="now-summary" class="now-summary" hidden></p>
     <ol id="route-list"></ol>
@@ -231,9 +239,14 @@ const clock = new Intl.DateTimeFormat("ja-JP", {
 });
 const timeText = seconds => clock.format(seconds * 1000);
 let data, tripMap = [], routeMap = [], fares = {}, stopsById, stopsByName, stopsByLabel, stopSearch;
+// 起動の分割読み込み: stops-lite.json（バス停索引のみ）が届いた段階では
+// data に trips / times が無い。発車表示まわりは fullLoaded を見て判断する。
+let fullLoaded = false;
 let stopIndexById, stopRoutes = [];
 let routeCodeIndex = new Map();
 let selection, activeBus;
+let speechBuses = [];
+let speechSpeaking = false;
 let expressOnly = false;
 let headFilter = null;
 let realtime = { trips: {}, alerts: [] };
@@ -556,6 +569,11 @@ function renderUsual() {
     title.classList.add("usual-title");
     titleRow.append(title, button("消す", () => removeUsual(name)));
     card.append(titleRow);
+    if (!fullLoaded) {
+      card.append(element("p", "発車時刻を読み込んでいます…", "muted"));
+      box.append(card);
+      continue;
+    }
     const { matches, midnight } = matchingBuses({ stopName: name }, now);
     const upcoming = matches.filter(bus => bus.predicted >= now)
       .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
@@ -603,6 +621,11 @@ function renderUsual() {
     card.append(element("p", headName
       ? (chainOnly ? `${headName}行き` : `${routeName} ／ ${headName}行き`)
       : routeName, "line"));
+    if (!fullLoaded) {
+      card.append(element("p", "発車時刻を読み込んでいます…", "muted"));
+      box.append(card);
+      continue;
+    }
     const { matches, midnight } = matchingBuses(favorite, now);
     const upcoming = matches.filter(bus => bus.predicted >= now)
       .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
@@ -821,6 +844,7 @@ async function shareStop() {
 
 function selectStop(target, updateUrl = true) {
   if (!target.ids?.length && !stopsById.has(target.stopId) && !stopsByName.has(target.stopName)) return;
+  stopSpeech();
   recordUsual(target);
   recordRecent(target);
   headFilter = null;
@@ -1260,6 +1284,50 @@ function routeBadge(bus) {
   return null;
 }
 
+// 読み上げ：画面に出ている先頭2本を音声で案内する。目が離せない時や
+// 高齢の利用者向け。もう一度押すと止まる。読み上げる内容は
+// renderDepartures が表示中の便から speechBuses に控えておく。
+function speechTimeText(seconds) {
+  const [hour, minute] = timeText(seconds).split(":").map(Number);
+  return `${hour}時${minute}分`;
+}
+
+function buildSpeechText() {
+  if (!speechBuses.length) return "この先のバスはありません。";
+  const now = Date.now() / 1000;
+  const sentence = (bus, lead) => {
+    const delay = bus.delay ? `、${delayText(bus.delay)}` : "";
+    return `${lead}、${bus.head}行き、${bus.nextDay ? "翌日の" : ""}${speechTimeText(bus.predicted)}発、${countdownText(bus.predicted, now)}${delay}です。`;
+  };
+  const parts = [sentence(speechBuses[0], "次のバスは")];
+  if (speechBuses[1]) parts.push(sentence(speechBuses[1], "2本目は"));
+  return parts.join("");
+}
+
+function stopSpeech() {
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  speechSpeaking = false;
+}
+
+function toggleSpeech() {
+  if (speechSpeaking) {
+    stopSpeech();
+    renderDepartures();
+    return;
+  }
+  const utterance = new SpeechSynthesisUtterance(buildSpeechText());
+  utterance.lang = "ja-JP";
+  speechSpeaking = true;
+  utterance.onend = utterance.onerror = () => {
+    if (!speechSpeaking) return;
+    speechSpeaking = false;
+    renderDepartures();
+  };
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(utterance);
+  renderDepartures();
+}
+
 function renderDepartures() {
   if (!selection) return;
   const stop = stopsById.get(selection.stopId);
@@ -1280,6 +1348,14 @@ function renderDepartures() {
   }
   paintRtStatus(true);
   list.replaceChildren();
+  if (!fullLoaded) {
+    // バス停索引だけ届いた段階では発車時刻を出せない。バス停名と
+    // 操作ボタンは先に出し、発車リストは本体データの到着後に
+    // start() が描き直す。
+    $("bus-status").textContent = "発車時刻のデータを読み込んでいます…";
+    speechBuses = [];
+    return;
+  }
   const now = Date.now() / 1000;
   const { matches, midnight } = matchingBuses(selection, now);
   if (matches.some(bus => routeBadge(bus))) {
@@ -1310,6 +1386,17 @@ function renderDepartures() {
   }
   const upcoming = upcomingAll.filter(bus =>
     (!expressOnly || routeBadge(bus)) && (headFilter === null || String(bus.head) === headFilter));
+  // 読み上げ用に、画面に出ている先頭2本を控える。あと何分は押した
+  // 時点で数え直すので、予測時刻と遅れだけを持っておく。
+  speechBuses = upcoming.slice(0, 2).map(bus => ({
+    head: data.heads[bus.head],
+    predicted: bus.predicted,
+    delay: bus.live ? bus.delay : 0,
+    nextDay: bus.day.start > midnight,
+  }));
+  if ("speechSynthesis" in window) {
+    actions.append(button(speechSpeaking ? "読み上げを止める" : "読み上げ", toggleSpeech));
+  }
   const today = upcoming.filter(bus => bus.day.start <= midnight);
   if (!upcoming.length && (expressOnly || headFilter !== null)) {
     list.append(element("p", headFilter !== null
@@ -1443,6 +1530,7 @@ function updateDetails() {
     applyRouteSplit(at, calls);
     drawStopMarkers(calls, at, live);
   }
+  renderCalendarLink();
 }
 
 // 運賃は全区間均一が確認できた路線だけ fares.json に入っている。
@@ -1452,6 +1540,68 @@ function renderDetailFare(bus) {
   detailFare.hidden = !fares[bus.route];
   if (fares[bus.route]) detailFare.textContent = `運賃 ${fares[bus.route]}円（全区間均一）`;
 }
+
+// カレンダー登録。予定の組み立て（calendarEvent）と登録先URLの生成
+// （googleCalendarUrl）を分けてあるので、.ics ダウンロードへ切り替える
+// 時は URL 生成だけ差し替える。時刻は時刻表の予定（scheduled）を使い、
+// 遅延予測は反映しない。
+function calendarEvent(bus, alightPosition) {
+  const calls = data.trips[bus.index];
+  const board = calls[bus.position];
+  const alight = calls[alightPosition];
+  const start = bus.day.start + board[1] * 60;
+  let end = bus.day.start + alight[1] * 60;
+  if (end <= start) end = start + 60;
+  return {
+    title: `バス：${data.stops[board[0]].name}→${data.stops[alight[0]].name}`,
+    start,
+    end,
+    details: `${data.routes[bus.route]} ／ ${data.heads[bus.head]}行き（時刻表の予定時刻です。遅延は反映されません）`,
+    location: data.stops[board[0]].name,
+  };
+}
+
+const calendarStamp = epoch =>
+  new Date(epoch * 1000).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+
+function googleCalendarUrl(event) {
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: event.title,
+    dates: `${calendarStamp(event.start)}/${calendarStamp(event.end)}`,
+    details: event.details,
+    location: event.location,
+  });
+  return `https://calendar.google.com/calendar/render?${params}`;
+}
+
+function renderCalendarLink() {
+  const row = $("calendar-row");
+  const note = $("calendar-note");
+  const calls = activeBus ? data.trips[activeBus.index] : undefined;
+  if (!calls || activeBus.position >= calls.length - 1) {
+    row.hidden = true;
+    note.hidden = true;
+    return;
+  }
+  const select = $("calendar-alight");
+  const key = `${activeBus.index}:${activeBus.day.key}:${activeBus.position}`;
+  if (select.dataset.bus !== key) {
+    select.dataset.bus = key;
+    select.replaceChildren();
+    for (let position = activeBus.position + 1; position < calls.length; position++) {
+      const option = element("option", data.stops[calls[position][0]].name);
+      option.value = position;
+      select.append(option);
+    }
+    select.value = String(calls.length - 1);
+  }
+  $("calendar-link").href = googleCalendarUrl(calendarEvent(activeBus, Number(select.value)));
+  row.hidden = false;
+  note.hidden = false;
+}
+
+$("calendar-alight").addEventListener("change", renderCalendarLink);
 
 async function showBus(bus) {
   activeBus = bus;
@@ -1589,6 +1739,8 @@ function showMyLocation(request) {
   }, () => {}, { timeout: 10000, maximumAge: 60000 });
 }
 
+const mapTileKey = "kumamoto-bus-map-tile";
+
 async function loadMap(bus, request) {
   if (!window.L) {
     $("detail-status").hidden = false;
@@ -1602,9 +1754,34 @@ async function loadMap(bus, request) {
   $("map").hidden = false;
   if (!map) {
     map = L.map("map");
-    L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
-      maxZoom: 18, attribution: '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>',
-    }).addTo(map);
+    // 地理院タイルは標準／淡色／写真を切り替えられる。淡色は色数が少なく、
+    // 青い路線ラインが埋もれにくい。選択は次回も維持する。
+    // 路線ラインやマーカーはタイルとは別レイヤーなので、切替の影響を受けない。
+    const tileAttribution = '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
+    const tileLayers = {
+      std: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
+        maxZoom: 18, attribution: tileAttribution,
+      }),
+      pale: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
+        maxZoom: 18, attribution: tileAttribution,
+      }),
+      photo: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
+        maxZoom: 18,
+        attribution: '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル（航空写真）</a>',
+      }),
+    };
+    let tileKey = "std";
+    try { tileKey = localStorage.getItem(mapTileKey) || "std"; } catch { /* 読めない環境では標準 */ }
+    if (!tileLayers[tileKey]) tileKey = "std";
+    tileLayers[tileKey].addTo(map);
+    L.control.layers(
+      { "標準": tileLayers.std, "淡色": tileLayers.pale, "写真": tileLayers.photo },
+      null, { collapsed: false },
+    ).addTo(map);
+    map.on("baselayerchange", event => {
+      const key = Object.keys(tileLayers).find(name => tileLayers[name] === event.layer);
+      if (key) { try { localStorage.setItem(mapTileKey, key); } catch { /* 保存できない環境では切り替えだけ行う */ } }
+    });
   }
   removeRoute();
   routeLatLngs = points;
@@ -1827,6 +2004,7 @@ function relatedAlerts(alerts) {
 }
 
 async function refreshRealtime() {
+  if (!fullLoaded) return;
   if (document.hidden) return;
   try {
     const keys = currentRtKeys();
@@ -1865,87 +2043,129 @@ async function getJson(url) {
   return response.json();
 }
 
-async function start() {
-  try {
-    const mapping = getJson("./trip-map.json").catch(() => null);
-    const routeMapping = getJson("./route-map.json").catch(() => null);
-    const fareData = getJson("./fares.json").catch(() => null);
-    data = await getJson("./data.json");
-    stopsById = new Map(data.stops.map(stop => [stop.id, stop]));
-    stopsByName = new Map();
-    for (const { id, name } of data.stops) {
-      if (!stopsByName.has(name)) stopsByName.set(name, []);
-      stopsByName.get(name).push(id);
-    }
-    stopsByLabel = new Map();
-    for (const stop of data.stops) {
-      const key = groupKey(stop);
-      if (!stopsByLabel.has(key)) stopsByLabel.set(key, []);
-      stopsByLabel.get(key).push(stop.id);
-    }
-    stopSearch = data.stops.map(stop => ({ stop, search: normalize(`${stop.name}\n${stop.yomi ?? ""}`) }));
-    // バス停ごとに「通る路線」（降車のみの停車も含む）を用意する。
-    // 便→路線は times の行から引けるので、便の停車列を走査して集める。
-    stopIndexById = new Map(data.stops.map((stop, index) => [stop.id, index]));
-    const tripRoute = new Map();
-    for (const per of Object.values(data.times)) {
-      for (const rows of Object.values(per)) {
-        for (const row of rows) tripRoute.set(row[3], row[1]);
-      }
-    }
-    stopRoutes = data.stops.map(() => null);
-    data.trips.forEach((calls, tripIndex) => {
-      const route = tripRoute.get(tripIndex);
-      if (route === undefined) return;
-      for (const [stopIndex] of calls) {
-        (stopRoutes[stopIndex] ??= new Set()).add(route);
-      }
-    });
-    buildRouteCodeIndex();
-    $("stop-query").disabled = false;
-    $("place-query").disabled = false;
-    $("geo-button").disabled = false;
-    $("status").hidden = true;
-    const lastDay = Math.max(...data.groups.map(group => group.end ?? 0));
-    if (lastDay) {
-      const text = String(lastDay);
-      $("data-period").textContent =
-        `時刻表データは${text.slice(0, 4)}年${Number(text.slice(4, 6))}月${Number(text.slice(6, 8))}日までの分です。`;
-    }
-    const now = Date.now() / 1000;
-    const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
-    const typeLabel = serviceTypeLabel(serviceDay(midnight));
-    if (typeLabel) {
-      $("service-type").textContent = `本日は${typeLabel}です。`;
-      $("service-type").hidden = false;
-    }
-    renderFavorites();
-    renderUsual();
-    renderRecentStops();
-    void initPush();
-    const params = new URLSearchParams(location.search);
-    selectStop({ stopId: params.get("stop"), stopName: params.get("name") ?? undefined, route: params.get("route") ?? undefined,
-      head: params.get("head") ?? undefined }, false);
-    const loadResults = await mapping;
-    if (loadResults) tripMap = loadResults;
-    const routeResults = await routeMapping;
-    if (routeResults) routeMap = routeResults;
-    const fareResults = await fareData;
-    if (fareResults) {
-      fares = fareResults;
-      renderDepartures();
-      if (activeBus) renderDetailFare(activeBus);
-    }
-    else {
-      $("status").hidden = false;
-      $("status").textContent = "便の照合データを取得できませんでした。";
-    }
-    void refreshRealtime();
-    setInterval(refreshRealtime, 30000);
-    setInterval(() => paintRtStatus(), 1000);
-  } catch {
-    $("status").textContent = "時刻表を読み込めませんでした。ページを再読み込みしてください。";
+// バス停まわりの索引（検索・お気に入り・いつものバス停で使う）。
+// stops-lite.json の内容だけで作れる。
+function buildStopIndexes() {
+  stopsById = new Map(data.stops.map(stop => [stop.id, stop]));
+  stopsByName = new Map();
+  for (const { id, name } of data.stops) {
+    if (!stopsByName.has(name)) stopsByName.set(name, []);
+    stopsByName.get(name).push(id);
   }
+  stopsByLabel = new Map();
+  for (const stop of data.stops) {
+    const key = groupKey(stop);
+    if (!stopsByLabel.has(key)) stopsByLabel.set(key, []);
+    stopsByLabel.get(key).push(stop.id);
+  }
+  stopSearch = data.stops.map(stop => ({ stop, search: normalize(`${stop.name}\n${stop.yomi ?? ""}`) }));
+}
+
+// 便まわりの索引。本体データ（trips / times）が揃ってから作る。
+function buildTripIndexes() {
+  // バス停ごとに「通る路線」（降車のみの停車も含む）を用意する。
+  // 便→路線は times の行から引けるので、便の停車列を走査して集める。
+  stopIndexById = new Map(data.stops.map((stop, index) => [stop.id, index]));
+  const tripRoute = new Map();
+  for (const per of Object.values(data.times)) {
+    for (const rows of Object.values(per)) {
+      for (const row of rows) tripRoute.set(row[3], row[1]);
+    }
+  }
+  stopRoutes = data.stops.map(() => null);
+  data.trips.forEach((calls, tripIndex) => {
+    const route = tripRoute.get(tripIndex);
+    if (route === undefined) return;
+    for (const [stopIndex] of calls) {
+      (stopRoutes[stopIndex] ??= new Set()).add(route);
+    }
+  });
+}
+
+function showDataPeriod() {
+  const lastDay = Math.max(...data.groups.map(group => group.end ?? 0));
+  if (lastDay) {
+    const text = String(lastDay);
+    $("data-period").textContent =
+      `時刻表データは${text.slice(0, 4)}年${Number(text.slice(4, 6))}月${Number(text.slice(6, 8))}日までの分です。`;
+  }
+}
+
+async function start() {
+  const mapping = getJson("./trip-map.json").catch(() => null);
+  const routeMapping = getJson("./route-map.json").catch(() => null);
+  const fareData = getJson("./fares.json").catch(() => null);
+  // 起動の分割読み込み: data.json（約19MB）は裏で読み始めておき、
+  // バス停索引だけの stops-lite.json（約1MB）を先に受け取って
+  // 検索を使えるようにする。本体が届いたら発車表示を有効化する。
+  const fullData = getJson("./data.json");
+  fullData.catch(() => {}); // 先に失敗しても、後段の await で拾う
+  try {
+    data = await getJson("./stops-lite.json");
+  } catch {
+    // lite が無い・壊れている時は本体の到着を待って続行する。
+    try {
+      data = await fullData;
+    } catch {
+      $("status").textContent = "時刻表を読み込めませんでした。ページを再読み込みしてください。";
+      return;
+    }
+  }
+  buildStopIndexes();
+  buildRouteCodeIndex();
+  $("stop-query").disabled = false;
+  renderRecentStops();
+  $("status").textContent = "バス停を検索できます。発車時刻のデータを読み込んでいます…";
+  showDataPeriod();
+  const liteNow = Date.now() / 1000;
+  const liteMidnight = Math.floor((liteNow + jst) / daySeconds) * daySeconds - jst;
+  const typeLabel = serviceTypeLabel(serviceDay(liteMidnight));
+  if (typeLabel) {
+    $("service-type").textContent = `本日は${typeLabel}です。`;
+    $("service-type").hidden = false;
+  }
+  renderFavorites();
+  renderUsual();
+  try {
+    const full = await fullData;
+    if (full !== data) {
+      data.trips = full.trips;
+      data.times = full.times;
+    }
+  } catch {
+    // 検索は使える状態のまま、正直に知らせる。
+    $("status").textContent =
+      "発車時刻のデータを読み込めませんでした。バス停の検索のみ使えます。ページを再読み込みすると再試行できます。";
+    return;
+  }
+  buildTripIndexes();
+  fullLoaded = true;
+  $("place-query").disabled = false;
+  $("geo-button").disabled = false;
+  $("status").hidden = true;
+  renderUsual();
+  if (selection) renderDepartures();
+  void initPush();
+  const params = new URLSearchParams(location.search);
+  selectStop({ stopId: params.get("stop"), stopName: params.get("name") ?? undefined, route: params.get("route") ?? undefined,
+    head: params.get("head") ?? undefined }, false);
+  const loadResults = await mapping;
+  if (loadResults) tripMap = loadResults;
+  const routeResults = await routeMapping;
+  if (routeResults) routeMap = routeResults;
+  else {
+    $("status").hidden = false;
+    $("status").textContent = "便の照合データを取得できませんでした。";
+  }
+  const fareResults = await fareData;
+  if (fareResults) {
+    fares = fareResults;
+    renderDepartures();
+    if (activeBus) renderDetailFare(activeBus);
+  }
+  void refreshRealtime();
+  setInterval(refreshRealtime, 30000);
+  setInterval(() => paintRtStatus(), 1000);
 }
 start();
 
