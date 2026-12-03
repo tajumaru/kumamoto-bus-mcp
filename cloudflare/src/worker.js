@@ -175,11 +175,19 @@ export function decodeFeed(input, type) {
 }
 
 export async function loadFeed(slug, type, fetcher = fetch) {
-  const url = `https://km.bus-vision.jp/realtime/${slug}_${feeds[type]}.bin`;
+  // The realtime files are served through a cache that can hand the
+  // Worker a snapshot over an hour old while a direct fetch gets the
+  // current one (measured: buses that were running showed as finished
+  // in the app). A unique query and no-cache header ask for the
+  // current file every time.
+  const url = `https://km.bus-vision.jp/realtime/${slug}_${feeds[type]}.bin?t=${Date.now()}`;
   let lastError;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const response = await fetcher(url, { signal: AbortSignal.timeout(8000) });
+      const response = await fetcher(url, {
+        signal: AbortSignal.timeout(8000),
+        headers: { "Cache-Control": "no-cache" },
+      });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return decodeFeed(await response.arrayBuffer(), type);
     } catch (error) {
