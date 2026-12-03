@@ -172,7 +172,10 @@
   </aside>
   <aside id="alerts" aria-label="運行情報" hidden></aside>
   <section id="usual-section" hidden>
-    <h2>いつものバス停</h2>
+    <div class="row">
+      <h2>いつものバス停</h2>
+      <button type="button" id="fav-order-toggle" hidden>並び替え</button>
+    </div>
     <div id="usual-stops"></div>
   </section>
   <section>
@@ -702,6 +705,82 @@ function lineFavorites() {
   return result;
 }
 
+// お気に入りカードの並び順。バス停お気に入りと路線お気に入りを
+// 1列に並べた順序を localStorage に保持する（未保存時は従来順＝
+// バス停お気に入り→路線お気に入り、それぞれ登録順）。
+// 自動学習分（usualStops）は対象外で、お気に入りの後ろに従来どおり出す。
+const favOrderKey = "kumamoto-bus-fav-order";
+let favOrder = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(favOrderKey));
+    return Array.isArray(saved) ? saved.filter(id => typeof id === "string") : [];
+  } catch { return []; }
+})();
+let favOrderEditing = false;
+
+function favoriteOrderId(entry) {
+  const favorite = favoriteSelection(entry);
+  if (favorite.route !== undefined || favorite.head !== undefined) {
+    return `line:${favorite.stopId ?? ""}:${favorite.route ?? ""}:${favorite.head ?? ""}`;
+  }
+  const name = favorite.stopName ?? (favorite.stopId ? stopsById.get(favorite.stopId)?.name : undefined);
+  return `stop:${name ?? favorite.stopId ?? ""}`;
+}
+
+// ホームに出すお気に入りカード（バス停・路線）の一覧を、保存した
+// 並び順で返す。並び順に無いカードは従来順のまま後ろに付く。
+function orderedFavoriteCards() {
+  const cards = [];
+  const seenNames = new Set();
+  const seenLines = [];
+  for (const entry of favorites) {
+    const favorite = favoriteSelection(entry);
+    if (favorite.route !== undefined || favorite.head !== undefined) continue;
+    const name = favorite.stopName ?? (favorite.stopId ? stopsById.get(favorite.stopId)?.name : undefined);
+    if (!name || !stopsByName.has(name) || seenNames.has(name)) continue;
+    seenNames.add(name);
+    cards.push({ kind: "stop", name, id: favoriteOrderId(entry) });
+  }
+  for (const entry of favorites) {
+    const favorite = favoriteSelection(entry);
+    if (favorite.route === undefined && favorite.head === undefined) continue;
+    if (!favorite.stopId || !stopsById.has(favorite.stopId)) continue;
+    if (seenLines.some(other => sameFavorite(other, favorite))) continue;
+    seenLines.push(favorite);
+    cards.push({ kind: "line", favorite, id: favoriteOrderId(entry) });
+  }
+  const rank = new Map(favOrder.map((id, index) => [id, index]));
+  return cards
+    .map((card, index) => ({ card, index }))
+    .sort((a, b) => (rank.get(a.card.id) ?? Infinity) - (rank.get(b.card.id) ?? Infinity) || a.index - b.index)
+    .map(({ card }) => card);
+}
+
+function moveFavoriteCard(cards, index, delta) {
+  const target = index + delta;
+  if (target < 0 || target >= cards.length) return;
+  const next = cards.slice();
+  [next[index], next[target]] = [next[target], next[index]];
+  const ids = next.map(card => card.id);
+  // 表示されていないお気に入り（上限で隠れた分など）の順序は後ろに残す。
+  for (const id of favOrder) if (!ids.includes(id)) ids.push(id);
+  favOrder = ids;
+  try { localStorage.setItem(favOrderKey, JSON.stringify(favOrder)); } catch {}
+  renderUsual();
+}
+
+function moveControls(cards, index) {
+  const row = element("div", undefined, "row");
+  const up = button("↑", () => moveFavoriteCard(cards, index, -1));
+  up.disabled = index === 0;
+  up.setAttribute("aria-label", "上へ移動");
+  const down = button("↓", () => moveFavoriteCard(cards, index, 1));
+  down.disabled = index === cards.length - 1;
+  down.setAttribute("aria-label", "下へ移動");
+  row.append(up, down);
+  return row;
+}
+
 function removeUsual(name) {
   usualStops = usualStops.filter(e => e.name !== name);
   try { localStorage.setItem(usualKey, JSON.stringify(usualStops)); } catch {}
@@ -716,98 +795,137 @@ function removeUsual(name) {
   renderUsual();
 }
 
+function appendStopCard(box, name, now, editing = false, move = null) {
+  const card = element("article", undefined, "bus");
+  const titleRow = element("div", undefined, "row");
+  const nameStop = stopsById.get(stopsByName.get(name)?.[0]);
+  // 編集モードではタップでバス停を開かない。
+  const title = stopNameButton(nameStop, name, editing ? () => {} : () => selectStop({ stopName: name }));
+  title.classList.add("usual-title");
+  titleRow.append(title);
+  if (!editing) titleRow.append(button("消す", () => removeUsual(name)));
+  card.append(titleRow);
+  if (move) card.append(move);
+  if (!fullLoaded) {
+    card.append(element("p", "発車時刻を読み込んでいます…", "muted"));
+    box.append(card);
+    return;
+  }
+  const { matches, midnight } = matchingBuses({ stopName: name }, now);
+  const upcoming = matches.filter(bus => bus.predicted >= now)
+    .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
+  // 終バス警告：今日の残り便が終バスだけ、または最後の便まで30分以内なら出す。
+  // 終バスの判定は発車リストと同じ（日・バス停・路線・行き先ごとの最終便）。
+  const todayRemaining = matches.filter(bus => bus.day.start <= midnight && bus.predicted >= now);
+  if (todayRemaining.length) {
+    const lastOfGroup = new Map();
+    for (const bus of matches) {
+      const key = [bus.day.key, bus.stopId, bus.route, bus.head].join(":");
+      lastOfGroup.set(key, Math.max(lastOfGroup.get(key) ?? 0, bus.scheduled));
+    }
+    const onlyLastLeft = todayRemaining.every(bus =>
+      lastOfGroup.get([bus.day.key, bus.stopId, bus.route, bus.head].join(":")) === bus.scheduled);
+    const lastDeparture = Math.max(...todayRemaining.map(bus => bus.predicted));
+    if (onlyLastLeft || lastDeparture - now <= 30 * 60) {
+      card.append(element("p", "終バス間近", "last-soon"));
+    }
+  }
+  if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
+  for (const bus of upcoming) {
+    const row = element("div", undefined, "row");
+    row.append(
+      element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
+      element("span", `${data.heads[bus.head]}行き`, "dest"),
+      element("span", countdownText(bus.predicted, now), "cd"),
+    );
+    if (bus.live) row.append(element("small", "予測"));
+    card.append(row);
+  }
+  box.append(card);
+}
+
+function appendLineCard(box, favorite, now, editing = false, move = null) {
+  const stop = stopsById.get(favorite.stopId);
+  const card = element("article", undefined, "bus");
+  const titleRow = element("div", undefined, "row");
+  // 編集モードではタップでバス停を開かない。
+  const title = stopNameButton(stop, stopLabel(stop), editing ? () => {} : () => selectStop({ ...favorite }));
+  title.classList.add("usual-title");
+  titleRow.append(title);
+  card.append(titleRow);
+  if (move) card.append(move);
+  const rawRoute = String(data.routes[favorite.route]);
+  const [routeName, ...viaParts] = rawRoute.split("：");
+  const chainOnly = !viaParts.length && rawRoute.includes("→");
+  const headName = favorite.head !== undefined ? data.heads[favorite.head] : undefined;
+  card.append(element("p", headName
+    ? (chainOnly ? `${headName}行き` : `${routeName} ／ ${headName}行き`)
+    : routeName, "line"));
+  if (!fullLoaded) {
+    card.append(element("p", "発車時刻を読み込んでいます…", "muted"));
+    box.append(card);
+    return;
+  }
+  const { matches, midnight } = matchingBuses(favorite, now);
+  const upcoming = matches.filter(bus => bus.predicted >= now)
+    .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
+  if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
+  for (const bus of upcoming) {
+    const row = element("div", undefined, "row");
+    row.append(
+      element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
+      element("span", `${data.heads[bus.head]}行き`, "dest"),
+      element("span", countdownText(bus.predicted, now), "cd"),
+    );
+    if (bus.live) row.append(element("small", "予測"));
+    card.append(row);
+  }
+  box.append(card);
+}
+
 function renderUsual() {
   const section = $("usual-section");
   if (!section) return;
-  const names = data ? usualNames() : [];
-  const lines = data ? lineFavorites() : [];
-  section.hidden = !names.length && !lines.length;
-  if (!names.length && !lines.length) return;
+  const cards = data ? orderedFavoriteCards() : [];
+  // バス停カードの表示名は従来どおり：お気に入り（並び替え後の順）の
+  // 後ろに自動学習分を足して上限3件。路線カードは全件出す。
+  const stopFavNames = cards.filter(card => card.kind === "stop").map(card => card.name);
+  const names = stopFavNames.slice();
+  if (data) {
+    for (const entry of usualStops) {
+      if (names.length >= 3) break;
+      if (!names.includes(entry.name) && stopsByName.has(entry.name)) names.push(entry.name);
+    }
+  }
+  const displayNames = names.slice(0, 3);
+  const learnedNames = displayNames.filter(name => !stopFavNames.includes(name));
+  const shownCards = cards.filter(card => card.kind === "line" || displayNames.includes(card.name));
+  section.hidden = !shownCards.length && !learnedNames.length;
+  if (favOrderEditing && shownCards.length < 2) favOrderEditing = false;
+  const toggle = $("fav-order-toggle");
+  if (toggle) {
+    toggle.hidden = shownCards.length < 2;
+    toggle.textContent = favOrderEditing ? "完了" : "並び替え";
+    toggle.setAttribute("aria-pressed", String(favOrderEditing));
+  }
+  if (!shownCards.length && !learnedNames.length) return;
   const box = $("usual-stops");
   box.replaceChildren();
   const now = Date.now() / 1000;
-  for (const name of names) {
-    const card = element("article", undefined, "bus");
-    const titleRow = element("div", undefined, "row");
-    const nameStop = stopsById.get(stopsByName.get(name)?.[0]);
-    const title = stopNameButton(nameStop, name, () => selectStop({ stopName: name }));
-    title.classList.add("usual-title");
-    titleRow.append(title, button("消す", () => removeUsual(name)));
-    card.append(titleRow);
-    if (!fullLoaded) {
-      card.append(element("p", "発車時刻を読み込んでいます…", "muted"));
-      box.append(card);
-      continue;
-    }
-    const { matches, midnight } = matchingBuses({ stopName: name }, now);
-    const upcoming = matches.filter(bus => bus.predicted >= now)
-      .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
-    // 終バス警告：今日の残り便が終バスだけ、または最後の便まで30分以内なら出す。
-    // 終バスの判定は発車リストと同じ（日・バス停・路線・行き先ごとの最終便）。
-    const todayRemaining = matches.filter(bus => bus.day.start <= midnight && bus.predicted >= now);
-    if (todayRemaining.length) {
-      const lastOfGroup = new Map();
-      for (const bus of matches) {
-        const key = [bus.day.key, bus.stopId, bus.route, bus.head].join(":");
-        lastOfGroup.set(key, Math.max(lastOfGroup.get(key) ?? 0, bus.scheduled));
-      }
-      const onlyLastLeft = todayRemaining.every(bus =>
-        lastOfGroup.get([bus.day.key, bus.stopId, bus.route, bus.head].join(":")) === bus.scheduled);
-      const lastDeparture = Math.max(...todayRemaining.map(bus => bus.predicted));
-      if (onlyLastLeft || lastDeparture - now <= 30 * 60) {
-        card.append(element("p", "終バス間近", "last-soon"));
-      }
-    }
-    if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
-    for (const bus of upcoming) {
-      const row = element("div", undefined, "row");
-      row.append(
-        element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
-        element("span", `${data.heads[bus.head]}行き`, "dest"),
-        element("span", countdownText(bus.predicted, now), "cd"),
-      );
-      if (bus.live) row.append(element("small", "予測"));
-      card.append(row);
-    }
-    box.append(card);
-  }
-  for (const favorite of lines) {
-    const stop = stopsById.get(favorite.stopId);
-    const card = element("article", undefined, "bus");
-    const titleRow = element("div", undefined, "row");
-    const title = stopNameButton(stop, stopLabel(stop), () => selectStop({ ...favorite }));
-    title.classList.add("usual-title");
-    titleRow.append(title);
-    card.append(titleRow);
-    const rawRoute = String(data.routes[favorite.route]);
-    const [routeName, ...viaParts] = rawRoute.split("：");
-    const chainOnly = !viaParts.length && rawRoute.includes("→");
-    const headName = favorite.head !== undefined ? data.heads[favorite.head] : undefined;
-    card.append(element("p", headName
-      ? (chainOnly ? `${headName}行き` : `${routeName} ／ ${headName}行き`)
-      : routeName, "line"));
-    if (!fullLoaded) {
-      card.append(element("p", "発車時刻を読み込んでいます…", "muted"));
-      box.append(card);
-      continue;
-    }
-    const { matches, midnight } = matchingBuses(favorite, now);
-    const upcoming = matches.filter(bus => bus.predicted >= now)
-      .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
-    if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
-    for (const bus of upcoming) {
-      const row = element("div", undefined, "row");
-      row.append(
-        element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
-        element("span", `${data.heads[bus.head]}行き`, "dest"),
-        element("span", countdownText(bus.predicted, now), "cd"),
-      );
-      if (bus.live) row.append(element("small", "予測"));
-      card.append(row);
-    }
-    box.append(card);
-  }
+  shownCards.forEach((card, index) => {
+    const move = favOrderEditing ? moveControls(shownCards, index) : null;
+    if (card.kind === "stop") appendStopCard(box, card.name, now, favOrderEditing, move);
+    else appendLineCard(box, card.favorite, now, favOrderEditing, move);
+  });
+  // 自動学習分は並び替えの対象外で、お気に入りの後ろに従来どおり出す
+  // （移動ボタンは付けない。編集モードではタップで開かないだけ）。
+  for (const name of learnedNames) appendStopCard(box, name, now, favOrderEditing);
 }
+
+$("fav-order-toggle")?.addEventListener("click", () => {
+  favOrderEditing = !favOrderEditing;
+  renderUsual();
+});
 
 // 「バスが近づいたら知らせる」（Web Push）の登録まわり。送信は worker の
 // Cron が毎分チェックして行う。購読はワンショットで、登録時にこの画面が
