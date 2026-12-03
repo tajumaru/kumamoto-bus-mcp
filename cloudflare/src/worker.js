@@ -176,13 +176,17 @@ export function decodeFeed(input, type) {
 
 export async function loadFeed(slug, type, fetcher = fetch) {
   const url = `https://km.bus-vision.jp/realtime/${slug}_${feeds[type]}.bin`;
-  try {
-    const response = await fetcher(url, { signal: AbortSignal.timeout(8000) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return decodeFeed(await response.arrayBuffer(), type);
-  } catch (error) {
-    throw new Error(`${slug}/${feeds[type]}: ${error.message}`, { cause: error });
+  let lastError;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetcher(url, { signal: AbortSignal.timeout(8000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return decodeFeed(await response.arrayBuffer(), type);
+    } catch (error) {
+      lastError = error;
+    }
   }
+  throw new Error(`${slug}/${feeds[type]}: ${lastError.message}`, { cause: lastError });
 }
 
 export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000)) {
@@ -216,10 +220,33 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
   return { trips, alerts, generatedAt };
 }
 
-async function refresh(cache, key) {
+// Buses flicker in and out of the source feeds: a vehicle that was
+// present in one refresh can be missing from the next few, then come
+// back. Without a grace period those buses vanish from the app (and
+// silently fall back to timetable-only times). So trips missing from
+// the fresh merge are carried over from the previous merge, stamped
+// with when the feed last actually reported them (lastSeen), and only
+// while that stamp is under 150 seconds old — a bus that really ended
+// its run ages out instead of lingering.
+export function mergeWithPrevious(fresh, previous) {
+  if (!previous?.trips) return fresh;
+  let trips = null;
+  for (const [id, trip] of Object.entries(previous.trips)) {
+    if (id in fresh.trips) continue;
+    const lastSeen = trip.lastSeen ?? previous.generatedAt ?? 0;
+    if (fresh.generatedAt - lastSeen > 150) continue;
+    trips ??= { ...fresh.trips };
+    trips[id] = { ...trip, lastSeen };
+  }
+  return trips ? { ...fresh, trips } : fresh;
+}
+
+async function refresh(cache, key, previous = null) {
   const results = await Promise.all(operators.flatMap(slug =>
     Object.keys(feeds).map(async type => ({ slug, type, entries: await loadFeed(slug, type) }))));
-  const data = combineFeeds(results);
+  const fresh = combineFeeds(results);
+  for (const trip of Object.values(fresh.trips)) trip.lastSeen = fresh.generatedAt;
+  const data = mergeWithPrevious(fresh, previous);
   // Keep a fallback beyond the 30-second freshness window.
   const response = Response.json(data, {
     headers: { "Cache-Control": "public, max-age=86400", "X-Generated-At": String(data.generatedAt) },
@@ -257,18 +284,19 @@ export default {
     const key = new Request(cacheUrl);
     const cache = caches.default;
     const cached = await cache.match(key);
+    const cachedData = cached ? await cached.json() : null;
     let data;
     let stale = false;
-    if (cached && Date.now() / 1000 - Number(cached.headers.get("X-Generated-At")) < 30) {
-      data = await cached.json();
+    if (cachedData && Date.now() / 1000 - Number(cached.headers.get("X-Generated-At")) < 30) {
+      data = cachedData;
     } else {
       try {
-        data = await refresh(cache, key);
+        data = await refresh(cache, key, cachedData);
       } catch (error) {
-        if (!cached) {
+        if (!cachedData) {
           return Response.json({ error: error.message }, { status: 502, headers: { "Cache-Control": "no-store" } });
         }
-        data = await cached.json();
+        data = cachedData;
         stale = true;
       }
     }
