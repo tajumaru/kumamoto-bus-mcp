@@ -46,8 +46,8 @@ const trips = [
   [[2, 630], [3, 650]],   // 3: 遠いのりば発・待ち10分（間に合う）
 ];
 
-function makeEnv(times) {
-  const data = { stops, trips, times, groups: [{}], routes: [], heads: [] };
+function makeEnv(times, tripList = trips) {
+  const data = { stops, trips: tripList, times, groups: [{}], routes: [], heads: [] };
   const stopsByName = new Map();
   for (const stop of stops) {
     if (!stopsByName.has(stop.name)) stopsByName.set(stop.name, []);
@@ -112,6 +112,96 @@ const originIds = new Set(["o"]);
   assert.equal(found[0].wait, 0, "待ち0分の乗り換えが従来どおり出る");
   assert.equal(found[0].transferWalkMinutes, 0);
   assert.equal(found[0].destArrival, start + 640 * 60);
+}
+
+// --- 到着指定では、徒歩も含めて間に合う便だけを候補にする ---
+{
+  const tripList = [...trips, [[1, 625], [3, 631]]];
+  const times = { ...fullTimes, "x-near": { 0: [[620, 0, 0, 1], [625, 1, 0, 4]] } };
+  const arrivalEnv = makeEnv(times, tripList);
+  const found = arrivalEnv.transferOptions("出発地", destIds, start + 590 * 60,
+    start + 643 * 60, () => start + 638 * 60);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].destArrival, start + 631 * 60, "先発が徒歩込みで遅ければ後発の乗り継ぎを探す");
+}
+{
+  const slowTrips = Array.from({ length: 61 }, (_, i) => [[0, 400 + i], [1, 465]]);
+  const tripList = [...trips, ...slowTrips];
+  const times = { ...fullTimes, o: { 0: [
+    ...slowTrips.map((_, i) => [400 + i, 0, 0, trips.length + i]),
+    [600, 0, 0, 0],
+  ] } };
+  const arrivalEnv = makeEnv(times, tripList);
+  assert.deepEqual(arrivalEnv.transferOptions("出発地", destIds, start + 390 * 60), [],
+    "出発指定では従来の範囲を維持する");
+  const found = arrivalEnv.transferOptions("出発地", destIds, start + 390 * 60, start + 640 * 60);
+  assert.equal(found.length, 1, "先の61便で接続できず、3時間より後に出る便でも締切に間に合えば拾う");
+  assert.equal(found[0].dep1, start + 600 * 60);
+}
+{
+  const found = env.transferOptions("出発地", destIds, start - 2 * 3600, start + 645 * 60);
+  assert.equal(found.length, 1, "夜に翌朝を指定しても締切に間に合う便を拾う");
+  assert.equal(found[0].destArrival, start + 640 * 60);
+}
+
+// --- 同名の停留所・行き先で終バスを1件にそろえる ---
+{
+  const stopIds = new Map(stops.map(stop => [stop.id, stop]));
+  const stopNames = new Map([["乗換駅", ["x-near", "x-far"]]]);
+  const lastBusFactory = new Function("data", "stopsById", "stopsByName", "runsOn",
+    ["lastDepartureKey", "lastDepartures", "isLastDeparture"].map(sliceFunction).join("\n") +
+    "return { lastDepartures, isLastDeparture };");
+  const { lastDepartures, isLastDeparture } = lastBusFactory({
+    heads: ["目的地", "目的地"], groups: [{}],
+    times: {
+      "x-near": { 0: [[1332, 0, 0, 1], [1368, 0, 0, 2]] },
+      "x-far": { 0: [[1368, 1, 1, 3]] },
+    },
+  }, stopIds, stopNames, runsOn);
+  const earlier = { day: day0, stopId: "x-near", head: 0, index: 1, scheduled: start + 1332 * 60 };
+  const tied = { ...earlier, index: 2, scheduled: start + 1368 * 60 };
+  const later = { ...tied, stopId: "x-far", head: 1, index: 3 };
+  const last = lastDepartures([earlier, tied, later]);
+  assert.deepEqual([earlier, tied, later].filter(bus => isLastDeparture(bus, last)), [later]);
+  assert.equal(isLastDeparture(earlier, lastDepartures([earlier])), false,
+    "絞り込みで遅い便を隠しても、早い便を終バスにしない");
+}
+
+// --- 測位を待つ間に出発地や行き先が変わったら、古い応答を使わない ---
+{
+  const makeGeoEnv = new Function("data", "navigator", "nodes", `
+    let routeDestination = {}, routeOrigin = null, routeGeoRequest = 0;
+    const $ = id => nodes[id];
+    const routeOriginFallback = message => { nodes.failure = message; };
+    const setRouteOrigin = origin => { routeOrigin = origin; };
+    ${sliceFunction("distanceMeters")}
+    ${sliceFunction("setRouteOriginFromGeo")}
+    return {
+      start: setRouteOriginFromGeo, setRouteOrigin,
+      changeDestination: () => { routeDestination = {}; routeOrigin = null; },
+      origin: () => routeOrigin,
+    };
+  `);
+  const nodes = { "route-origin-label": {}, "route-origin-status": {} };
+  let success, failure;
+  const geo = makeGeoEnv({ stops }, { geolocation: {
+    getCurrentPosition: (onSuccess, onFailure) => { success = onSuccess; failure = onFailure; },
+  } }, nodes);
+  const position = { coords: { latitude: stops[0].lat, longitude: stops[0].lon } };
+  geo.start();
+  const manual = { name: "手動で選んだバス停" };
+  geo.setRouteOrigin(manual);
+  success(position);
+  assert.equal(geo.origin(), manual, "遅い測位で手動選択を上書きしない");
+
+  geo.start();
+  geo.changeDestination();
+  failure();
+  assert.equal(nodes.failure, undefined, "前の行き先の測位エラーを表示しない");
+
+  geo.start();
+  success(position);
+  assert.equal(geo.origin().name, stops[0].name, "現在の測位結果は反映する");
 }
 
 // --- departStartAt（指摘 #4：出発する時間の解釈） ---

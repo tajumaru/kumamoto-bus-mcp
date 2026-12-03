@@ -572,6 +572,7 @@ let data, tripMap = [], routeMap = [], fares = {}, stopsById, stopsByName, stops
 // 起動の分割読み込み: stops-lite.json（バス停索引のみ）が届いた段階では
 // data に trips / times が無い。発車表示まわりは fullLoaded を見て判断する。
 let fullLoaded = false;
+let fullLoadFailed = false;
 // 遅延読み込みの状態。trip-map / route-map は発車案内が使えるように
 // なってから、fares は運賃を表示する詳細画面を開いてから読む。
 // 初回表示（lite と data.json）と帯域を取り合わないための分割で、
@@ -1170,16 +1171,10 @@ function appendStopCard(box, name, now, editing = false, move = null) {
   const upcoming = matches.filter(bus => bus.predicted >= now)
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
   // 終バス警告：今日の残り便が終バスだけ、または最後の便まで30分以内なら出す。
-  // 終バスの判定は発車リストと同じ（日・バス停・路線・行き先ごとの最終便）。
   const todayRemaining = matches.filter(bus => bus.day.start <= midnight && bus.predicted >= now);
   if (todayRemaining.length) {
-    const lastOfGroup = new Map();
-    for (const bus of matches) {
-      const key = [bus.day.key, bus.stopId, bus.route, bus.head].join(":");
-      lastOfGroup.set(key, Math.max(lastOfGroup.get(key) ?? 0, bus.scheduled));
-    }
-    const onlyLastLeft = todayRemaining.every(bus =>
-      lastOfGroup.get([bus.day.key, bus.stopId, bus.route, bus.head].join(":")) === bus.scheduled);
+    const last = lastDepartures(todayRemaining);
+    const onlyLastLeft = todayRemaining.every(bus => isLastDeparture(bus, last));
     const lastDeparture = Math.max(...todayRemaining.map(bus => bus.predicted));
     if (onlyLastLeft || lastDeparture - now <= 30 * 60) {
       card.append(element("p", "終バス間近", "last-soon"));
@@ -2073,6 +2068,48 @@ function fulldayBuses(target, now) {
   return { buses: ids.flatMap(id => busesAtStop(id, target, days)), midnight };
 }
 
+function lastDepartureKey(day, stopName, head) {
+  return JSON.stringify([day.key, stopName, data.heads[head]]);
+}
+
+function lastDepartures(buses) {
+  // 表示の絞り込みやのりばの区別にかかわらず、同じ名前の停留所を調べる。
+  const stopDays = new Map();
+  for (const bus of buses) {
+    const name = stopsById.get(bus.stopId).name;
+    if (!stopDays.has(name)) stopDays.set(name, new Map());
+    stopDays.get(name).set(bus.day.key, bus.day);
+  }
+  const last = new Map();
+  for (const [name, days] of stopDays) {
+    for (const stopId of stopsByName.get(name)) {
+      for (const [group, rows] of Object.entries(data.times[stopId] ?? {})) {
+        for (const day of days.values()) {
+          if (!runsOn(data.groups[group], day)) continue;
+          for (const [minutes, , head, index] of rows) {
+            const key = lastDepartureKey(day, name, head);
+            const scheduled = day.start + minutes * 60;
+            // 同時刻なら停留所・便の順で表示する1件を決める。
+            const previous = last.get(key);
+            if (!previous || scheduled > previous.scheduled ||
+                (scheduled === previous.scheduled && (stopId < previous.stopId ||
+                  (stopId === previous.stopId && index < previous.index)))) {
+              last.set(key, { scheduled, stopId, index });
+            }
+          }
+        }
+      }
+    }
+  }
+  return last;
+}
+
+function isLastDeparture(bus, last) {
+  const name = stopsById.get(bus.stopId).name;
+  const selected = last.get(lastDepartureKey(bus.day, name, bus.head));
+  return selected?.scheduled === bus.scheduled && selected.stopId === bus.stopId && selected.index === bus.index;
+}
+
 function busesAtStop(stopId, target, days) {
   const matches = [];
   const groups = data.times[stopId] ?? {};
@@ -2133,7 +2170,7 @@ function transferWalkMinutes(fromStop, toStop) {
   return distance <= 50 ? 0 : Math.ceil(distance / 80);
 }
 
-function secondLeg(xStop, arrival, day0, destinationIds, originIds, state) {
+function secondLeg(xStop, arrival, day0, destinationIds, originIds, state, arrivalLimit) {
   const days = [day0, serviceDay(day0.start + daySeconds)];
   const departures = [];
   for (const xid of stopsByName.get(xStop.name) ?? [xStop.id]) {
@@ -2147,7 +2184,7 @@ function secondLeg(xStop, arrival, day0, destinationIds, originIds, state) {
           if (state.budget-- <= 0) return null;
           const dep = day.start + minutes * 60;
           const wait = dep - arrival;
-          if (wait < walkMinutes * 60 || wait > 3600) continue;
+          if (wait < walkMinutes * 60 || wait > 3600 || dep > (state.deadline ?? Infinity)) continue;
           departures.push({ dep, wait, day, minutes, route, head, index, stopId: xid, walkMinutes });
         }
       }
@@ -2161,7 +2198,11 @@ function secondLeg(xStop, arrival, day0, destinationIds, originIds, state) {
       data.stops[stopIndex].id === leg2.stopId && time === leg2.minutes);
     if (position < 0) continue;
     const rest = calls.slice(position + 1);
-    const destOffset = rest.findIndex(([stopIndex]) => destinationIds.has(data.stops[stopIndex].id));
+    const destOffset = rest.findIndex(([stopIndex, minutes]) => {
+      const stop = data.stops[stopIndex];
+      return destinationIds.has(stop.id) &&
+        (!arrivalLimit || leg2.day.start + minutes * 60 <= arrivalLimit(stop.name));
+    });
     if (destOffset < 0) continue;
     // 乗り換えた便が乗車バス停を通ってから行き先に着くなら、最初から
     // その便に乗れば済む（遠回り）ので候補にしない。
@@ -2175,12 +2216,17 @@ function secondLeg(xStop, arrival, day0, destinationIds, originIds, state) {
   return null;
 }
 
-function transferOptions(originName, destinationIds, now) {
+function transferOptions(originName, destinationIds, now, deadline = null, arrivalLimit = () => deadline) {
   const originIds = stopsByName.get(originName) ?? [];
   if (!originIds.length || !destinationIds.size) return [];
   const reachable = stopsReachingDestinations(destinationIds);
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
-  const days = [0, 1].map(offset => serviceDay(midnight + offset * daySeconds));
+  // 到着指定では、深夜の前日分も含めて締切まで探す。
+  // 出発指定の3時間・60便は従来どおり。
+  const days = (deadline === null ? [0, 1] : [-1, 0, 1])
+    .map(offset => serviceDay(midnight + offset * daySeconds));
+  const latest = deadline ?? now + 3 * 3600;
+  const originIdSet = new Set(originIds);
   const firstLegs = [];
   for (const id of originIds) {
     for (const [group, rows] of Object.entries(data.times[id] ?? {})) {
@@ -2188,7 +2234,7 @@ function transferOptions(originName, destinationIds, now) {
         if (!runsOn(data.groups[group], day)) continue;
         for (const [minutes, route, head, index] of rows) {
           const dep = day.start + minutes * 60;
-          if (dep >= now && dep <= now + 3 * 3600) {
+          if (dep >= now && dep <= latest) {
             firstLegs.push({ dep, day, minutes, route, head, index, stopId: id });
           }
         }
@@ -2198,8 +2244,8 @@ function transferOptions(originName, destinationIds, now) {
   firstLegs.sort((a, b) => a.dep - b.dep);
   const found = [];
   const seen = new Set();
-  const state = { budget: 100000 };
-  for (const leg1 of firstLegs.slice(0, 60)) {
+  const state = { budget: 100000, deadline: deadline ?? Infinity };
+  for (const leg1 of (deadline === null ? firstLegs.slice(0, 60) : firstLegs)) {
     if (found.length >= 3 || state.budget <= 0) break;
     const calls = data.trips[leg1.index];
     const position = calls.findIndex(([stopIndex, time]) =>
@@ -2214,7 +2260,8 @@ function transferOptions(originName, destinationIds, now) {
       if (!reachable.has(xStop.name)) continue;
       if (xStop.name === originName) continue;
       const arrival = leg1.day.start + xMinutes * 60;
-      const result = secondLeg(xStop, arrival, leg1.day, destinationIds, new Set(originIds), state);
+      if (deadline !== null && arrival > deadline) break;
+      const result = secondLeg(xStop, arrival, leg1.day, destinationIds, originIdSet, state, deadline === null ? undefined : arrivalLimit);
       if (!result || result.leg2.index === leg1.index) continue;
       const key = `${xStop.name}|${result.leg2.head}`;
       if (seen.has(key)) continue;
@@ -2462,11 +2509,7 @@ function renderDepartures() {
     toggle.setAttribute("aria-pressed", String(expressOnly));
     actions.append(toggle);
   }
-  const last = new Map();
-  for (const bus of pool) {
-    const key = [bus.day.key, bus.stopId, bus.route, bus.head].join(":");
-    last.set(key, Math.max(last.get(key) ?? 0, bus.scheduled));
-  }
+  const last = lastDepartures(pool);
   const upcomingAll = matches.filter(bus => bus.predicted >= now)
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
   // 行き先チップ：このバス停から出る行き先が2つ以上ある時に並べる。
@@ -2547,7 +2590,7 @@ function renderDepartures() {
       element("span", countdown, "cd"));
     if (bus.live) row.append(element("small", `予測（定刻 ${timeText(bus.scheduled)}・${delayText(bus.delay)}）`,
       (bus.delay ?? 0) >= 300 ? "delay-late" : undefined));
-    if (last.get([bus.day.key, bus.stopId, bus.route, bus.head].join(":")) === bus.scheduled) {
+    if (isLastDeparture(bus, last)) {
       row.append(element("span", "終バス", "last"));
     }
     const badge = routeBadge(bus);
@@ -2620,7 +2663,7 @@ function renderFullday(fullday, last, now) {
     row.append(element("span", chainOnly
       ? `${data.heads[bus.head]}行き`
       : `${routeName} ／ ${data.heads[bus.head]}行き`, "dest"));
-    if (last.get([bus.day.key, bus.stopId, bus.route, bus.head].join(":")) === bus.scheduled) {
+    if (isLastDeparture(bus, last)) {
       row.append(element("span", "終バス", "last"));
     }
     const badge = routeBadge(bus);
@@ -2931,13 +2974,13 @@ function drawStopMarkers(calls, at, live) {
       marker = L.circleMarker([stop.lat, stop.lon], {
         radius: 10, color: "#fff", weight: 3, fillColor: accent, fillOpacity: 1,
       });
-      marker.bindTooltip(stop.name,
+      marker.bindTooltip(element("span", stop.name),
         { permanent: true, direction: "top", offset: [0, -10], className: "stop-label" });
     } else if (terminus) {
       marker = L.circleMarker([stop.lat, stop.lon], {
         radius: 7, color: "#0b5fff", weight: 2, fillColor: "#fff", fillOpacity: 1,
       });
-      marker.bindTooltip(stop.name,
+      marker.bindTooltip(element("span", stop.name),
         { permanent: true, direction: "top", offset: [0, -7], className: "stop-label" });
     } else if (passed) {
       marker = L.circleMarker([stop.lat, stop.lon], {
@@ -3211,8 +3254,6 @@ function showNearby(place) {
   routeDestination = {
     place,
     ids,
-    nearIds: new Set(destinations.slice(0, 3)
-      .flatMap(({ stop }) => stopsByName.get(stop.name) ?? [stop.id])),
     wideIds,
     walkByName,
   };
@@ -3262,13 +3303,21 @@ function routeOriginFallback(message) {
   $("route-origin-form").hidden = false;
 }
 
+let routeGeoRequest = 0;
+
 function setRouteOriginFromGeo() {
+  const request = ++routeGeoRequest;
+  const destination = routeDestination;
+  const origin = routeOrigin;
+  const isCurrent = () =>
+    request === routeGeoRequest && destination === routeDestination && origin === routeOrigin;
   if (!navigator.geolocation) {
     routeOriginFallback("この端末では現在地を使えません。バス停名で出発地を選んでください。");
     return;
   }
   $("route-origin-label").textContent = "現在地から最寄りのバス停を探しています…";
   navigator.geolocation.getCurrentPosition(position => {
+    if (!isCurrent()) return;
     const { latitude, longitude } = position.coords;
     const nearest = data.stops.filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
       .map(stop => ({ stop, distance: distanceMeters(latitude, longitude, stop) }))
@@ -3291,6 +3340,7 @@ function setRouteOriginFromGeo() {
     $("route-origin-status").hidden = true;
     setRouteOrigin({ name: first.stop.name, geo: true, lat: latitude, lon: longitude, distance: Math.round(first.distance), alternates });
   }, () => {
+    if (!isCurrent()) return;
     routeOriginFallback("現在地を取得できませんでした。位置情報の許可を確認するか、バス停名で出発地を選んでください。");
   }, { timeout: 10000, maximumAge: 60000 });
 }
@@ -3415,7 +3465,7 @@ function transferCard(t, now) {
 // 締切までに着く便だけを締切に近い順にする。marks は代替の組み合わせで
 // 見つけた時に付ける徒歩の注記（出発バス停までの徒歩／到着バス停から
 // 目的地までの徒歩）。
-function collectRouteCards(originName, directIds, transferIds, now, deadline, marks) {
+function collectRouteCards(originName, destinationIds, now, deadline, marks) {
   const cards = [];
   const mark = candidate => {
     if (marks.walkOriginMinutes) candidate.walkOriginMinutes = marks.walkOriginMinutes;
@@ -3438,26 +3488,25 @@ function collectRouteCards(originName, directIds, transferIds, now, deadline, ma
     return distance === undefined ? 0 : Math.max(1, Math.ceil(distance / 80)) * 60;
   };
   if (deadline !== null) {
-    for (const candidate of arriveByOptions(originName, directIds, deadline, now)) {
+    for (const candidate of arriveByOptions(originName, destinationIds, deadline, now)) {
       if (earliest !== null && candidate.dep < earliest) continue;
       // バス停に着いてから目的地まで歩くと締切を過ぎる便は出さない。
       if (candidate.arr + destWalkSeconds(candidate.arrStopName) > deadline) continue;
-      candidate.destIds = directIds;
+      candidate.destIds = destinationIds;
       cards.push({ arr: candidate.arr, arrStopName: candidate.arrStopName, node: directCard(mark(candidate), now) });
     }
-    for (const t of transferOptions(originName, transferIds, now)) {
-      if (earliest !== null && t.dep1 < earliest) continue;
-      if (t.destArrival + destWalkSeconds(t.arrStopName) > deadline) continue;
+    const arrivalLimit = stopName => deadline - destWalkSeconds(stopName);
+    for (const t of transferOptions(originName, destinationIds, earliest ?? now, deadline, arrivalLimit)) {
       cards.push({ arr: t.destArrival, arrStopName: t.arrStopName, node: transferCard(mark(t), now) });
     }
     cards.sort((a, b) => b.arr - a.arr);
   } else {
-    for (const candidate of directOptions(originName, directIds, now)) {
+    for (const candidate of directOptions(originName, destinationIds, now)) {
       if (earliest !== null && candidate.dep < earliest) continue;
-      candidate.destIds = directIds;
+      candidate.destIds = destinationIds;
       cards.push({ arr: candidate.arr, arrStopName: candidate.arrStopName, node: directCard(mark(candidate), now) });
     }
-    for (const t of transferOptions(originName, transferIds, now)) {
+    for (const t of transferOptions(originName, destinationIds, now)) {
       if (earliest !== null && t.dep1 < earliest) continue;
       cards.push({ arr: t.destArrival, arrStopName: t.arrStopName, node: transferCard(mark(t), now) });
     }
@@ -3521,8 +3570,14 @@ function renderRouteResults() {
     box.append(element("p", "出発地が決まると、ここに行き方が出ます。", "muted"));
     return;
   }
+  if (!fullLoaded) {
+    box.append(element("p", fullLoadFailed
+      ? "発車時刻のデータを読み込めませんでした。"
+      : "発車時刻のデータを読み込んでいます…", "muted"));
+    return;
+  }
   const now = Date.now() / 1000;
-  const { ids, nearIds, wideIds } = routeDestination;
+  const { ids, wideIds } = routeDestination;
   const originName = routeOrigin.name;
   let deadline = null;
   // 探索の起点時刻。出発モードで未来の時刻が指定されていればその時刻
@@ -3544,23 +3599,23 @@ function renderRouteResults() {
     }
   }
   const hasWide = [...wideIds].some(id => !ids.has(id));
-  const attempts = [{ originName, directIds: ids, transferIds: nearIds, marks: {}, note: null }];
+  const attempts = [{ originName, destinationIds: ids, marks: {}, note: null }];
   if (hasWide) {
     attempts.push({
-      originName, directIds: wideIds, transferIds: wideIds, marks: { walkDest: true },
+      originName, destinationIds: wideIds, marks: { walkDest: true },
       note: "選んだバス停では見つからなかったため、目的地の徒歩圏内にあるバス停で探しました。",
     });
   }
   for (const alt of routeOrigin.alternates ?? []) {
     const walkOriginMinutes = Math.max(1, Math.ceil(alt.distance / 80));
     attempts.push({
-      originName: alt.name, directIds: ids, transferIds: nearIds,
+      originName: alt.name, destinationIds: ids,
       marks: { walkOriginMinutes },
       note: "最寄りのバス停からは見つからなかったため、近くの別のバス停から探しました。",
     });
     if (hasWide) {
       attempts.push({
-        originName: alt.name, directIds: wideIds, transferIds: wideIds,
+        originName: alt.name, destinationIds: wideIds,
         marks: { walkOriginMinutes, walkDest: true },
         note: "最寄りのバス停と選んだバス停では見つからなかったため、近くのバス停同士で探しました。",
       });
@@ -3569,7 +3624,7 @@ function renderRouteResults() {
   let cards = [];
   let usedNote = null;
   for (const attempt of attempts) {
-    cards = collectRouteCards(attempt.originName, attempt.directIds, attempt.transferIds,
+    cards = collectRouteCards(attempt.originName, attempt.destinationIds,
       searchFrom, deadline, attempt.marks);
     if (cards.length) { usedNote = attempt.note; break; }
   }
@@ -3890,16 +3945,11 @@ async function searchPoiCategory(key) {
   try {
     const poiData = await loadPoiData();
     if (request.signal.aborted) return;
-    const nearestByName = new Map();
-    for (const [name, lat, lon] of poiData[key] ?? []) {
-      const distance = distanceMeters(center.lat, center.lon, { lat, lon });
-      if (distance > 10000) continue;
-      const known = nearestByName.get(name);
-      if (!known || known.distance > distance) {
-        nearestByName.set(name, { lat, lon, display_name: name, distance });
-      }
-    }
-    const results = [...nearestByName.values()]
+    const results = (poiData[key] ?? [])
+      .map(([name, lat, lon]) => ({
+        lat, lon, display_name: name, distance: distanceMeters(center.lat, center.lon, { lat, lon }),
+      }))
+      .filter(poi => poi.distance <= 10000)
       .sort((a, b) => a.distance - b.distance).slice(0, 10);
     if (!results.length) {
       status.textContent = `${centerNote}の半径10km以内に${category.label}が見つかりませんでした。`;
@@ -4028,8 +4078,8 @@ async function refreshRealtime() {
   renderUsual();
 }
 
-async function getJson(url) {
-  const response = await fetch(url);
+async function getJson(url, options) {
+  const response = await fetch(url, options);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
@@ -4039,7 +4089,7 @@ async function getJson(url) {
 // 譲る。失敗しても時刻表ベースの表示は続く（照合できないだけ）。
 function ensureTripMap() {
   if (!tripMapPromise) {
-    tripMapPromise = getJson("./trip-map.json").then(results => {
+    tripMapPromise = getJson("./trip-map.json", { signal: AbortSignal.timeout(12000) }).then(results => {
       if (results) tripMap = results;
       return results;
     }).catch(() => null);
@@ -4050,7 +4100,7 @@ function ensureTripMap() {
 // route-map.json（アラートと路線の対応づけ）も trip-map と同じ扱い。
 function ensureRouteMap() {
   if (!routeMapPromise) {
-    routeMapPromise = getJson("./route-map.json").then(results => {
+    routeMapPromise = getJson("./route-map.json", { signal: AbortSignal.timeout(12000) }).then(results => {
       if (results) routeMap = results;
       return results;
     }).catch(() => null);
@@ -4257,10 +4307,13 @@ async function start() {
   try {
     const full = await fullData;
     if (full !== data) {
+      if (!data.version || data.version !== full.version) throw new Error("timetable version mismatch");
       data.trips = full.trips;
       data.times = full.times;
     }
   } catch {
+    fullLoadFailed = true;
+    renderRouteResults();
     // 検索は使える状態のまま、正直に知らせる。
     $("status").textContent =
       "発車時刻のデータを読み込めませんでした。バス停の検索のみ使えます。ページを再読み込みすると再試行できます。";
@@ -4268,6 +4321,7 @@ async function start() {
   }
   buildTripIndexes();
   fullLoaded = true;
+  renderRouteResults();
   checkDataUpdate();
   $("place-query").disabled = false;
   $("geo-button").disabled = false;
@@ -4278,18 +4332,22 @@ async function start() {
   const params = new URLSearchParams(location.search);
   selectStop({ stopId: params.get("stop"), stopName: params.get("name") ?? undefined, route: params.get("route") ?? undefined,
     head: params.get("head") ?? undefined }, false);
+  if (!selection) void refreshRealtime();
+  setInterval(refreshRealtime, 30000);
+  setInterval(() => paintRtStatus(), 1000);
   // 照合データ（trip-map / route-map）は、発車案内が使えるように
   // なったこの時点で読み始める。初回は lite と data.json を優先し、
   // 帯域を取り合わない。fares はここでも読まない（詳細画面で読む）。
-  await ensureTripMap();
-  const routeResults = await ensureRouteMap();
+  const refreshWithMappings = results => {
+    if (results) void refreshRealtime();
+    return results;
+  };
+  void ensureTripMap().then(refreshWithMappings);
+  const routeResults = await ensureRouteMap().then(refreshWithMappings);
   if (!routeResults) {
     $("status").hidden = false;
     $("status").textContent = "便の照合データを取得できませんでした。";
   }
-  void refreshRealtime();
-  setInterval(refreshRealtime, 30000);
-  setInterval(() => paintRtStatus(), 1000);
 }
 start();
 
