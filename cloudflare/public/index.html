@@ -188,6 +188,9 @@
   .go { color: var(--accent); font-weight: 700; margin-left: auto; white-space: nowrap; }
   .bus time { font-size: 1.3rem; font-weight: 750; }
   .last { font-weight: 800; color: #fff; background: var(--alert); border-radius: 999px; padding: .05rem .55rem; font-size: .78rem; }
+  .first { font-weight: 800; color: var(--primary-ink); background: var(--primary); border-radius: 999px; padding: .05rem .55rem; font-size: .78rem; }
+  /* 始発のまとまりの見出し（終バス後の翌日分・始発前の当日分）。 */
+  .day-heading { margin: 1rem 0 0; padding-top: .7rem; border-top: 2px solid var(--line); font-size: 1.02rem; font-weight: 800; color: var(--primary); }
   .delay-late { color: var(--alert); font-weight: 700; }
   .last-soon { color: var(--alert); font-weight: 700; }
   .recent-clear { margin-left: auto; font-size: .85rem; }
@@ -2156,6 +2159,44 @@ function isLastDeparture(bus, last) {
   return selected?.scheduled === bus.scheduled && selected.stopId === bus.stopId && selected.index === bus.index;
 }
 
+// 始発の判定は終バスと同じ単位（日・バス停名・行き先ごとの最初の便）。
+// lastDepartures と同じ走査で最小の定刻を拾う。
+function firstDepartures(buses) {
+  const stopDays = new Map();
+  for (const bus of buses) {
+    const name = stopsById.get(bus.stopId).name;
+    if (!stopDays.has(name)) stopDays.set(name, new Map());
+    stopDays.get(name).set(bus.day.key, bus.day);
+  }
+  const first = new Map();
+  for (const [name, days] of stopDays) {
+    for (const stopId of stopsByName.get(name)) {
+      for (const [group, rows] of Object.entries(data.times[stopId] ?? {})) {
+        for (const day of days.values()) {
+          if (!runsOn(data.groups[group], day)) continue;
+          for (const [minutes, , head, index] of rows) {
+            const key = lastDepartureKey(day, name, head);
+            const scheduled = day.start + minutes * 60;
+            const previous = first.get(key);
+            if (!previous || scheduled < previous.scheduled ||
+                (scheduled === previous.scheduled && (stopId < previous.stopId ||
+                  (stopId === previous.stopId && index < previous.index)))) {
+              first.set(key, { scheduled, stopId, index });
+            }
+          }
+        }
+      }
+    }
+  }
+  return first;
+}
+
+function isFirstDeparture(bus, first) {
+  const name = stopsById.get(bus.stopId).name;
+  const selected = first.get(lastDepartureKey(bus.day, name, bus.head));
+  return selected?.scheduled === bus.scheduled && selected.stopId === bus.stopId && selected.index === bus.index;
+}
+
 function busesAtStop(stopId, target, days) {
   const matches = [];
   const groups = data.times[stopId] ?? {};
@@ -2564,6 +2605,7 @@ function renderDepartures() {
     filters.append(row);
   }
   const last = lastDepartures(pool);
+  const first = firstDepartures(pool);
   const upcomingAll = matches.filter(bus => bus.predicted >= now)
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
   // 行き先チップ：このバス停から出る行き先が2つ以上ある時に並べる。
@@ -2642,7 +2684,21 @@ function renderDepartures() {
     }
     if (!upcoming.length) list.append(element("p", "翌日までの時刻表に出発便がありません。"));
   }
+  // 始発前（今日の便がまだ1本も出ていない）かどうか。終バス後の
+  // 翌日分と同じ見出しで、始発のまとまりだと分かるようにする。
+  const todaysPool = matches.filter(bus => bus.day.start <= midnight);
+  const dayNotStarted = todaysPool.length > 0 && todaysPool.every(bus => bus.predicted >= now);
+  let dayHeadingShown = false;
   for (const bus of upcoming.slice(0, 16)) {
+    if (!dayHeadingShown) {
+      if (bus.day.start > midnight) {
+        list.append(element("h3", "翌日の始発", "day-heading"));
+        dayHeadingShown = true;
+      } else if (dayNotStarted) {
+        list.append(element("h3", "本日の始発", "day-heading"));
+        dayHeadingShown = true;
+      }
+    }
     const card = element("article", undefined, "bus");
     const row = element("div", undefined, "row");
     const line = { stopId: bus.stopId, route: String(bus.route), head: String(bus.head) };
@@ -2653,6 +2709,9 @@ function renderDepartures() {
       (bus.delay ?? 0) >= 300 ? "delay-late" : undefined));
     if (isLastDeparture(bus, last)) {
       row.append(element("span", "終バス", "last"));
+    }
+    if (isFirstDeparture(bus, first)) {
+      row.append(element("span", "始発", "first"));
     }
     const badge = routeBadge(bus);
     if (badge) row.append(element("span", badge, "badge"));
