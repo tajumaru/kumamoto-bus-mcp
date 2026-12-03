@@ -455,8 +455,17 @@ export async function sendPush(subscription, payload, env, fetcher = fetch) {
   return response.status;
 }
 
-// 通知を出すのは「予測発車まで10分以内」に入ってから。
-export const PUSH_LEAD_MS = 10 * 60 * 1000;
+// 通知を出すのは「予測発車まで◯分以内」に入ってから。◯分は購読ごとに
+// 5／10／15分から選べる。未指定・不正な値の購読（旧レコードを含む）は
+// 既定の10分として扱う。
+export const PUSH_LEAD_MINUTES = [5, 10, 15];
+export const DEFAULT_PUSH_LEAD_MINUTES = 10;
+
+export function leadMsFor(watch) {
+  const minutes = PUSH_LEAD_MINUTES.includes(watch?.leadMinutes)
+    ? watch.leadMinutes : DEFAULT_PUSH_LEAD_MINUTES;
+  return minutes * 60 * 1000;
+}
 
 // 購読（watch）の予測発車時刻（ミリ秒）。RtStore のスナップショットに
 // 対象便があれば、停留所イベントの実時刻 → イベント／便の遅れを
@@ -487,7 +496,7 @@ export function decideWatch(watch, rtTrips, nowMs) {
   const predicted = predictDepartureMs(watch, rtTrips);
   if (nowMs > predicted) return "drop";
   if (watch.sentAt) return "keep";
-  return predicted - nowMs <= PUSH_LEAD_MS ? "send" : "keep";
+  return predicted - nowMs <= leadMsFor(watch) ? "send" : "keep";
 }
 
 function pushPayloadFor(watch, rtTrips, nowMs) {
@@ -503,7 +512,7 @@ function pushPayloadFor(watch, rtTrips, nowMs) {
 // 購読の保存先。RtStore とは別クラスにしてある（役割も更新頻度も違う）。
 // 1 endpoint = 1 レコード（キー s:<endpoint の SHA-256>）で、その中に
 // 通知対象のバス停（stop: { name?, id?, departAt?, label?, rtTrip?,
-// rtStopId?, rtSeq?, sentAt? }）の配列を持つ。
+// rtStopId?, rtSeq?, leadMinutes?, sentAt? }）の配列を持つ。
 export class PushStore {
   constructor(state, env) {
     this.state = state;
@@ -538,6 +547,7 @@ export class PushStore {
     if (typeof stop.rtTrip === "string" && stop.rtTrip) entry.rtTrip = stop.rtTrip.slice(0, 200);
     if (typeof stop.rtStopId === "string" && stop.rtStopId) entry.rtStopId = stop.rtStopId.slice(0, 100);
     if (Number.isFinite(stop.rtSeq)) entry.rtSeq = stop.rtSeq;
+    if (PUSH_LEAD_MINUTES.includes(stop.leadMinutes)) entry.leadMinutes = stop.leadMinutes;
     const label = JSON.stringify({ name: entry.name ?? null, id: entry.id ?? null });
     record.stops = (record.stops ?? []).filter(
       s => JSON.stringify({ name: s.name ?? null, id: s.id ?? null }) !== label);
@@ -580,8 +590,9 @@ export class PushStore {
   }
 
   // Cron（毎分）からの定期送信。未送信の購読を走査し、予測発車まで
-  // 10分以内に入ったものへ1通送って送信済みにし、発車を過ぎた購読は
-  // 掃除する。VAPID 鍵が未設定の環境では送信をスキップして落ちない。
+  // 購読ごとの leadMinutes（既定10分）以内に入ったものへ1通送って
+  // 送信済みにし、発車を過ぎた購読は掃除する。VAPID 鍵が未設定の
+  // 環境では送信をスキップして落ちない。
   async runNotifications(now = Date.now()) {
     const result = { sent: 0, dropped: 0, skipped: false };
     if (!pushConfigured(this.env)) {
