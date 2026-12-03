@@ -409,6 +409,27 @@ function currentTrip(bus) {
   return {};
 }
 
+function vehicleCallPosition(bus, live) {
+  const vehicle = live.trip?.vehicle;
+  if (!vehicle) return -1;
+  const calls = data.trips[bus.index];
+  if (vehicle.stopId) {
+    for (const [position, [index]] of calls.entries()) {
+      const rawId = data.stops[index].id.slice(data.stops[index].id.indexOf(":") + 1);
+      if (rawId === vehicle.stopId) return position;
+    }
+  }
+  if (Number.isFinite(vehicle.seq)) {
+    let at = -1;
+    for (const [position] of calls.entries()) {
+      const seq = live.sequences?.[position] ?? position + 1;
+      if (seq <= vehicle.seq) at = position;
+    }
+    return at;
+  }
+  return -1;
+}
+
 function estimate(bus, position, departure = false, live = currentTrip(bus)) {
   const [stopIndex, minutes] = data.trips[bus.index][position];
   const stop = data.stops[stopIndex];
@@ -420,12 +441,27 @@ function estimate(bus, position, departure = false, live = currentTrip(bus)) {
   const event = bySequence && (!bySequence.stopId || bySequence.stopId === rawId)
     ? bySequence : byStop && (byStop.seq === undefined || byStop.seq === seq) ? byStop : undefined;
   const reportedTime = departure ? event?.dep ?? event?.arr : event?.arr ?? event?.dep;
-  const delay = event?.delay ?? live.trip?.delay;
+  let delay = event?.delay ?? live.trip?.delay;
+  let predicted = reportedTime ?? (delay == null ? scheduled : scheduled + delay);
+  let isLive = reportedTime != null || delay != null;
+  if (!isLive) {
+    // 停留所ごとの予測が無い便でも、バスの実際の位置が分かれば
+    // 「今いる停留所の予定時刻と現在時刻の差」を遅れとして予測する。
+    const at = vehicleCallPosition(bus, live);
+    if (at >= 0 && at <= position) {
+      const vehicleDelay = Math.round(Date.now() / 1000) - (bus.day.start + data.trips[bus.index][at][1] * 60);
+      if (Math.abs(vehicleDelay) <= 1800) {
+        delay = vehicleDelay;
+        predicted = scheduled + vehicleDelay;
+        isLive = true;
+      }
+    }
+  }
   return {
     scheduled,
-    predicted: reportedTime ?? (delay == null ? scheduled : scheduled + delay),
+    predicted,
     delay: delay ?? (reportedTime == null ? null : reportedTime - scheduled),
-    live: reportedTime != null || delay != null,
+    live: isLive,
   };
 }
 
@@ -572,22 +608,7 @@ function updateDetails() {
   list.replaceChildren();
   const live = currentTrip(activeBus);
   const calls = data.trips[activeBus.index];
-  const vehicle = live.trip?.vehicle;
-  let at = -1;
-  if (vehicle) {
-    if (vehicle.stopId) {
-      for (const [position, [index]] of calls.entries()) {
-        const rawId = data.stops[index].id.slice(data.stops[index].id.indexOf(":") + 1);
-        if (rawId === vehicle.stopId) { at = position; break; }
-      }
-    }
-    if (at < 0 && Number.isFinite(vehicle.seq)) {
-      for (const [position] of calls.entries()) {
-        const seq = live.sequences?.[position] ?? position + 1;
-        if (seq <= vehicle.seq) at = position;
-      }
-    }
-  }
+  const at = vehicleCallPosition(activeBus, live);
   const summary = $("now-summary");
   if (at >= 0 && at < activeBus.position) {
     summary.textContent = `バスは今「${data.stops[calls[at][0]].name}」（ここまであと${activeBus.position - at}停留所）`;
