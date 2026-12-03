@@ -135,6 +135,8 @@
   .itin-tag.direct { background: transparent; color: var(--muted); border: 1.5px solid var(--muted); }
   .itin-change { margin: .35rem 0 .1rem; color: var(--muted); font-weight: 650; }
   .itin-walk { margin: .3rem 0 0; color: var(--muted); font-size: .9rem; font-weight: 650; }
+  /* 徒歩の目安カード：歩いた方が早い時だけ、旅程の一番上に控えめに出す。 */
+  .walk-card { border: 1.5px dashed var(--muted); border-radius: 1rem; padding: .6rem .9rem; margin-top: .6rem; color: var(--muted); font-weight: 650; }
   .itin-total { flex: none; margin-left: auto; white-space: nowrap; color: var(--accent); font-weight: 700; }
   ul, ol { padding-left: 1.4rem; }
   li { margin: .45rem 0; }
@@ -3288,7 +3290,7 @@ function setRouteOriginFromGeo() {
       alternates.push({ name: stop.name, distance });
     }
     $("route-origin-status").hidden = true;
-    setRouteOrigin({ name: first.stop.name, geo: true, distance: Math.round(first.distance), alternates });
+    setRouteOrigin({ name: first.stop.name, geo: true, lat: latitude, lon: longitude, distance: Math.round(first.distance), alternates });
   }, () => {
     routeOriginFallback("現在地を取得できませんでした。位置情報の許可を確認するか、バス停名で出発地を選んでください。");
   }, { timeout: 10000, maximumAge: 60000 });
@@ -3443,27 +3445,69 @@ function collectRouteCards(originName, directIds, transferIds, now, deadline, ma
       // バス停に着いてから目的地まで歩くと締切を過ぎる便は出さない。
       if (candidate.arr + destWalkSeconds(candidate.arrStopName) > deadline) continue;
       candidate.destIds = directIds;
-      cards.push({ arr: candidate.arr, node: directCard(mark(candidate), now) });
+      cards.push({ arr: candidate.arr, arrStopName: candidate.arrStopName, node: directCard(mark(candidate), now) });
     }
     for (const t of transferOptions(originName, transferIds, now)) {
       if (earliest !== null && t.dep1 < earliest) continue;
       if (t.destArrival + destWalkSeconds(t.arrStopName) > deadline) continue;
-      cards.push({ arr: t.destArrival, node: transferCard(mark(t), now) });
+      cards.push({ arr: t.destArrival, arrStopName: t.arrStopName, node: transferCard(mark(t), now) });
     }
     cards.sort((a, b) => b.arr - a.arr);
   } else {
     for (const candidate of directOptions(originName, directIds, now)) {
       if (earliest !== null && candidate.dep < earliest) continue;
       candidate.destIds = directIds;
-      cards.push({ arr: candidate.arr, node: directCard(mark(candidate), now) });
+      cards.push({ arr: candidate.arr, arrStopName: candidate.arrStopName, node: directCard(mark(candidate), now) });
     }
     for (const t of transferOptions(originName, transferIds, now)) {
       if (earliest !== null && t.dep1 < earliest) continue;
-      cards.push({ arr: t.destArrival, node: transferCard(mark(t), now) });
+      cards.push({ arr: t.destArrival, arrStopName: t.arrStopName, node: transferCard(mark(t), now) });
     }
     cards.sort((a, b) => a.arr - b.arr);
   }
   return cards;
+}
+
+// 出発地の座標。現在地の時は GPS の座標、バス停名で選んだ時は
+// そのバス停（同名の先頭）の座標を使う。
+function routeOriginPoint() {
+  if (!routeOrigin) return null;
+  if (Number.isFinite(routeOrigin.lat) && Number.isFinite(routeOrigin.lon)) {
+    return { lat: routeOrigin.lat, lon: routeOrigin.lon };
+  }
+  for (const id of stopsByName.get(routeOrigin.name) ?? []) {
+    const stop = stopsById.get(id);
+    if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
+      return { lat: stop.lat, lon: stop.lon };
+    }
+  }
+  return null;
+}
+
+// 徒歩の目安カード。行き先が近く（徒歩20分以内）、歩いた方が
+// 一番早いバス旅程（降車バス停から目的地までの徒歩込み）と同等か
+// 早く着ける時だけ出す。それ以外は何も出さない。
+// 徒歩時間の換算は他の表示と同じ 80m/分。
+function walkCard(now, cards) {
+  const place = routeDestination?.place;
+  const origin = routeOriginPoint();
+  if (!place || !origin) return null;
+  const placeLat = Number(place.lat);
+  const placeLon = Number(place.lon);
+  if (!Number.isFinite(placeLat) || !Number.isFinite(placeLon)) return null;
+  const distance = distanceMeters(origin.lat, origin.lon, { lat: placeLat, lon: placeLon });
+  const walkMinutes = Math.max(1, Math.ceil(distance / 80));
+  if (walkMinutes > 20) return null;
+  const walkArrival = now + distance / 80 * 60;
+  let earliestBus = Infinity;
+  for (const card of cards) {
+    const stopDistance = routeDestination.walkByName.get(card.arrStopName);
+    const tail = stopDistance === undefined ? 0 : stopDistance / 80 * 60;
+    earliestBus = Math.min(earliestBus, card.arr + tail);
+  }
+  if (!Number.isFinite(earliestBus) || walkArrival > earliestBus) return null;
+  return element("article",
+    `歩いた方が早そうです（徒歩 約${walkMinutes}分・約${Math.round(distance)}m）`, "walk-card");
 }
 
 // 直通と乗り換えを1つの一覧に混ぜ、到着が早い順に最大5件出す。
@@ -3537,6 +3581,8 @@ function renderRouteResults() {
       : "この先、行き先へ行ける便が見つかりませんでした。", "muted"));
     return;
   }
+  const walk = walkCard(now, cards);
+  if (walk) box.append(walk);
   if (usedNote) box.append(element("p", usedNote, "muted"));
   for (const { node } of cards.slice(0, 5)) box.append(node);
   box.append(element("p",
