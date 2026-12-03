@@ -241,18 +241,67 @@ export function mergeWithPrevious(fresh, previous) {
   return trips ? { ...fresh, trips } : fresh;
 }
 
-async function refresh(cache, key, previous = null) {
-  const results = await Promise.all(operators.flatMap(slug =>
-    Object.keys(feeds).map(async type => ({ slug, type, entries: await loadFeed(slug, type) }))));
-  const fresh = combineFeeds(results);
-  for (const trip of Object.values(fresh.trips)) trip.lastSeen = fresh.generatedAt;
-  const data = mergeWithPrevious(fresh, previous);
-  // Keep a fallback beyond the 30-second freshness window.
-  const response = Response.json(data, {
-    headers: { "Cache-Control": "public, max-age=86400", "X-Generated-At": String(data.generatedAt) },
-  });
-  await cache.put(key, response);
-  return data;
+// The merged realtime snapshot lives in a single Durable Object so
+// every edge location serves the same data and the carry-over history
+// actually persists. (With the per-location Cache API, each location
+// had its own usually-cold cache: the previous merge was almost never
+// there when a refresh ran, so buses flickered in and out depending on
+// which location a request happened to land on.)
+// Trips are stored one key each: a whole snapshot exceeds the
+// per-value storage limit.
+export class RtStore {
+  constructor(state, env) {
+    this.state = state;
+    this.data = null;
+    this.loading = null;
+  }
+
+  async load() {
+    if (this.data) return this.data;
+    const meta = await this.state.storage.get("meta");
+    if (!meta) return null;
+    const entries = await this.state.storage.list({ prefix: "t:" });
+    const trips = {};
+    for (const [key, trip] of entries) trips[key.slice(2)] = trip;
+    this.data = { trips, alerts: meta.alerts, generatedAt: meta.generatedAt };
+    return this.data;
+  }
+
+  async refresh() {
+    const previous = await this.load();
+    const results = await Promise.all(operators.flatMap(slug =>
+      Object.keys(feeds).map(async type => ({ slug, type, entries: await loadFeed(slug, type) }))));
+    const fresh = combineFeeds(results);
+    for (const trip of Object.values(fresh.trips)) trip.lastSeen = fresh.generatedAt;
+    const data = mergeWithPrevious(fresh, previous);
+    const puts = { meta: { alerts: data.alerts, generatedAt: data.generatedAt } };
+    for (const [id, trip] of Object.entries(data.trips)) puts[`t:${id}`] = trip;
+    await this.state.storage.put(puts);
+    if (previous) {
+      const gone = Object.keys(previous.trips).filter(id => !(id in data.trips)).map(id => `t:${id}`);
+      if (gone.length) await this.state.storage.delete(gone);
+    }
+    this.data = data;
+    return data;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    let data = await this.load();
+    const fresh = data && Date.now() / 1000 - data.generatedAt < 30;
+    if (!fresh) {
+      try {
+        this.loading ??= this.refresh().finally(() => { this.loading = null; });
+        data = await this.loading;
+      } catch (error) {
+        if (!data) {
+          return Response.json({ error: error.message }, { status: 502, headers: { "Cache-Control": "no-store" } });
+        }
+        return Response.json(filterData(data, url), { headers: { "Cache-Control": "no-store", "X-RT-Stale": "1" } });
+      }
+    }
+    return Response.json(filterData(data, url), { headers: { "Cache-Control": "no-store" } });
+  }
 }
 
 // Clients only need realtime data for the trips on screen. Filtering here
@@ -278,30 +327,7 @@ export default {
     const requestUrl = new URL(request.url);
     if (requestUrl.pathname !== "/api/rt") return env.ASSETS.fetch(request);
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
-
-    const cacheUrl = new URL(request.url);
-    cacheUrl.search = "";
-    const key = new Request(cacheUrl);
-    const cache = caches.default;
-    const cached = await cache.match(key);
-    const cachedData = cached ? await cached.json() : null;
-    let data;
-    let stale = false;
-    if (cachedData && Date.now() / 1000 - Number(cached.headers.get("X-Generated-At")) < 30) {
-      data = cachedData;
-    } else {
-      try {
-        data = await refresh(cache, key, cachedData);
-      } catch (error) {
-        if (!cachedData) {
-          return Response.json({ error: error.message }, { status: 502, headers: { "Cache-Control": "no-store" } });
-        }
-        data = cachedData;
-        stale = true;
-      }
-    }
-    const headers = { "Cache-Control": "no-store" };
-    if (stale) headers["X-RT-Stale"] = "1";
-    return Response.json(filterData(data, requestUrl), { headers });
+    const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
+    return stub.fetch(request);
   },
 };
