@@ -166,6 +166,26 @@ let data, tripMap = [], stopsById, stopsByName, stopsByLabel, stopSearch;
 let selection, activeBus;
 let expressOnly = false;
 let realtime = { trips: {}, alerts: [] };
+const tripSeenAt = new Map();
+
+// サーバー側の運行データは便がちらついて欠けることがある。いま表示に
+// 使っている便が今回の応答から消えていても、最後に見てから150秒以内
+// なら前回のデータで表示を続ける（サーバー側の補完は接続先ごとの
+// キャッシュ頼みで効かないことがあるため、こちらでも補う）。
+function smoothRealtime(fresh, keys) {
+  const gen = fresh.generatedAt ?? Math.floor(Date.now() / 1000);
+  for (const id of Object.keys(fresh.trips)) tripSeenAt.set(id, gen);
+  for (const id of keys) {
+    if (id in fresh.trips) continue;
+    const seen = tripSeenAt.get(id);
+    if (seen !== undefined && gen - seen <= 150 && realtime.trips[id]) {
+      fresh.trips[id] = realtime.trips[id];
+    }
+  }
+  for (const [id, seen] of tripSeenAt) {
+    if (gen - seen > 150) tripSeenAt.delete(id);
+  }
+}
 let realtimeStatus = "運行情報を読み込んでいます…";
 let map, routeLine, vehicleLayer, routeRequest;
 let placeRequest;
@@ -825,7 +845,9 @@ async function refreshRealtime() {
     const query = keys.length ? `?trips=${keys.map(encodeURIComponent).join(",")}` : "?alerts=1";
     const response = await fetch(`/api/rt${query}`, { signal: AbortSignal.timeout(12000) });
     if (!response.ok) throw new Error();
-    realtime = await response.json();
+    const fresh = await response.json();
+    if (keys.length) smoothRealtime(fresh, keys);
+    realtime = fresh;
     realtimeStatus = response.headers.has("X-RT-Stale")
       ? `運行情報を更新できないため、${timeText(realtime.generatedAt)}時点の情報を表示しています。`
       : `運行情報 ${timeText(realtime.generatedAt)} 更新`;
