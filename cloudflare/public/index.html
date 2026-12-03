@@ -665,6 +665,120 @@ function busesAtStop(stopId, target, days) {
   return matches;
 }
 
+// 乗り換え（1回）案内は時刻表ベースで計算する（実データの遅れは使わない）。
+// 計算量を抑えるため、出発は「いまから3時間以内・時刻順に先着60便まで」、
+// 乗り換え地点は「行き先側の停留所に着く便が停まる停留所」だけに絞り、
+// 候補が3件そろった時点（または走査上限）で打ち切る。
+let transferReachCache = { key: "", stops: new Set() };
+function stopsReachingDestinations(destinationIds) {
+  const key = [...destinationIds].sort().join(",");
+  if (transferReachCache.key === key) return transferReachCache.stops;
+  const stops = new Set();
+  for (const calls of data.trips) {
+    let firstDestination = -1;
+    for (let i = 0; i < calls.length; i++) {
+      if (destinationIds.has(data.stops[calls[i][0]].id)) { firstDestination = i; break; }
+    }
+    if (firstDestination < 0) continue;
+    for (let i = 0; i < firstDestination; i++) stops.add(calls[i][0]);
+  }
+  transferReachCache = { key, stops };
+  return stops;
+}
+
+function secondLeg(xStop, arrival, day0, destinationIds, originIds, state) {
+  const days = [day0, serviceDay(day0.start + daySeconds)];
+  const departures = [];
+  for (const xid of stopsByName.get(xStop.name) ?? [xStop.id]) {
+    for (const [group, rows] of Object.entries(data.times[xid] ?? {})) {
+      for (const day of days) {
+        if (!runsOn(data.groups[group], day)) continue;
+        for (const [minutes, route, head, index] of rows) {
+          if (state.budget-- <= 0) return null;
+          const dep = day.start + minutes * 60;
+          const wait = dep - arrival;
+          if (wait < 0 || wait > 3600) continue;
+          departures.push({ dep, wait, day, minutes, route, head, index, stopId: xid });
+        }
+      }
+    }
+  }
+  departures.sort((a, b) => a.dep - b.dep);
+  for (const leg2 of departures) {
+    if (state.budget-- <= 0) return null;
+    const calls = data.trips[leg2.index];
+    const position = calls.findIndex(([stopIndex, time]) =>
+      data.stops[stopIndex].id === leg2.stopId && time === leg2.minutes);
+    if (position < 0) continue;
+    const rest = calls.slice(position + 1);
+    const destOffset = rest.findIndex(([stopIndex]) => destinationIds.has(data.stops[stopIndex].id));
+    if (destOffset < 0) continue;
+    // 乗り換えた便が乗車バス停を通ってから行き先に着くなら、最初から
+    // その便に乗れば済む（遠回り）ので候補にしない。
+    if (rest.slice(0, destOffset).some(([stopIndex]) => originIds.has(data.stops[stopIndex].id))) continue;
+    const destCall = rest[destOffset];
+    return { leg2, destArrival: leg2.day.start + destCall[1] * 60 };
+  }
+  return null;
+}
+
+function transferOptions(originName, destinationIds, now) {
+  const originIds = stopsByName.get(originName) ?? [];
+  if (!originIds.length || !destinationIds.size) return [];
+  const reachable = stopsReachingDestinations(destinationIds);
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const days = [0, 1].map(offset => serviceDay(midnight + offset * daySeconds));
+  const firstLegs = [];
+  for (const id of originIds) {
+    for (const [group, rows] of Object.entries(data.times[id] ?? {})) {
+      for (const day of days) {
+        if (!runsOn(data.groups[group], day)) continue;
+        for (const [minutes, route, head, index] of rows) {
+          const dep = day.start + minutes * 60;
+          if (dep >= now && dep <= now + 3 * 3600) {
+            firstLegs.push({ dep, day, minutes, route, head, index, stopId: id });
+          }
+        }
+      }
+    }
+  }
+  firstLegs.sort((a, b) => a.dep - b.dep);
+  const found = [];
+  const seen = new Set();
+  const state = { budget: 100000 };
+  for (const leg1 of firstLegs.slice(0, 60)) {
+    if (found.length >= 3 || state.budget <= 0) break;
+    const calls = data.trips[leg1.index];
+    const position = calls.findIndex(([stopIndex, time]) =>
+      data.stops[stopIndex].id === leg1.stopId && time === leg1.minutes);
+    if (position < 0) continue;
+    // この便自体が行き先に着くなら直通として出るので、乗り換えは探さない。
+    if (calls.slice(position + 1).some(([stopIndex]) => destinationIds.has(data.stops[stopIndex].id))) continue;
+    for (let i = position + 1; i < calls.length; i++) {
+      if (found.length >= 3 || state.budget <= 0) break;
+      const [xIndex, xMinutes] = calls[i];
+      if (!reachable.has(xIndex)) continue;
+      const xStop = data.stops[xIndex];
+      if (xStop.name === originName) continue;
+      const arrival = leg1.day.start + xMinutes * 60;
+      const result = secondLeg(xStop, arrival, leg1.day, destinationIds, new Set(originIds), state);
+      if (!result || result.leg2.index === leg1.index) continue;
+      const key = `${xStop.name}|${result.leg2.head}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      found.push({
+        originName,
+        dep1: leg1.dep, route1: leg1.route, head1: leg1.head,
+        transferName: xStop.name, transferIds: stopsByName.get(xStop.name) ?? [xStop.id],
+        dep2: result.leg2.dep, route2: result.leg2.route, head2: result.leg2.head,
+        wait: result.leg2.wait, destArrival: result.destArrival,
+      });
+      break;
+    }
+  }
+  return found;
+}
+
 function routeBadge(bus) {
   const text = `${data.routes[bus.route]} ${data.heads[bus.head]}`;
   if (text.includes("特急")) return "特急";
@@ -972,6 +1086,24 @@ function showNearby(place) {
       listItem(results, button(stop.name, () => selectStop({ stopName: stop.name, destinations: ids })));
     }
     if (!direct.length) listItem(results, "該当する乗車バス停から、翌日までの出発予定に直通便が見つかりませんでした。");
+    // 乗り換え（1回）の候補を直通の下に分けて出す。到着側は最寄り3停留所まで、
+    // 出発側は検索に当たった先着3停留所までで打ち切る。
+    const nearIds = new Set(destinations.slice(0, 3)
+      .flatMap(({ stop }) => stopsByName.get(stop.name) ?? [stop.id]));
+    const transfers = [];
+    for (const stop of unique.slice(0, 3)) {
+      if (transfers.length >= 3) break;
+      transfers.push(...transferOptions(stop.name, nearIds, Date.now() / 1000).slice(0, 3 - transfers.length));
+    }
+    if (transfers.length) {
+      listItem(results, element("strong", "乗り換え（1回）で行けます"));
+      for (const t of transfers) {
+        listItem(results, button(
+          `${t.originName} ${timeText(t.dep1)}発 ${data.routes[t.route1]} ${data.heads[t.head1]} → ${t.transferName}で乗り換え ${timeText(t.dep2)}発 ${data.routes[t.route2]} ${data.heads[t.head2]}（待ち約${Math.max(1, Math.round(t.wait / 60))}分・所要約${Math.round((t.destArrival - t.dep1) / 60)}分）`,
+          () => selectStop({ stopName: t.originName, destinations: new Set(t.transferIds) })));
+      }
+      listItem(results, element("span", "乗り換え案内は時刻表ベースの目安です。バスの遅れは反映されません。", "muted"));
+    }
   });
   listItem(list, origin, results);
 }
