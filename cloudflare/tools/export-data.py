@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""GTFS 4フィードから public/data.json を生成する（再構築版）。
+
+元の生成スクリプトが失われていたため、現行 data.json と GTFS フィードの
+突き合わせから仕様を逆推定して再実装した。再現している仕様は次のとおり。
+
+- 対象フィードは km.bus-vision.jp の kumabus / toshibus / sankobus /
+  dentetsu。zip を置いたディレクトリを引数で受ける。
+- stops: 全フィードの stops.txt を統合。id は "slug:stop_id"。
+  並びは slug 昇順 → stop_name → stop_id（いずれも文字列順）。
+  yomi は add-yomi.py の to_yomi で付ける（import できなければ空文字。
+  その場合は後段で add-yomi.py を実行すること）。
+- routes: 全フィードの routes.txt の行そのもの（名前は route_long_name、
+  空なら route_short_name）。並びは slug 昇順 → route_id 昇順。
+  名前の重複はそのまま残る（route_id 違いの同名路線は別エントリ）。
+- groups: calendar.txt の行が作る (slug, 曜日マスク, start, end,
+  追加日, 除外日) の組。calendar_dates の exception_type 1 が追加日、
+  2 が除外日。並びはフィード順（kumabus, toshibus, sankobus, dentetsu）
+  × calendar.txt の出現順。
+- trips: service_id が calendar.txt に無い便（calendar_dates のみの
+  臨時便）は丸ごと除外する。残りの便が data の trips になり、並びは
+  slug 昇順 → trip_id 昇順。便のパターンは stop_times を stop_sequence
+  順に並べた [stop index, 分] の列で、分は departure_time（無ければ
+  arrival_time）の時×60＋分（秒は捨てる）。
+- heads: 行き先（trip_headsign）の初出順。走査はフィード順 ×
+  trips.txt の出現順で、対象は除外されなかった便のみ。
+- times: stop_times.txt をフィード順 × ファイル順に走査し、乗車できる
+  停車（pickup_type が "1" でないもの）だけを行にする。降車専用停留所は
+  ここには現れない（便のパターンには残る）。キーの出現順は走査順、
+  各 (バス停, グループ) の行は [分, route, head, trip] の昇順に並べる。
+
+使い方:
+    python3 export-data.py <zipのあるディレクトリ> [出力先]
+    出力先の既定は ../public/data.json
+"""
+import csv
+import io
+import json
+import sys
+from collections import defaultdict
+from pathlib import Path
+from zipfile import ZipFile
+
+FEEDS = ("kumabus", "toshibus", "sankobus", "dentetsu")  # 出現順に使う走査の順
+WEEK = "monday tuesday wednesday thursday friday saturday sunday".split()
+ROOT = Path(__file__).resolve().parents[1]
+
+try:
+    import importlib.util
+    _spec = importlib.util.spec_from_file_location(
+        "add_yomi", Path(__file__).with_name("add-yomi.py"))
+    _add_yomi = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_add_yomi)
+    to_yomi = _add_yomi.to_yomi
+except Exception:  # pykakasi が無い環境では空文字（後段の add-yomi.py で付ける）
+    def to_yomi(name):
+        return ""
+
+
+def read(archive, name):
+    if name + ".txt" not in archive.namelist():
+        return []
+    return list(csv.DictReader(io.StringIO(archive.read(name + ".txt").decode("utf-8-sig"))))
+
+
+def minutes(value):
+    hour, minute, _ = map(int, value.split(":"))
+    return hour * 60 + minute
+
+
+def main(directory, output):
+    archives = {slug: ZipFile(directory / (slug + ".zip")) for slug in FEEDS}
+    try:
+        feeds = {}
+        for slug in FEEDS:
+            archive = archives[slug]
+            exceptions = defaultdict(lambda: ([], []))
+            for row in read(archive, "calendar_dates"):
+                exceptions[row["service_id"]][int(row["exception_type"]) - 1].append(row["date"])
+            feeds[slug] = {
+                "stops": read(archive, "stops"),
+                "routes": read(archive, "routes"),
+                "trips": read(archive, "trips"),
+                "calendar": read(archive, "calendar"),
+                "stop_times": read(archive, "stop_times"),
+                "exceptions": exceptions,
+            }
+    finally:
+        for archive in archives.values():
+            archive.close()
+
+    # --- groups（フィード順 × calendar.txt 出現順） ---
+    groups = []
+    group_indices = {}
+    service_group = {}  # (slug, service_id) -> group index
+
+    def group_key(slug, row, exceptions):
+        add, rem = exceptions[row["service_id"]]
+        return (slug, "".join(row[day] for day in WEEK), row["start_date"], row["end_date"],
+                tuple(sorted(add)), tuple(sorted(rem)))
+
+    for slug in FEEDS:
+        for row in feeds[slug]["calendar"]:
+            key = group_key(slug, row, feeds[slug]["exceptions"])
+            if key not in group_indices:
+                group_indices[key] = len(groups)
+                groups.append({
+                    "slug": key[0], "mask": key[1], "start": key[2], "end": key[3],
+                    "add": list(key[4]), "rem": list(key[5]),
+                })
+            service_group[(slug, row["service_id"])] = group_indices[key]
+
+    # --- stops（slug 昇順 → 名前 → stop_id） ---
+    stops = []
+    for slug in sorted(FEEDS):
+        for row in feeds[slug]["stops"]:
+            stops.append({
+                "id": slug + ":" + row["stop_id"],
+                "name": row["stop_name"],
+                "lat": float(row["stop_lat"]),
+                "lon": float(row["stop_lon"]),
+                "agency": slug,
+                "pf": row.get("platform_code") or "",
+            })
+    stops.sort(key=lambda stop: (stop["agency"], stop["name"], stop["id"]))
+    stop_indices = {}
+    for index, stop in enumerate(stops):
+        stop["yomi"] = to_yomi(stop["name"])
+        stop_indices[stop["id"]] = index
+
+    # --- routes（slug 昇順 → route_id 昇順） ---
+    routes = []
+    route_indices = {}  # (slug, route_id) -> route index
+    for slug in sorted(FEEDS):
+        for row in sorted(feeds[slug]["routes"], key=lambda r: r["route_id"]):
+            route_indices[(slug, row["route_id"])] = len(routes)
+            routes.append(row["route_long_name"] or row["route_short_name"])
+
+    # --- 対象便の確定（calendar に無い service の便は除外） ---
+    included = {}  # slug -> [trip rows]
+    for slug in FEEDS:
+        included[slug] = [trip for trip in feeds[slug]["trips"]
+                          if (slug, trip["service_id"]) in service_group]
+
+    # --- heads（フィード順 × trips.txt 出現順の初出） ---
+    heads = []
+    head_indices = {}
+    for slug in FEEDS:
+        for trip in included[slug]:
+            head = trip["trip_headsign"]
+            if head not in head_indices:
+                head_indices[head] = len(heads)
+                heads.append(head)
+
+    # --- trips（slug 昇順 → trip_id 昇順） ---
+    calls = defaultdict(list)  # (slug, trip_id) -> [(sequence, stop_id, minutes, pickup)]
+    for slug in FEEDS:
+        for row in feeds[slug]["stop_times"]:
+            time = row["departure_time"] or row["arrival_time"]
+            if time:
+                calls[(slug, row["trip_id"])].append(
+                    (int(row["stop_sequence"]), row["stop_id"], minutes(time),
+                     row.get("pickup_type") or "0"))
+    trips = []
+    trip_indices = {}  # (slug, trip_id) -> trip index
+    trip_meta = {}     # trip index -> (group index, route index, head index)
+    for slug in sorted(FEEDS):
+        for trip in sorted(included[slug], key=lambda t: t["trip_id"]):
+            ordered = sorted(calls[(slug, trip["trip_id"])])
+            pattern = [[stop_indices[slug + ":" + stop_id], minute]
+                       for _, stop_id, minute, _ in ordered]
+            trip_indices[(slug, trip["trip_id"])] = len(trips)
+            trip_meta[len(trips)] = (
+                service_group[(slug, trip["service_id"])],
+                route_indices[(slug, trip["route_id"])],
+                head_indices[trip["trip_headsign"]],
+            )
+            trips.append(pattern)
+
+    # --- times（フィード順 × stop_times.txt ファイル順に走査） ---
+    times = {}
+    for slug in FEEDS:
+        trip_by_id = {trip["trip_id"]: trip for trip in included[slug]}
+        for row in feeds[slug]["stop_times"]:
+            trip = trip_by_id.get(row["trip_id"])
+            time = row["departure_time"] or row["arrival_time"]
+            if trip is None or not time or (row.get("pickup_type") or "0") == "1":
+                continue
+            trip_index = trip_indices[(slug, row["trip_id"])]
+            group, route, head = trip_meta[trip_index]
+            stop_id = slug + ":" + row["stop_id"]
+            by_group = times.setdefault(stop_id, {})
+            by_group.setdefault(group, []).append(
+                [minutes(time), route, head, trip_index])
+    for by_group in times.values():
+        for rows in by_group.values():
+            rows.sort()  # [分, route, head, trip] の昇順
+
+    data = {
+        "stops": stops,
+        "routes": routes,
+        "heads": heads,
+        "groups": groups,
+        "trips": trips,
+        "times": times,
+    }
+    output.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+    rows = sum(len(rows) for by_group in times.values() for rows in by_group.values())
+    print(f"stops {len(stops)} / routes {len(routes)} / heads {len(heads)} / "
+          f"groups {len(groups)} / trips {len(trips)} / times {rows} 行 -> {output}")
+
+
+if __name__ == "__main__":
+    directory = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
+    output = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "public/data.json"
+    main(directory, output)

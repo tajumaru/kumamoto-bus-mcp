@@ -57,7 +57,7 @@ npx wrangler deploy
    自治体や事業者のオープンデータ（GTFS / GTFS-JP）を使います。ライセンス（CC BY など）と帰属表示の条件を確認し、`ATTRIBUTION_HTML` に出典を書きます。
 
 2. **アプリ用データへ変換する**（このキット外の工程）
-   GTFS をアプリの `data.json` 形式（`stops` / `routes` / `heads` / `groups` / `trips` / `times`）へ変換する工程が別途必要です。あわせて次を用意します。
+   GTFS をアプリの `data.json` 形式（`stops` / `routes` / `heads` / `groups` / `trips` / `times`）へ変換する工程が別途必要です。熊本版（bus-vision 配布の GTFS-JP 4フィード）については、変換の実装として `cloudflare/tools/export-data.py` が本体リポジトリにあります（形式仕様はその docstring が正本）。他の都市では、フィードの配布形式に合わせて同等の変換を用意してください。あわせて次を用意します。
    - `trip-map.json`：便と GTFS-RT の trip_id の対応表。`template/tools/build-trip-map.py` で GTFS から生成できます。
    - `route-map.json`：路線 ID の対応表（運行情報の関連表示用）。無くても動きますが、その表示は無効になります。
    - バス停の `yomi`（ひらがな検索用）：`template/tools/add-yomi.py` で付与します。ただし同ファイルの `OVERRIDES`（読みの例外表）は熊本の地名用なので、都市ごとに書き換えてください。
