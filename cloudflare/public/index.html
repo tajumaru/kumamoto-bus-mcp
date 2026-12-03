@@ -77,6 +77,7 @@
   li.now .tl-dot { background: #b7481d; border-color: #b7481d; }
   li.now .tl-name { font-weight: 800; }
   .tl-chip.now { background: #b7481d; }
+  .now-summary { font-weight: 800; color: #b7481d; margin: .3rem 0 .1rem; }
   .badge { background: var(--primary); color: var(--primary-ink); border-radius: .35rem; padding: .05rem .5rem; font-size: .78rem; font-weight: 800; letter-spacing: .06em; }
   .clickable { cursor: pointer; }
   [hidden] { display: none !important; }
@@ -136,6 +137,7 @@
     <p id="detail-status" class="muted" hidden></p>
     <div class="row"><button type="button" id="map-toggle" aria-expanded="false">地図を見る</button></div>
     <div id="map" aria-label="運行経路と車両位置" hidden></div>
+    <p id="now-summary" class="now-summary" hidden></p>
     <ol id="route-list"></ol>
   </section>
 </main>
@@ -585,6 +587,19 @@ function updateDetails() {
         if (seq <= vehicle.seq) at = position;
       }
     }
+  }
+  const summary = $("now-summary");
+  if (at >= 0 && at < activeBus.position) {
+    summary.textContent = `バスは今「${data.stops[calls[at][0]].name}」（ここまであと${activeBus.position - at}停留所）`;
+    summary.hidden = false;
+  } else if (at === activeBus.position && at >= 0) {
+    summary.textContent = "バスは今、乗るバス停にいます";
+    summary.hidden = false;
+  } else if (at > activeBus.position) {
+    summary.textContent = "バスは乗るバス停を通り過ぎました";
+    summary.hidden = false;
+  } else {
+    summary.hidden = true;
   }
   for (const [position, [index]] of calls.entries()) {
     const call = estimate(activeBus, position, false, live);
