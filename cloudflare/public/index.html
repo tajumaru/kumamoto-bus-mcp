@@ -345,7 +345,7 @@
   .kids-stage.stopped .kids-stop-sign { opacity: 1; }
   .kids-face.hop { animation: kids-hop .55s ease; }
   @keyframes kids-hop { 30% { transform: translateY(-7px); } 60% { transform: translateY(0); } 78% { transform: translateY(-3px); } }
-  #kids-waiter { transition: transform .55s ease, opacity .3s ease; }
+  #kids-waiter, #kids-alighter { transition: transform .55s ease, opacity .3s ease; }
   .kids-hit { cursor: pointer; }
   .kids-bubble { position: absolute; z-index: 2; transform: translate(-50%, -100%); background: white; border: 2px solid #26251f; border-radius: 999px; padding: .28rem .7rem; font-weight: 700; font-size: .95rem; color: var(--ink); white-space: nowrap; opacity: 0; transition: opacity .15s ease; pointer-events: none; }
   .kids-bubble.show { opacity: 1; }
@@ -732,6 +732,9 @@
         </g>
         <g id="kids-waiter" style="transform: translate(308px, 150px); opacity: 0;">
           <g class="kids-face" id="kids-waiter-face"></g>
+        </g>
+        <g id="kids-alighter" style="transform: translate(231px, 150px); opacity: 0;">
+          <g class="kids-face" id="kids-alighter-face"></g>
         </g>
         <g fill="#ffffff" opacity="0">
           <rect class="kids-hit" data-slot="0" x="64" y="128" width="38" height="34"/>
@@ -4273,6 +4276,8 @@ document.addEventListener("keydown", event => {
 
 // どうぶつバス（子ども向け試作）：待ち時間や乗車中に、子どもが眺めて
 // タップして遊べる小さな画面。データ・通信は使わず、音も出さない。
+// 停車すると、最後に乗った動物（くま以外）が降りてバス停に並び、
+// 待っていた動物が乗ってくる。乗り降りが循環するので遊び続けられる。
 // 動物の顔は 48x48 の箱に描いた SVG 文字列で、窓のスロットへ流し込む。
 const kidsAnimals = {
   kuma: {
@@ -4281,21 +4286,25 @@ const kidsAnimals = {
   },
   tanuki: {
     line: "ポン！",
+    bye: "おりるポン！",
     face: `<circle cx="12" cy="12" r="6" fill="#7c4f2a"/><circle cx="36" cy="12" r="6" fill="#7c4f2a"/><circle cx="24" cy="27" r="15" fill="#b9834e"/><ellipse cx="17.5" cy="25" rx="5.2" ry="4.2" fill="#6e4525" transform="rotate(-14 17.5 25)"/><ellipse cx="30.5" cy="25" rx="5.2" ry="4.2" fill="#6e4525" transform="rotate(14 30.5 25)"/><circle cx="17.5" cy="25" r="2.1" fill="#fdf6e9"/><circle cx="30.5" cy="25" r="2.1" fill="#fdf6e9"/><circle cx="17.5" cy="25" r="1.1" fill="#241a10"/><circle cx="30.5" cy="25" r="1.1" fill="#241a10"/><ellipse cx="24" cy="33" rx="6.5" ry="4.6" fill="#f0dcbc"/><ellipse cx="24" cy="31.2" rx="2.8" ry="1.9" fill="#3a2818"/><path d="M24 33.2v2M24 35.2q-2 1.8-4 .4M24 35.2q2 1.8 4 .4" stroke="#3a2818" fill="none" stroke-width="1.2" stroke-linecap="round"/>`,
   },
   usagi: {
     line: "ぴょん！",
+    bye: "とついた！",
     face: `<ellipse cx="15" cy="10" rx="4.4" ry="10" fill="#f6f2ec" transform="rotate(-7 15 10)"/><ellipse cx="33" cy="10" rx="4.4" ry="10" fill="#f6f2ec" transform="rotate(7 33 10)"/><ellipse cx="15" cy="11" rx="2.1" ry="6.2" fill="#f7a8b8" transform="rotate(-7 15 11)"/><ellipse cx="33" cy="11" rx="2.1" ry="6.2" fill="#f7a8b8" transform="rotate(7 33 11)"/><circle cx="24" cy="28" r="14" fill="#fbf8f2" stroke="#e0d9cc" stroke-width="1"/><ellipse cx="12.5" cy="31" rx="2.6" ry="1.6" fill="#f7a8b8" opacity=".65"/><ellipse cx="35.5" cy="31" rx="2.6" ry="1.6" fill="#f7a8b8" opacity=".65"/><circle cx="17.5" cy="26" r="2.1" fill="#33302a"/><circle cx="30.5" cy="26" r="2.1" fill="#33302a"/><path d="M21.9 29.4h4.2l-2.1 2.5z" fill="#f28ba0"/><path d="M24 32v1.4M24 33.4q-1.8 1.7-3.6.4M24 33.4q1.8 1.7 3.6.4" stroke="#c98a96" fill="none" stroke-width="1.1" stroke-linecap="round"/>`,
   },
   neko: {
     line: "にゃーん",
+    bye: "おりるにゃん",
     face: `<path d="M11 16L13.5 4L23 10.5Z" fill="#f2a65a"/><path d="M37 16L34.5 4L25 10.5Z" fill="#f2a65a"/><path d="M13.5 13.5L14.8 7.5L19.5 10.8Z" fill="#f7c8c0"/><path d="M34.5 13.5L33.2 7.5L28.5 10.8Z" fill="#f7c8c0"/><circle cx="24" cy="27" r="15" fill="#f2a65a"/><path d="M18 13.5v4M24 12.5v5M30 13.5v4" stroke="#d9822b" stroke-width="2" stroke-linecap="round"/><ellipse cx="24" cy="32.5" rx="6.5" ry="4.6" fill="#fdeeda"/><path d="M4.5 26.5h8M5.5 31.5l8-1.2M43.5 26.5h-8M42.5 31.5l-8-1.2" stroke="#c9c2b4" stroke-width="1.2" stroke-linecap="round"/><circle cx="17" cy="25" r="2.2" fill="#2b2018"/><circle cx="31" cy="25" r="2.2" fill="#2b2018"/><path d="M22.1 30h3.8l-1.9 2.3z" fill="#ef7d9b"/><path d="M24 32.3v1.6M24 33.9q-2 1.9-4.2.5M24 33.9q2 1.9 4.2.5" stroke="#b06a3b" fill="none" stroke-width="1.1" stroke-linecap="round"/>`,
   },
 };
-// 乗ってくる順番。最初は くま と たぬき が乗っている。
-const kidsQueue = ["usagi", "neko"];
+// 最初は くま と たぬき が乗っていて、うさぎ と ねこ がバス停で待っている。
+// 停車のたびに「最後に乗った動物（くま以外）が降りて待つ列の後ろに並び、
+// 待っていた先頭の動物が乗る」と循環するので、乗り降りがずっと続く。
 let kidsPassengers = ["kuma", "tanuki"];
-let kidsQueueIndex = 0;
+let kidsWaiting = ["usagi", "neko"];
 let kidsRunning = true;
 let kidsBusy = false;
 let kidsTimers = [];
@@ -4324,6 +4333,16 @@ function kidsSay(text, leftPct, topPct) {
   bubble.classList.add("show");
   if (kidsBubbleTimer) clearTimeout(kidsBubbleTimer);
   kidsBubbleTimer = setTimeout(() => bubble.classList.remove("show"), 1600);
+}
+
+// 乗り降りで動く顔（バス停⇔ドア）を、アニメーションなしで所定の位置に
+// 置き直す。前回の移動先に残ったままだと、変な場所から現れてしまうため。
+function kidsPlaceMover(el, transform) {
+  el.style.transition = "none";
+  el.style.transform = transform;
+  el.style.opacity = "0";
+  void el.getBoundingClientRect();
+  el.style.transition = "";
 }
 
 function kidsHop(face) {
@@ -4355,37 +4374,64 @@ function kidsStopBus() {
   kidsBusy = true;
   $("kids-stage").classList.add("stopped");
   $("kids-stop-btn").disabled = true;
-  const next = kidsQueue[kidsQueueIndex];
-  if (!next) {
-    // 窓が全部埋まっていたら、くまが「まんいん！」と言うだけ。
+  // 乗る動物は停車した時点で決める（この停車では、降りた動物は乗らない。
+  // 降りた動物は待つ列の後ろに並び、次の停車以降に乗る）。
+  const boarder = kidsWaiting.length ? kidsWaiting[0] : null;
+  // 降りるのは最後に乗った動物。先頭の くま は主役なので降りない。
+  const leaver = kidsPassengers.length > 1
+    ? kidsPassengers[kidsPassengers.length - 1] : null;
+  let t = 0;
+  if (kidsPassengers.length === 4) {
+    // 窓が全部埋まっていたら、まず くま が「まんいん！」と言う。
     kidsLater(() => kidsSay("まんいん！", kidsSlotLeft[0], 52), 500);
-    kidsLater(() => {
-      kidsBusy = false;
-      $("kids-go-btn").disabled = false;
-    }, 700);
-    return;
+    t = 600;
   }
-  const waiter = $("kids-waiter");
-  $("kids-waiter-face").innerHTML = kidsAnimals[next].face;
-  kidsLater(() => {
-    waiter.style.opacity = "1";
-  }, 350);
-  kidsLater(() => {
-    waiter.style.transform = "translate(231px, 150px)";
-  }, 800);
-  kidsLater(() => {
-    waiter.style.opacity = "0";
-    kidsPassengers = [...kidsPassengers, next];
-    kidsQueueIndex += 1;
-    kidsRenderPassengers();
-    const face = document.querySelector(`[data-slot-face="${kidsPassengers.length - 1}"]`);
-    if (face) kidsHop(face);
-    kidsSay(kidsAnimals[next].line, kidsSlotLeft[kidsPassengers.length - 1], 52);
-  }, 1450);
+  if (leaver) {
+    const alighter = $("kids-alighter");
+    $("kids-alighter-face").innerHTML = kidsAnimals[leaver].face;
+    kidsPlaceMover(alighter, "translate(231px, 150px)");
+    kidsLater(() => {
+      // 窓から消えて、開いたドアのところに現れる。
+      kidsPassengers = kidsPassengers.slice(0, -1);
+      kidsRenderPassengers();
+      alighter.style.opacity = "1";
+    }, t + 450);
+    kidsLater(() => {
+      alighter.style.transform = "translate(308px, 150px)";
+      kidsSay(kidsAnimals[leaver].bye, 80, 62);
+    }, t + 1000);
+    kidsLater(() => {
+      // バス停に着いたら待つ列の後ろに並ぶ（姿は消して列に加える）。
+      alighter.style.opacity = "0";
+      kidsWaiting = [...kidsWaiting, leaver];
+    }, t + 1650);
+    t += 1850;
+  }
+  if (boarder) {
+    const waiter = $("kids-waiter");
+    $("kids-waiter-face").innerHTML = kidsAnimals[boarder].face;
+    kidsPlaceMover(waiter, "translate(308px, 150px)");
+    kidsLater(() => {
+      waiter.style.opacity = "1";
+    }, t + 350);
+    kidsLater(() => {
+      waiter.style.transform = "translate(231px, 150px)";
+    }, t + 800);
+    kidsLater(() => {
+      waiter.style.opacity = "0";
+      kidsWaiting = kidsWaiting.filter(key => key !== boarder);
+      kidsPassengers = [...kidsPassengers, boarder];
+      kidsRenderPassengers();
+      const face = document.querySelector(`[data-slot-face="${kidsPassengers.length - 1}"]`);
+      if (face) kidsHop(face);
+      kidsSay(kidsAnimals[boarder].line, kidsSlotLeft[kidsPassengers.length - 1], 52);
+    }, t + 1450);
+    t += 1650;
+  }
   kidsLater(() => {
     kidsBusy = false;
     $("kids-go-btn").disabled = false;
-  }, 1650);
+  }, t + 200);
 }
 
 function kidsGoBus() {
@@ -4400,7 +4446,7 @@ function kidsGoBus() {
 function openKids() {
   kidsClearTimers();
   kidsPassengers = ["kuma", "tanuki"];
-  kidsQueueIndex = 0;
+  kidsWaiting = ["usagi", "neko"];
   kidsRunning = true;
   kidsBusy = false;
   $("kids-stage").classList.remove("stopped");
@@ -4408,6 +4454,10 @@ function openKids() {
   waiter.style.opacity = "0";
   waiter.style.transform = "translate(308px, 150px)";
   $("kids-waiter-face").innerHTML = "";
+  const alighter = $("kids-alighter");
+  alighter.style.opacity = "0";
+  alighter.style.transform = "translate(231px, 150px)";
+  $("kids-alighter-face").innerHTML = "";
   $("kids-bubble").classList.remove("show");
   $("kids-stop-btn").disabled = false;
   $("kids-go-btn").disabled = true;
