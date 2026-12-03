@@ -10,7 +10,7 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v18";
+const CACHE_NAME = "busdoko-v19";
 
 self.addEventListener("install", event => {
   // 新しい SW を待機させず、すぐ有効化する。
