@@ -4855,6 +4855,11 @@ async function start() {
   buildRouteCodeIndex();
   $("stop-query").disabled = false;
   $("voice-button").disabled = false;
+  // 行き先の入力は時刻表本体が無くても使える（地名・施設の候補探しは
+  // lite と poi だけで完結する）。本体の到着を待つと、読み込みが
+  // 遅れた・失敗した時にいつまでも入力できないため、ここで開ける。
+  // 経路の計算自体は本体到着後（未着なら準備中の表示で案内する）。
+  $("place-query").disabled = false;
   renderRecentStops();
   $("status").textContent = "バス停を検索できます。発車時刻のデータを読み込んでいます…";
   showDataPeriod();
@@ -4888,7 +4893,6 @@ async function start() {
   fullLoaded = true;
   renderRouteResults();
   checkDataUpdate();
-  $("place-query").disabled = false;
   $("geo-button").disabled = false;
   $("status").hidden = true;
   renderUsual();
