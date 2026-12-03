@@ -4030,9 +4030,19 @@ let rtEtag = null;
 // 到着順が開始順と入れ替わることがある。開始が最新の世代だけが状態と
 // 描画を進め、古い世代の応答（成功・失敗とも）は画面に反映しない。
 let rtGeneration = 0;
+// 取得に失敗した直後だけ、定期更新（30秒周期）を待たず短い間隔でもう
+// 1回だけ取り直すための状態。成功したら再び使えるように戻し、連続
+// 失敗では再設定しない（叩き続けない）。新しい取得が始まれば予約は
+// 取り消す（その取得自体が取り直しになるため）。
+let rtRetryTimer = null;
+let rtRetryArmed = true;
 async function refreshRealtime() {
   if (!fullLoaded) return;
   if (document.hidden) return;
+  if (rtRetryTimer !== null) {
+    clearTimeout(rtRetryTimer);
+    rtRetryTimer = null;
+  }
   const generation = ++rtGeneration;
   try {
     const keys = currentRtKeys();
@@ -4055,9 +4065,17 @@ async function refreshRealtime() {
       rtEtag = response.headers.get("ETag");
       rtState = response.headers.has("X-RT-Stale") ? "stale" : "live";
     }
+    rtRetryArmed = true;
   } catch {
     if (generation !== rtGeneration) return;
     rtState = "offline";
+    if (rtRetryArmed) {
+      rtRetryArmed = false;
+      rtRetryTimer = setTimeout(() => {
+        rtRetryTimer = null;
+        void refreshRealtime();
+      }, 5000);
+    }
   }
   const banner = $("alerts");
   const alerts = realtime.alerts.filter(alert => alert.header || alert.description);
