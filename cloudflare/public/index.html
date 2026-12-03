@@ -122,6 +122,11 @@
   .route-step-num { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--primary); color: var(--primary-ink); font-size: .9rem; font-weight: 800; }
   .route-origin-label { font-weight: 700; margin: .2rem 0 .5rem; }
   #route-origin-form { margin-top: .5rem; }
+  /* 行き先から探すの見出し行とリセットボタン。ボタンは控えめに小さくし、
+     入力・選択が何もない時は隠す（JS が hidden を切り替える）。 */
+  .route-head { margin-bottom: .7rem; }
+  .route-head h2 { margin: 0; }
+  #route-reset { margin-left: auto; font-size: .85rem; padding: .3rem .7rem; }
   /* 旅程カード：発→（乗り換え）→着を縦に並べ、時刻とバス停を大きく出す。 */
   .itin-row { display: flex; align-items: baseline; gap: .55rem; }
   .itin-row time { flex: none; font-size: 1.2rem; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -327,7 +332,10 @@
     <ul class="results" id="favorite-results"></ul>
   </section>
   <section>
-    <h2>行き先から探す</h2>
+    <div class="row route-head">
+      <h2>行き先から探す</h2>
+      <button type="button" id="route-reset" hidden>リセット</button>
+    </div>
     <p class="route-step"><span class="route-step-num">1</span>行きたい場所を入れる</p>
     <form id="place-form">
       <div class="bar">
@@ -3540,7 +3548,74 @@ function renderRouteResults() {
 $("arrive-by-time").value = timeText(Date.now() / 1000);
 $("time-mode-depart").addEventListener("click", () => setTimeMode(false));
 $("time-mode-arrive").addEventListener("click", () => setTimeMode(true));
-$("arrive-by-time").addEventListener("change", renderRouteResults);
+$("arrive-by-time").addEventListener("change", () => {
+  routeTimeChanged = true;
+  renderRouteResults();
+  updateRouteResetVisibility();
+});
+
+// 「行き先から探す」のリセット。入力・選択・時間指定のいずれかが
+// 初期状態と違う時だけ見出し横にボタンを出し、押すとこの探し方だけを
+// 初期状態に戻す。バス停探しやお気に入りなど他の画面の状態には触らない。
+let routeTimeChanged = false;
+
+function routeSearchDirty() {
+  return $("place-query").value.trim() !== ""
+    || $("places").children.length > 0
+    || $("nearby").children.length > 0
+    || !$("route-panel").hidden
+    || !$("place-status").hidden
+    || arriveBySelected()
+    || routeTimeChanged;
+}
+
+function updateRouteResetVisibility() {
+  $("route-reset").hidden = !routeSearchDirty();
+}
+
+function resetRouteSearch() {
+  placeRequest?.abort();
+  $("place-query").value = "";
+  $("places").replaceChildren();
+  $("nearby").replaceChildren();
+  $("nearby-heading").hidden = true;
+  const status = $("place-status");
+  status.hidden = true;
+  status.textContent = "";
+  routeDestination = null;
+  routeOrigin = null;
+  $("route-panel").hidden = true;
+  $("route-origin-form").hidden = true;
+  $("route-origin-query").value = "";
+  $("route-origin-results").replaceChildren();
+  $("route-origin-status").hidden = true;
+  $("route-origin-label").textContent = "";
+  const selectedButton = $("route-origin-selected");
+  selectedButton.hidden = true;
+  selectedButton.onclick = null;
+  routeTimeChanged = false;
+  // 探し方を「出発する時間で探す」に戻し、時刻は今の時刻を入れ直す。
+  // setTimeMode 経由の renderRouteResults は目的地が無いため結果欄を
+  // 空にして終わる。
+  setTimeMode(false);
+  $("arrive-by-time").value = timeText(Date.now() / 1000);
+  updateRouteResetVisibility();
+}
+
+$("route-reset").addEventListener("click", resetRouteSearch);
+$("place-query").addEventListener("input", updateRouteResetVisibility);
+$("time-mode-depart").addEventListener("click", updateRouteResetVisibility);
+$("time-mode-arrive").addEventListener("click", updateRouteResetVisibility);
+// 候補・近くのバス停・出発地パネル・状態文は検索や選択のたびに変わる。
+// 各処理に呼び出しを散らさず、変わり目を監視して出し分けに追随させる。
+const routeResetObserver = new MutationObserver(updateRouteResetVisibility);
+routeResetObserver.observe($("places"), { childList: true });
+routeResetObserver.observe($("nearby"), { childList: true });
+routeResetObserver.observe($("route-panel"), { attributes: true, attributeFilter: ["hidden"] });
+routeResetObserver.observe($("place-status"), {
+  attributes: true, attributeFilter: ["hidden"],
+  childList: true, characterData: true, subtree: true,
+});
 
 $("place-form").addEventListener("submit", async event => {
   event.preventDefault();
