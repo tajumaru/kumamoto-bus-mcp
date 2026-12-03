@@ -1,6 +1,10 @@
 // src/worker.js の遅れ傾向（蓄積・集計・表示条件）の単体テスト。
 // ライブフィードには依存せず、合成スナップショットとフェイク storage で
 // RtStore の蓄積経路までを通しで検証する。
+// 蓄積はメモリ上だけで行い、ストレージへの保存は RtStore.persist()
+// （最大5分に1回）に相乗りする。recordTrends 単体では書かないこと、
+// persist で初めて書かれること、5分以内の persist では書かれない
+// ことまでを確認する。
 import assert from "node:assert/strict";
 import {
   RtStore, TREND_MAX_KEYS, recordDelay, summarizeTrend, trendDateKey,
@@ -77,7 +81,16 @@ assert.deepEqual(
   summarizeTrend(await store.trendRecord("kumabus:T1")), { days: 5, avg: 600 },
   "5日分の観測が日別に貯まる");
 assert.equal(await store.trendRecord("kumabus:T3"), null, "サンプルの無い便は記録しない");
+
+// 蓄積はメモリ上だけ：recordTrends を何度呼んでもストレージには書かない。
+assert.equal(storage.map.size, 0, "recordTrends 単体ではストレージに書かない");
+
+// persist() に相乗りして初めて保存される。
+await store.persist({ trips: {}, alerts: [], generatedAt: jstMidnight });
 assert.equal(storage.map.get("trendmeta")?.count, 2, "新規キーは2件（T1・T2）だけ数える");
+assert.deepEqual(
+  summarizeTrend(storage.map.get("d:kumabus:T1")), { days: 5, avg: 600 },
+  "persist で傾向の記録がストレージに残る");
 
 const body = await store.withTrends(
   { trips: {}, alerts: [], generatedAt: jstMidnight },
@@ -89,6 +102,21 @@ const noParam = await store.withTrends(
   new URL("https://example.invalid/api/rt?alerts=1"));
 assert.equal(noParam.trends, undefined, "?trips= が無ければ trends は付けない");
 
+// 保存の間引き：5分以内の persist では新しい蓄積は書かれず、
+// 窓を過ぎた persist でまとめて書かれる。
+await store.recordTrends(snapshot("20261206", {
+  "kumabus:T1": { delay: 600, stops: {}, date: "20261206" },
+}));
+await store.persist({ trips: {}, alerts: [], generatedAt: jstMidnight });
+assert.deepEqual(
+  summarizeTrend(storage.map.get("d:kumabus:T1")), { days: 5, avg: 600 },
+  "5分以内の persist では傾向を書かない");
+store.lastPersistAt = 0;
+await store.persist({ trips: {}, alerts: [], generatedAt: jstMidnight });
+assert.deepEqual(
+  summarizeTrend(storage.map.get("d:kumabus:T1")), { days: 6, avg: 600 },
+  "窓を過ぎた persist で新しい蓄積が書かれる");
+
 // --- キー総数の上限 ---
 const cappedStorage = new FakeStorage();
 cappedStorage.map.set("trendmeta", { count: TREND_MAX_KEYS });
@@ -98,4 +126,4 @@ await cappedStore.recordTrends(snapshot("20261201", {
 }));
 assert.equal(await cappedStore.trendRecord("kumabus:NEW"), null, "上限到達後は新規キーを作らない");
 
-console.log("test-trend: OK（サンプル抽出、日別蓄積・保持上限、表示条件、応答への混載、キー上限）");
+console.log("test-trend: OK（サンプル抽出、日別蓄積・保持上限、表示条件、応答への混載、キー上限、メモリ蓄積と persist 相乗り）");

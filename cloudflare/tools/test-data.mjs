@@ -110,13 +110,33 @@ assert.deepEqual(lite.groups, groups, "stops-lite.json の groups が data.json 
 assert.ok(Buffer.byteLength(liteText) < 1024 * 1024,
   `stops-lite.json は 1MiB 以下（現在 ${Buffer.byteLength(liteText)} バイト）`);
 
-// --- fares: 全区間均一が確認できた路線だけが、路線 index → 金額で入っていること ---
+// --- fares: flat（均一運賃）+ zones/base/over（区間運賃）の形と範囲 ---
 const fares = JSON.parse(await readFile(new URL("../public/fares.json", import.meta.url), "utf8"));
 assert.ok(fares && typeof fares === "object" && !Array.isArray(fares), "fares はオブジェクト");
-for (const [key, price] of Object.entries(fares)) {
+for (const [key, price] of Object.entries(fares.flat ?? {})) {
   const index = Number(key);
-  assert.ok(Number.isInteger(index) && index >= 0 && index < routes.length, `fares のキー ${key} は路線 index の範囲内`);
-  assert.ok(Number.isInteger(price) && price > 0, `fares[${key}] は正の整数（円）`);
+  assert.ok(Number.isInteger(index) && index >= 0 && index < routes.length, `fares.flat のキー ${key} は路線 index の範囲内`);
+  assert.ok(Number.isInteger(price) && price > 0, `fares.flat[${key}] は正の整数（円）`);
+}
+assert.ok(Array.isArray(fares.zones) && fares.zones.length === stops.length, "fares.zones はバス停と同数");
+const zoneCount = Math.max(...fares.zones) + 1;
+for (const zone of fares.zones) {
+  assert.ok(Number.isInteger(zone) && zone >= 0 && zone < zoneCount, "fares.zones の要素はゾーン index の範囲内");
+}
+const checkZoneTable = (table, allowZero, label) => {
+  for (const [oz, dests] of Object.entries(table ?? {})) {
+    assert.ok(Number.isInteger(Number(oz)) && Number(oz) >= 0 && Number(oz) < zoneCount, `${label} の乗車ゾーン ${oz} は範囲内`);
+    for (const [dz, price] of Object.entries(dests)) {
+      assert.ok(Number.isInteger(Number(dz)) && Number(dz) >= 0 && Number(dz) < zoneCount, `${label} の降車ゾーン ${dz} は範囲内`);
+      assert.ok(Number.isInteger(price) && (allowZero ? price >= 0 : price > 0), `${label}[${oz}][${dz}] は${allowZero ? "0以上" : "正"}の整数（円）`);
+    }
+  }
+};
+checkZoneTable(fares.base, false, "fares.base");
+for (const [key, table] of Object.entries(fares.over ?? {})) {
+  const index = Number(key);
+  assert.ok(Number.isInteger(index) && index >= 0 && index < routes.length, `fares.over のキー ${key} は路線 index の範囲内`);
+  checkZoneTable(table, true, `fares.over[${key}]`);
 }
 
 console.log(`test-data: OK（バス停 ${stops.length} 件、便 ${trips.length} 件、times ${rowCount} 行の参照整合性を確認）`);

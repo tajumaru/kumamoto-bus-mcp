@@ -101,6 +101,17 @@ json = await res.json();
 assert.equal(json.stops, 0, "endpoint ごと解除するとレコードが消える");
 assert.equal(storage.map.size, 0, "storage が空に戻る");
 
+// --- leadMinutes の保存（選べる値だけ残し、不正な値は既定10分扱い） ---
+res = await post({ subscription, stop: { name: "通知タイミング", leadMinutes: 15 } });
+assert.equal(res.status, 200);
+let record = [...storage.map.values()][0];
+assert.equal(record.stops[0].leadMinutes, 15, "leadMinutes が保存される");
+res = await post({ subscription, stop: { name: "通知タイミング", leadMinutes: 7 } });
+record = [...storage.map.values()][0];
+assert.equal(record.stops[0].leadMinutes, undefined, "不正な leadMinutes は保存しない");
+res = await del({ endpoint: subscription.endpoint });
+assert.equal(storage.map.size, 0, "後片付けで storage が空に戻る");
+
 // --- /api/push/key ---
 const assets = { fetch: () => new Response("asset") };
 res = await worker.fetch(new Request("https://x/api/push/key"), { ASSETS: assets });
@@ -110,4 +121,4 @@ res = await worker.fetch(new Request("https://x/api/push/key"), { ASSETS: assets
 json = await res.json();
 assert.deepEqual(json, { enabled: true, publicKey: env.VAPID_PUBLIC_KEY }, "鍵設定時は公開鍵を返す");
 
-console.log("test-push: OK（暗号の往復、VAPID署名、PushStore登録/解除、/api/push/key）");
+console.log("test-push: OK（暗号の往復、VAPID署名、PushStore登録/解除、leadMinutes保存、/api/push/key）");
