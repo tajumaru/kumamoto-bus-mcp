@@ -13,15 +13,16 @@ function sliceFunction(name) {
   return html.slice(start, html.indexOf("\n}\n", start) + 3);
 }
 
-const reachStart = html.indexOf("let transferReachCache");
-assert.ok(reachStart >= 0, "transferReachCache が無い");
+const reachStart = html.indexOf("function transferWalkMinutes");
+assert.ok(reachStart >= 0, "transferWalkMinutes が無い");
 const transferStart = html.indexOf("function transferOptions");
 assert.ok(transferStart >= 0, "transferOptions が無い");
 const routeSource = html.slice(reachStart, html.indexOf("\n}\n", transferStart) + 3);
 
 const factory = new Function(
   "data", "stopsByName", "stopsById", "runsOn", "serviceDay", "jst", "daySeconds",
-  `${sliceFunction("distanceMeters")}\n${routeSource}\n${sliceFunction("departStartAt")}\n` +
+  `const ensureTimesForStops = () => null, ensureTripsFor = () => null, routesAtStops = () => null, fullLoadFailed = false;
+${sliceFunction("distanceMeters")}\n${routeSource}\n${sliceFunction("departStartAt")}\n` +
   "return { transferWalkMinutes, secondLeg, transferOptions, departStartAt };",
 );
 
@@ -81,7 +82,7 @@ const originIds = new Set(["o"]);
 
 // 近いのりばの待ち0分は従来どおり接続できる。
 {
-  const result = env.secondLeg(stops[1], arrival, day0, destIds, originIds, { budget: 1000 });
+  const result = await env.secondLeg(stops[1], arrival, day0, destIds, originIds, { budget: 1000 });
   assert.ok(result, "近いのりばの2本目が見つかる");
   assert.equal(result.leg2.index, 1);
   assert.equal(result.transferWalkMinutes, 0);
@@ -91,7 +92,7 @@ const originIds = new Set(["o"]);
 // 間に合わないので飛ばし、「待ち10分」を選ぶ。
 {
   const env2 = makeEnv({ ...fullTimes, "x-near": {} });
-  const result = env2.secondLeg(stops[1], arrival, day0, destIds, originIds, { budget: 1000 });
+  const result = await env2.secondLeg(stops[1], arrival, day0, destIds, originIds, { budget: 1000 });
   assert.ok(result, "遠いのりばの2本目が見つかる");
   assert.equal(result.leg2.index, 3, "間に合わない便（index 2）ではなく間に合う便を選ぶ");
   assert.equal(result.leg2.wait, 600);
@@ -101,7 +102,7 @@ const originIds = new Set(["o"]);
 // 遠いのりばに間に合う便しか無ければ候補なし。
 {
   const env3 = makeEnv({ ...fullTimes, "x-near": {}, "x-far": { 0: [[622, 0, 0, 2]] } });
-  const result = env3.secondLeg(stops[1], arrival, day0, destIds, originIds, { budget: 1000 });
+  const result = await env3.secondLeg(stops[1], arrival, day0, destIds, originIds, { budget: 1000 });
   assert.equal(result, null, "徒歩に間に合わない乗り換えは候補にしない");
 }
 
@@ -112,7 +113,7 @@ const originIds = new Set(["o"]);
   const tripList = [...trips, [[1, 610], [3, 670]], [[1, 615], [3, 630]]];
   const times = { ...fullTimes, "x-near": { 0: [[610, 0, 0, 4], [615, 0, 0, 5]] } };
   const env4 = makeEnv(times, tripList);
-  const result = env4.secondLeg(stops[1], start + 600 * 60, day0, destIds, originIds, { budget: 1000 });
+  const result = await env4.secondLeg(stops[1], start + 600 * 60, day0, destIds, originIds, { budget: 1000 });
   assert.ok(result, "2本目が見つかる");
   assert.equal(result.leg2.index, 5, "後発でも先に着く便を選ぶ");
   assert.equal(result.destArrival, start + 630 * 60);
@@ -131,7 +132,7 @@ const originIds = new Set(["o"]);
     "d": {},
   };
   const env5 = makeEnv(times, tripList);
-  const found = env5.transferOptions("出発地", destIds, start + 580 * 60);
+  const found = await env5.transferOptions("出発地", destIds, start + 580 * 60);
   assert.equal(found.length, 1);
   assert.equal(found[0].dep2, start + 615 * 60, "2本目は後発・先着の便になる");
   assert.equal(found[0].destArrival, start + 630 * 60);
@@ -139,7 +140,7 @@ const originIds = new Set(["o"]);
 
 // --- transferOptions（指摘 #1 の経路全体） ---
 {
-  const found = env.transferOptions("出発地", destIds, start + 590 * 60);
+  const found = await env.transferOptions("出発地", destIds, start + 590 * 60);
   assert.equal(found.length, 1);
   assert.equal(found[0].wait, 0, "待ち0分の乗り換えが従来どおり出る");
   assert.equal(found[0].transferWalkMinutes, 0);
@@ -151,7 +152,7 @@ const originIds = new Set(["o"]);
   const tripList = [...trips, [[1, 625], [3, 631]]];
   const times = { ...fullTimes, "x-near": { 0: [[620, 0, 0, 1], [625, 1, 0, 4]] } };
   const arrivalEnv = makeEnv(times, tripList);
-  const found = arrivalEnv.transferOptions("出発地", destIds, start + 590 * 60,
+  const found = await arrivalEnv.transferOptions("出発地", destIds, start + 590 * 60,
     start + 643 * 60, () => start + 638 * 60);
   assert.equal(found.length, 1);
   assert.equal(found[0].destArrival, start + 631 * 60, "先発が徒歩込みで遅ければ後発の乗り継ぎを探す");
@@ -164,14 +165,14 @@ const originIds = new Set(["o"]);
     [600, 0, 0, 0],
   ] } };
   const arrivalEnv = makeEnv(times, tripList);
-  assert.deepEqual(arrivalEnv.transferOptions("出発地", destIds, start + 390 * 60), [],
+  assert.deepEqual(await arrivalEnv.transferOptions("出発地", destIds, start + 390 * 60), [],
     "出発指定では従来の範囲を維持する");
-  const found = arrivalEnv.transferOptions("出発地", destIds, start + 390 * 60, start + 640 * 60);
+  const found = await arrivalEnv.transferOptions("出発地", destIds, start + 390 * 60, start + 640 * 60);
   assert.equal(found.length, 1, "先の61便で接続できず、3時間より後に出る便でも締切に間に合えば拾う");
   assert.equal(found[0].dep1, start + 600 * 60);
 }
 {
-  const found = env.transferOptions("出発地", destIds, start - 2 * 3600, start + 645 * 60);
+  const found = await env.transferOptions("出発地", destIds, start - 2 * 3600, start + 645 * 60);
   assert.equal(found.length, 1, "夜に翌朝を指定しても締切に間に合う便を拾う");
   assert.equal(found[0].destArrival, start + 640 * 60);
 }
@@ -250,10 +251,12 @@ const originIds = new Set(["o"]);
 const routeFactory = new Function(
   "data", "stopsByName", "stopsById", "runsOn", "serviceDay", "jst", "daySeconds",
   "routeDestination", "directCard", "transferCard", "walkTransferCard",
-  `${sliceFunction("distanceMeters")}\n${routeSource}\n` +
+  `const ensureTimesForStops = () => null, ensureTripsFor = () => null, routesAtStops = () => null, fullLoadFailed = false;
+${sliceFunction("distanceMeters")}\n${routeSource}\n` +
   `${sliceFunction("arriveByOptions")}\n${sliceFunction("directOptions")}\n` +
-  `${sliceFunction("transferWalkOption")}\n${sliceFunction("collectRouteCards")}\n` +
-  "return { collectRouteCards };",
+  `${sliceFunction("transferWalkOption")}\nasync ${sliceFunction("collectRouteCards")}\n` +
+  "const ensureStopDepartures = () => null;" +
+  "return { collectRouteCards: (...args) => collectRouteCards(...args, routeDestination, () => true) };",
 );
 
 function makeRouteEnv(stopList, tripList, times, walkByName = new Map(), place = null) {
@@ -292,7 +295,7 @@ const at = minutes => start + minutes * 60;
     "b": { 0: [[601, 0, 0, 4]] },
     "d": {},
   });
-  const cards = env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {})
+  const cards = (await env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {}))
     .filter(card => card.arr < at(1440)); // 翌日分の直通は対象外
   assert.equal(cards.length, 2, "直通と、直通より早い乗り換えだけが残る");
   assert.equal(cards[0].node.destArrival, at(605), "直通より早い乗り換えは残る");
@@ -320,7 +323,7 @@ const at = minutes => start + minutes * 60;
     "b": { 0: [[601, 0, 0, 3]] },
     "d": {},
   });
-  const cards = env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {});
+  const cards = await env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {});
   assert.equal(cards.length, 2, "直通が無い時は乗り換えを従来どおり出す");
 }
 
@@ -347,7 +350,7 @@ const at = minutes => start + minutes * 60;
     "z": { 0: [[605, 0, 0, 4]] },
     "d1": {}, "d2": {},
   }, new Map([["目的地A", 800]]));
-  const cards = env.collectRouteCards("出発地", new Set(["d1", "d2"]), at(590), null, {})
+  const cards = (await env.collectRouteCards("出発地", new Set(["d1", "d2"]), at(590), null, {}))
     .filter(card => card.arr < at(1440)); // 翌日分の直通は対象外
   assert.equal(cards.length, 2, "徒歩込みで直通より早い乗り換えだけが残る");
   assert.ok(cards.some(card => card.node.destArrival === at(625)),
@@ -381,7 +384,7 @@ const at = minutes => start + minutes * 60;
     "z": { 0: [[716, 0, 0, 6]] },
     "d": {},
   });
-  const cards = env.collectRouteCards("出発地", new Set(["d"]), at(600), at(800), {});
+  const cards = await env.collectRouteCards("出発地", new Set(["d"]), at(600), at(800), {});
   assert.equal(cards.length, 3, "直通と、支配されない乗り換え2件が残る");
   assert.ok(cards.some(card => card.node.arr === at(730)), "直通は残る");
   assert.ok(cards.some(card => card.node.destArrival === at(720)),
@@ -412,7 +415,7 @@ const walkPlace = { lat: 32.8058, lon: 130.7 };
     "x": { 0: [[626, 0, 0, 1]] },
     "d": {},
   }, new Map(), walkPlace);
-  const cards = env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {});
+  const cards = await env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {});
   assert.equal(cards.length, 1, "乗り換えカードは歩く案に置き換わる");
   assert.equal(cards[0].node.walkFrom, "乗換駅", "降りるバス停が乗換駅");
   assert.equal(cards[0].node.walkMinutes, 6, "徒歩は約6分");
@@ -430,7 +433,7 @@ const walkPlace = { lat: 32.8058, lon: 130.7 };
     "x": { 0: [[626, 0, 0, 1]] },
     "d": {},
   }, new Map(), { lat: 32.83, lon: 130.7 });
-  const cards = env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {});
+  const cards = await env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {});
   assert.equal(cards.length, 1);
   assert.equal(cards[0].node.destArrival, at(627), "徒歩が遠い時は乗り換えカードのまま");
   assert.equal(cards[0].node.walkFrom, undefined, "歩く案は出ない");
@@ -448,7 +451,7 @@ const walkPlace = { lat: 32.8058, lon: 130.7 };
     "x": { 0: [[626, 0, 0, 2]] },
     "d": {},
   }, new Map(), walkPlace);
-  const cards = env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {})
+  const cards = (await env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {}))
     .filter(card => card.arr < at(1440)); // 翌日分の直通は対象外
   assert.equal(cards.length, 1, "直通だけが残る");
   assert.equal(cards[0].node.arr, at(612), "残るのは直通");
@@ -466,7 +469,7 @@ const walkPlace = { lat: 32.8058, lon: 130.7 };
     "x": { 0: [[711, 0, 0, 2]] },
     "d": {},
   }, new Map(), walkPlace);
-  const cards = env.collectRouteCards("出発地", new Set(["d"]), at(600), at(800), {});
+  const cards = await env.collectRouteCards("出発地", new Set(["d"]), at(600), at(800), {});
   assert.equal(cards.length, 2, "直通と歩く案が残る");
   assert.ok(cards.some(card => card.node.arr === at(730)), "直通は残る");
   assert.ok(cards.some(card => card.node.walkFrom === "乗換駅"),

@@ -22,7 +22,7 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-assert.match(sw, /const CACHE_NAME = "busdoko-v24";/, "キャッシュ名は busdoko-v24");
+assert.match(sw, /const CACHE_NAME = "busdoko-v25";/, "キャッシュ名は busdoko-v25");
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
 assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を先読みキャッシュする");
@@ -33,6 +33,7 @@ assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を
   const entries = new Map([[`${origin}/`, "old"]]);
   const handlers = new Map();
   let online = true;
+  let cacheName;
   const cache = {
     match: async key => entries.has(key) ? new Response(entries.get(key)) : undefined,
     put: async (key, value) => entries.set(key, await value.text()),
@@ -40,7 +41,7 @@ assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を
   new Function("self", "caches", "fetch", sw)({
     location: { origin },
     addEventListener: (name, handle) => handlers.set(name, handle),
-  }, { open: async () => cache }, async () => {
+  }, { open: async name => { cacheName = name; return cache; } }, async () => {
     if (!online) throw new Error("offline");
     return new Response("new");
   });
@@ -57,8 +58,14 @@ assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を
   }
   assert.equal(await visit("/?stop=1"), "old");
   assert.deepEqual([...entries], [[`${origin}/`, "new"]]);
+  assert.equal(cacheName, "busdoko-v25");
+  for (const path of ["/times-chunks/times-0.json", "/trips-chunks/trips-31.json"]) {
+    assert.equal(await visit(path), "new");
+    assert.equal(cacheName, "busdoko-data");
+  }
   online = false;
   assert.equal(await visit("/"), "new");
+  assert.equal(await visit("/times-chunks/times-0.json"), "new");
 }
 
 // --- Push の受け口 ---

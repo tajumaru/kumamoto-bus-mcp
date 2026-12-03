@@ -5,10 +5,12 @@
 // （times）が同居している。起動時に全部読み終えるまで検索すら
 // 使えなかったため、検索とバス停表示に必要な分だけを抜き出した
 // 軽量版（stops-lite.json）を別ファイルにし、画面は lite を先に
-// 読んで検索を有効化、data.json は裏で読み込む。
+// 読んで検索を有効化し、発車索引と便は必要な分だけ読み込む。
 //
 // 使い方: node tools/build-lite.mjs
 // data.json を差し替えたら（ダイヤ改正時など）必ず再実行すること。
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 
@@ -30,8 +32,24 @@ const slimStop = stop => {
   const { pf, ...rest } = stop;
   return rest;
 };
+// 降車専用の停留所も含め、運行情報の対象路線を lite だけで照合できるようにする。
+const tripRoutes = [];
+for (const byGroup of Object.values(data.times)) {
+  for (const rows of Object.values(byGroup)) {
+    for (const [, route, , trip] of rows) tripRoutes[trip] = route;
+  }
+}
+const stopRoutes = data.stops.map(() => new Set());
+data.trips.forEach((calls, trip) => {
+  const route = tripRoutes[trip];
+  if (route === undefined) return;
+  for (const [stop] of calls) stopRoutes[stop].add(route);
+});
 const lite = {
   version,
+  tripCount: data.trips.length,
+  chunkCount: 32,
+  stopRoutes: stopRoutes.map(routes => [...routes].sort((a, b) => a - b)),
   stops: data.stops.map(slimStop),
   routes: data.routes,
   heads: data.heads,
@@ -40,3 +58,9 @@ const lite = {
 const text = JSON.stringify(lite);
 await writeFile(target, text);
 console.log(`stops-lite.json を生成しました（${Buffer.byteLength(text)} バイト、バス停 ${lite.stops.length} 件）`);
+
+execFileSync("python3", [
+  fileURLToPath(new URL("./export-data.py", import.meta.url)),
+  "--chunks-only",
+  fileURLToPath(source),
+], { stdio: "inherit" });

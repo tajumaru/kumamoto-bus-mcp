@@ -98,7 +98,7 @@ tripMap.forEach((entries, index) => {
 // --- stops-lite.json: 起動時に先読みする軽量版が data.json と一致すること ---
 // lite は版と共通の索引だけを持ち、trips / times を含まない。
 // stops は空の pf を省いた形で入っているので、比較時は data 側も揃える。
-assert.deepEqual(Object.keys(lite).sort(), ["groups", "heads", "routes", "stops", "version"]);
+assert.deepEqual(Object.keys(lite).sort(), ["chunkCount", "groups", "heads", "routes", "stopRoutes", "stops", "tripCount", "version"]);
 assert.match(dataText, /^\{"version":"[a-f0-9]{64}",/);
 const content = dataText.replace(/^\{"version":"[a-f0-9]{64}",/, "{");
 assert.equal(data.version, createHash("sha256").update(content).digest("hex"), "本体の版は内容と一致する");
@@ -112,8 +112,32 @@ assert.deepEqual(lite.stops, slimStops, "stops-lite.json の stops が data.json
 assert.deepEqual(lite.routes, routes, "stops-lite.json の routes が data.json と一致しない");
 assert.deepEqual(lite.heads, heads, "stops-lite.json の heads が data.json と一致しない");
 assert.deepEqual(lite.groups, groups, "stops-lite.json の groups が data.json と一致しない");
-assert.ok(Buffer.byteLength(liteText) < 1024 * 1024,
-  `stops-lite.json は 1MiB 以下（現在 ${Buffer.byteLength(liteText)} バイト）`);
+assert.ok(Buffer.byteLength(liteText) < 1200 * 1024,
+  `stops-lite.json は 1200KiB 以下（現在 ${Buffer.byteLength(liteText)} バイト）`);
+
+// --- 分割ファイルの版・範囲・重複・欠落を確認する ---
+assert.equal(lite.tripCount, trips.length);
+assert.equal(lite.chunkCount, 32);
+for (const [kind, expected, indices, total] of [
+  ["times", times, key => stopIndexById.get(key), stops.length],
+  ["trips", Object.assign({}, trips), Number, trips.length],
+]) {
+  const merged = {};
+  for (let bucket = 0; bucket < lite.chunkCount; bucket++) {
+    const file = new URL(`../public/${kind}-chunks/${kind}-${bucket}.json`, import.meta.url);
+    const chunk = JSON.parse(await readFile(file, "utf8"));
+    assert.equal(chunk.version, data.version);
+    assert.deepEqual(Object.keys(chunk).sort(), [kind, "version"]);
+    for (const [key, value] of Object.entries(chunk[kind])) {
+      const index = indices(key);
+      assert.ok(Number.isInteger(index) && index >= 0 && index < total);
+      assert.equal(Math.floor(index * lite.chunkCount / total), bucket);
+      assert.ok(!Object.hasOwn(merged, key), `${kind}: ${key} が複数のファイルに存在する`);
+      merged[key] = value;
+    }
+  }
+  assert.deepEqual(merged, expected);
+}
 
 // --- fares: flat（均一運賃）+ zones/base/over（区間運賃）の形と範囲 ---
 const fares = JSON.parse(await readFile(new URL("../public/fares.json", import.meta.url), "utf8"));
