@@ -174,14 +174,15 @@
   /* いつものバス停カードは、中のピルや発車行がカードの縁に
      張り付いて見えないよう、内側の余白を広めにする。 */
   #usual-stops .bus { padding: 1rem 1.15rem; }
-  /* 発車カードの行は折り返さない：カウントダウン・終バス・バッジは
-     常に右側に残し、窮屈な時は注記や行き先を省略表示にする。 */
-  .bus .row { flex-wrap: nowrap; }
+  /* 発車カードの行：バッジ類は絶対に縮めず、時刻＋あと○分＋終バス＋
+     始発＋特急と混んだ時は、カードの中で行を折り返してはみ出しを防ぐ。
+     窮屈な時は注記や行き先を省略表示にする。 */
+  .bus .row { flex-wrap: wrap; }
   .bus .row time { flex: none; white-space: nowrap; }
   .bus .row .cd { margin-left: auto; white-space: nowrap; flex: none; }
   .bus .row .dest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bus .row small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .bus .row .last, .bus .row .badge { flex: none; white-space: nowrap; }
+  .bus .row .last, .bus .row .first, .bus .row .badge { flex: none; white-space: nowrap; }
   /* 読み込み中のスケルトン：実データのカード・行に近い形のグレーの
      ブロックを出し、置き換わるまでの間、画面の形を保つ。明滅は薄く、
      モーション抑制の設定では止める。 */
@@ -2499,6 +2500,18 @@ function isFirstDeparture(bus, first) {
   return selected?.scheduled === bus.scheduled && selected.stopId === bus.stopId && selected.index === bus.index;
 }
 
+// その便がこのバス停を始発とするか（便の最初の停車がこのバス停の
+// レコードで、定刻も一致する）。「始発」バッジは isFirstDeparture
+// （行き先ごとの当日最初の便）だけだと、他所始発の便が途中のバス停で
+// その日の最初というだけで付いてしまい、「このバス停から出る便」と
+// 誤解される。バッジ側ではこちらも満たす便だけに絞る。
+function startsAtStop(bus) {
+  const calls = data.trips[bus.index];
+  if (!calls?.length) return false;
+  const [stopIndex, minutes] = calls[0];
+  return data.stops[stopIndex]?.id === bus.stopId && bus.day.start + minutes * 60 === bus.scheduled;
+}
+
 function busesAtStop(stopId, target, days) {
   const matches = [];
   const groups = data.times[stopId] ?? {};
@@ -3040,7 +3053,7 @@ function renderDepartures() {
     subActions.append(button(speechSpeaking ? "読み上げを止める" : "読み上げ", toggleSpeech));
   }
   if (fullday) {
-    renderFullday(fullday, last, now);
+    renderFullday(fullday, last, first, now);
     return;
   }
   const today = upcoming.filter(bus => bus.day.start <= midnight);
@@ -3094,7 +3107,7 @@ function renderDepartures() {
     if (isLastDeparture(bus, last)) {
       row.append(element("span", "終バス", "last"));
     }
-    if (isFirstDeparture(bus, first)) {
+    if (isFirstDeparture(bus, first) && startsAtStop(bus)) {
       row.append(element("span", "始発", "first"));
     }
     const badge = routeBadge(bus);
@@ -3145,7 +3158,7 @@ function renderDepartures() {
 // 目立たせる。並びは時刻表らしく定刻基準で、過ぎた／次の判定は
 // 予測時刻（遅れ込み）で行う。行は通常の発車カードと同じく
 // タップで経由表示に進める。
-function renderFullday(fullday, last, now) {
+function renderFullday(fullday, last, first, now) {
   const list = $("buses");
   const stop = stopsById.get(selection.stopId);
   const rows = fullday.buses
@@ -3170,6 +3183,9 @@ function renderFullday(fullday, last, now) {
       : `${routeName} ／ ${data.heads[bus.head]}行き`, "dest"));
     if (isLastDeparture(bus, last)) {
       row.append(element("span", "終バス", "last"));
+    }
+    if (isFirstDeparture(bus, first) && startsAtStop(bus)) {
+      row.append(element("span", "始発", "first"));
     }
     const badge = routeBadge(bus);
     if (badge) row.append(element("span", badge, "badge"));
