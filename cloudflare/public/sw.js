@@ -10,7 +10,14 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v19";
+const CACHE_NAME = "busdoko-v20";
+
+// 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
+// キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
+// 取り直すと、読み込みが遅くなり失敗も増えるため。データの新旧は
+// ファイル自体の版（version）で判定する（アプリ側の照合がある）。
+const DATA_CACHE_NAME = "busdoko-data";
+const DATA_PATHS = new Set(["/data.json", "/stops-lite.json", "/poi.json", "/fares.json", "/trip-map.json", "/route-map.json"]);
 
 self.addEventListener("install", event => {
   // 新しい SW を待機させず、すぐ有効化する。
@@ -20,7 +27,7 @@ self.addEventListener("install", event => {
   // 失敗しても SW の有効化は止めない。
   event.waitUntil((async () => {
     try {
-      const cache = await caches.open(CACHE_NAME);
+      const cache = await caches.open(DATA_CACHE_NAME);
       await cache.add(new Request("/stops-lite.json", { cache: "reload" }));
     } catch { /* オフライン等では諦める（fetch ハンドラ側で拾える） */ }
   })());
@@ -28,10 +35,22 @@ self.addEventListener("install", event => {
 
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
-    // バージョンが古いキャッシュは捨てる。
+    // 旧キャッシュに時刻表データが残っていれば、先にデータ側へ
+    // 引き継ぐ（大きなファイルの取り直しを避ける）。
+    const dataCache = await caches.open(DATA_CACHE_NAME);
     const names = await caches.keys();
+    for (const name of names) {
+      if (!name.startsWith("busdoko-") || name === CACHE_NAME || name === DATA_CACHE_NAME) continue;
+      const old = await caches.open(name);
+      for (const path of DATA_PATHS) {
+        if (await dataCache.match(path)) continue;
+        const hit = await old.match(path);
+        if (hit) await dataCache.put(path, hit);
+      }
+    }
+    // バージョンが古い画面側キャッシュは捨てる（データ側は残す）。
     await Promise.all(names
-      .filter(name => name.startsWith("busdoko-") && name !== CACHE_NAME)
+      .filter(name => name.startsWith("busdoko-") && name !== CACHE_NAME && name !== DATA_CACHE_NAME)
       .map(name => caches.delete(name)));
     await self.clients.claim();
   })());
@@ -98,7 +117,7 @@ self.addEventListener("fetch", event => {
 
   url.search = "";
   const key = url.href;
-  const cache = caches.open(CACHE_NAME);
+  const cache = caches.open(DATA_PATHS.has(url.pathname) ? DATA_CACHE_NAME : CACHE_NAME);
   const cached = cache.then(store => store.match(key));
   const network = fetch(request).catch(() => null);
   const update = network.then(async response => {

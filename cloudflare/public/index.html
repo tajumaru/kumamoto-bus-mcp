@@ -2674,7 +2674,9 @@ function renderDepartures() {
     // バス停索引だけ届いた段階では発車時刻を出せない。バス停名と
     // 操作ボタンは先に出し、発車リストは本体データの到着後に
     // start() が描き直す。
-    $("bus-status").textContent = "発車時刻のデータを読み込んでいます…";
+    $("bus-status").textContent = fullLoadFailed
+      ? "発車時刻のデータを読み込めませんでした。ページを再読み込みすると再試行できます。"
+      : "発車時刻のデータを読み込んでいます…";
     speechBuses = [];
     return;
   }
@@ -4635,9 +4637,17 @@ async function refreshRealtime() {
 }
 
 async function getJson(url, options) {
-  const response = await fetch(url, options);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
+  // 応答が固まったままの取得で画面全体が止まらないよう、45秒で
+  // 打ち切る（打ち切りは失敗として扱われ、呼び出し側が再試行する）。
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 45000);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // trip-map.json（便と RT の照合表）は発車案内の実データ表示に使う。
@@ -4872,16 +4882,40 @@ async function start() {
   renderPlaceFavorites();
   renderUsual();
   void finishStartupSplash();
-  try {
-    const full = await fullData;
-    if (full !== data) {
-      if (!data.version || data.version !== full.version) throw new Error("timetable version mismatch");
-      data.trips = full.trips;
-      data.times = full.times;
+  // 本体（data.json）は大きいので、通信の失敗や、キャッシュの版の
+  // 食い違い（lite と本体で版がずれる）で一度で諦めない。少し待って
+  // から取り直すと、裏側で進んでいたキャッシュ更新が間に合い、
+  // 正しい組み合わせで揃うことが多い。最大3回まで自動で再試行する。
+  let fullOk = false;
+  for (let attempt = 0; attempt < 3 && !fullOk; attempt++) {
+    try {
+      const full = attempt === 0 ? await fullData : await getJson("./data.json");
+      if (attempt > 0) {
+        // lite 側が古い版のままのことがあるので、取り直した lite と
+        // 版が合う方を正にする。
+        try {
+          const lite2 = await getJson("./stops-lite.json");
+          if (lite2.version && full.version && lite2.version !== data.version && lite2.version === full.version) {
+            data = lite2;
+            buildStopIndexes();
+            buildRouteCodeIndex();
+          }
+        } catch { /* lite の取り直し失敗は本体の判定に委ねる */ }
+      }
+      if (full !== data) {
+        if (!data.version || data.version !== full.version) throw new Error("timetable version mismatch");
+        data.trips = full.trips;
+        data.times = full.times;
+      }
+      fullOk = true;
+    } catch {
+      if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 3000));
     }
-  } catch {
+  }
+  if (!fullOk) {
     fullLoadFailed = true;
     renderRouteResults();
+    if (selection) renderDepartures();
     // 検索は使える状態のまま、正直に知らせる。
     $("status").textContent =
       "発車時刻のデータを読み込めませんでした。バス停の検索のみ使えます。ページを再読み込みすると再試行できます。";
