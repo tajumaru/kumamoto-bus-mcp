@@ -139,4 +139,28 @@ for (const [key, table] of Object.entries(fares.over ?? {})) {
   checkZoneTable(table, true, `fares.over[${key}]`);
 }
 
-console.log(`test-data: OK（バス停 ${stops.length} 件、便 ${trips.length} 件、times ${rowCount} 行の参照整合性を確認）`);
+// --- poi.json: カテゴリ検索用の静的施設データ（tools/build-poi.py が生成） ---
+// 実行時は端末内でこのデータだけを探すため、空・欠落した生成物を混ぜない
+// よう件数と形を検証する。下限は OSM 側の増減で揺れるので実績より
+// 十分低く置き、「生成が壊れて空になった」ことだけを検出する。
+const poi = JSON.parse(await readFile(new URL("../public/poi.json", import.meta.url), "utf8"));
+const poiCategories = ["hospital", "supermarket", "convenience", "pharmacy", "station", "school"];
+assert.deepEqual(Object.keys(poi).sort(), [...poiCategories].sort(),
+  "poi.json のキーは6カテゴリちょうど");
+let poiTotal = 0;
+for (const category of poiCategories) {
+  const entries = poi[category];
+  assert.ok(Array.isArray(entries) && entries.length >= 30,
+    `poi.${category} は30件以上（現在 ${entries?.length} 件）`);
+  entries.forEach((entry, index) => {
+    assert.ok(Array.isArray(entry) && entry.length === 3, `poi.${category}[${index}] は [名前, 緯度, 経度]`);
+    const [name, lat, lon] = entry;
+    assert.ok(typeof name === "string" && name.length > 0, `poi.${category}[${index}] の名前は空でない文字列`);
+    assert.ok(Number.isFinite(lat) && lat >= 32.35 && lat <= 33.22, `poi.${category}[${index}] の緯度が範囲外: ${lat}`);
+    assert.ok(Number.isFinite(lon) && lon >= 130.15 && lon <= 131.38, `poi.${category}[${index}] の経度が範囲外: ${lon}`);
+  });
+  poiTotal += entries.length;
+}
+assert.ok(poiTotal >= 1000, `poi.json は合計1000件以上（現在 ${poiTotal} 件）`);
+
+console.log(`test-data: OK（バス停 ${stops.length} 件、便 ${trips.length} 件、times ${rowCount} 行の参照整合性、施設 ${poiTotal} 件を確認）`);
