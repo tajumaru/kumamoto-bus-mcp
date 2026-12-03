@@ -256,6 +256,18 @@
   li.alight-target .tl-dot { border-color: #b7481d; }
   li.alight-target .tl-name { font-weight: 800; }
   .alight-banner { background: var(--alert); color: #fff; font-weight: 800; border-radius: .6rem; padding: .6rem .8rem; margin: .5rem 0 .1rem; }
+  /* とまりますボタン（試作）：本物の降車ボタンの見た目を模した遊びのUI。
+     降車アラームの挙動とは独立で、点灯と音だけを担当する。 */
+  #tomarimasu-slot { display: flex; justify-content: center; margin: .7rem 0 .2rem; }
+  .tomarimasu { position: relative; width: 11.5rem; max-width: 80vw; padding: 1.05rem .8rem .8rem; border: 2px solid #c9920e; border-radius: 1.7rem; background: linear-gradient(180deg, #ffe95c, #ffd21f 55%, #f7bd16); box-shadow: 0 3px 0 #b57f0a, 0 6px 14px rgba(38, 36, 31, .28), inset 0 2px 3px rgba(255, 255, 255, .75), inset 0 -3px 5px rgba(150, 100, 0, .35); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .tomarimasu::before, .tomarimasu::after { content: ""; position: absolute; left: 50%; transform: translateX(-50%); width: .62rem; height: .62rem; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fdfdfd, #b9bdc4 55%, #7d838c); box-shadow: inset 0 -1px 2px rgba(0, 0, 0, .45), 0 1px 1px rgba(255, 255, 255, .6); }
+  .tomarimasu::before { top: .3rem; }
+  .tomarimasu::after { bottom: .3rem; }
+  .tomarimasu-window { display: block; padding: .5rem .2rem .55rem; border-radius: .75rem; background: #170609; color: rgba(255, 96, 96, .3); font-size: 1.55rem; font-weight: 800; letter-spacing: .14em; text-align: center; box-shadow: inset 0 2px 8px rgba(0, 0, 0, .9); transition: background-color .45s ease, color .45s ease, text-shadow .45s ease, box-shadow .45s ease; }
+  .tomarimasu.lit .tomarimasu-window { background: #d8113f; color: #fff; text-shadow: 0 0 6px #fff, 0 0 16px #ff8fab, 0 0 26px #ff4d6d; box-shadow: inset 0 0 20px rgba(255, 130, 160, .95), inset 0 2px 6px rgba(120, 0, 30, .55), 0 0 18px rgba(255, 45, 85, .55); animation: tomarimasu-glow 1.6s ease-in-out infinite; }
+  @keyframes tomarimasu-glow { 0%, 100% { box-shadow: inset 0 0 20px rgba(255, 130, 160, .95), inset 0 2px 6px rgba(120, 0, 30, .55), 0 0 14px rgba(255, 45, 85, .45); } 50% { box-shadow: inset 0 0 24px rgba(255, 160, 185, 1), inset 0 2px 6px rgba(120, 0, 30, .55), 0 0 24px rgba(255, 45, 85, .7); } }
+  .tomarimasu-plate { display: block; margin-top: .55rem; padding: .45rem .3rem; border-radius: .55rem; background: linear-gradient(180deg, #f8b04a, #ef8f1d); color: #3a1c05; font-size: .82rem; font-weight: 700; line-height: 1.45; text-align: center; box-shadow: inset 0 1px 2px rgba(255, 255, 255, .55), inset 0 -2px 3px rgba(120, 60, 0, .35); }
+  @media (prefers-reduced-motion: reduce) { .tomarimasu.lit .tomarimasu-window { animation: none; } }
   .badge { background: var(--primary); color: var(--primary-ink); border-radius: .35rem; padding: .05rem .5rem; font-size: .78rem; font-weight: 800; letter-spacing: .06em; }
   .clickable { cursor: pointer; }
   #to-top { position: fixed; right: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); z-index: 900; width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%; border: 1.5px solid var(--accent); background: var(--primary); color: var(--primary-ink); font-size: 1.15rem; line-height: 1; display: grid; place-items: center; opacity: .92; box-shadow: 0 2px 8px rgba(38, 36, 31, .3); }
@@ -450,6 +462,7 @@
     <p id="alight-banner" class="alight-banner" role="alert" hidden></p>
     <div class="row"><button type="button" id="map-toggle" aria-expanded="false">地図を見る</button></div>
     <div class="row" id="alight-row" hidden></div>
+    <div id="tomarimasu-slot" hidden></div>
     <div id="map" aria-label="運行経路と車両位置" hidden></div>
     <p id="now-summary" class="now-summary" hidden></p>
     <ol id="route-list"></ol>
@@ -3176,11 +3189,13 @@ function renderAlightAlarm(live, at) {
   banner.hidden = true;
   if (!activeBus) {
     row.hidden = true;
+    hideTomarimasu();
     return;
   }
   const calls = data.trips[activeBus.index];
   const alarm = alightAlarm && alightAlarm.key === busKey(activeBus) ? alightAlarm : null;
   if (!alarm) {
+    hideTomarimasu();
     row.hidden = false;
     if (!live?.trip) {
       // RT が取れていない便では現在位置が分からないので、設定自体を出さない。
@@ -3225,6 +3240,106 @@ function renderAlightAlarm(live, at) {
     row.append(element("span", remaining === null
       ? `「${targetName}」で降りる設定中です。バスの位置が分かり次第、2つ手前で知らせます。`
       : `「${targetName}」で降りる設定中です（あと${remaining}停留所）。`), cancelButton);
+  }
+  renderTomarimasu(remaining);
+}
+
+// とまりますボタン（試作）。降車アラームで目標を設定した時だけ、
+// アラーム表示の下に本物の降車ボタン風の大きなボタンを出す遊びのUI。
+// 役割は「光る・鳴る・震える」だけに絞り、上の降車アラーム本体の
+// 判定・バナー・通知には一切触らない。
+// 点灯条件は2つ：(a) バスが目標のあと1停留所まで来た時（renderAlightAlarm
+// が算出した remaining が 1 以下）、(b) ユーザーがボタンをタップした時
+// （気分だけ。約2.6秒で待機に戻る）。
+let tomarimasuCtx = null;         // WebAudio の AudioContext（操作起点でのみ作る）
+let tomarimasuLit = false;        // いま点灯しているか（点灯した瞬間だけ音と振動を出す）
+let tomarimasuRemaining;          // 直近の残り停留所数（undefined = 目標未設定）
+let tomarimasuManualUntil = 0;    // タップ点灯が有効な期限（epoch ms）
+let tomarimasuTimer = null;
+
+// AudioContext はユーザー操作の流れでないと作れない／再開できない
+// ブラウザがあるので、画面のどこかを触ったタイミングで用意しておく。
+// これにより「ここで降りる」を押した時点で context が用意され、
+// あと1停留所での自動点灯でも鳴らせる可能性が上がる。失敗しても
+// 例外にせず、音なしで光と振動だけにする。
+function ensureTomarimasuAudio() {
+  try {
+    if (!tomarimasuCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) tomarimasuCtx = new AC();
+    }
+    if (tomarimasuCtx?.state === "suspended") void tomarimasuCtx.resume();
+  } catch {}
+}
+document.addEventListener("pointerdown", ensureTomarimasuAudio, { passive: true });
+
+// ピンポーンの2音を WebAudio で合成する（音声ファイル不要）。
+// context が無い・再開できていない環境では黙って何もしない。
+function playTomarimasuChime() {
+  if (!tomarimasuCtx || tomarimasuCtx.state !== "running") return;
+  try {
+    const ctx = tomarimasuCtx;
+    const t0 = ctx.currentTime;
+    [[1318.5, 0], [1046.5, 0.22]].forEach(([freq, offset]) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0, t0 + offset);
+      gain.gain.linearRampToValueAtTime(0.22, t0 + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + offset + 0.5);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t0 + offset);
+      osc.stop(t0 + offset + 0.55);
+    });
+  } catch {}
+}
+
+function buildTomarimasuButton() {
+  const button = element("button", undefined, "tomarimasu");
+  button.type = "button";
+  button.setAttribute("aria-label", "とまりますボタン（押すと光って鳴ります）");
+  button.append(element("span", "とまります", "tomarimasu-window"),
+    element("span", "お降りの方はこのボタンを押してください", "tomarimasu-plate"));
+  button.addEventListener("click", () => {
+    ensureTomarimasuAudio();
+    tomarimasuManualUntil = Date.now() + 2600;
+    syncTomarimasu();
+    clearTimeout(tomarimasuTimer);
+    tomarimasuTimer = setTimeout(syncTomarimasu, 2700);
+  });
+  return button;
+}
+
+function hideTomarimasu() {
+  tomarimasuRemaining = undefined;
+  tomarimasuLit = false;
+  const slot = $("tomarimasu-slot");
+  slot.hidden = true;
+  slot.firstChild?.classList.remove("lit");
+}
+
+// renderAlightAlarm から、目標設定中だけ呼ばれる。remaining は
+// あと何停留所か（位置が分からない時は null）。
+function renderTomarimasu(remaining) {
+  tomarimasuRemaining = remaining;
+  const slot = $("tomarimasu-slot");
+  if (!slot.firstChild) slot.append(buildTomarimasuButton());
+  slot.hidden = false;
+  syncTomarimasu();
+}
+
+function syncTomarimasu() {
+  const button = $("tomarimasu-slot").firstChild;
+  if (!button) return;
+  const auto = typeof tomarimasuRemaining === "number" && tomarimasuRemaining <= 1;
+  const lit = auto || Date.now() < tomarimasuManualUntil;
+  if (lit === tomarimasuLit) return;
+  tomarimasuLit = lit;
+  button.classList.toggle("lit", lit);
+  if (lit) {
+    playTomarimasuChime();
+    try { navigator.vibrate?.(200); } catch {}
   }
 }
 
