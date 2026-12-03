@@ -123,16 +123,20 @@ assert.equal(merged.date, "20261203");
 assert.equal(combined.alerts.length, 1, "お知らせの重複除去");
 assert.equal(combined.generatedAt, 1700000000);
 
-// --- mergeWithPrevious：急減した会社分だけ前回分で補う ---
+// --- mergeWithPrevious：今回欠けた便は前回分から1サイクルだけ残す ---
 const mkTrips = (op, n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${op}:T${i}`, { delay: null, stops: {}, vehicle: null }]));
 const prev = { trips: { ...mkTrips("sanko", 100), ...mkTrips("kuma", 50) }, alerts: [], generatedAt: 1 };
-// sanko が 100→60（7割未満）に急減した回：欠けた40便が前回分で戻る
+// sanko が 100→60 に減った回：欠けた40便が前回分で戻る
 const dropped = mergeWithPrevious({ trips: { ...mkTrips("sanko", 60), ...mkTrips("kuma", 50) }, alerts: [], generatedAt: 2 }, prev);
-assert.equal(Object.keys(dropped.trips).length, 150, "急減時は前回分で補完される");
+assert.equal(Object.keys(dropped.trips).length, 150, "欠けた便は前回分で補完される");
 assert.ok(dropped.trips["sanko:T99"], "欠けた便が前回分から戻る");
-// sanko が 100→80（7割以上）の回：補完しない（通常の入れ替わりはそのまま）
-const mild = mergeWithPrevious({ trips: { ...mkTrips("sanko", 80), ...mkTrips("kuma", 50) }, alerts: [], generatedAt: 2 }, prev);
-assert.equal(Object.keys(mild.trips).length, 130, "緩やかな減少では補完しない");
+// 小さな減少（100→95）でも補完する（フィードのちらつき対策）
+const mild = mergeWithPrevious({ trips: { ...mkTrips("sanko", 95), ...mkTrips("kuma", 50) }, alerts: [], generatedAt: 2 }, prev);
+assert.equal(Object.keys(mild.trips).length, 150, "小さな減少でも補完する");
+// 今回ある便は今回分が優先される
+const freshTrip = { delay: 60, stops: {}, vehicle: null };
+const overridden = mergeWithPrevious({ trips: { "sanko:T0": freshTrip }, alerts: [], generatedAt: 2 }, prev);
+assert.equal(overridden.trips["sanko:T0"].delay, 60, "今回分が優先される");
 // 前回分が無い場合はそのまま
 assert.equal(mergeWithPrevious({ trips: mkTrips("sanko", 3), alerts: [], generatedAt: 2 }, null).trips["sanko:T0"] !== undefined, true);
 

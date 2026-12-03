@@ -220,32 +220,21 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
   return { trips, alerts, generatedAt };
 }
 
-// A single refresh can catch a feed mid-rotation and return far fewer
-// trips for one operator than the previous cycle had. Rather than
-// letting those buses vanish (and silently fall back to timetable-only
-// times), carry the missing trips over from the previous merge for one
-// cycle. Only a sharp drop (under 70% of the previous count for that
-// operator) triggers the carry-over, so genuine end-of-service
-// shrinkage still ages out.
+// Buses flicker in and out of the source feeds between refresh cycles:
+// a vehicle that was present one cycle can be missing from the next one
+// or two, then come back. Without a grace period those buses vanish
+// from the app (and silently fall back to timetable-only times), so any
+// trip missing from the fresh merge is carried over from the previous
+// merge. The cache only ever holds the raw fresh merge, so a carried
+// trip survives exactly one extra cycle and then ages out if the feed
+// keeps not reporting it.
 export function mergeWithPrevious(fresh, previous) {
   if (!previous?.trips) return fresh;
-  const counts = trips => {
-    const map = new Map();
-    for (const id of Object.keys(trips)) {
-      const op = id.slice(0, id.indexOf(":"));
-      map.set(op, (map.get(op) ?? 0) + 1);
-    }
-    return map;
-  };
-  const freshCounts = counts(fresh.trips);
-  const prevCounts = counts(previous.trips);
   let trips = null;
-  for (const [op, prevCount] of prevCounts) {
-    if ((freshCounts.get(op) ?? 0) >= prevCount * 0.7) continue;
+  for (const [id, trip] of Object.entries(previous.trips)) {
+    if (id in fresh.trips) continue;
     trips ??= { ...fresh.trips };
-    for (const [id, trip] of Object.entries(previous.trips)) {
-      if (id.startsWith(`${op}:`) && !(id in trips)) trips[id] = trip;
-    }
+    trips[id] = trip;
   }
   return trips ? { ...fresh, trips } : fresh;
 }
