@@ -159,7 +159,11 @@ def classify(elements, places):
             lon = center.get("lon")
         if lat is None or lon is None:
             continue
-        entry = (name, round(float(lat), 5), round(float(lon), 5))
+        # 店舗名（branch タグ：例「熊本保田窪店」）があれば4要素目に
+        # 付け、画面で「セブン-イレブン 熊本保田窪店」と区別できるように
+        # する。無い施設は従来どおり3要素のまま。
+        branch = (tags.get("branch") or "").strip()
+        entry = (name, round(float(lat), 5), round(float(lon), 5)) + ((branch,) if branch else ())
         # way / relation は bbox に一部が掛かれば中心点が範囲外でも返る。
         # 収録範囲は BBOX 内に揃える。
         south, west, north, east = BBOX
