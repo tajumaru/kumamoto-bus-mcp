@@ -255,6 +255,15 @@
     background-size: 100% 100%, 26px 26px, 26px 26px, 100% 100%; }
   #map { height: min(50vh, 25rem); min-height: 15rem; border-radius: .65rem; margin-top: .75rem; }
   .stop-label { font-weight: 700; padding: .05rem .4rem; }
+  /* 行き先の地図ポップアップ：画面全体に重ねるモーダル。地図本体は
+     #map と同じ地理院タイルで、行き先と最寄りバス停を重ねる。 */
+  .place-map-modal { position: fixed; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; place-items: center; padding: .75rem; }
+  .place-map-box { background: var(--surface); border-radius: .8rem; padding: .8rem; width: min(100%, 52rem); max-height: 94dvh; overflow: auto; box-shadow: 0 8px 32px rgba(38, 36, 31, .4); }
+  .place-map-head { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; }
+  .place-map-title { font-weight: 800; font-size: 1.05rem; margin: 0; flex: 1 1 auto; min-width: 0; }
+  #place-map { height: min(68dvh, 34rem); min-height: 18rem; border-radius: .65rem; }
+  .place-pin-shift { transform: translate(-50%, -130%); }
+  .place-pin { display: inline-block; background: var(--alert); color: #fff; font-weight: 800; font-size: .8rem; border: 2px solid #fff; border-radius: 999px; padding: .18rem .6rem; box-shadow: 0 1px 6px rgba(38, 36, 31, .45); white-space: nowrap; }
   #route-list { list-style: none; padding: 0; margin: 0; }
   #route-list li { display: flex; align-items: flex-start; gap: .6rem; padding: .38rem 0; position: relative; }
   #route-list li::before { content: ""; position: absolute; left: calc(4.4rem - 1.5px); top: 0; bottom: 0; width: 3px; background: var(--line); }
@@ -452,6 +461,9 @@
     <ul class="results" id="places"></ul>
     <p id="nearby-heading" class="route-heading" hidden>行き先の近くのバス停（近い順）</p>
     <ul class="results" id="nearby"></ul>
+    <div class="row" id="place-map-row" hidden>
+      <button type="button" id="place-map-open">地図を見る</button>
+    </div>
     <div id="route-panel" hidden>
       <p class="route-step"><span class="route-step-num">2</span>出発地を確認する</p>
       <p id="route-origin-label" class="route-origin-label"></p>
@@ -505,6 +517,16 @@
   経路 <a href="https://project-osrm.org/">OSRM</a>。
 </footer>
 <button id="to-top" type="button" aria-label="トップへ戻る" hidden>↑</button>
+<div id="place-map-modal" class="place-map-modal" role="dialog" aria-modal="true" aria-label="行き先の地図" hidden>
+  <div class="place-map-box">
+    <div class="place-map-head">
+      <p id="place-map-title" class="place-map-title"></p>
+      <button type="button" id="place-map-close">閉じる</button>
+    </div>
+    <div id="place-map" aria-label="行き先と最寄りバス停の地図"></div>
+    <p id="place-map-status" class="muted" role="status" hidden></p>
+  </div>
+</div>
 <script>
 "use strict";
 
@@ -3807,6 +3829,7 @@ function showNearby(place) {
   $("place-status").hidden = false;
   $("place-status").textContent = `${placeShortLabel(place).main} 周辺のバス停。距離と徒歩時間は直線距離からの目安です。`;
   $("nearby-heading").hidden = false;
+  $("place-map-row").hidden = false;
   destinations.forEach(({ stop, distance }, index) => {
     const item = button(`${stop.name} — ${Math.round(distance)} m・徒歩 約${Math.max(1, Math.ceil(distance / 80))}分`,
       () => selectStop({ stopName: stop.name }));
@@ -3818,6 +3841,7 @@ function showNearby(place) {
     ids,
     wideIds,
     walkByName,
+    stops: destinations,
   };
   routeOrigin = null;
   // 出発地パネルを出す。初期値は現在地（GPS の最寄りバス停）。
@@ -3844,6 +3868,107 @@ function showNearby(place) {
   setRouteOriginFromGeo();
   updatePlaceFavoriteToggle();
 }
+
+// 行き先の場所そのものを見る地図ポップアップ。詳細画面の地図（#map）
+// とは別インスタンスで、タイルの種類と保存済みの選択はそちらと揃える。
+// 初期化は初めて開く時まで遅らせる（隠れた要素で作ると表示が崩れる）。
+let placeMap, placeMapLayer;
+
+function placeMapTileLayers() {
+  const tileAttribution = '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
+  return {
+    std: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
+      maxZoom: 18, attribution: tileAttribution,
+    }),
+    pale: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
+      maxZoom: 18, attribution: tileAttribution,
+    }),
+    photo: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
+      maxZoom: 18,
+      attribution: '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル（航空写真）</a>',
+    }),
+  };
+}
+
+function openPlaceMap() {
+  const destination = routeDestination;
+  if (!destination) return;
+  const place = destination.place;
+  const lat = Number(place.lat);
+  const lon = Number(place.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+  $("place-map-title").textContent = `${placeShortLabel(place).main} の地図`;
+  const status = $("place-map-status");
+  status.hidden = true;
+  status.textContent = "";
+  $("place-map-modal").hidden = false;
+  document.body.style.overflow = "hidden";
+  if (!window.L) {
+    status.hidden = false;
+    status.textContent = "地図を読み込めませんでした。";
+    return;
+  }
+  if (!placeMap) {
+    placeMap = L.map("place-map");
+    const tileLayers = placeMapTileLayers();
+    let tileKey = "std";
+    try { tileKey = localStorage.getItem(mapTileKey) || "std"; } catch { /* 読めない環境では標準 */ }
+    if (!tileLayers[tileKey]) tileKey = "std";
+    tileLayers[tileKey].addTo(placeMap);
+    L.control.layers(
+      { "標準": tileLayers.std, "淡色": tileLayers.pale, "写真": tileLayers.photo },
+      null, { collapsed: false },
+    ).addTo(placeMap);
+    placeMap.on("baselayerchange", event => {
+      const key = Object.keys(tileLayers).find(name => tileLayers[name] === event.layer);
+      if (key) { try { localStorage.setItem(mapTileKey, key); } catch { /* 保存できない環境では切り替えだけ行う */ } }
+    });
+  }
+  placeMapLayer?.remove();
+  const group = L.layerGroup();
+  const bounds = [[lat, lon]];
+  // 行き先：赤い「目的地」バッジを場所の真上に立てる。
+  L.marker([lat, lon], {
+    icon: L.divIcon({
+      className: "",
+      html: '<div class="place-pin-shift"><span class="place-pin">目的地</span></div>',
+    }),
+  }).addTo(group).bindTooltip(element("span", placeShortLabel(place).main),
+    { permanent: true, direction: "bottom", offset: [0, 8], className: "stop-label" });
+  // 一覧に出ている最寄りバス停（詳細画面の地図と同じ青丸＋名前）。
+  for (const { stop } of destination.stops ?? []) {
+    if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) continue;
+    L.circleMarker([stop.lat, stop.lon], {
+      radius: 7, color: "#0b5fff", weight: 2, fillColor: "#fff", fillOpacity: 1,
+    }).addTo(group).bindTooltip(element("span", stop.name),
+      { permanent: true, direction: "top", offset: [0, -7], className: "stop-label" });
+    bounds.push([stop.lat, stop.lon]);
+  }
+  // 現在地が既に分かっている時だけ重ねる（新たに取得はしない）。
+  if (lastPosition && Date.now() - lastPosition.at < 300000) {
+    L.circleMarker([lastPosition.lat, lastPosition.lon], {
+      radius: 8, color: "#fff", weight: 3, fillColor: "#2f7cf6", fillOpacity: 1,
+    }).addTo(group).bindTooltip("現在地", { direction: "top", offset: [0, -8], className: "stop-label" });
+    bounds.push([lastPosition.lat, lastPosition.lon]);
+  }
+  placeMapLayer = group.addTo(placeMap);
+  placeMap.invalidateSize();
+  placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
+}
+
+function closePlaceMap() {
+  $("place-map-modal").hidden = true;
+  document.body.style.overflow = "";
+}
+
+$("place-map-open").addEventListener("click", openPlaceMap);
+$("place-map-close").addEventListener("click", closePlaceMap);
+$("place-map-modal").addEventListener("click", event => {
+  if (event.target === event.currentTarget) closePlaceMap();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !$("place-map-modal").hidden) closePlaceMap();
+});
 
 // 「行き先から探す」の状態。目的地は地名検索で選んだ場所の最寄り
 // バス停群、出発地は現在地（GPS）が初期値で、バス停名でも変更できる。
@@ -4349,6 +4474,7 @@ function resetRouteSearch() {
   $("places").replaceChildren();
   $("nearby").replaceChildren();
   $("nearby-heading").hidden = true;
+  $("place-map-row").hidden = true;
   const status = $("place-status");
   status.hidden = true;
   status.textContent = "";
@@ -4398,6 +4524,7 @@ $("place-form").addEventListener("submit", async event => {
   places.replaceChildren();
   $("nearby").replaceChildren();
   $("nearby-heading").hidden = true;
+  $("place-map-row").hidden = true;
   $("route-panel").hidden = true;
   $("place-fav-row").hidden = true;
   routeDestination = null;
@@ -4712,6 +4839,7 @@ async function searchPoiCategory(key) {
   places.replaceChildren();
   $("nearby").replaceChildren();
   $("nearby-heading").hidden = true;
+  $("place-map-row").hidden = true;
   $("route-panel").hidden = true;
   $("place-fav-row").hidden = true;
   routeDestination = null;
