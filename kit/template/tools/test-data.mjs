@@ -1,0 +1,94 @@
+// public/data.json と public/trip-map.json の整合性テスト。
+// 時刻表データの入れ替え時に、参照切れや範囲外の index が混ざっていないか検証する。
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const data = JSON.parse(await readFile(new URL("../public/data.json", import.meta.url), "utf8"));
+const tripMap = JSON.parse(await readFile(new URL("../public/trip-map.json", import.meta.url), "utf8"));
+
+const { stops, routes, heads, groups, trips, times } = data;
+
+// --- 基本構造 ---
+for (const [name, value] of Object.entries({ stops, routes, heads, groups, trips })) {
+  assert.ok(Array.isArray(value) && value.length > 0, `${name} は空でない配列`);
+}
+assert.ok(times && typeof times === "object" && !Array.isArray(times), "times はオブジェクト");
+assert.ok(Object.keys(times).length > 0, "times は空でない");
+
+// バス停 id の一意性と、id → index の対応
+const stopIndexById = new Map();
+stops.forEach((stop, index) => {
+  assert.equal(typeof stop.id, "string", `stops[${index}].id は文字列`);
+  assert.ok(stop.id.length > 0, `stops[${index}].id は空でない`);
+  assert.ok(!stopIndexById.has(stop.id), `バス停 id が重複: ${stop.id}`);
+  stopIndexById.set(stop.id, index);
+  assert.equal(typeof stop.name, "string", `stops[${index}].name は文字列`);
+  assert.equal(typeof stop.yomi, "string", `stops[${index}].yomi は文字列`);
+  assert.ok(stop.yomi.length > 0, `stops[${index}].yomi は空でない`);
+});
+
+// 運行日グループ
+groups.forEach((group, index) => {
+  assert.equal(typeof group.slug, "string", `groups[${index}].slug`);
+  assert.match(group.mask, /^[01]{7}$/, `groups[${index}].mask は 0/1 の7文字`);
+  assert.match(group.start, /^\d{8}$/, `groups[${index}].start は YYYYMMDD`);
+  assert.match(group.end, /^\d{8}$/, `groups[${index}].end は YYYYMMDD`);
+  assert.ok(group.start <= group.end, `groups[${index}] は start <= end`);
+});
+
+// --- trips: stop index の範囲と時刻の単調性 ---
+trips.forEach((trip, tripIndex) => {
+  assert.ok(Array.isArray(trip) && trip.length > 0, `trips[${tripIndex}] は空でない配列`);
+  let previous = -1;
+  trip.forEach(([stopIndex, minutes], callIndex) => {
+    assert.ok(Number.isInteger(stopIndex) && stopIndex >= 0 && stopIndex < stops.length,
+      `trips[${tripIndex}][${callIndex}] の stop index が範囲外: ${stopIndex}`);
+    assert.ok(Number.isFinite(minutes) && minutes >= 0,
+      `trips[${tripIndex}][${callIndex}] の時刻が不正: ${minutes}`);
+    assert.ok(minutes >= previous, `trips[${tripIndex}] の時刻が逆行している`);
+    previous = minutes;
+  });
+});
+
+// 便ごとの「stopIndex:minutes」集合（times からの相互参照チェック用）
+const tripCallSets = trips.map(trip => new Set(trip.map(([si, m]) => `${si}:${m}`)));
+
+// --- times: キーと各行の参照整合性 ---
+let rowCount = 0;
+for (const [stopId, byGroup] of Object.entries(times)) {
+  const stopIndex = stopIndexById.get(stopId);
+  assert.ok(stopIndex !== undefined, `times のキーが実在しないバス停: ${stopId}`);
+  for (const [groupKey, rows] of Object.entries(byGroup)) {
+    const groupIndex = Number(groupKey);
+    assert.ok(Number.isInteger(groupIndex) && groupIndex >= 0 && groupIndex < groups.length,
+      `times[${stopId}] のグループ index が範囲外: ${groupKey}`);
+    for (const row of rows) {
+      assert.equal(row.length, 4, `times[${stopId}][${groupKey}] の行は4要素`);
+      const [minutes, routeIndex, headIndex, tripIndex] = row;
+      assert.ok(Number.isFinite(minutes) && minutes >= 0, "times の時刻が不正");
+      assert.ok(routeIndex >= 0 && routeIndex < routes.length, `route index が範囲外: ${routeIndex}`);
+      assert.ok(headIndex >= 0 && headIndex < heads.length, `head index が範囲外: ${headIndex}`);
+      assert.ok(tripIndex >= 0 && tripIndex < trips.length, `trip index が範囲外: ${tripIndex}`);
+      assert.ok(tripCallSets[tripIndex].has(`${stopIndex}:${minutes}`),
+        `times[${stopId}] の行が trips[${tripIndex}] の停車と一致しない`);
+      rowCount++;
+    }
+  }
+}
+
+// --- trip-map: trips と同じ並びで、便 ID を引けること ---
+assert.ok(Array.isArray(tripMap), "trip-map は配列");
+assert.equal(tripMap.length, trips.length, "trip-map の件数は trips と一致する");
+tripMap.forEach((entries, index) => {
+  assert.ok(Array.isArray(entries), `trip-map[${index}] は配列`);
+  for (const entry of entries) {
+    assert.ok(Array.isArray(entry) && typeof entry[0] === "string" && entry[0].length > 0,
+      `trip-map[${index}] の各エントリは [便ID, ...]`);
+    if (entry.length > 1) {
+      assert.ok(Array.isArray(entry[1]) || (entry[1] && typeof entry[1] === "object"),
+        `trip-map[${index}] の2要素目は sequence の対応表`);
+    }
+  }
+});
+
+console.log(`test-data: OK（バス停 ${stops.length} 件、便 ${trips.length} 件、times ${rowCount} 行の参照整合性を確認）`);

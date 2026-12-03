@@ -1,0 +1,43 @@
+// public/index.html の静的テスト。
+// インライン <script> の構文チェックと、画面が依存する主要 id の存在を検証する。
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { readFile, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+
+// --- 主要 id の存在（JS が getElementById 相当で掴む要素） ---
+const requiredIds = [
+  "status", "alerts",
+  "stop-form", "stop-query", "stop-results", "geo-button", "geo-status",
+  "place-form", "place-query", "place-status", "places", "nearby",
+  "favorite-results",
+  "departures", "stop-title", "stop-actions", "bus-status", "buses",
+  "details", "detail-title", "detail-status", "map-toggle", "map", "route-list",
+];
+for (const id of requiredIds) {
+  assert.ok(html.includes(`id="${id}"`), `必須要素 id="${id}" が index.html にない`);
+}
+assert.match(html, /<title>[^<]+<\/title>/, "<title> がある");
+
+// --- インライン script の構文チェック ---
+const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)]
+  .map(match => match[1]);
+assert.ok(scripts.length >= 1, "インライン script が見つからない");
+for (const [index, source] of scripts.entries()) {
+  const file = join(tmpdir(), `busdoko-page-script-${process.pid}-${index}.js`);
+  await writeFile(file, source);
+  try {
+    await run(process.execPath, ["--check", file]);
+  } catch (error) {
+    assert.fail(`インライン script #${index + 1} の構文エラー:\n${error.stderr || error.message}`);
+  } finally {
+    await rm(file, { force: true });
+  }
+}
+
+console.log(`test-page: OK（必須 id ${requiredIds.length} 件、インライン script ${scripts.length} 本の構文を確認）`);
