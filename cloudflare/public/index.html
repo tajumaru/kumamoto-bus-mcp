@@ -116,6 +116,11 @@
   li.now .tl-name { font-weight: 800; }
   .tl-chip.now { background: #b7481d; }
   .now-summary { font-weight: 800; color: #b7481d; margin: .3rem 0 .1rem; }
+  .tl-chip.alight { background: #b7481d; }
+  .tl-alight { flex: none; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: .15rem .55rem; margin-top: .1rem; }
+  li.alight-target .tl-dot { border-color: #b7481d; }
+  li.alight-target .tl-name { font-weight: 800; }
+  .alight-banner { background: var(--alert); color: #fff; font-weight: 800; border-radius: .6rem; padding: .6rem .8rem; margin: .5rem 0 .1rem; }
   .badge { background: var(--primary); color: var(--primary-ink); border-radius: .35rem; padding: .05rem .5rem; font-size: .78rem; font-weight: 800; letter-spacing: .06em; }
   .clickable { cursor: pointer; }
   [hidden] { display: none !important; }
@@ -208,12 +213,14 @@
     <h2 id="detail-title" tabindex="-1">経由バス停</h2>
     <p id="detail-fare" class="muted" hidden></p>
     <p id="detail-status" class="muted" hidden></p>
+    <p id="alight-banner" class="alight-banner" role="alert" hidden></p>
     <div class="row"><button type="button" id="map-toggle" aria-expanded="false">地図を見る</button></div>
     <div class="row" id="calendar-row" hidden>
       <label>降車するバス停 <select id="calendar-alight" aria-label="降車するバス停"></select></label>
       <a id="calendar-link" class="calendar-link" target="_blank" rel="noopener">カレンダーに追加</a>
     </div>
     <p id="calendar-note" class="muted" hidden>カレンダーの予定は時刻表の予定時刻で作ります（遅延は反映されません）。</p>
+    <div class="row" id="alight-row" hidden></div>
     <div id="map" aria-label="運行経路と車両位置" hidden></div>
     <p id="now-summary" class="now-summary" hidden></p>
     <ol id="route-list"></ol>
@@ -262,6 +269,9 @@ let fullLoaded = false;
 let stopIndexById, stopRoutes = [];
 let routeCodeIndex = new Map();
 let selection, activeBus;
+// 降車アラームの状態。{ key, target, fired, arrived }。key は対象の便を
+// 特定する文字列で、別の便・別のバス停を開いたら解除する。
+let alightAlarm = null;
 let speechBuses = [];
 let speechSpeaking = false;
 let expressOnly = false;
@@ -1036,6 +1046,14 @@ async function shareStop() {
   }
 }
 
+function busKey(bus) {
+  return `${bus.index}:${bus.day.key}:${bus.position}:${bus.scheduled}`;
+}
+
+function clearAlightAlarm() {
+  alightAlarm = null;
+}
+
 function selectStop(target, updateUrl = true) {
   if (!target.ids?.length && !stopsById.has(target.stopId) && !stopsByName.has(target.stopName)) return;
   stopSpeech();
@@ -1045,6 +1063,7 @@ function selectStop(target, updateUrl = true) {
   platformFilter = null;
   selection = target;
   activeBus = undefined;
+  clearAlightAlarm();
   $("details").hidden = true;
   routeRequest?.abort();
   if (updateUrl) {
@@ -1843,6 +1862,17 @@ function updateDetails() {
       const price = fareTo(activeBus.route, calls[activeBus.position][0], index);
       if (price) item.append(element("span", `${price}円`, "tl-chip fare"));
     }
+    if (position > activeBus.position && live.trip) {
+      if (alightAlarm && alightAlarm.key === busKey(activeBus) && alightAlarm.target === position) {
+        item.classList.add("alight-target");
+        item.append(element("span", "降車予定", "tl-chip alight"));
+      } else {
+        const alightButton = element("button", "ここで降りる", "tl-alight");
+        alightButton.type = "button";
+        alightButton.addEventListener("click", () => setAlightAlarm(position));
+        item.append(alightButton);
+      }
+    }
     list.append(item);
   }
   if (map) {
@@ -1870,6 +1900,7 @@ function updateDetails() {
     drawStopMarkers(calls, at, live);
   }
   renderCalendarLink();
+  renderAlightAlarm(live, at);
 }
 
 // 運賃（全区間均一）は、均一が確認できた路線だけ fares.json の flat に入っている。
@@ -1956,8 +1987,90 @@ function renderCalendarLink() {
 
 $("calendar-alight").addEventListener("change", renderCalendarLink);
 
+// 降車アラーム。降りるバス停を設定すると、バスがその2つ手前に来た
+// 時点で一度だけ、バナー表示＋振動＋（許可があれば）通知で知らせる。
+// 現在位置の判定は予測イベント由来の eventPosition を使い、GPS は
+// 使わない。RT更新のたびに updateDetails から renderAlightAlarm が
+// 呼ばれて判定する。詳細画面を離れる（別のバス停・別の便を開く）と
+// selectStop / showBus で解除される。
+function setAlightAlarm(target) {
+  if (!activeBus) return;
+  alightAlarm = { key: busKey(activeBus), target, fired: false, arrived: false };
+  if ("Notification" in window && Notification.permission === "default") {
+    try { Notification.requestPermission(); } catch {}
+  }
+  updateDetails();
+}
+
+function fireAlightAlarm(title, body) {
+  navigator.vibrate?.([300, 100, 300]);
+  if ("Notification" in window && Notification.permission === "granted") {
+    try { new Notification(title, { body }); } catch {}
+  }
+}
+
+function renderAlightAlarm(live, at) {
+  const row = $("alight-row");
+  const banner = $("alight-banner");
+  row.replaceChildren();
+  banner.hidden = true;
+  if (!activeBus) {
+    row.hidden = true;
+    return;
+  }
+  const calls = data.trips[activeBus.index];
+  const alarm = alightAlarm && alightAlarm.key === busKey(activeBus) ? alightAlarm : null;
+  if (!alarm) {
+    row.hidden = false;
+    if (!live?.trip) {
+      // RT が取れていない便では現在位置が分からないので、設定自体を出さない。
+      row.append(element("span", "リアルタイム情報が取れていないため、降車アラームは使えません。", "muted"));
+      return;
+    }
+    const setButton = element("button", "降りるバス停で知らせる（終点）");
+    setButton.type = "button";
+    setButton.addEventListener("click", () => setAlightAlarm(calls.length - 1));
+    row.append(setButton,
+      element("span", "ほかのバス停で降りる時は、経由リストの「ここで降りる」を押してください。", "muted"));
+    return;
+  }
+  const targetName = data.stops[calls[alarm.target][0]].name;
+  const remaining = at >= 0 ? alarm.target - at : null;
+  if (remaining !== null && remaining <= 0 && !alarm.arrived) {
+    alarm.arrived = true;
+    if (!alarm.fired) {
+      alarm.fired = true;
+      fireAlightAlarm("降りるバス停に着きました", `「${targetName}」です`);
+    }
+  } else if (remaining !== null && remaining <= 2 && !alarm.fired) {
+    alarm.fired = true;
+    fireAlightAlarm("まもなく降りるバス停です", `あと${remaining}停留所で「${targetName}」に着きます`);
+  }
+  const cancelButton = element("button", "解除する");
+  cancelButton.type = "button";
+  cancelButton.addEventListener("click", () => {
+    clearAlightAlarm();
+    updateDetails();
+  });
+  row.hidden = false;
+  if (alarm.arrived) {
+    banner.textContent = `まもなく降りるバス停です（「${targetName}」）`;
+    banner.hidden = false;
+    row.append(element("span", `「${targetName}」で降りる設定でした。`), cancelButton);
+  } else if (alarm.fired) {
+    banner.textContent = `まもなく「${targetName}」です（あと${remaining}停留所）`;
+    banner.hidden = false;
+    row.append(element("span", `「${targetName}」で降ります。`), cancelButton);
+  } else {
+    row.append(element("span", remaining === null
+      ? `「${targetName}」で降りる設定中です。バスの位置が分かり次第、2つ手前で知らせます。`
+      : `「${targetName}」で降りる設定中です（あと${remaining}停留所）。`), cancelButton);
+  }
+}
+
 async function showBus(bus) {
   activeBus = bus;
+  clearAlightAlarm();
   renderDepartures();
   routeRequest?.abort();
   const request = new AbortController();
