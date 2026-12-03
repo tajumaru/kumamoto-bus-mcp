@@ -178,6 +178,16 @@
      見出し付きの別行に小さめのチップで並べる。 */
   .sub-actions { flex-basis: 100%; margin-top: .15rem; }
   .sub-actions button { font-size: .88rem; padding: .38rem .8rem; box-shadow: none; }
+  /* バス停パネルの見出し行：右上に星と共有のアイコンだけを置き、
+     操作は「知らせる」を主役に、副次は文字型に落として静かにする。 */
+  .stop-head { display: flex; align-items: flex-start; gap: .4rem; }
+  .stop-head h2 { flex: 1; margin: 0; }
+  .stop-head-icons { display: flex; gap: .1rem; flex: none; }
+  .icon-btn { border: 0; background: transparent; box-shadow: none; color: var(--muted); min-width: 44px; min-height: 44px; padding: .35rem; display: inline-flex; align-items: center; justify-content: center; }
+  .fav-icon { font-size: 1.5rem; line-height: 1; }
+  .fav-icon[aria-pressed="true"] { color: var(--accent); background: transparent; border: 0; }
+  .sub-actions button { border: 0; background: transparent; color: var(--muted); }
+  .sub-actions button[aria-pressed="true"] { background: transparent; color: var(--ink); }
   .filters { flex-basis: 100%; }
   .filters .row { gap: .35rem; }
   .filters .row + .row { margin-top: .45rem; }
@@ -424,7 +434,10 @@
     </div>
   </section>
   <section id="departures" hidden>
-    <h2 id="stop-title" tabindex="-1"></h2>
+    <div class="stop-head">
+      <h2 id="stop-title" tabindex="-1"></h2>
+      <div class="stop-head-icons" id="stop-head-icons"></div>
+    </div>
     <div class="row" id="stop-actions"></div>
     <p id="bus-status" class="muted"></p>
     <div id="buses"></div>
@@ -844,6 +857,19 @@ function favoriteButton(target, kind) {
     event.stopPropagation();
     toggleFavorite(target);
   }, saved);
+}
+
+// お気に入りのアイコン版：パネル右上に星だけを置く（利用者の案）。
+// 挙動は favoriteButton と同じで、登録済みは金色の★になる。
+function favoriteIconButton(target) {
+  const saved = favorites.some(entry => sameFavorite(favoriteSelection(entry), target));
+  const btn = button(saved ? "★" : "☆", event => {
+    event.stopPropagation();
+    toggleFavorite(target);
+  }, saved);
+  btn.classList.add("icon-btn", "fav-icon");
+  btn.setAttribute("aria-label", saved ? "お気に入りから外す" : "お気に入りに登録");
+  return btn;
 }
 
 function stopLabel(stop) {
@@ -2707,7 +2733,17 @@ function renderDepartures() {
   const titleRomaji = romajiNode(stop ?? stopsById.get(stopsByName.get(selection.stopName)?.[0]));
   if (titleRomaji) $("stop-title").append(titleRomaji);
   actions.replaceChildren();
-  if (!selection.ids) actions.append(favoriteButton(origin, "バス停"), button("共有", shareStop));
+  const headIcons = $("stop-head-icons");
+  headIcons.replaceChildren();
+  if (!selection.ids) {
+    headIcons.append(favoriteIconButton(origin));
+    const shareBtn = button("共有", shareStop);
+    shareBtn.classList.add("icon-btn", "share-icon");
+    shareBtn.textContent = "";
+    shareBtn.setAttribute("aria-label", "共有");
+    shareBtn.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 8l5-4 5 4"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>';
+    headIcons.append(shareBtn);
+  }
   const target = selection;
   const pending = fullLoaded && !fullLoadFailed && ensureStopDepartures(targetStopIds(target) ?? [], true);
   renderPushAction(actions, fullLoaded && !fullLoadFailed && !pending);
