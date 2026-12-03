@@ -172,6 +172,10 @@
       <input id="place-query" type="search" aria-label="行き先の地名や施設名" placeholder="例：熊本城" disabled required>
       <button>地名検索</button>
     </form>
+    <div class="row">
+      <input type="time" id="arrive-by-time" aria-label="到着したい時刻">
+      <label><input type="checkbox" id="arrive-by-enabled"> までに着く便を探す（逆算）</label>
+    </div>
     <p id="place-status" class="muted" role="status" hidden></p>
     <ul class="results" id="places"></ul>
     <ul class="results" id="nearby"></ul>
@@ -1206,6 +1210,61 @@ function transferOptions(originName, destinationIds, now) {
   return found;
 }
 
+// 到着時刻の逆算（行き先から探す用）。時刻表ベースで計算し、遅れは
+// 反映されない。締切は今日の指定時刻とし、すでに過ぎていたら翌日の
+// 同じ時刻として扱う（例：夜に「8時までに着く」と指定したら翌朝）。
+function arriveByDeadline(now) {
+  if (!$("arrive-by-enabled").checked) return null;
+  const value = $("arrive-by-time").value;
+  if (!value) return null;
+  const [hours, minutes] = value.split(":").map(Number);
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  let deadline = midnight + hours * 3600 + minutes * 60;
+  if (deadline <= now) deadline += daySeconds;
+  return deadline;
+}
+
+// 締切までに目的地側の停留所へ着く直通便を、到着が締切に近い順
+// （＝最も遅く出られる順）に最大3件返す。対象は締切当日の
+// サービスデーと前日分（深夜便が締切当日の未明に着くことがある）。
+function arriveByOptions(originName, destinationIds, deadline, now) {
+  const originIds = stopsByName.get(originName) ?? [];
+  if (!originIds.length || !destinationIds.size) return [];
+  const deadlineMidnight = Math.floor((deadline + jst) / daySeconds) * daySeconds - jst;
+  const days = [serviceDay(deadlineMidnight - daySeconds), serviceDay(deadlineMidnight)];
+  const found = [];
+  const seen = new Set();
+  for (const id of originIds) {
+    for (const [group, rows] of Object.entries(data.times[id] ?? {})) {
+      const runningDays = days.filter(day => runsOn(data.groups[group], day));
+      if (!runningDays.length) continue;
+      for (const [minutes, route, head, index] of rows) {
+        const calls = data.trips[index];
+        const position = calls.findIndex(([stopIndex, time]) =>
+          data.stops[stopIndex].id === id && time === minutes);
+        if (position < 0) continue;
+        const rest = calls.slice(position + 1);
+        const destOffset = rest.findIndex(([stopIndex]) => destinationIds.has(data.stops[stopIndex].id));
+        if (destOffset < 0) continue;
+        for (const day of runningDays) {
+          const dep = day.start + minutes * 60;
+          const arr = day.start + rest[destOffset][1] * 60;
+          if (dep < now || arr > deadline) continue;
+          const key = `${index}|${day.key}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          found.push({
+            originName, dep, arr, route, head, index,
+            arrStopName: data.stops[rest[destOffset][0]].name,
+          });
+        }
+      }
+    }
+  }
+  found.sort((a, b) => b.arr - a.arr || b.dep - a.dep);
+  return found.slice(0, 3);
+}
+
 function routeBadge(bus) {
   const text = `${data.routes[bus.route]} ${data.heads[bus.head]}`;
   if (text.includes("特急")) return "特急";
@@ -1672,6 +1731,46 @@ function showNearby(place) {
     if (!text) return;
     const matches = stopSearch.filter(({ search }) => search.includes(text));
     const unique = [...new Map(matches.map(({ stop }) => [stop.name, stop])).values()];
+    // 到着時刻の逆算が有効な時は、締切までに着く直通便だけを出す。
+    if ($("arrive-by-enabled").checked) {
+      const now = Date.now() / 1000;
+      const deadline = arriveByDeadline(now);
+      if (deadline === null) {
+        listItem(results, "到着したい時刻を入力してください。");
+        return;
+      }
+      const candidates = [];
+      const seenTrips = new Set();
+      for (const stop of unique.slice(0, 3)) {
+        for (const candidate of arriveByOptions(stop.name, ids, deadline, now)) {
+          const key = `${candidate.index}|${candidate.dep}`;
+          if (seenTrips.has(key)) continue;
+          seenTrips.add(key);
+          candidates.push(candidate);
+        }
+      }
+      candidates.sort((a, b) => b.arr - a.arr || b.dep - a.dep);
+      const todayMidnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+      const dayPrefix = time => Math.floor((time + jst) / daySeconds) * daySeconds - jst > todayMidnight ? "翌日 " : "";
+      listItem(results, element("strong",
+        `${dayPrefix(deadline)}${$("arrive-by-time").value} までに着く直通便`));
+      for (const candidate of candidates.slice(0, 3)) {
+        const rawRoute = String(data.routes[candidate.route]);
+        const [routeName, ...viaParts] = rawRoute.split("：");
+        const chainOnly = !viaParts.join("：") && rawRoute.includes("→");
+        const line = chainOnly ? `${data.heads[candidate.head]}行き`
+          : `${routeName} ／ ${data.heads[candidate.head]}行き`;
+        listItem(results, button(
+          `${candidate.originName} ${dayPrefix(candidate.dep)}${timeText(candidate.dep)}発 ${line} → ${candidate.arrStopName} ${dayPrefix(candidate.arr)}${timeText(candidate.arr)}着`,
+          () => selectStop({ stopName: candidate.originName, destinations: ids })));
+      }
+      if (!candidates.length) {
+        listItem(results, "指定の時刻までに着く直通便が見つかりませんでした。");
+      }
+      listItem(results, element("span",
+        "直通便のみです（乗り換えは含みません）。到着時刻は時刻表ベースの目安で、バスの遅れは反映されません。", "muted"));
+      return;
+    }
     const direct = unique.filter(stop => matchingBuses({ stopName: stop.name, destinations: ids }, Date.now() / 1000)
       .matches.some(bus => bus.predicted >= Date.now() / 1000));
     for (const stop of direct.slice(0, 30)) {
