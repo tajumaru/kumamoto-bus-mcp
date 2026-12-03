@@ -78,6 +78,10 @@
   .usual-title { font-size: 1.05rem; font-weight: 700; }
   .bus.clickable:active { background: var(--hover); }
   .bus.selected { background: var(--hover); }
+  /* 今日の全便一覧：過ぎた便は薄く、次のバスは地色とタグで目立たせる。 */
+  .bus.fd-passed { opacity: .45; }
+  .bus.fd-next { background: var(--hover); }
+  .fd-next-tag { flex: none; margin-left: auto; white-space: nowrap; font-weight: 800; color: #b7481d; }
   .go { color: var(--accent); font-weight: 700; margin-left: auto; white-space: nowrap; }
   .bus time { font-size: 1.3rem; font-weight: 750; }
   .bus:last-child { padding-bottom: 0; }
@@ -276,6 +280,7 @@ let speechBuses = [];
 let speechSpeaking = false;
 let expressOnly = false;
 let headFilter = null;
+let fulldayMode = false;
 let platformFilter = null;
 let realtime = { trips: {}, alerts: [] };
 const tripSeenAt = new Map();
@@ -1060,6 +1065,7 @@ function selectStop(target, updateUrl = true) {
   recordUsual(target);
   recordRecent(target);
   headFilter = null;
+  fulldayMode = false;
   platformFilter = null;
   selection = target;
   activeBus = undefined;
@@ -1391,12 +1397,16 @@ function estimate(bus, position, departure = false, live = currentTrip(bus), ski
   };
 }
 
+function targetStopIds(target) {
+  const anchor = target.stopId ? stopsById.get(target.stopId) : undefined;
+  return target.ids ?? (anchor ? stopsByLabel.get(groupKey(anchor)) ?? [target.stopId]
+    : stopsByName.get(target.stopName));
+}
+
 function matchingBuses(target, now) {
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
   const days = [-1, 0, 1].map(offset => serviceDay(midnight + offset * daySeconds));
-  const anchor = target.stopId ? stopsById.get(target.stopId) : undefined;
-  const ids = target.ids ?? (anchor ? stopsByLabel.get(groupKey(anchor)) ?? [target.stopId]
-    : stopsByName.get(target.stopName));
+  const ids = targetStopIds(target);
   const all = ids.flatMap(id => busesAtStop(id, target, days));
   // 今日の便（深夜帯の前日サービス分を含む day.start <= midnight）が
   // 1本でも残っている間は、翌日分（day.start > midnight）を混ぜない。
@@ -1406,6 +1416,17 @@ function matchingBuses(target, now) {
   const hasTodayLeft = all.some(bus => bus.day.start <= midnight && bus.predicted >= now);
   const matches = hasTodayLeft ? all.filter(bus => bus.day.start <= midnight) : all;
   return { matches, midnight };
+}
+
+// 今日の全便（過ぎた便も含む、紙の時刻表の一覧用）。範囲は
+// matchingBuses が「今日」とみなすサービス日（前日の深夜便＋当日、
+// day.start <= midnight）に合わせ、翌日分は混ぜない。今日の便が
+// 全部終わった後でも翌日に化けず、今日の全便をそのまま出す。
+function fulldayBuses(target, now) {
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const days = [serviceDay(midnight - daySeconds), serviceDay(midnight)];
+  const ids = targetStopIds(target) ?? [];
+  return { buses: ids.flatMap(id => busesAtStop(id, target, days)), midnight };
 }
 
 function busesAtStop(stopId, target, days) {
@@ -1685,20 +1706,36 @@ function renderDepartures() {
   }
   const now = Date.now() / 1000;
   const { matches, midnight } = matchingBuses(selection, now);
-  if (matches.some(bus => routeBadge(bus))) {
+  // 「今日の全便」との切替。全便モードでも行き先チップと
+  // 高速・特急・空港の絞り込みはそのまま効かせる。
+  const fullday = fulldayMode ? fulldayBuses(selection, now) : null;
+  const modeToggle = button(fulldayMode ? "これからの便に戻る" : "今日の全便を見る", () => {
+    fulldayMode = !fulldayMode;
+    renderDepartures();
+    if (fulldayMode) $("buses").querySelector(".fd-next")?.scrollIntoView({ block: "center" });
+  });
+  modeToggle.setAttribute("aria-pressed", String(fulldayMode));
+  actions.append(modeToggle);
+  const pool = fullday ? fullday.buses : matches;
+  if (pool.some(bus => routeBadge(bus))) {
     const toggle = button("高速・特急・空港のみ", () => { expressOnly = !expressOnly; renderDepartures(); });
     toggle.setAttribute("aria-pressed", String(expressOnly));
     actions.append(toggle);
   }
   const last = new Map();
-  for (const bus of matches) {
+  for (const bus of pool) {
     const key = [bus.day.key, bus.stopId, bus.route, bus.head].join(":");
     last.set(key, Math.max(last.get(key) ?? 0, bus.scheduled));
   }
   const upcomingAll = matches.filter(bus => bus.predicted >= now)
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
   // 行き先チップ：このバス停から出る行き先が2つ以上ある時に並べる。
-  const headKeys = [...new Set(upcomingAll.map(bus => String(bus.head)))];
+  // 全便モードでは過ぎた便も含めた今日の全便を行き先の母数にする
+  // （もう出た行き先でも絞れるように）。
+  const chipSource = fullday
+    ? [...fullday.buses].sort((a, b) => a.scheduled - b.scheduled)
+    : upcomingAll;
+  const headKeys = [...new Set(chipSource.map(bus => String(bus.head)))];
   if (headFilter !== null && !headKeys.includes(headFilter)) headFilter = null;
   if (headKeys.length >= 2) {
     for (const key of headKeys) {
@@ -1742,6 +1779,10 @@ function renderDepartures() {
   }));
   if ("speechSynthesis" in window) {
     actions.append(button(speechSpeaking ? "読み上げを止める" : "読み上げ", toggleSpeech));
+  }
+  if (fullday) {
+    renderFullday(fullday, last, now);
+    return;
   }
   const today = upcoming.filter(bus => bus.day.start <= midnight);
   if (!upcoming.length && (expressOnly || headFilter !== null || platformFilter !== null)) {
@@ -1807,6 +1848,62 @@ function renderDepartures() {
     });
     list.append(card);
   }
+}
+
+// 今日の全便一覧（紙の時刻表のイメージ）。定刻順に全発車を並べ、
+// 過ぎた便は薄くし、いまの時刻の直後の便を「次のバス」として
+// 目立たせる。並びは時刻表らしく定刻基準で、過ぎた／次の判定は
+// 予測時刻（遅れ込み）で行う。行は通常の発車カードと同じく
+// タップで経由表示に進める。
+function renderFullday(fullday, last, now) {
+  const list = $("buses");
+  const stop = stopsById.get(selection.stopId);
+  const rows = fullday.buses
+    .filter(bus => (!expressOnly || routeBadge(bus)) &&
+      (headFilter === null || String(bus.head) === headFilter) &&
+      (platformFilter === null || (stopsById.get(bus.stopId)?.pf ?? "") === platformFilter))
+    .sort((a, b) => a.scheduled - b.scheduled || a.predicted - b.predicted);
+  list.append(element("p", rows.length
+    ? `本日の全便（${rows.length}本・定刻順）`
+    : "本日の便はありません。", "muted"));
+  const nextIndex = rows.findIndex(bus => bus.predicted >= now);
+  rows.forEach((bus, i) => {
+    const card = element("article", undefined, "bus");
+    const row = element("div", undefined, "row");
+    row.append(element("time", timeText(bus.scheduled)));
+    const rawRoute = String(data.routes[bus.route]);
+    const [routeName, ...viaParts] = rawRoute.split("：");
+    const via = viaParts.join("：");
+    const chainOnly = !via && rawRoute.includes("→");
+    row.append(element("span", chainOnly
+      ? `${data.heads[bus.head]}行き`
+      : `${routeName} ／ ${data.heads[bus.head]}行き`, "dest"));
+    if (last.get([bus.day.key, bus.stopId, bus.route, bus.head].join(":")) === bus.scheduled) {
+      row.append(element("span", "終バス", "last"));
+    }
+    const badge = routeBadge(bus);
+    if (badge) row.append(element("span", badge, "badge"));
+    if (i === nextIndex) {
+      row.append(element("span", `次のバス（${countdownText(bus.predicted, now)}）`, "fd-next-tag"));
+      card.classList.add("fd-next");
+    }
+    card.append(row);
+    if (via) card.append(element("small", `経由：${via}`, "muted"));
+    if (bus.predicted < now) card.classList.add("fd-passed");
+    if (!stop) {
+      const cardStop = stopsById.get(bus.stopId);
+      if (cardStop) card.append(element("p", stopLabel(cardStop), "muted"));
+    }
+    card.classList.add("clickable");
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", "0");
+    card.setAttribute("aria-label", `${timeText(bus.scheduled)}発 ${data.heads[bus.head]}行きの経由を表示`);
+    card.addEventListener("click", () => showBus(bus));
+    card.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); showBus(bus); }
+    });
+    list.append(card);
+  });
 }
 
 function delayText(seconds) {
