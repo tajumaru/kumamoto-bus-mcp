@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="BusDoko">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-<script>try { document.documentElement.dataset.theme = localStorage.getItem("kumamoto-bus-theme") || "b"; } catch (e) { document.documentElement.dataset.theme = "b"; }</script>
+<script>try { document.documentElement.dataset.theme = localStorage.getItem("kumamoto-bus-theme") || "b"; document.documentElement.dataset.font = localStorage.getItem("kumamoto-bus-font") || "normal"; } catch (e) { document.documentElement.dataset.theme = "b"; document.documentElement.dataset.font = "normal"; }</script>
 <style>
   :root { color-scheme: light; font-family: system-ui, sans-serif;
     --ink: #26241f; --bg: #eceae4; --surface: #fbf9f3; --primary: #33322e; --primary-dark: #26251f;
@@ -20,6 +20,7 @@
     color: var(--ink); background: var(--bg); }
   :root[data-theme="a"] { --ink: #221d1a; --bg: #f7f1e6; --surface: #fffdf8; --primary: #c22f1d; --primary-dark: #9c2413; --primary-ink: #ffffff; --accent: #7a1d10; --line: #e3d5c3; --muted: #77685f; --warn: #fff3d6; --hover: #fbe9e2; }
   :root[data-theme="c"] { --ink: #162e2a; --bg: #eef4f0; --surface: #ffffff; --primary: #123e35; --primary-dark: #0d2f28; --primary-ink: #ffffff; --accent: #1d6a4f; --line: #dbe6df; --muted: #4c635a; --warn: #fff1cf; --hover: #d7eee2; }
+  :root[data-font="large"] { font-size: 112.5%; }
   * { box-sizing: border-box; }
   body { margin: 0; }
   header { background: var(--primary); color: var(--primary-ink); padding: 1.4rem max(1rem, calc((100% - 52rem) / 2)); border-bottom: 5px solid var(--accent); }
@@ -36,6 +37,7 @@
   .themes button[data-theme-pick="b"] { --dot: #33322e; }
   .themes button[data-theme-pick="c"] { --dot: #1d6a4f; }
   .themes button[aria-pressed="true"] { background: var(--primary-ink); color: var(--primary); opacity: 1; font-weight: 700; }
+  .themes button.font-toggle::before { content: none; }
   h1, h2, h3 { margin: 0 0 .7rem; line-height: 1.3; }
   h1 { font-size: clamp(1.65rem, 5vw, 2.3rem); }
   header h1 { margin: 0; }
@@ -131,6 +133,7 @@
     <button type="button" data-theme-pick="a">火の国レッド</button>
     <button type="button" data-theme-pick="b">熊本城ブラック</button>
     <button type="button" data-theme-pick="c">阿蘇グリーン</button>
+    <button type="button" class="font-toggle" data-font-toggle aria-pressed="false">文字：標準</button>
   </div>
 </header>
 <main>
@@ -288,6 +291,22 @@ for (const pick of document.querySelectorAll("[data-theme-pick]")) {
   pick.addEventListener("click", () => applyTheme(pick.dataset.themePick));
 }
 applyTheme(document.documentElement.dataset.theme || "b");
+
+const fontKey = "kumamoto-bus-font";
+const fontToggle = document.querySelector("[data-font-toggle]");
+function applyFont(size) {
+  document.documentElement.dataset.font = size;
+  if (fontToggle) {
+    const large = size === "large";
+    fontToggle.setAttribute("aria-pressed", String(large));
+    fontToggle.textContent = large ? "文字：大" : "文字：標準";
+  }
+  try { localStorage.setItem(fontKey, size); } catch { /* 保存できない環境では切り替えだけ行う */ }
+}
+if (fontToggle) {
+  fontToggle.addEventListener("click", () => applyFont(document.documentElement.dataset.font === "large" ? "normal" : "large"));
+}
+applyFont(document.documentElement.dataset.font || "normal");
 
 function loadFavorites() {
   const result = [];
