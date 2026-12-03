@@ -107,7 +107,13 @@
   #geo-button span { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: .25em; }
   #geo-button:hover { background: none; }
   #geo-button:disabled { opacity: .55; }
-  #arrive-by-time { flex: 0 1 9rem; border: 1px solid var(--line); border-radius: 999px; padding: .5rem .8rem; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }
+  /* 時間まわり（2択チップ＋時刻入力）は、場所入力の段と区切って
+     ひとかたまりに見せる。詰まった並びにならないよう段間に余白を取る。 */
+  .route-time { margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+  .route-time-heading { font-weight: 700; margin: 0 0 .65rem; }
+  .route-time .row + .row { margin-top: .75rem; }
+  /* 時刻入力は全幅に伸ばさず、時刻が1つ入る内容相応の幅にする。 */
+  #arrive-by-time { flex: none; width: 8.4rem; text-align: center; border: 1px solid var(--line); border-radius: 999px; padding: .5rem .6rem; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }
   /* 時刻入力の見出し：出発／着きたいのどちらを探しているか常時示す。 */
   .time-label { font-weight: 700; }
   /* 行き先から探す：手順（1→2→3）を数字で追えるようにする。 */
@@ -319,13 +325,16 @@
         <button class="bar-go">地名検索</button>
       </div>
     </form>
-    <div class="row" role="group" aria-label="時間の探し方">
-      <button type="button" class="chip" id="time-mode-depart" aria-pressed="true">出発する時間で探す</button>
-      <button type="button" class="chip" id="time-mode-arrive" aria-pressed="false">着きたい時間で探す</button>
-    </div>
-    <div class="row">
-      <label class="time-label" id="time-label" for="arrive-by-time">出発する時間</label>
-      <input type="time" id="arrive-by-time" aria-label="出発する時間">
+    <div class="route-time">
+      <p class="route-time-heading">時間を指定する</p>
+      <div class="row" role="group" aria-label="時間の探し方">
+        <button type="button" class="chip" id="time-mode-depart" aria-pressed="true">出発する時間で探す</button>
+        <button type="button" class="chip" id="time-mode-arrive" aria-pressed="false">着きたい時間で探す</button>
+      </div>
+      <div class="row">
+        <label class="time-label" id="time-label" for="arrive-by-time">出発する時間</label>
+        <input type="time" id="arrive-by-time" aria-label="出発する時間">
+      </div>
     </div>
     <p id="place-status" class="muted" role="status" hidden></p>
     <ul class="results" id="places"></ul>
@@ -3227,6 +3236,9 @@ function renderRouteResults() {
     "時刻は時刻表ベースの目安です。バスの遅れは反映されません。カードを押すと、出発バス停の発車一覧が開きます。", "muted"));
 }
 
+// 時刻入力の初期値は現在時刻（JST）。type=time は値が空だと iOS Safari で
+// 空白の pill に見えてしまうため、読み込み時に必ず値を入れておく。
+$("arrive-by-time").value = timeText(Date.now() / 1000);
 $("time-mode-depart").addEventListener("click", () => setTimeMode(false));
 $("time-mode-arrive").addEventListener("click", () => setTimeMode(true));
 $("arrive-by-time").addEventListener("change", renderRouteResults);
