@@ -1,0 +1,29 @@
+name: bus-vapid
+
+# 通知（Web Push）用の VAPID 鍵を Worker の secret に登録する手動ワークフロー。
+# 鍵の値そのものは GitHub Secrets（VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT）に置き、
+# ここでは wrangler secret put へ流すだけにする。登録は通常1回だけ。
+
+on:
+  workflow_dispatch:
+
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Register VAPID secrets
+        env:
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+        run: |
+          printf %s "$VAPID_PUBLIC_KEY" | tr -d '\n' | npx -y wrangler secret put VAPID_PUBLIC_KEY
+          printf %s "$VAPID_PRIVATE_KEY" | tr -d '\n' | npx -y wrangler secret put VAPID_PRIVATE_KEY
+          printf %s "$VAPID_SUBJECT" | tr -d '\n' | npx -y wrangler secret put VAPID_SUBJECT
