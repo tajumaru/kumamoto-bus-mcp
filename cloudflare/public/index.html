@@ -772,7 +772,7 @@ function rtStatusText() {
       return `運行情報に接続できないため、時刻表で表示しています（最後の情報 ${timeText(at)}・${ageText(at)}）`;
     }
     return at ? `運行情報に接続できないため、${timeText(at)}時点の情報を表示しています（${ageText(at)}）`
-      : "リアルタイム情報が取れていないため、時刻表で表示中です。";
+      : "運行情報が取れていないため、時刻表で表示しています。";
   }
   return "運行情報を読み込んでいます…";
 }
@@ -1324,7 +1324,7 @@ function appendStopCard(box, name, now, editing = false, move = null) {
   if (!fullLoaded || fullLoadFailed || pending) {
     card.append(element("p", fullLoadFailed
       ? "発車時刻のデータを読み込めませんでした。"
-      : "発車時刻を読み込んでいます…", "muted"));
+      : "発車時刻のデータを読み込んでいます…", "muted"));
     if (pending) pending.then(() => { if (card.isConnected) {
       renderUsual();
       void refreshRealtime();
@@ -1380,7 +1380,7 @@ function appendLineCard(box, favorite, now, editing = false, move = null) {
   if (!fullLoaded || fullLoadFailed || pending) {
     card.append(element("p", fullLoadFailed
       ? "発車時刻のデータを読み込めませんでした。"
-      : "発車時刻を読み込んでいます…", "muted"));
+      : "発車時刻のデータを読み込んでいます…", "muted"));
     if (pending) pending.then(() => { if (card.isConnected) {
       renderUsual();
       void refreshRealtime();
@@ -1806,7 +1806,7 @@ async function togglePush(btn, stop) {
     pushOptionsFor = null;
     renderDepartures();
     note(result.testSent ? "登録しました。確認の通知を送りました。"
-      : "登録しました。（確認通知はサーバー設定後に届きます）");
+      : "登録しました。（確認の通知はサーバー設定後に届きます。）");
   } catch {
     note("通知の登録に失敗しました。");
     btn.disabled = false;
@@ -2832,20 +2832,20 @@ function renderDepartures() {
       }
     });
     $("bus-status").textContent = fullLoadFailed
-      ? "発車時刻のデータを読み込めませんでした。ページを再読み込みすると再試行できます。"
+      ? "発車時刻のデータを読み込めませんでした。ページを再読み込みしてください。"
       : "発車時刻のデータを読み込んでいます…";
     speechBuses = [];
     return;
   }
   const now = Date.now() / 1000;
   const { matches, midnight } = matchingBuses(selection, now);
-  // 「今日の全便」との切替。全便モードでも行き先チップと
+  // 「本日の全便」との切替。全便モードでも行き先チップと
   // 高速・特急・空港の絞り込みはそのまま効かせる。
   const fullday = fulldayMode ? fulldayBuses(selection, now) : null;
   // 副次ボタン（全便表示・読み上げ）は操作ボタンの行と分け、小さめの
   // 別行にまとめる。絞り込みはさらに下の、見出し付きの行に置く。
   const subActions = element("div", undefined, "row sub-actions");
-  const modeToggle = button(fulldayMode ? "これからの便に戻る" : "今日の全便を見る", () => {
+  const modeToggle = button(fulldayMode ? "これからの便に戻る" : "本日の全便を見る", () => {
     fulldayMode = !fulldayMode;
     renderDepartures();
     if (fulldayMode) $("buses").querySelector(".fd-next")?.scrollIntoView({ block: "center" });
@@ -3023,7 +3023,7 @@ function renderDepartures() {
     card.classList.add("clickable");
     card.setAttribute("role", "button");
     card.setAttribute("tabindex", "0");
-    card.setAttribute("aria-label", `${timeText(bus.predicted)}発 ${data.heads[bus.head]}行きの経由を表示`);
+    card.setAttribute("aria-label", `${timeText(bus.predicted)}発 ${data.heads[bus.head]}行きの経由を見る`);
     card.addEventListener("click", () => showBus(bus));
     card.addEventListener("keydown", event => {
       if (event.key === "Enter" || event.key === " ") { event.preventDefault(); showBus(bus); }
@@ -3079,7 +3079,7 @@ function renderFullday(fullday, last, now) {
     card.classList.add("clickable");
     card.setAttribute("role", "button");
     card.setAttribute("tabindex", "0");
-    card.setAttribute("aria-label", `${timeText(bus.scheduled)}発 ${data.heads[bus.head]}行きの経由を表示`);
+    card.setAttribute("aria-label", `${timeText(bus.scheduled)}発 ${data.heads[bus.head]}行きの経由を見る`);
     card.addEventListener("click", () => showBus(bus));
     card.addEventListener("keydown", event => {
       if (event.key === "Enter" || event.key === " ") { event.preventDefault(); showBus(bus); }
@@ -3254,7 +3254,7 @@ function renderAlightAlarm(live, at) {
     row.hidden = false;
     if (!live?.trip) {
       // RT が取れていない便では現在位置が分からないので、設定自体を出さない。
-      row.append(element("span", "リアルタイム情報が取れていないため、降車アラームは使えません。", "muted"));
+      row.append(element("span", "運行情報が取れていないため、降車アラームは使えません。", "muted"));
       return;
     }
     const setButton = element("button", "降りるバス停で知らせる（終点）");
@@ -3836,7 +3836,7 @@ function showNearby(place) {
   $("nearby-heading").hidden = false;
   $("place-map-row").hidden = false;
   destinations.forEach(({ stop, distance }, index) => {
-    const item = button(`${stop.name} — ${Math.round(distance)} m・徒歩 約${Math.max(1, Math.ceil(distance / 80))}分`,
+    const item = button(`${stop.name} — 約${Math.round(distance)}m・徒歩 約${Math.max(1, Math.ceil(distance / 80))}分`,
       () => selectStop({ stopName: stop.name }));
     if (index === 0) item.prepend(element("span", "最寄り", "near-badge"));
     listItem(list, item);
@@ -4125,7 +4125,7 @@ function transferCard(t, now) {
   // 待ち時間は実態どおりに出す（0分を「約1分」とは言わない）。
   // 離れたのりばへの乗り換えは、のりば間の徒歩も併記する。
   const waitText = t.wait < 60 ? "待ちなし" : `待ち約${Math.round(t.wait / 60)}分`;
-  const walkText = t.transferWalkMinutes ? `・のりば間 徒歩約${t.transferWalkMinutes}分` : "";
+  const walkText = t.transferWalkMinutes ? `・のりば間 徒歩 約${t.transferWalkMinutes}分` : "";
   card.append(top,
     element("p", routeLineLabel(t.route1, t.head1), "line"),
     element("p", `↓ ${t.transferName}で乗り換え（${waitText}${walkText}）`, "itin-change"));
@@ -4727,7 +4727,7 @@ function nearestStopLabel(place) {
     if (!best || distance < best.distance) best = { name: stop.name, distance };
   }
   if (!best) return "";
-  return `最寄り：${best.name}バス停・徒歩約${Math.max(1, Math.ceil(best.distance / 80))}分`;
+  return `最寄り：${best.name}バス停・徒歩 約${Math.max(1, Math.ceil(best.distance / 80))}分`;
 }
 
 // 地名・施設名の検索ヘルパー。Nominatim の利用ポリシーに沿い、リクエスト
@@ -4908,7 +4908,7 @@ async function searchPoiCategory(key) {
     }
   } catch {
     if (!request.signal.aborted) {
-      status.textContent = "施設データを読み込めませんでした。ページを再読み込みしてからお試しください。";
+      status.textContent = "施設データを読み込めませんでした。ページを再読み込みしてください。";
     }
   }
 }
