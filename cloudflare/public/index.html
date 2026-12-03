@@ -239,6 +239,11 @@
   .fd-next-tag { flex: none; margin-left: auto; white-space: nowrap; font-weight: 800; color: #b7481d; }
   .go { color: var(--accent); font-weight: 700; margin-left: auto; white-space: nowrap; }
   .bus time { font-size: 1.3rem; font-weight: 750; }
+  /* 数字は等幅（tabular-nums）で揃える：カウントダウンや更新秒数が
+     変わるたびに桁幅が揺れて、行全体がガタつくのを防ぐ。時刻・
+     あと○分・運賃など、数字が主役の要素だけに絞って適用する。 */
+  .bus time, .bus .cd, .fd-next-tag, #bus-status, .tl-chip, .now-summary,
+  .itin-total, .alight-banner { font-variant-numeric: tabular-nums; }
   .last { font-weight: 800; color: #fff; background: var(--alert); border-radius: 999px; padding: .05rem .55rem; font-size: .78rem; }
   .first { font-weight: 800; color: var(--primary-ink); background: var(--primary); border-radius: 999px; padding: .05rem .55rem; font-size: .78rem; }
   /* 始発のまとまりの見出し（終バス後の翌日分・始発前の当日分）。 */
