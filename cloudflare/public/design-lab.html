@@ -108,12 +108,68 @@
   .hb-art { position: absolute; right: .4rem; bottom: 0; z-index: 0; }
   h2.section { font-size: 1.15rem; margin: 2rem 0 .2rem; border-top: 2px solid #d8d2bd; padding-top: 1.2rem; }
   h2.section:first-of-type { border-top: 0; padding-top: 0; margin-top: 1.2rem; }
+
+  /* ============ 起動スプラッシュ比較（スマホ枠の中でアニメーション再生） ============ */
+  .sp-wrap { text-align: center; }
+  .phone { position: relative; width: min(390px, 100%); aspect-ratio: 10 / 15.5; margin: 0 auto;
+    border: 10px solid #171713; border-radius: 2.1rem; overflow: hidden; background: #fbf9f3;
+    box-shadow: 0 10px 28px rgba(0,0,0,.28); }
+  .phone-home { position: absolute; inset: 0; padding: 1rem .9rem; background: #fbf9f3; }
+  .ph-band { background: linear-gradient(180deg, #171713, #0b0b0d); color: #f3ead2; border-radius: .6rem;
+    font-weight: 900; padding: .55rem .7rem; font-size: .95rem; text-align: left; }
+  .ph-band small { display: block; color: #c9a227; font-family: "Courier New", monospace; font-weight: 400;
+    letter-spacing: .3em; font-size: .55rem; margin-top: .15rem; }
+  .ph-bar { height: .8rem; border-radius: .4rem; background: #e6dfca; margin-top: .9rem; }
+  .ph-bar.w60 { width: 60%; }
+  .ph-bar.w85 { width: 85%; }
+  .ph-card { height: 4.6rem; border: 1px solid #eae4cf; border-radius: .9rem; background: #fff; margin-top: .9rem; }
+  .splash { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    opacity: 0; visibility: hidden; pointer-events: none; }
+  .splash-inner { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 0 1.4rem; }
+  .replay { margin-top: .7rem; border: 0; border-radius: 999px; background: #33322e; color: #f3efe4;
+    font-weight: 700; padding: .55rem 1.2rem; cursor: pointer; font: inherit; }
+
+  /* S1：ヘッダー世界観タイプ */
+  .s1 { background: linear-gradient(180deg, #171713, #0b0b0d); }
+  .phone.playing .s1 { animation: splash-life 1.3s ease forwards; }
+  .s1-castle { position: absolute; left: 50%; bottom: -.4rem; transform: translateX(-50%); width: 82%; }
+  .phone.playing .s1 .splash-inner { animation: splash-rise 1.3s ease forwards; }
+  .s1-title { color: #f3ead2; font-weight: 900; font-size: 1.5rem; letter-spacing: .05em; margin-top: .7rem; line-height: 1.3; }
+  .s1-sub { color: #c9a227; font-family: "Courier New", monospace; font-size: .68rem; letter-spacing: .34em; margin-top: .35rem; }
+  .loadbar { width: 9.5rem; height: 3px; border-radius: 2px; background: rgba(243,234,210,.22); margin-top: 1.3rem; overflow: hidden; }
+  .loadbar i { display: block; height: 100%; width: 0; background: #c9a227; border-radius: 2px; }
+  .phone.playing .loadbar i { animation: load-fill 1.3s ease forwards; }
+
+  /* S2：シンプルタイプ */
+  .s2 { background: #fbf9f3; }
+  .phone.playing .s2 { animation: splash-life 1.2s ease forwards; }
+  .phone.playing .s2 .splash-inner { animation: splash-rise 1.2s ease forwards; }
+  .s2-icon { width: 5.2rem; height: 5.2rem; border-radius: 22%; box-shadow: 0 6px 18px rgba(38,36,31,.18); }
+  .s2-title { color: #26241f; font-weight: 900; font-size: 1.35rem; letter-spacing: .04em; margin-top: .9rem; }
+  .s2-sub { color: #8f7114; font-family: "Courier New", monospace; font-size: .64rem; letter-spacing: .32em; margin-top: .3rem; }
+
+  @keyframes splash-life {
+    0% { opacity: 0; visibility: visible; }
+    20% { opacity: 1; }
+    76% { opacity: 1; }
+    100% { opacity: 0; visibility: hidden; }
+  }
+  @keyframes splash-rise {
+    0% { transform: translateY(8px); }
+    22% { transform: translateY(0); }
+    100% { transform: translateY(0); }
+  }
+  @keyframes load-fill {
+    0% { width: 0; }
+    72% { width: 100%; }
+    100% { width: 100%; }
+  }
 </style>
 </head>
 <body>
 <main>
   <h1>デザイン案くらべ</h1>
-  <p class="lab">「ヘッダーのバス」と「検索フォーム（入力欄・ボタン類）」の2つの比較を並べました。それぞれ、気に入った案を教えてください。フォームの入力欄には実際に文字が打てます。</p>
+  <p class="lab">「ヘッダーのバス」「検索フォーム（入力欄・ボタン類）」「起動スプラッシュ」の3つの比較を並べました。それぞれ、気に入った案を教えてください。フォームの入力欄には実際に文字が打てます。</p>
 
   <h2 class="section">ヘッダーのバス</h2>
   <p class="lab">熊本のバスといえば産交バスの青いバス、という声を受けての比較です。実際のヘッダー帯（黒地＋熊本城＋タイトル）に入れた実寸イメージで並べています。</p>
@@ -301,7 +357,99 @@
     </button>
   </div>
 
-  <p class="lab" style="margin-top:1.6rem">※ これは見た目だけの比較ページです。ボタンは動きません（入力欄には文字が打てます）。</p>
+  <h2 class="section">起動スプラッシュ（起動画面）</h2>
+  <p class="lab">アプリを開いた瞬間に出る起動画面の案です。実アプリでは、データの読み込みが終わるまで表示して、終わったら消える想定です。長く待たせるものにはしません（読み込みが速ければ一瞬だけ、かかっても数秒まで）。「再生」ボタンを押すと、スマホ枠の中でアニメーションが流れます。</p>
+
+  <h2 class="lab">S1：ヘッダー世界観タイプ</h2>
+  <p class="lab">黒地に熊本城のシルエットと産交バス風の青いバス、金のローディングバー。今のヘッダーと地続きの世界観です。</p>
+  <div class="sp-wrap">
+    <div class="phone" id="phone-s1">
+      <div class="phone-home" aria-hidden="true">
+        <div class="ph-band">くまもとバスどこ？<small>KUMAMOTO BUSDOKO</small></div>
+        <div class="ph-bar w60"></div>
+        <div class="ph-card"></div>
+        <div class="ph-bar w85"></div>
+        <div class="ph-card"></div>
+      </div>
+      <div class="splash s1">
+        <svg class="s1-castle" viewBox="24 16 168 106" aria-hidden="true">
+          <path d="M28 120 Q109 98 190 120 Z" fill="#2e2b24"/>
+          <path d="M60 108 L64 84 L56 84 L78 66 L72 62 L92 48 L86 44 L104 30 L100 24 L118 24 L114 30 L132 44 L126 48 L146 62 L140 66 L162 84 L154 84 L158 108 Z" fill="#2e2b24"/>
+          <rect x="102" y="52" width="5" height="7" fill="#c9a227"/>
+          <rect x="112" y="70" width="5" height="7" fill="#c9a227"/>
+          <rect x="94" y="70" width="5" height="7" fill="#c9a227"/>
+        </svg>
+        <div class="splash-inner">
+          <svg width="180" viewBox="196 24 116 86" aria-hidden="true">
+            <defs>
+              <pattern id="leddots-s1" width="3" height="3" patternUnits="userSpaceOnUse">
+                <circle cx="1.5" cy="1.5" r="0.95" fill="#0a0a0a" fill-opacity="0.55"/>
+              </pattern>
+            </defs>
+            <g>
+              <rect x="204" y="32" width="100" height="70" rx="11" fill="#0a8cc9"/>
+              <path d="M204 50 L204 43 A11 11 0 0 1 215 32 L293 32 A11 11 0 0 1 304 43 L304 50 Z" fill="#f7f6f2"/>
+              <rect x="212" y="36" width="5" height="4" rx="1" fill="#ffb03a"/>
+              <rect x="291" y="36" width="5" height="4" rx="1" fill="#ffb03a"/>
+              <rect x="211" y="52" width="86" height="15" rx="2" fill="#0a0a0a"/>
+              <text x="254" y="63.5" text-anchor="middle" font-family="'Courier New', monospace" font-size="10" font-weight="bold" letter-spacing="1" fill="#ff9a1f">バスどこ？</text>
+              <rect x="211" y="52" width="86" height="15" fill="url(#leddots-s1)"/>
+              <rect x="212" y="71" width="84" height="16" rx="3" fill="#c4e2ef"/>
+              <rect x="253" y="71" width="2.5" height="16" fill="#0a8cc9"/>
+              <rect x="216" y="89" width="12" height="12" rx="2" fill="#004b93" stroke="#ffffff" stroke-width="1"/>
+              <text x="222" y="98.5" text-anchor="middle" font-size="9" fill="#ffffff">♿</text>
+              <circle cx="240" cy="95" r="5" fill="#ffe98a"/>
+              <circle cx="284" cy="95" r="5" fill="#ffe98a"/>
+              <rect x="250" y="91" width="20" height="6" rx="3" fill="#0b5d88"/>
+            </g>
+          </svg>
+          <div class="s1-title">くまもとバスどこ？</div>
+          <div class="s1-sub">KUMAMOTO BUSDOKO</div>
+          <div class="loadbar"><i></i></div>
+        </div>
+      </div>
+    </div>
+    <button type="button" class="replay" data-replay="phone-s1">▶ 再生</button>
+  </div>
+
+  <h2 class="lab">S2：シンプルタイプ</h2>
+  <p class="lab">クリーム地にバスマーク（アプリアイコン）とタイトルだけ。ふわりと出て、ふわりと消えます。</p>
+  <div class="sp-wrap">
+    <div class="phone" id="phone-s2">
+      <div class="phone-home" aria-hidden="true">
+        <div class="ph-band">くまもとバスどこ？<small>KUMAMOTO BUSDOKO</small></div>
+        <div class="ph-bar w60"></div>
+        <div class="ph-card"></div>
+        <div class="ph-bar w85"></div>
+        <div class="ph-card"></div>
+      </div>
+      <div class="splash s2">
+        <div class="splash-inner">
+          <img class="s2-icon" src="icon-192.png" alt="">
+          <div class="s2-title">くまもとバスどこ？</div>
+          <div class="s2-sub">KUMAMOTO BUSDOKO</div>
+        </div>
+      </div>
+    </div>
+    <button type="button" class="replay" data-replay="phone-s2">▶ 再生</button>
+  </div>
+
+  <p class="lab" style="margin-top:1.6rem">※ これは見た目だけの比較ページです。フォームのボタンは動きません（入力欄には文字が打てます）。スプラッシュの「再生」ボタンだけは、実際にアニメーションが流れます。</p>
 </main>
+<script>
+  function playSplash(id) {
+    var frame = document.getElementById(id);
+    if (!frame) return;
+    frame.classList.remove("playing");
+    void frame.offsetWidth;
+    frame.classList.add("playing");
+  }
+  document.querySelectorAll("[data-replay]").forEach(function (btn) {
+    btn.addEventListener("click", function () { playSplash(btn.dataset.replay); });
+  });
+  window.addEventListener("load", function () {
+    setTimeout(function () { playSplash("phone-s1"); playSplash("phone-s2"); }, 400);
+  });
+</script>
 </body>
 </html>
