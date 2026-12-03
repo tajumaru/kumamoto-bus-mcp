@@ -2662,6 +2662,9 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
         originName,
         dep1: leg1.dep, route1: leg1.route, head1: leg1.head,
         transferName: xStop.name, transferIds: stopsByName.get(xStop.name) ?? [xStop.id],
+        arrTransfer: arrival,
+        transferPfFrom: xStop.pf ?? "",
+        transferPfTo: stopsById.get(result.leg2.stopId)?.pf ?? "",
         dep2: result.leg2.dep, route2: result.leg2.route, head2: result.leg2.head,
         wait: result.leg2.wait, destArrival: result.destArrival, arrStopName: result.arrStopName,
         transferWalkMinutes: result.transferWalkMinutes,
@@ -4257,8 +4260,15 @@ function transferCard(t, now) {
   const waitText = t.wait < 60 ? "待ちなし" : `待ち約${Math.round(t.wait / 60)}分`;
   const walkText = t.transferWalkMinutes ? `・のりば間 徒歩 約${t.transferWalkMinutes}分` : "";
   card.append(top,
-    element("p", routeLineLabel(t.route1, t.head1), "line"),
-    element("p", `↓ ${t.transferName}で乗り換え（${waitText}${walkText}）`, "itin-change"));
+    element("p", routeLineLabel(t.route1, t.head1), "line"));
+  if (Number.isFinite(t.arrTransfer)) {
+    const arrRow = element("div", undefined, "itin-row");
+    arrRow.append(
+      element("time", `${dayPrefixOf(t.arrTransfer, now)}${timeText(t.arrTransfer)}`),
+      element("span", `${t.transferName} 着${t.transferPfFrom ? `（${t.transferPfFrom}のりば）` : ""}`, "itin-stop"));
+    card.append(arrRow);
+  }
+  card.append(element("p", `↓ ${t.transferName}で乗り換え（${waitText}${walkText}）`, "itin-change"));
   if (t.walkOriginMinutes) {
     card.append(element("p",
       `出発の${t.originName}は、現在地から徒歩 約${t.walkOriginMinutes}分です。`, "itin-walk"));
@@ -4266,7 +4276,7 @@ function transferCard(t, now) {
   const second = element("div", undefined, "itin-row");
   second.append(
     element("time", `${dayPrefixOf(t.dep2, now)}${timeText(t.dep2)}`),
-    element("span", `${t.transferName} 発`, "itin-stop"));
+    element("span", `${t.transferName} 発${t.transferPfTo ? `（${t.transferPfTo}のりば）` : ""}`, "itin-stop"));
   card.append(second, element("p", routeLineLabel(t.route2, t.head2), "line"));
   const bottom = element("div", undefined, "itin-row");
   bottom.append(
