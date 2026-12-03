@@ -9,7 +9,7 @@
 // /api/ はリアルタイム情報なので絶対にキャッシュしない。
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
-const CACHE_NAME = "busdoko-v12";
+const CACHE_NAME = "busdoko-v13";
 
 self.addEventListener("install", event => {
   // 新しい SW を待機させず、すぐ有効化する。
@@ -95,23 +95,22 @@ self.addEventListener("fetch", event => {
   // SW 自身の更新チェックを邪魔しない。
   if (url.pathname === "/sw.js") return;
 
+  url.search = "";
+  const key = url.href;
+  const cache = caches.open(CACHE_NAME);
+  const cached = cache.then(store => store.match(key));
+  const network = fetch(request).catch(() => null);
+  const update = network.then(async response => {
+    if (!response?.ok) return;
+    const copy = response.clone();
+    await (await cache).put(key, copy);
+  });
+  event.waitUntil(update.catch(() => {}));
   event.respondWith((async () => {
-    const cache = await caches.open(CACHE_NAME);
-    const cached = await cache.match(request, { ignoreSearch: true });
-    const network = fetch(request).then(async response => {
-      if (response.ok) {
-        await cache.put(request, response.clone());
-      }
-      return response;
-    }).catch(() => null);
-    if (cached) {
-      // キャッシュを即返し、裏で新しいものに取り替える。
-      event.waitUntil(network);
-      return cached;
-    }
+    const stored = await cached.catch(() => null);
+    if (stored) return stored;
     const fresh = await network;
     if (fresh) return fresh;
-    // キャッシュもネットワークも無い場合は通常通り失敗させる。
     throw new Error("network unavailable and no cache");
   })());
 });

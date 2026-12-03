@@ -22,10 +22,44 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-assert.match(sw, /const CACHE_NAME = "busdoko-v12";/, "キャッシュ名は busdoko-v12");
+assert.match(sw, /const CACHE_NAME = "busdoko-v13";/, "キャッシュ名は busdoko-v13");
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
 assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を先読みキャッシュする");
+
+// クエリ付きのアクセスで既存のトップページを更新し、オフラインで通常の URL に返す。
+{
+  const origin = "https://busdoko.example";
+  const entries = new Map([[`${origin}/`, "old"]]);
+  const handlers = new Map();
+  let online = true;
+  const cache = {
+    match: async key => entries.has(key) ? new Response(entries.get(key)) : undefined,
+    put: async (key, value) => entries.set(key, await value.text()),
+  };
+  new Function("self", "caches", "fetch", sw)({
+    location: { origin },
+    addEventListener: (name, handle) => handlers.set(name, handle),
+  }, { open: async () => cache }, async () => {
+    if (!online) throw new Error("offline");
+    return new Response("new");
+  });
+  async function visit(path) {
+    let response, update;
+    handlers.get("fetch")({
+      request: new Request(origin + path),
+      respondWith: promise => { response = promise; },
+      waitUntil: promise => { update = promise; },
+    });
+    const body = await (await response).text();
+    await update;
+    return body;
+  }
+  assert.equal(await visit("/?stop=1"), "old");
+  assert.deepEqual([...entries], [[`${origin}/`, "new"]]);
+  online = false;
+  assert.equal(await visit("/"), "new");
+}
 
 // --- Push の受け口 ---
 assert.ok(sw.includes('addEventListener("push"'), "push ハンドラがある");

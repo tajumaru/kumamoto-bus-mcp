@@ -1,9 +1,11 @@
 // public/data.json と public/trip-map.json の整合性テスト。
 // 時刻表データの入れ替え時に、参照切れや範囲外の index が混ざっていないか検証する。
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
-const data = JSON.parse(await readFile(new URL("../public/data.json", import.meta.url), "utf8"));
+const dataText = await readFile(new URL("../public/data.json", import.meta.url), "utf8");
+const data = JSON.parse(dataText);
 const tripMap = JSON.parse(await readFile(new URL("../public/trip-map.json", import.meta.url), "utf8"));
 const liteText = await readFile(new URL("../public/stops-lite.json", import.meta.url), "utf8");
 const lite = JSON.parse(liteText);
@@ -94,10 +96,13 @@ tripMap.forEach((entries, index) => {
 });
 
 // --- stops-lite.json: 起動時に先読みする軽量版が data.json と一致すること ---
-// lite は { stops, routes, heads, groups } のみで、trips / times を含まない。
+// lite は版と共通の索引だけを持ち、trips / times を含まない。
 // stops は空の pf を省いた形で入っているので、比較時は data 側も揃える。
-assert.deepEqual(Object.keys(lite).sort(), ["groups", "heads", "routes", "stops"],
-  "stops-lite.json のキーは stops/routes/heads/groups のみ");
+assert.deepEqual(Object.keys(lite).sort(), ["groups", "heads", "routes", "stops", "version"]);
+assert.match(dataText, /^\{"version":"[a-f0-9]{64}",/);
+const content = dataText.replace(/^\{"version":"[a-f0-9]{64}",/, "{");
+assert.equal(data.version, createHash("sha256").update(content).digest("hex"), "本体の版は内容と一致する");
+assert.equal(lite.version, data.version, "軽量版と本体の版が一致する");
 const slimStops = stops.map(stop => {
   if (stop.pf) return stop;
   const { pf, ...rest } = stop;
