@@ -1761,10 +1761,19 @@ function selectStop(target, updateUrl = true) {
   routeRequest?.abort();
   if (updateUrl) {
     history.replaceState(null, "", sharePath(target));
+    // 候補から選んだら、検索欄にも選んだバス停名を入れて候補を
+    // 閉じる（打った読みのまま残ると、選べていないように見える）。
+    const picked = stopsById.get(target.stopId) ?? stopsById.get(stopsByName.get(target.stopName)?.[0]);
+    $("stop-query").value = picked ? picked.name : (target.stopName ?? $("stop-query").value);
+    $("stop-results").replaceChildren();
+    lastStopSearch = null;
   }
   renderDepartures();
   refreshRealtime();
-  if (updateUrl) $("stop-title").focus();
+  if (updateUrl) {
+    $("stop-title").focus();
+    $("departures").scrollIntoView({ block: "start" });
+  }
 }
 
 // 路線番号（系統記号）から路線を引けるようにする。
