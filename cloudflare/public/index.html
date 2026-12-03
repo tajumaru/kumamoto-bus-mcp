@@ -19,14 +19,12 @@
 <meta name="apple-mobile-web-app-title" content="BusDoko">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-<script>try { document.documentElement.dataset.theme = localStorage.getItem("kumamoto-bus-theme") || "b"; document.documentElement.dataset.font = localStorage.getItem("kumamoto-bus-font") || "normal"; document.documentElement.dataset.romaji = localStorage.getItem("kumamoto-bus-romaji") || "off"; } catch (e) { document.documentElement.dataset.theme = "b"; document.documentElement.dataset.font = "normal"; document.documentElement.dataset.romaji = "off"; }</script>
+<script>try { document.documentElement.dataset.font = localStorage.getItem("kumamoto-bus-font") || "normal"; document.documentElement.dataset.romaji = localStorage.getItem("kumamoto-bus-romaji") || "off"; } catch (e) { document.documentElement.dataset.font = "normal"; document.documentElement.dataset.romaji = "off"; }</script>
 <style>
   :root { color-scheme: light; font-family: system-ui, sans-serif;
     --ink: #26241f; --bg: #eceae4; --surface: #fbf9f3; --primary: #33322e; --primary-dark: #26251f;
     --primary-ink: #f3efe4; --accent: #c9a227; --line: #d8d2bd; --muted: #6f6a5c; --warn: #f5edd3; --hover: #e8e2cf; --alert: #b3261e;
     color: var(--ink); background: var(--bg); }
-  :root[data-theme="a"] { --ink: #221d1a; --bg: #f7f1e6; --surface: #fffdf8; --primary: #c22f1d; --primary-dark: #9c2413; --primary-ink: #ffffff; --accent: #7a1d10; --line: #e3d5c3; --muted: #77685f; --warn: #fff3d6; --hover: #fbe9e2; }
-  :root[data-theme="c"] { --ink: #162e2a; --bg: #eef4f0; --surface: #ffffff; --primary: #123e35; --primary-dark: #0d2f28; --primary-ink: #ffffff; --accent: #1d6a4f; --line: #dbe6df; --muted: #4c635a; --warn: #fff1cf; --hover: #d7eee2; }
   :root[data-font="large"] { font-size: 112.5%; }
   * { box-sizing: border-box; }
   body { margin: 0; }
@@ -62,12 +60,7 @@
   .service-type { font-weight: 700; }
   .themes { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .7rem; }
   .themes button { display: inline-flex; align-items: center; gap: .35rem; background: transparent; color: var(--primary-ink); border: 1.5px solid var(--primary-ink); opacity: .85; padding: .28rem .6rem; border-radius: 999px; font-size: .82rem; }
-  .themes button::before { content: ""; width: .7rem; height: .7rem; border-radius: 50%; background: var(--dot, #888); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18), 0 0 0 1px rgba(255, 255, 255, .35); flex: none; }
-  .themes button[data-theme-pick="a"] { --dot: #c22f1d; }
-  .themes button[data-theme-pick="b"] { --dot: #33322e; }
-  .themes button[data-theme-pick="c"] { --dot: #1d6a4f; }
   .themes button[aria-pressed="true"] { background: var(--primary-ink); color: var(--primary); opacity: 1; font-weight: 700; }
-  .themes button.font-toggle::before, .themes button.romaji-toggle::before, .themes button.plain-toggle::before { content: none; }
   .romaji { display: block; font-size: .75em; font-weight: 400; color: var(--muted); letter-spacing: .03em; }
   h1, h2, h3 { margin: 0 0 .7rem; line-height: 1.3; }
   h1 { font-size: clamp(1.65rem, 5vw, 2.3rem); }
@@ -270,10 +263,7 @@
   </div>
   <p class="header-note">熊本市内の4社のバスをまとめて探せます。</p>
   <p class="header-note service-type" id="service-type" hidden></p>
-  <div class="themes" role="group" aria-label="デザイン切り替え">
-    <button type="button" data-theme-pick="a">火の国レッド</button>
-    <button type="button" data-theme-pick="b">熊本城ブラック</button>
-    <button type="button" data-theme-pick="c">阿蘇グリーン</button>
+  <div class="themes" role="group" aria-label="表示切り替え">
     <button type="button" class="font-toggle" data-font-toggle aria-pressed="false">文字：標準</button>
     <button type="button" class="romaji-toggle" data-romaji-toggle aria-pressed="false">ローマ字：オフ</button>
   </div>
@@ -408,7 +398,6 @@ const settingsTransferKeys = [
   "kumamoto-bus-favs-v1",   // お気に入り（バス停・路線）
   "kumamoto-bus-usual",     // いつものバス停
   "kumamoto-bus-recent",    // 最近見たバス停
-  "kumamoto-bus-theme",     // テーマ
   "kumamoto-bus-font",      // 文字サイズ
   "kumamoto-bus-romaji",    // ローマ字表示
   "kumamoto-bus-map-tile",  // 地図タイル
@@ -416,7 +405,6 @@ const settingsTransferKeys = [
 ];
 // 取り込み時に許す値（単純な文字列の設定）。範囲外は取り込まない。
 const settingsValueRules = {
-  "kumamoto-bus-theme": ["a", "b", "c"],
   "kumamoto-bus-font": ["normal", "large"],
   "kumamoto-bus-romaji": ["on", "off"],
   "kumamoto-bus-map-tile": ["std", "pale", "photo"],
@@ -483,7 +471,7 @@ async function shareSettings() {
 $("settings-share")?.addEventListener("click", shareSettings);
 
 // リンクを開いた側：#s= があれば中身を検証し、確認のうえで取り込む。
-// 他の設定読み込み（お気に入り・テーマ等）より前に呼ぶ必要があるため、
+// 他の設定読み込み（お気に入り等）より前に呼ぶ必要があるため、
 // スクリプトの冒頭で実行する。
 function importSettingsFromHash() {
   const match = /(?:^#|&)s=([A-Za-z0-9_-]+)/.exec(location.hash);
@@ -517,9 +505,9 @@ function importSettingsFromHash() {
   for (const [key, value] of Object.entries(incoming)) {
     try { localStorage.setItem(key, value); } catch {}
   }
-  // テーマ・文字・ローマ字は head のスクリプトが dataset に読み込み済み
+  // 文字・ローマ字は head のスクリプトが dataset に読み込み済み
   // なので、取り込んだ値で上書きしておく（この後の初期化が拾う）。
-  if (incoming["kumamoto-bus-theme"]) document.documentElement.dataset.theme = incoming["kumamoto-bus-theme"];
+  // 配色は熊本城ブラック固定のため、移す対象に含めない。
   if (incoming["kumamoto-bus-font"]) document.documentElement.dataset.font = incoming["kumamoto-bus-font"];
   if (incoming["kumamoto-bus-romaji"]) document.documentElement.dataset.romaji = incoming["kumamoto-bus-romaji"];
 }
@@ -649,22 +637,7 @@ function listItem(parent, ...contents) {
   return node;
 }
 
-const themeKey = "kumamoto-bus-theme";
-const themeColors = { a: "#c22f1d", b: "#33322e", c: "#123e35" };
-function applyTheme(name) {
-  document.documentElement.dataset.theme = name;
-  const themeMeta = document.querySelector('meta[name="theme-color"]');
-  if (themeMeta && themeColors[name]) themeMeta.setAttribute("content", themeColors[name]);
-  for (const pick of document.querySelectorAll("[data-theme-pick]")) {
-    pick.setAttribute("aria-pressed", String(pick.dataset.themePick === name));
-  }
-  try { localStorage.setItem(themeKey, name); } catch { /* 保存できない環境では切り替えだけ行う */ }
-}
-for (const pick of document.querySelectorAll("[data-theme-pick]")) {
-  pick.addEventListener("click", () => applyTheme(pick.dataset.themePick));
-}
-applyTheme(document.documentElement.dataset.theme || "b");
-
+// 配色は熊本城ブラック固定（:root の変数がその配色）。切り替えは持たない。
 const fontKey = "kumamoto-bus-font";
 const fontToggle = document.querySelector("[data-font-toggle]");
 function applyFont(size) {
@@ -2742,7 +2715,7 @@ function removeRoute() {
 // 経由する停留所を地図に丸マーカーで出す。線だけでは「どの停留所を
 // 通って、自分の乗る停留所がどこか」が分からないため。
 // 通過済み（車両の現在位置 at 以前）はグレー、まだ先は白抜き＋青縁。
-// 乗車停留所はテーマのアクセント色で大きく、名前ラベルを常時表示する。
+// 乗車停留所はアクセント色で大きく、名前ラベルを常時表示する。
 // 終点も名前ラベルを常時表示する。updateDetails のたびに作り直すので、
 // リアルタイム更新で線が描き直されても二重描画にはならない。
 function drawStopMarkers(calls, at, live) {
