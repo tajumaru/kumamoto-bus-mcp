@@ -178,6 +178,21 @@
   .bus .row .dest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bus .row small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bus .row .last, .bus .row .badge { flex: none; white-space: nowrap; }
+  /* 読み込み中のスケルトン：実データのカード・行に近い形のグレーの
+     ブロックを出し、置き換わるまでの間、画面の形を保つ。明滅は薄く、
+     モーション抑制の設定では止める。 */
+  .skel { pointer-events: none; }
+  .skel-bar { display: block; background: #e9e5db; border-radius: .45rem; height: .95rem; animation: skel-pulse 1.6s ease-in-out infinite; }
+  .skel-title { width: 55%; height: 1.15rem; margin-bottom: .65rem; }
+  .skel-line { width: 80%; margin-top: .6rem; }
+  .skel-row { display: flex; align-items: center; gap: .6rem; }
+  .skel-row + .skel-row { margin-top: .6rem; }
+  .skel-row .skel-bar { animation-delay: .2s; }
+  .skel-time { width: 3.4rem; flex: none; }
+  .skel-dest { flex: 1; }
+  .skel-cd { width: 3.8rem; flex: none; }
+  @keyframes skel-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+  @media (prefers-reduced-motion: reduce) { .skel-bar { animation: none; } }
   .chip { border: 1.5px solid var(--line); background: white; border-radius: 999px; padding: .38rem .75rem; font-size: .9rem; box-shadow: none; }
   .chip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); font-weight: 700; }
   /* バス停画面の操作整理：副次ボタン（全便表示・読み上げ）は操作ボタンの
@@ -818,6 +833,33 @@ function element(tag, content, className) {
   return node;
 }
 
+// 読み込み中の骨組み（スケルトン）。発車行（時刻・行き先・カウントダウン）
+// の形をしたグレーのブロックで、実データに置き換わるまでの形を保つ。
+function skeletonRow() {
+  const row = element("div", undefined, "skel-row");
+  row.append(
+    element("span", undefined, "skel-bar skel-time"),
+    element("span", undefined, "skel-bar skel-dest"),
+    element("span", undefined, "skel-bar skel-cd"),
+  );
+  return row;
+}
+
+function skeletonRows(count) {
+  const box = element("div", undefined, "skel");
+  box.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < count; i++) box.append(skeletonRow());
+  return box;
+}
+
+// 発車カード1枚分のスケルトン（見出し行＋行き先の行）。
+function skeletonCard() {
+  const card = element("article", undefined, "bus skel");
+  card.setAttribute("aria-hidden", "true");
+  card.append(skeletonRow(), element("span", undefined, "skel-bar skel-line"));
+  return card;
+}
+
 function button(label, action, pressed) {
   const node = element("button", label);
   node.type = "button";
@@ -1330,6 +1372,7 @@ function appendStopCard(box, name, now, editing = false, move = null) {
   if (move) card.append(move);
   const pending = fullLoaded && !fullLoadFailed && ensureStopDepartures(stopsByName.get(name) ?? [], true);
   if (!fullLoaded || fullLoadFailed || pending) {
+    if (!fullLoadFailed) card.append(skeletonRows(2));
     card.append(element("p", fullLoadFailed
       ? "発車時刻のデータを読み込めませんでした。"
       : "発車時刻のデータを読み込んでいます…", "muted"));
@@ -1386,6 +1429,7 @@ function appendLineCard(box, favorite, now, editing = false, move = null) {
     : routeName, "line"));
   const pending = fullLoaded && !fullLoadFailed && ensureStopDepartures(targetStopIds(favorite) ?? [], true);
   if (!fullLoaded || fullLoadFailed || pending) {
+    if (!fullLoadFailed) card.append(skeletonRows(2));
     card.append(element("p", fullLoadFailed
       ? "発車時刻のデータを読み込めませんでした。"
       : "発車時刻のデータを読み込んでいます…", "muted"));
@@ -2833,6 +2877,7 @@ function renderDepartures() {
   paintRtStatus(true);
   list.replaceChildren();
   if (!fullLoaded || fullLoadFailed || pending) {
+    if (!fullLoadFailed) list.append(skeletonCard(), skeletonCard(), skeletonCard());
     if (pending) pending.then(() => {
       if (selection === target && generation === departureRenderGeneration) {
         renderDepartures();
@@ -4370,6 +4415,7 @@ async function renderRouteResults() {
     return;
   }
   if (!fullLoaded || fullLoadFailed) {
+    if (!fullLoadFailed) box.append(skeletonCard(), skeletonCard());
     box.append(element("p", fullLoadFailed
       ? "発車時刻のデータを読み込めませんでした。"
       : "発車時刻のデータを読み込んでいます…", "muted"));
@@ -4421,7 +4467,9 @@ async function renderRouteResults() {
       });
     }
   }
-  const waiting = element("p", "発車時刻のデータを読み込んでいます…", "muted");
+  const waiting = element("div");
+  waiting.append(element("p", "発車時刻のデータを読み込んでいます…", "muted"),
+    skeletonCard(), skeletonCard());
   box.append(waiting);
   let cards = [];
   let usedNote = null;
