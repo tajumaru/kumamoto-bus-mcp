@@ -14,6 +14,7 @@ const html = await readFile(new URL("../public/index.html", import.meta.url), "u
 const requiredIds = [
   "status", "alerts", "service-type",
   "stop-form", "stop-query", "stop-results", "geo-button", "geo-status",
+  "voice-button", "voice-status",
   "place-form", "place-query", "place-status", "places", "nearby",
   "favorite-results",
   "departures", "stop-title", "stop-actions", "bus-status", "buses",
