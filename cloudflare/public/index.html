@@ -80,6 +80,8 @@
   .bus:last-child { padding-bottom: 0; }
   .last { font-weight: 800; color: #fff; background: var(--alert); border-radius: 999px; padding: .05rem .55rem; font-size: .78rem; }
   .delay-late { color: var(--alert); font-weight: 700; }
+  .last-soon { color: var(--alert); font-weight: 700; }
+  .recent-clear { margin-left: auto; font-size: .85rem; }
   #bus-status.rt-old { color: var(--alert); font-weight: 700; }
   .tl-chip.delay-late { background: var(--alert); color: #fff; }
   details.alert { border-top: 1px solid var(--line); padding: .5rem 0; }
@@ -467,6 +469,46 @@ function recordUsual(target) {
   try { localStorage.setItem(usualKey, JSON.stringify(usualStops)); } catch {}
 }
 
+// 「最近見たバス停」: 選択したバス停を新しい順に最大5件だけ覚える。
+// 頻度ベースの「いつものバス停」とは別物で、検索欄が空の時に
+// 検索結果エリアへ出す（さっき見たバス停へすぐ戻れるように）。
+const recentKey = "kumamoto-bus-recent";
+let recentStops = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(recentKey));
+    return Array.isArray(saved) ? saved.filter(name => typeof name === "string") : [];
+  } catch { return []; }
+})();
+
+function recordRecent(target) {
+  const name = target.stopName ?? (target.stopId ? stopsById.get(target.stopId)?.name : undefined);
+  if (!name || !stopsByName.has(name)) return;
+  recentStops = [name, ...recentStops.filter(entry => entry !== name)].slice(0, 5);
+  try { localStorage.setItem(recentKey, JSON.stringify(recentStops)); } catch {}
+}
+
+function clearRecentStops() {
+  recentStops = [];
+  try { localStorage.removeItem(recentKey); } catch {}
+  renderRecentStops();
+}
+
+function renderRecentStops() {
+  const list = $("stop-results");
+  list.replaceChildren();
+  if (!data) return;
+  const names = recentStops.filter(name => stopsByName.has(name));
+  if (!names.length) return;
+  const headingRow = element("div", undefined, "row");
+  const clear = button("履歴を消す", () => clearRecentStops());
+  clear.classList.add("recent-clear");
+  headingRow.append(element("span", "最近見たバス停", "route-heading"), clear);
+  listItem(list, headingRow);
+  for (const name of names) {
+    listItem(list, button(name, () => selectStop({ stopName: name })));
+  }
+}
+
 function usualNames() {
   const names = [];
   for (const entry of favorites) {
@@ -535,6 +577,22 @@ function renderUsual() {
     const { matches, midnight } = matchingBuses({ stopName: name }, now);
     const upcoming = matches.filter(bus => bus.predicted >= now)
       .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
+    // 終バス警告：今日の残り便が終バスだけ、または最後の便まで30分以内なら出す。
+    // 終バスの判定は発車リストと同じ（日・バス停・路線・行き先ごとの最終便）。
+    const todayRemaining = matches.filter(bus => bus.day.start <= midnight && bus.predicted >= now);
+    if (todayRemaining.length) {
+      const lastOfGroup = new Map();
+      for (const bus of matches) {
+        const key = [bus.day.key, bus.stopId, bus.route, bus.head].join(":");
+        lastOfGroup.set(key, Math.max(lastOfGroup.get(key) ?? 0, bus.scheduled));
+      }
+      const onlyLastLeft = todayRemaining.every(bus =>
+        lastOfGroup.get([bus.day.key, bus.stopId, bus.route, bus.head].join(":")) === bus.scheduled);
+      const lastDeparture = Math.max(...todayRemaining.map(bus => bus.predicted));
+      if (onlyLastLeft || lastDeparture - now <= 30 * 60) {
+        card.append(element("p", "終バス間近", "last-soon"));
+      }
+    }
     if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
     for (const bus of upcoming) {
       const row = element("div", undefined, "row");
@@ -788,6 +846,7 @@ function selectStop(target, updateUrl = true) {
   if (!target.ids?.length && !stopsById.has(target.stopId) && !stopsByName.has(target.stopName)) return;
   stopSpeech();
   recordUsual(target);
+  recordRecent(target);
   headFilter = null;
   selection = target;
   activeBus = undefined;
@@ -902,7 +961,7 @@ $("stop-query").addEventListener("input", () => {
   if (!data) return;
   const query = normalize($("stop-query").value);
   if (!query) {
-    $("stop-results").replaceChildren();
+    renderRecentStops();
     return;
   }
   renderStopResults(query, 10);
@@ -2055,6 +2114,7 @@ async function start() {
   buildStopIndexes();
   buildRouteCodeIndex();
   $("stop-query").disabled = false;
+  renderRecentStops();
   $("status").textContent = "バス停を検索できます。発車時刻のデータを読み込んでいます…";
   showDataPeriod();
   const liteNow = Date.now() / 1000;
