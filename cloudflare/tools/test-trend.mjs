@@ -102,6 +102,19 @@ const noParam = await store.withTrends(
   new URL("https://example.invalid/api/rt?alerts=1"));
 assert.equal(noParam.trends, undefined, "?trips= が無ければ trends は付けない");
 
+// 蓄積途中（1〜4日）の便は trends には出ず、日数だけ trendProgress に付く。
+for (const date of ["20261201", "20261202"]) {
+  await store.recordTrends(snapshot(date, {
+    "kumabus:T4": { delay: 600, stops: {}, date },
+  }));
+}
+const progressBody = await store.withTrends(
+  { trips: {}, alerts: [], generatedAt: jstMidnight },
+  new URL("https://example.invalid/api/rt?trips=" + encodeURIComponent("kumabus:T4,kumabus:T2,kumabus:T3")));
+assert.equal(progressBody.trends, undefined, "蓄積途中・条件未達の便は trends に出ない");
+assert.deepEqual(progressBody.trendProgress, { "kumabus:T4": { days: 2 } },
+  "観測2日の便は trendProgress に日数だけ付く（5日・平均不足の T2 と記録の無い T3 には付かない）");
+
 // 保存の間引き：5分以内の persist では新しい蓄積は書かれず、
 // 窓を過ぎた persist でまとめて書かれる。
 await store.recordTrends(snapshot("20261206", {
