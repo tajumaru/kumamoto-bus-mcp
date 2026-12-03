@@ -4651,17 +4651,31 @@ async function refreshRealtime() {
   renderUsual();
 }
 
-async function getJson(url, options) {
-  // 応答が固まったままの取得で画面全体が止まらないよう、45秒で
-  // 打ち切る（打ち切りは失敗として扱われ、呼び出し側が再試行する）。
+async function getJson(url, options = {}) {
+  const { timeoutMs = 45000, ...fetchOptions } = options;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { ...options, signal: controller.signal });
+    const response = await fetch(url, { ...fetchOptions, signal: controller.signal });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return await response.json();
   } finally {
     clearTimeout(timer);
+  }
+}
+
+// 保存データを一切通らない復旧口から時刻表本体を取り直す。端末に
+// 壊れた保存データが残り、上書きもできない状態では、通常の読み込み
+// （SW のキャッシュ経由）は何度やっても同じ壊れた分を受け取るため、
+// この経路だけが回復手段になる（調査 FINDINGS.md）。本体には表示に
+// 要るものが全部入っているので、lite と混ぜず本体だけで組み直す。
+async function fetchRecoveryTimetable() {
+  try {
+    const full = await getJson("./api/timetable-recovery", { timeoutMs: 120000 });
+    if (!full || !Array.isArray(full.stops) || !Array.isArray(full.trips) || !full.times || !full.version) return null;
+    return full;
+  } catch {
+    return null;
   }
 }
 
@@ -4861,6 +4875,7 @@ async function start() {
   // 起動の分割読み込み: data.json（約19MB）は裏で読み始めておき、
   // バス停索引だけの stops-lite.json（約1MB）を先に受け取って
   // 検索を使えるようにする。本体が届いたら発車表示を有効化する。
+  let recoveredFull = false;
   const fullData = getJson("./data.json");
   fullData.catch(() => {}); // 先に失敗しても、後段の await で拾う
   try {
@@ -4870,8 +4885,14 @@ async function start() {
     try {
       data = await fullData;
     } catch {
-      $("status").textContent = "時刻表を読み込めませんでした。ページを再読み込みしてください。";
-      return;
+      // 通常経路が駄目なら、保存を通らない復旧口から取り直す。
+      const recovered = await fetchRecoveryTimetable();
+      if (!recovered) {
+        $("status").textContent = "時刻表を読み込めませんでした。ページを再読み込みしてください。";
+        return;
+      }
+      data = recovered;
+      recoveredFull = true;
     }
   }
   buildStopIndexes();
@@ -4928,6 +4949,18 @@ async function start() {
       fullOk = true;
     } catch {
       if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 3000));
+    }
+  }
+  if (!fullOk && recoveredFull) fullOk = true;
+  if (!fullOk) {
+    // 通常の読み直しでも直らない時は、保存を通らない復旧口から
+    // 本体を取り直し、それだけで組み直す（lite とは混ぜない）。
+    const recovered = await fetchRecoveryTimetable();
+    if (recovered) {
+      data = recovered;
+      buildStopIndexes();
+      buildRouteCodeIndex();
+      fullOk = true;
     }
   }
   if (!fullOk) {

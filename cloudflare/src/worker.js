@@ -1064,6 +1064,18 @@ export default {
       const stub = env.PUSH_STORE.get(env.PUSH_STORE.idFromName("global"));
       return stub.fetch(request);
     }
+    if (requestUrl.pathname === "/api/timetable-recovery") {
+      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      // 時刻表本体の復旧口。/api/ は Service Worker がキャッシュしない
+      // ため、端末に壊れた保存データが残っていても、ここからなら
+      // 新しい本体をそのまま受け取れる（調査 FINDINGS.md の推し）。
+      const asset = await env.ASSETS.fetch(new Request(new URL("/data.json", requestUrl.origin)));
+      if (!asset.ok) return new Response(null, { status: 502 });
+      const headers = new Headers(asset.headers);
+      headers.set("Cache-Control", "no-store");
+      headers.set("Content-Type", "application/json");
+      return new Response(asset.body, { status: 200, headers });
+    }
     if (requestUrl.pathname !== "/api/rt" && requestUrl.pathname !== "/api/diag") return env.ASSETS.fetch(request);
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
     const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
