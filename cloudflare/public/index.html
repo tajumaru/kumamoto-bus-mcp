@@ -243,6 +243,8 @@ let fullLoaded = false;
 let stopIndexById, stopRoutes = [];
 let routeCodeIndex = new Map();
 let selection, activeBus;
+let speechBuses = [];
+let speechSpeaking = false;
 let expressOnly = false;
 let headFilter = null;
 let realtime = { trips: {}, alerts: [] };
@@ -784,6 +786,7 @@ async function shareStop() {
 
 function selectStop(target, updateUrl = true) {
   if (!target.ids?.length && !stopsById.has(target.stopId) && !stopsByName.has(target.stopName)) return;
+  stopSpeech();
   recordUsual(target);
   headFilter = null;
   selection = target;
@@ -1222,6 +1225,50 @@ function routeBadge(bus) {
   return null;
 }
 
+// 読み上げ：画面に出ている先頭2本を音声で案内する。目が離せない時や
+// 高齢の利用者向け。もう一度押すと止まる。読み上げる内容は
+// renderDepartures が表示中の便から speechBuses に控えておく。
+function speechTimeText(seconds) {
+  const [hour, minute] = timeText(seconds).split(":").map(Number);
+  return `${hour}時${minute}分`;
+}
+
+function buildSpeechText() {
+  if (!speechBuses.length) return "この先のバスはありません。";
+  const now = Date.now() / 1000;
+  const sentence = (bus, lead) => {
+    const delay = bus.delay ? `、${delayText(bus.delay)}` : "";
+    return `${lead}、${bus.head}行き、${bus.nextDay ? "翌日の" : ""}${speechTimeText(bus.predicted)}発、${countdownText(bus.predicted, now)}${delay}です。`;
+  };
+  const parts = [sentence(speechBuses[0], "次のバスは")];
+  if (speechBuses[1]) parts.push(sentence(speechBuses[1], "2本目は"));
+  return parts.join("");
+}
+
+function stopSpeech() {
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  speechSpeaking = false;
+}
+
+function toggleSpeech() {
+  if (speechSpeaking) {
+    stopSpeech();
+    renderDepartures();
+    return;
+  }
+  const utterance = new SpeechSynthesisUtterance(buildSpeechText());
+  utterance.lang = "ja-JP";
+  speechSpeaking = true;
+  utterance.onend = utterance.onerror = () => {
+    if (!speechSpeaking) return;
+    speechSpeaking = false;
+    renderDepartures();
+  };
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(utterance);
+  renderDepartures();
+}
+
 function renderDepartures() {
   if (!selection) return;
   const stop = stopsById.get(selection.stopId);
@@ -1247,6 +1294,7 @@ function renderDepartures() {
     // 操作ボタンは先に出し、発車リストは本体データの到着後に
     // start() が描き直す。
     $("bus-status").textContent = "発車時刻のデータを読み込んでいます…";
+    speechBuses = [];
     return;
   }
   const now = Date.now() / 1000;
@@ -1279,6 +1327,17 @@ function renderDepartures() {
   }
   const upcoming = upcomingAll.filter(bus =>
     (!expressOnly || routeBadge(bus)) && (headFilter === null || String(bus.head) === headFilter));
+  // 読み上げ用に、画面に出ている先頭2本を控える。あと何分は押した
+  // 時点で数え直すので、予測時刻と遅れだけを持っておく。
+  speechBuses = upcoming.slice(0, 2).map(bus => ({
+    head: data.heads[bus.head],
+    predicted: bus.predicted,
+    delay: bus.live ? bus.delay : 0,
+    nextDay: bus.day.start > midnight,
+  }));
+  if ("speechSynthesis" in window) {
+    actions.append(button(speechSpeaking ? "読み上げを止める" : "読み上げ", toggleSpeech));
+  }
   const today = upcoming.filter(bus => bus.day.start <= midnight);
   if (!upcoming.length && (expressOnly || headFilter !== null)) {
     list.append(element("p", headFilter !== null
