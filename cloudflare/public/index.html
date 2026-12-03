@@ -3498,6 +3498,10 @@ $("place-form").addEventListener("submit", async event => {
       placeLastRequest = performance.now();
       status.textContent = "地名を検索しています…";
       results = await fetchNominatim(query, request.signal);
+      // フォールバックのどこかで通信に失敗したら、その空結果は「本当に
+      // 0件」とは限らない。失敗した検索はキャッシュせず、通信が戻れば
+      // 同じ語句でも探し直せるようにする。
+      let searchFailed = false;
       if (!results.length && !request.signal.aborted) {
         // 施設名が拾えないケース向けのフォールバック：「地名 施設名」は
         // 施設名だけで探し直し、それでも無ければ Overpass で名前検索する
@@ -3508,14 +3512,15 @@ $("place-form").addEventListener("submit", async event => {
           await waitPlaceSlot();
           if (!request.signal.aborted) {
             try { results = await fetchNominatim(facility, request.signal); }
-            catch { results = []; }
+            catch { searchFailed = true; results = []; }
           }
         }
         if (!results.length && !request.signal.aborted) {
-          results = await overpassNameSearch(facility ?? query, request.signal);
+          try { results = await overpassNameSearch(facility ?? query, request.signal); }
+          catch { searchFailed = true; results = []; }
         }
       }
-      placeCache.set(query, results);
+      if (!searchFailed && !request.signal.aborted) placeCache.set(query, results);
     }
     if (request.signal.aborted) return;
     status.textContent = results.length ? "行き先を選んでください。" : "周辺に該当する地名が見つかりませんでした。";
@@ -3602,15 +3607,14 @@ function overpassPlaces(json) {
   return places;
 }
 
+// 通信失敗や中断は例外のまま呼び出し側へ伝える。「本当に0件」と失敗を
+// 区別できないと、失敗時の空結果がキャッシュに残ってしまうため、ここで
+// [] に潰さない（呼び出し側が失敗として扱い、キャッシュしない）。
 async function overpassNameSearch(name, signal) {
   const pattern = name.replace(/[.*+?^${}()|[\]\\"]/g, "\\$&");
   if (!pattern) return [];
   const ql = `[out:json][timeout:20];nwr["name"~"${pattern}"](32.35,130.15,33.22,131.38);out center 10;`;
-  try {
-    return overpassPlaces(await overpassQuery(ql, signal));
-  } catch {
-    return [];
-  }
+  return overpassPlaces(await overpassQuery(ql, signal));
 }
 
 // 近くの施設（カテゴリ）検索。施設データは時刻表と同じく静的データ
@@ -3783,9 +3787,14 @@ function relatedAlerts(alerts) {
 // 絞り条件（?trips=）が変わればサーバー側の ETag も変わるので、古い
 // ETag を送っても誤って 304 にはならない。
 let rtEtag = null;
+// 取得の世代番号。バス停の切り替えや詳細表示で取得が重なると、応答の
+// 到着順が開始順と入れ替わることがある。開始が最新の世代だけが状態と
+// 描画を進め、古い世代の応答（成功・失敗とも）は画面に反映しない。
+let rtGeneration = 0;
 async function refreshRealtime() {
   if (!fullLoaded) return;
   if (document.hidden) return;
+  const generation = ++rtGeneration;
   try {
     const keys = currentRtKeys();
     const query = keys.length ? `?trips=${keys.map(encodeURIComponent).join(",")}` : "?alerts=1";
@@ -3793,6 +3802,7 @@ async function refreshRealtime() {
       signal: AbortSignal.timeout(12000),
       headers: rtEtag ? { "If-None-Match": rtEtag } : {},
     });
+    if (generation !== rtGeneration) return;
     if (response.status === 304) {
       // 手元のデータが最新。generatedAt も進めない（更新時刻の意味を
       // 変えない）。stale かどうかだけ応答ヘッダーから拾い直す。
@@ -3800,12 +3810,14 @@ async function refreshRealtime() {
     } else {
       if (!response.ok) throw new Error();
       const fresh = await response.json();
+      if (generation !== rtGeneration) return;
       if (keys.length) smoothRealtime(fresh, keys);
       realtime = fresh;
       rtEtag = response.headers.get("ETag");
       rtState = response.headers.has("X-RT-Stale") ? "stale" : "live";
     }
   } catch {
+    if (generation !== rtGeneration) return;
     rtState = "offline";
   }
   const banner = $("alerts");
