@@ -327,6 +327,16 @@ export class RtStore {
   }
 
   async fetch(request) {
+    try {
+      return await this.fetchInner(request);
+    } catch (error) {
+      return Response.json(
+        { diagError: String(error?.message ?? error), diagStack: String(error?.stack ?? "").split("\n").slice(0, 6) },
+        { status: 500, headers: { "Cache-Control": "no-store" } });
+    }
+  }
+
+  async fetchInner(request) {
     const url = new URL(request.url);
     let data = await this.load();
     const fresh = data && Date.now() / 1000 - data.generatedAt < 20;
