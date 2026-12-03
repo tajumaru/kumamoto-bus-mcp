@@ -18,7 +18,7 @@ const requiredIds = [
   "install-guide", "install-ios", "install-android", "install-guide-close",
   "stop-form", "stop-query", "stop-results", "geo-button", "geo-status",
   "voice-button", "voice-status",
-  "place-form", "place-query", "place-status", "places", "nearby",
+  "place-form", "place-query", "place-status", "places", "nearby", "route-reset",
   "time-mode-depart", "time-mode-arrive", "time-label", "arrive-by-time",
   "favorite-results",
   "departures", "stop-title", "stop-actions", "bus-status", "buses",
