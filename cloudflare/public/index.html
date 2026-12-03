@@ -101,6 +101,7 @@
   button.tl-name:hover { background: transparent; color: var(--primary); }
   .tl-chip { flex: none; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: .08rem .55rem; background: var(--primary); color: var(--primary-ink); margin-top: .18rem; }
   .tl-chip.end { background: transparent; color: var(--muted); border: 1.5px solid var(--muted); }
+  .tl-chip.fare { background: transparent; color: var(--muted); border: 1.5px solid var(--muted); }
   li.now .tl-dot { background: #b7481d; border-color: #b7481d; }
   li.now .tl-name { font-weight: 800; }
   .tl-chip.now { background: #b7481d; }
@@ -1286,7 +1287,7 @@ function renderDepartures() {
       : `${routeName} ／ ${data.heads[bus.head]}行き`, "line"));
     const sub = via || (chainOnly ? rawRoute : "");
     if (sub) card.append(element("small", `経由：${sub}`, "muted"));
-    if (fares[bus.route]) card.append(element("small", `運賃 ${fares[bus.route]}円（全区間均一）`, "muted"));
+    if (fares.flat?.[bus.route]) card.append(element("small", `運賃 ${fares.flat[bus.route]}円（全区間均一）`, "muted"));
     if (!stop) {
       const label = stopLabel(stopsById.get(bus.stopId));
       const distance = selection.distances?.[bus.stopId];
@@ -1358,6 +1359,10 @@ function updateDetails() {
       if ((call.delay ?? 0) >= 300) item.append(element("span", delayText(call.delay), "tl-chip delay-late"));
     }
     if (terminus) item.append(element("span", "終点", "tl-chip end"));
+    if (position > activeBus.position && !fares.flat?.[activeBus.route]) {
+      const price = fareTo(activeBus.route, calls[activeBus.position][0], index);
+      if (price) item.append(element("span", `${price}円`, "tl-chip fare"));
+    }
     list.append(item);
   }
   if (map) {
@@ -1386,12 +1391,26 @@ function updateDetails() {
   }
 }
 
-// 運賃は全区間均一が確認できた路線だけ fares.json に入っている。
+// 運賃（全区間均一）は、均一が確認できた路線だけ fares.json の flat に入っている。
 // 区間制の路線は乗降停留所で金額が変わるため、路線単位では出さない。
 function renderDetailFare(bus) {
   const detailFare = $("detail-fare");
-  detailFare.hidden = !fares[bus.route];
-  if (fares[bus.route]) detailFare.textContent = `運賃 ${fares[bus.route]}円（全区間均一）`;
+  detailFare.hidden = !fares.flat?.[bus.route];
+  if (fares.flat?.[bus.route]) detailFare.textContent = `運賃 ${fares.flat[bus.route]}円（全区間均一）`;
+}
+
+// 区間運賃：乗車バス停から降車バス停までの金額を fares.json から引く。
+// 路線固有の上書き（over）があれば優先し、無ければ全路線共通の base を使う。
+// over の 0 は「この路線では金額が確定できない」マスク。確定しない時は
+// undefined を返し、画面には何も出さない（推測で出さない）。
+function fareTo(route, originStop, destStop) {
+  if (!fares.base || !fares.zones) return undefined;
+  const oz = fares.zones[originStop];
+  const dz = fares.zones[destStop];
+  if (oz === undefined || dz === undefined || oz < 0 || dz < 0) return undefined;
+  const over = fares.over?.[route]?.[oz];
+  if (over && dz in over) return over[dz] > 0 ? over[dz] : undefined;
+  return fares.base[oz]?.[dz];
 }
 
 async function showBus(bus) {
@@ -1875,6 +1894,7 @@ async function start() {
       fares = fareResults;
       renderDepartures();
       if (activeBus) renderDetailFare(activeBus);
+      updateDetails();
     }
     else {
       $("status").hidden = false;

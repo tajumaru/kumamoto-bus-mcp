@@ -42,7 +42,7 @@ npx wrangler deploy
 - `public/index.html` は検索、次のバス、お気に入り、経由バス停、地図を表示します。地図、道路経路、地名検索には OpenStreetMap、OSRM、Nominatim を利用します。道路経路が取得できない場合はバス停を直線で結びます。
 - `public/data.json` は既存の時刻表のコピーです。`public/trip-map.json` は時刻表内の便の番号と運行情報の便IDを対応付けます。
 
-時刻表を入れ替えるときは、元の GTFS ZIP も同じ版を用意してください。4社分を `kumabus.zip`、`toshibus.zip`、`sankobus.zip`、`dentetsu.zip` として同じフォルダーに置き、`python3 tools/build-trip-map.py ZIPのフォルダー` を実行して対応表を作り直します。運賃表示用の `public/fares.json` も同じ ZIP から `python3 tools/build-fares.py ZIPのフォルダー` で作り直します。運賃は原則区間制のため、全区間均一が運賃表で確認できた路線（路線の全乗降ペアが同一価格で運賃表に載っている路線）だけを収録します。
+時刻表を入れ替えるときは、元の GTFS ZIP も同じ版を用意してください。4社分を `kumabus.zip`、`toshibus.zip`、`sankobus.zip`、`dentetsu.zip` として同じフォルダーに置き、`python3 tools/build-trip-map.py ZIPのフォルダー` を実行して対応表を作り直します。運賃表示用の `public/fares.json` も同じ ZIP から `python3 tools/build-fares.py ZIPのフォルダー` で作り直します。運賃は原則区間制のため、fares.json は「全区間均一が運賃表で確認できた路線（flat）」と「乗車ゾーン→降車ゾーンの区間運賃（base/over）」の2部構成です。区間運賃は、便が実際に提供する乗降ペアについて運賃表で金額が1つに確定するものだけを収録し、確定しないペアは表示しません。
 
 公開設定と配信ファイルの確認には `npx wrangler deploy --dry-run` を使えます。設定の詳細は [Cloudflare の静的ファイル配信の説明](https://developers.cloudflare.com/workers/static-assets/binding/) を参照してください。
 
