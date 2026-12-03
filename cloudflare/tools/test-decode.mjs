@@ -2,7 +2,7 @@
 // ライブフィードには依存せず、コード内で組み立てた合成 protobuf ペイロードで
 // decodeFeed / combineFeeds の読み取り結果を検証する（決定的に合否判定できる）。
 import assert from "node:assert/strict";
-import { combineFeeds, decodeFeed } from "../src/worker.js";
+import { combineFeeds, decodeFeed, mergeWithPrevious } from "../src/worker.js";
 
 // --- 最小の protobuf エンコーダー ---
 const encoder = new TextEncoder();
@@ -122,5 +122,18 @@ assert.equal(merged.vehicle.stopId, "STOP_C");
 assert.equal(merged.date, "20261203");
 assert.equal(combined.alerts.length, 1, "お知らせの重複除去");
 assert.equal(combined.generatedAt, 1700000000);
+
+// --- mergeWithPrevious：急減した会社分だけ前回分で補う ---
+const mkTrips = (op, n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${op}:T${i}`, { delay: null, stops: {}, vehicle: null }]));
+const prev = { trips: { ...mkTrips("sanko", 100), ...mkTrips("kuma", 50) }, alerts: [], generatedAt: 1 };
+// sanko が 100→60（7割未満）に急減した回：欠けた40便が前回分で戻る
+const dropped = mergeWithPrevious({ trips: { ...mkTrips("sanko", 60), ...mkTrips("kuma", 50) }, alerts: [], generatedAt: 2 }, prev);
+assert.equal(Object.keys(dropped.trips).length, 150, "急減時は前回分で補完される");
+assert.ok(dropped.trips["sanko:T99"], "欠けた便が前回分から戻る");
+// sanko が 100→80（7割以上）の回：補完しない（通常の入れ替わりはそのまま）
+const mild = mergeWithPrevious({ trips: { ...mkTrips("sanko", 80), ...mkTrips("kuma", 50) }, alerts: [], generatedAt: 2 }, prev);
+assert.equal(Object.keys(mild.trips).length, 130, "緩やかな減少では補完しない");
+// 前回分が無い場合はそのまま
+assert.equal(mergeWithPrevious({ trips: mkTrips("sanko", 3), alerts: [], generatedAt: 2 }, null).trips["sanko:T0"] !== undefined, true);
 
 console.log("test-decode: OK（合成フィードで delay・stop event・vehicle の stopId/seq・alert・統合を検証）");

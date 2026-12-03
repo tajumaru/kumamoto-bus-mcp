@@ -176,13 +176,17 @@ export function decodeFeed(input, type) {
 
 export async function loadFeed(slug, type, fetcher = fetch) {
   const url = `https://km.bus-vision.jp/realtime/${slug}_${feeds[type]}.bin`;
-  try {
-    const response = await fetcher(url, { signal: AbortSignal.timeout(8000) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return decodeFeed(await response.arrayBuffer(), type);
-  } catch (error) {
-    throw new Error(`${slug}/${feeds[type]}: ${error.message}`, { cause: error });
+  let lastError;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetcher(url, { signal: AbortSignal.timeout(8000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return decodeFeed(await response.arrayBuffer(), type);
+    } catch (error) {
+      lastError = error;
+    }
   }
+  throw new Error(`${slug}/${feeds[type]}: ${lastError.message}`, { cause: lastError });
 }
 
 export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000)) {
@@ -214,6 +218,36 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
     }
   }
   return { trips, alerts, generatedAt };
+}
+
+// A single refresh can catch a feed mid-rotation and return far fewer
+// trips for one operator than the previous cycle had. Rather than
+// letting those buses vanish (and silently fall back to timetable-only
+// times), carry the missing trips over from the previous merge for one
+// cycle. Only a sharp drop (under 70% of the previous count for that
+// operator) triggers the carry-over, so genuine end-of-service
+// shrinkage still ages out.
+export function mergeWithPrevious(fresh, previous) {
+  if (!previous?.trips) return fresh;
+  const counts = trips => {
+    const map = new Map();
+    for (const id of Object.keys(trips)) {
+      const op = id.slice(0, id.indexOf(":"));
+      map.set(op, (map.get(op) ?? 0) + 1);
+    }
+    return map;
+  };
+  const freshCounts = counts(fresh.trips);
+  const prevCounts = counts(previous.trips);
+  let trips = null;
+  for (const [op, prevCount] of prevCounts) {
+    if ((freshCounts.get(op) ?? 0) >= prevCount * 0.7) continue;
+    trips ??= { ...fresh.trips };
+    for (const [id, trip] of Object.entries(previous.trips)) {
+      if (id.startsWith(`${op}:`) && !(id in trips)) trips[id] = trip;
+    }
+  }
+  return trips ? { ...fresh, trips } : fresh;
 }
 
 async function refresh(cache, key) {
@@ -257,18 +291,19 @@ export default {
     const key = new Request(cacheUrl);
     const cache = caches.default;
     const cached = await cache.match(key);
+    const cachedData = cached ? await cached.json() : null;
     let data;
     let stale = false;
-    if (cached && Date.now() / 1000 - Number(cached.headers.get("X-Generated-At")) < 30) {
-      data = await cached.json();
+    if (cachedData && Date.now() / 1000 - Number(cached.headers.get("X-Generated-At")) < 30) {
+      data = cachedData;
     } else {
       try {
-        data = await refresh(cache, key);
+        data = mergeWithPrevious(await refresh(cache, key), cachedData);
       } catch (error) {
-        if (!cached) {
+        if (!cachedData) {
           return Response.json({ error: error.message }, { status: 502, headers: { "Cache-Control": "no-store" } });
         }
-        data = await cached.json();
+        data = cachedData;
         stale = true;
       }
     }
