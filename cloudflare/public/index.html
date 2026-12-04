@@ -5321,6 +5321,21 @@ async function getJson(url, options = {}) {
   }
 }
 
+// 起動時に採用するデータの形の確認。JSON として読めても中身が空
+// （{} など）のことがあり、そのまま進むとバス停一覧の作成で止まる。
+// 必要な項目がそろっていない分は「取得できなかった」として扱い、
+// 次の取得先を試すために使う。
+function validLiteData(candidate) {
+  return !!candidate && Array.isArray(candidate.stops) && Array.isArray(candidate.routes)
+    && Array.isArray(candidate.heads) && Array.isArray(candidate.groups) && !!candidate.version;
+}
+
+function validFullData(candidate) {
+  return !!candidate && Array.isArray(candidate.stops) && Array.isArray(candidate.trips)
+    && Array.isArray(candidate.routes) && Array.isArray(candidate.heads)
+    && Array.isArray(candidate.groups) && !!candidate.times && !!candidate.version;
+}
+
 // 保存データを一切通らない復旧口から時刻表本体を取り直す。端末に
 // 壊れた保存データが残り、上書きもできない状態では、通常の読み込み
 // （SW のキャッシュ経由）は何度やっても同じ壊れた分を受け取るため、
@@ -5329,7 +5344,7 @@ async function getJson(url, options = {}) {
 async function fetchRecoveryTimetable() {
   try {
     const full = await getJson("./api/timetable-recovery", { timeoutMs: 120000 });
-    if (!full || !Array.isArray(full.stops) || !Array.isArray(full.trips) || !full.times || !full.version) return null;
+    if (!validFullData(full)) return null;
     return full;
   } catch {
     return null;
@@ -5743,23 +5758,41 @@ async function finishStartupSplash() {
   }, Math.max(0, 600 - timeout.currentTime));
 }
 
+// どの取得先からも時刻表が取れなかった時の表示。再読み込み任せに
+// せず、画面内のボタンから読み込みをやり直せるようにする（通信が
+// 戻れば、復旧口からの取り直しで回復できる）。
+function showStartFailure() {
+  const status = $("status");
+  status.hidden = false;
+  status.textContent = "時刻表を読み込めませんでした。";
+  status.append(button("もう一度試す", () => {
+    status.hidden = true;
+    void start();
+  }));
+}
+
 async function start() {
+  let lite = null;
   try {
-    data = await getJson("./stops-lite.json");
+    lite = await getJson("./stops-lite.json");
+  } catch { lite = null; }
+  if (validLiteData(lite)) {
+    data = lite;
     timetableChunks = { times: new Map(), trips: new Map() };
     data.times = {};
     data.trips = [];
     stopRoutes = data.stopRoutes ?? [];
-  } catch {
+  } else {
+    let full = null;
     try {
-      data = await getJson("./data.json");
-    } catch {
-      data = await fetchRecoveryTimetable();
-      if (!data) {
-        $("status").textContent = "時刻表を読み込めませんでした。ページを再読み込みしてください。";
-        return;
-      }
+      full = await getJson("./data.json");
+    } catch { full = null; }
+    if (!validFullData(full)) full = await fetchRecoveryTimetable();
+    if (!full) {
+      showStartFailure();
+      return;
     }
+    data = full;
   }
   buildStopIndexes();
   buildRouteCodeIndex();
