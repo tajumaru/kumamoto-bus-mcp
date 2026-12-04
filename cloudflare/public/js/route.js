@@ -1036,16 +1036,14 @@ $("place-form").addEventListener("submit", async event => {
   const request = new AbortController();
   placeRequest = request;
   try {
-    // 同梱の施設データ（poi.json）に名前があれば、外部の地名検索より
-    // 先に候補にする。通信なしで即ヒットし、「サクラマチ」のような
-    // 施設名が地名検索では拾えない問題も避けられる。ヒットしない時と
-    // 読み込めない時は、従来の地名検索にそのまま進む。
-    let results = await searchPoiPlaces(query);
-    if (request.signal.aborted) return;
-    // 施設データに無い時は、同梱のバス停データからも探す。地名検索は
-    // 熊本周辺に範囲を絞っているため、県外のバス停（博多・大分など）は
-    // バス停データからでないと行き先に選べない。
-    if (!results.length) results = await searchStopPlaces(query);
+    // 同梱データ（施設＋バス停）を外部の地名検索より先に候補に
+    // する。通信なしで即ヒットし、「サクラマチ」のような施設名が
+    // 地名検索では拾えない問題も避けられる。地名検索は熊本周辺に
+    // 範囲を絞っているため、県外のバス停（博多・大分など）も同梱
+    // データからでないと行き先に選べない。施設とバス停は両方を
+    // 探し、一致の強さで並べる（searchLocalPlaces）。同梱で見つ
+    // からない時と読み込めない時は、従来の地名検索にそのまま進む。
+    let results = await searchLocalPlaces(query);
     if (request.signal.aborted) return;
     if (!results.length) results = placeCache.get(query);
     if (!results) {

@@ -1,4 +1,4 @@
-// 行き先検索のバス停候補（searchStopPlaces）の単体テスト。
+// 行き先検索の同梱候補（searchStopPlaces と統合検索 searchLocalPlaces）の単体テスト。
 // 地名検索（Nominatim / Overpass）は熊本周辺に範囲を絞っているため、
 // 県外のバス停は同梱のバス停データからでないと行き先に選べない。
 // その検索の照合（駅の付け外し・段付け・汎用語の除外）を、
@@ -53,6 +53,22 @@ const searchStopPlaces = new Function("stopSearch", "normalize", "ensureGeo",
   `${tierSource}\n${categoriesSource}\n${fnSource}\nreturn searchStopPlaces;`,
 )(stopSearch, normalize, ensureGeo);
 
+// 施設検索と統合検索も実データで組み立てる（表示名は照合・並びに
+// 影響しないため、poiLabel は枝番つきの形だけを再現するスタブ）。
+const poiFnStart = html.indexOf("async function searchPoiPlaces");
+assert.ok(poiFnStart >= 0, "searchPoiPlaces が無い");
+const poiFnSource = html.slice(poiFnStart, html.indexOf("\n}\n", poiFnStart) + 3);
+const poiData = JSON.parse(await readFile(new URL("../public/poi.json", import.meta.url), "utf8"));
+const searchPoiPlaces = new Function("loadPoiData", "normalize", "poiLabel",
+  `${poiFnSource}\nreturn searchPoiPlaces;`,
+)(async () => poiData, normalize, (name, branch) => (branch ? `${name} ${branch}` : name));
+const localFnStart = html.indexOf("async function searchLocalPlaces");
+assert.ok(localFnStart >= 0, "searchLocalPlaces が無い");
+const localFnSource = html.slice(localFnStart, html.indexOf("\n}\n", localFnStart) + 3);
+const searchLocalPlaces = new Function("searchPoiPlaces", "searchStopPlaces",
+  `${localFnSource}\nreturn searchLocalPlaces;`,
+)(searchPoiPlaces, searchStopPlaces);
+
 const names = results => results.map(place => place.name);
 
 // --- 県外のバス停が行き先候補に出る ---
@@ -91,12 +107,58 @@ assert.deepEqual(await searchStopPlaces(""), [], "空の検索語は対象外");
 assert.equal(names(await searchStopPlaces("熊本駅"))[0], "熊本駅前");
 assert.equal(names(await searchStopPlaces("桜町"))[0], "桜町バスターミナル");
 
-// --- 配線: 施設データで見つからない時にバス停候補を探し、
+// --- 統合検索: 施設とバス停を両方探し、一致の強さで並べる ---
+// 施設の弱い一致がバス停の強い一致を隠さないこと。
+assert.deepEqual(names(await searchLocalPlaces("博多")), ["博多バスターミナル（高速）"],
+  "「博多」は博多バスターミナル（高速）が先頭に出る");
+assert.deepEqual(names(await searchLocalPlaces("博多駅")), ["博多バスターミナル（高速）"]);
+assert.deepEqual(names(await searchLocalPlaces("はかた")), ["博多バスターミナル（高速）"]);
+{
+  const merged = names(await searchLocalPlaces("すずかけ台"));
+  assert.equal(merged[0], "すずかけ台",
+    "「すずかけ台」はバス停の完全一致が施設の前方一致（保育園）より上に出る");
+  assert.ok(merged.includes("すずかけ台保育園"), "施設の候補も消えずに残る");
+}
+{
+  const merged = names(await searchLocalPlaces("ゆめタウン"));
+  assert.equal(merged[0], "ゆめタウン", "施設の完全一致は従来どおり先頭");
+  assert.ok(merged.includes("ゆめタウン光の森"), "バス停の候補も一緒に出る");
+}
+{
+  const merged = names(await searchLocalPlaces("ひばり"));
+  assert.equal(merged[0], "ひばり保育園", "同じ強さ（前方一致）では施設が先（従来の出方を維持）");
+  assert.ok(merged.some(name => name.startsWith("ひばりヶ丘")), "バス停の前方一致も出る");
+}
+assert.deepEqual(names(await searchLocalPlaces("福岡空港")),
+  ["福岡空港国内線ターミナル", "福岡空港国際線ターミナル"],
+  "バス停だけの結果は従来どおりの並び");
+assert.deepEqual(names(await searchLocalPlaces("桜町")), ["桜町バスターミナル"]);
+assert.deepEqual(names(await searchLocalPlaces("病院")), names(await searchPoiPlaces("病院")),
+  "カテゴリの言葉ではバス停候補は混ざらない");
+assert.deepEqual(await searchLocalPlaces("スーパー"), [],
+  "同梱のどちらにも無ければ空（従来の地名検索に進む）");
+{
+  // 片方の検索が失敗しても、もう片方の候補は出る。
+  const resilient = new Function("searchPoiPlaces", "searchStopPlaces",
+    `${localFnSource}\nreturn searchLocalPlaces;`,
+  )(searchPoiPlaces, async () => { throw new Error("geo load failed"); });
+  assert.deepEqual(names(await resilient("福田病院")), names(await searchPoiPlaces("福田病院")),
+    "バス停側が失敗しても施設の候補は出る");
+  const resilient2 = new Function("searchPoiPlaces", "searchStopPlaces",
+    `${localFnSource}\nreturn searchLocalPlaces;`,
+  )(async () => { throw new Error("poi load failed"); }, searchStopPlaces);
+  assert.deepEqual(names(await resilient2("博多")), ["博多バスターミナル（高速）"],
+    "施設側が失敗してもバス停の候補は出る");
+}
+
+// --- 配線: 行き先検索は統合検索（searchLocalPlaces）を使い、
 //     それでも無ければ従来の地名検索（キャッシュ→外部）へ進む ---
-const poiCall = html.indexOf("searchPoiPlaces(query)");
-const stopCall = html.indexOf("searchStopPlaces(query)");
+const localCall = html.indexOf("await searchLocalPlaces(query)");
 const cacheCall = html.indexOf("placeCache.get(query)");
-assert.ok(poiCall >= 0 && stopCall > poiCall, "バス停候補は施設検索の次に探す");
-assert.ok(cacheCall > stopCall, "バス停候補でも無ければ従来の地名検索に進む");
+assert.ok(localCall >= 0, "行き先検索は searchLocalPlaces を使う");
+assert.ok(cacheCall > localCall, "同梱候補でも無ければ従来の地名検索に進む");
+assert.ok(localFnSource.includes("searchPoiPlaces(query)") &&
+  localFnSource.includes("searchStopPlaces(query)"),
+  "searchLocalPlaces は施設とバス停の両方を探す");
 
 console.log("test-destsearch: ok");

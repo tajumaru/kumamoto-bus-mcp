@@ -63,6 +63,7 @@ async function searchPoiPlaces(query) {
     // 検索のたびに数秒固まる（実測: 約3,200件×全バス停走査）。
     return matches.slice(0, 10).map(({ rank, branch, ...place }) => ({
       ...place,
+      matchTier: rank,
       display_name: poiLabel(place.name, branch, place.lat, place.lon),
     }));
   }
@@ -109,7 +110,32 @@ async function searchStopPlaces(query) {
     .filter(match => Number.isFinite(match.stop.lat) && Number.isFinite(match.stop.lon))
     .sort((a, b) => a.tier - b.tier)
     .slice(0, 5)
-    .map(({ stop }) => ({ name: stop.name, display_name: stop.name, lat: stop.lat, lon: stop.lon }));
+    .map(({ stop, tier }) => ({
+      name: stop.name, display_name: stop.name, lat: stop.lat, lon: stop.lon, matchTier: tier,
+    }));
+}
+
+// 行き先検索の同梱候補は、施設とバス停の両方を探して一致の強さで
+// 並べる。以前は施設→バス停の順に「先に見つけた方だけ」を返した
+// ため、施設に弱い一致（部分一致）が1件でもあると、バス停名への
+// 強い一致（完全・前方）があっても候補に出なかった（例:「すずか
+// け台」で保育園だけが出て、バス停の「すずかけ台」が出ない）。
+// 段の意味は両検索で揃えてある（0=完全、1=前方、2=部分）。同じ段
+// では施設を先にし、従来の出方を崩さない。件数は各検索の上限の
+// まま追加で絞らない（従来出ていた候補が並び替えで消えないよう）。
+async function searchLocalPlaces(query) {
+  // 片方の検索が失敗しても、もう片方の候補は出す（片方の失敗で
+  // 同梱候補が全滅し、地名検索にも進めなくなるのを防ぐ）。
+  const [poiResults, stopResults] = await Promise.all([
+    searchPoiPlaces(query).catch(() => []),
+    searchStopPlaces(query).catch(() => []),
+  ]);
+  const tagged = [
+    ...poiResults.map(place => ({ place, tier: place.matchTier ?? 2, kind: 0 })),
+    ...stopResults.map(place => ({ place, tier: place.matchTier ?? 2, kind: 1 })),
+  ];
+  tagged.sort((a, b) => a.tier - b.tier || a.kind - b.kind);
+  return tagged.map(entry => entry.place);
 }
 
 // 同じ名前で座標がごく近い（100m以内）候補は、同じ施設の重複として
