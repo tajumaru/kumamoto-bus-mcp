@@ -128,6 +128,12 @@
   .route-step:first-of-type { margin-top: 0; }
   .route-step-num { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--primary); color: var(--primary-ink); font-size: .9rem; font-weight: 800; }
   .route-origin-label { font-weight: 700; margin: .2rem 0 .5rem; }
+  /* ②の塊（地図を見る→出発地のボタン）は要素どうしがくっついて
+     詰まって見えたため、この塊だけ段間を広げる：地図ボタンの下、
+     ②見出しの下、出発行の下、ボタンの下（③見出しとの間）。 */
+  #place-map-row { margin-bottom: 1.25rem; }
+  #route-panel .route-origin-label { margin: .8rem 0 .9rem; }
+  #route-panel .route-step:last-of-type { margin-top: 1.25rem; }
   #route-origin-form { margin-top: .5rem; }
   /* 行き先から探すの見出し行とリセットボタン。ボタンは控えめに小さくし、
      入力・選択が何もない時は隠す（JS が hidden を切り替える）。 */
