@@ -346,10 +346,15 @@
   li.alight-target .tl-dot { border-color: #b7481d; }
   li.alight-target .tl-name { font-weight: 800; }
   .alight-banner { background: var(--alert); color: #fff; font-weight: 800; border-radius: .6rem; padding: .6rem .8rem; margin: .5rem 0 .1rem; }
-  /* 詳細ヘッダー（地図ボタンとアラーム注記）の間隔：詰まって見えないように */
+  /* 詳細の間隔：ヘッダー直下の注記や中段のブロック（地図ボタン・降車設定・
+     とまります・現在位置のまとめ）が詰まって見えないよう、#details の中に
+     スコープを絞って余白を作る。左右も通常カードの広い方に揃える。 */
+  #details { padding-left: 1.15rem; padding-right: 1.15rem; }
   #details > p.muted { margin: .45rem 0; line-height: 1.55; }
-  #details .row { margin-top: .65rem; }
+  #details .row { margin-top: .9rem; }
   #alight-row { line-height: 1.55; }
+  #details #tomarimasu-slot { margin: .95rem 0 .4rem; }
+  #details .now-summary { margin: .9rem 0 .3rem; }
   /* とまりますボタン（試作）：本物の降車ボタンの見た目を模した遊びのUI。
      降車アラームの挙動とは独立で、点灯と音だけを担当する。 */
   #tomarimasu-slot { display: flex; justify-content: center; margin: .7rem 0 .2rem; }
