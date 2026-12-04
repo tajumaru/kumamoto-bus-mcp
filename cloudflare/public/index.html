@@ -263,8 +263,11 @@
   .usual-title { font-size: 1.05rem; font-weight: 700; flex: 1 1 auto; min-width: 0; text-align: left; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .bus.clickable:active { background: var(--hover); }
   .bus.selected { background: var(--hover); }
-  /* 今日の全便一覧：過ぎた便は薄く、次のバスは地色とタグで目立たせる。 */
-  .bus.fd-passed { opacity: .45; }
+  /* 今日の全便一覧：過ぎた便は地色と見出しの色で弱め、次のバスは地色とタグで目立たせる。
+     カード全体を opacity で薄くすると経由などの小さい文字が読めなくなるため、
+     文字の濃さは保ったまま、地色を落として「過ぎた便」と分かるようにする。 */
+  .bus.fd-passed { background: #f0ebdd; }
+  .bus.fd-passed time, .bus.fd-passed .dest { color: var(--muted); }
   .bus.fd-next { background: var(--hover); }
   .fd-next-tag { flex: none; margin-left: auto; white-space: nowrap; font-weight: 800; color: #b7481d; }
   .go { color: var(--accent); font-weight: 700; margin-left: auto; white-space: nowrap; }
@@ -422,7 +425,12 @@
   @media (prefers-reduced-motion: reduce) { .tomarimasu.lit .tomarimasu-window { animation: none; } }
   .badge { background: var(--primary); color: var(--primary-ink); border-radius: .35rem; padding: .05rem .5rem; font-size: .78rem; font-weight: 800; letter-spacing: .06em; }
   .clickable { cursor: pointer; }
-  #to-top { position: fixed; right: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); z-index: 900; width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%; border: 1.5px solid var(--accent); background: var(--primary); color: var(--primary-ink); font-size: 1.15rem; line-height: 1; display: grid; place-items: center; opacity: .92; box-shadow: 0 2px 8px rgba(38, 36, 31, .3); }
+  /* 「トップへ戻る」は本文の右下に重なってリンクやボタンを隠さないよう、
+     小さめにし、出る条件は JS 側で「スクロール中だけ」に絞る。 */
+  #to-top { position: fixed; right: .85rem; bottom: calc(.85rem + env(safe-area-inset-bottom, 0px)); z-index: 900; width: 2.5rem; height: 2.5rem; padding: 0; border-radius: 50%; border: 1.5px solid var(--accent); background: var(--primary); color: var(--primary-ink); font-size: 1.05rem; line-height: 1; display: grid; place-items: center; opacity: .92; box-shadow: 0 2px 8px rgba(38, 36, 31, .3); }
+  /* ページ末尾は「トップへ戻る」ボタンの居場所ぶんだけ余白を空け、
+     フッターの帰属リンクなどがボタンの裏に隠れたままにならないようにする。 */
+  footer { padding-bottom: 4.5rem; }
   #to-top:hover { background: var(--primary-dark); }
   /* かんたんモード（試作）：高齢者向けに情報量を絞り、文字とボタンを
      大きくした専用画面。通常モードのセクションは丸ごと隠し、
@@ -4807,9 +4815,11 @@ async function loadMap(bus, request) {
     try { tileKey = localStorage.getItem(mapTileKey) || "std"; } catch { /* 読めない環境では標準 */ }
     if (!tileLayers[tileKey]) tileKey = "std";
     tileLayers[tileKey].addTo(map);
+    // 切替パネルは畳んだ状態（小さなアイコン）で出し、バス停ラベルなどの
+    // 地図の内容に重ならないようにする。切り替えたい時だけタップで開く。
     L.control.layers(
       { "標準": tileLayers.std, "淡色": tileLayers.pale, "写真": tileLayers.photo },
-      null, { collapsed: false },
+      null, { collapsed: true },
     ).addTo(map);
     map.on("baselayerchange", event => {
       const key = Object.keys(tileLayers).find(name => tileLayers[name] === event.layer);
@@ -5090,7 +5100,7 @@ async function openPlaceMap() {
     tileLayers[tileKey].addTo(placeMap);
     L.control.layers(
       { "標準": tileLayers.std, "淡色": tileLayers.pale, "写真": tileLayers.photo },
-      null, { collapsed: false },
+      null, { collapsed: true },
     ).addTo(placeMap);
     placeMap.on("baselayerchange", event => {
       const key = Object.keys(tileLayers).find(name => tileLayers[name] === event.layer);
@@ -7119,10 +7129,27 @@ async function start() {
 start();
 
 // 「トップへ戻る」ボタン：ある程度スクロールした時だけ右下に出し、押すと先頭へ滑らかに戻る。
+// 固定ボタンは置きっぱなしだと本文のリンクやボタンに重なって隠してしまうため、
+// 出ているのは「スクロールしている間と、その直後だけ」にし、読み終わって
+// 止まった画面では自動で消えるようにする。入力欄を使っている間も出さない
+// （行き先検索の「検索」ボタンなど、操作中の要素の上に重ならないように）。
 {
   const toTop = $("to-top");
-  const syncToTop = () => { toTop.hidden = window.scrollY < 400; };
+  let hideTimer = 0;
+  const formFocused = () => {
+    const active = document.activeElement;
+    return !!active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+  };
+  const syncToTop = () => {
+    clearTimeout(hideTimer);
+    toTop.hidden = window.scrollY < 400 || formFocused();
+    if (!toTop.hidden) {
+      hideTimer = setTimeout(() => { toTop.hidden = true; }, 2500);
+    }
+  };
   window.addEventListener("scroll", syncToTop, { passive: true });
+  document.addEventListener("focusin", syncToTop);
+  document.addEventListener("focusout", syncToTop);
   syncToTop();
   toTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
 }
