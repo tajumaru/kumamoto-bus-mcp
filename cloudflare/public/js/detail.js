@@ -180,8 +180,8 @@ function updateDetails() {
   const summary = $("now-summary");
   summary.classList.remove("no-live");
   if (at >= 0 && at < activeBus.position) {
-    const meters = remainingDistanceMeters(calls, at, activeBus.position);
-    const distance = meters == null ? "" : `・${distanceText(meters)}`;
+    const remaining = remainingDistanceMeters(calls, at, activeBus.position);
+    const distance = remaining == null ? "" : `・${distanceText(remaining.meters)}（${remaining.road ? "道路" : "直線"}）`;
     summary.textContent = `バスは今「${data.stops[calls[at][0]].name}」（ここまであと${activeBus.position - at}停留所${distance}）`;
     summary.hidden = false;
   } else if (at === activeBus.position && at >= 0) {

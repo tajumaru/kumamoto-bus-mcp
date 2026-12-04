@@ -1,5 +1,6 @@
 "use strict";
 let mapBusIndex = null;
+let routeFollowsRoad = false;
 
 // 路線ライン一式（白い縁取り・通過済み区間・主ライン）と
 // 停留所マーカー、その土台の座標列をまとめて取り除く。
@@ -13,6 +14,7 @@ function removeRoute() {
   routeStopsLayer?.remove();
   routeStopsLayer = undefined;
   routeLatLngs = undefined;
+  routeFollowsRoad = false;
   myLocationLayer?.remove();
   myLocationLayer = undefined;
 }
@@ -119,7 +121,7 @@ function remainingDistanceMeters(calls, from, to) {
       if (previous) meters += pointDistanceMeters(previous, [stop.lat, stop.lon]);
       previous = [stop.lat, stop.lon];
     }
-    return meters;
+    return { meters, road: false };
   }
   // ルート線の頂点列に沿って測る。各停留所の頂点は停車順に前方へ
   // たどって対応付ける。同じ停留所に2回停まる便（循環・往復）でも、
@@ -148,7 +150,7 @@ function remainingDistanceMeters(calls, from, to) {
     cursor = next;
   }
   const meters = prefix[cursor] - startMeters;
-  return meters > 0 ? meters : null;
+  return meters > 0 ? { meters, road: routeFollowsRoad } : null;
 }
 
 function distanceText(meters) {
@@ -227,13 +229,21 @@ function ensureLeaflet() {
   return leafletPromise;
 }
 
+function isCurrentMapRequest(bus, request) {
+  return routeRequest === request && !request.signal.aborted &&
+    mapBusIndex === bus.index && activeBus?.index === bus.index;
+}
+
 async function loadMap(bus, request) {
-  if (!await ensureLeaflet()) {
+  const leafletReady = await ensureLeaflet();
+  if (!isCurrentMapRequest(bus, request)) return false;
+  if (!leafletReady) {
     $("detail-status").hidden = false;
     $("detail-status").textContent = "地図を読み込めませんでした。";
     return false;
   }
   await ensureGeo();
+  if (!isCurrentMapRequest(bus, request)) return false;
   const points = data.trips[bus.index].map(([index]) => data.stops[index])
     .filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
     .map(stop => [stop.lat, stop.lon]);
@@ -283,7 +293,7 @@ async function loadMap(bus, request) {
   map.fitBounds(routeLine.getBounds(), { padding: [25, 25], maxZoom: 16 });
   updateDetails();
   showMyLocation(request);
-  if (points.length < 2) return;
+  if (points.length < 2) return true;
   const coordinates = points.map(([lat, lon]) => `${lon},${lat}`).join(";");
   try {
     const response = await fetch(
@@ -294,14 +304,15 @@ async function loadMap(bus, request) {
     const result = await response.json();
     const geometry = result.routes?.[0]?.geometry?.coordinates;
     if (!geometry?.length) throw new Error();
-    if (request.signal.aborted) return;
+    if (!isCurrentMapRequest(bus, request)) return false;
     const geometryLatLngs = geometry.map(([lon, lat]) => [lat, lon]);
     routeLatLngs = geometryLatLngs;
+    routeFollowsRoad = true;
     routeCasing?.setLatLngs(geometryLatLngs);
     updateDetails();
     map.fitBounds(L.latLngBounds(geometryLatLngs), { padding: [25, 25], maxZoom: 16 });
   } catch {
-    if (!request.signal.aborted) {
+    if (isCurrentMapRequest(bus, request)) {
       $("detail-status").hidden = false;
       $("detail-status").textContent = "道路経路を取得できないため、バス停を直線で結んでいます。";
     }
@@ -316,6 +327,7 @@ $("map-toggle").addEventListener("click", async () => {
   const mapEl = $("map");
   const toggle = $("map-toggle");
   if (!mapEl.hidden) {
+    routeRequest?.abort();
     mapEl.hidden = true;
     toggle.setAttribute("aria-label", "地図を見る");
     toggle.setAttribute("aria-expanded", "false");
@@ -327,7 +339,10 @@ $("map-toggle").addEventListener("click", async () => {
     routeRequest?.abort();
     const request = new AbortController();
     routeRequest = request;
-    if (!await loadMap(activeBus, request)) { mapBusIndex = null; return; }
+    const bus = activeBus;
+    const loaded = await loadMap(bus, request);
+    if (!isCurrentMapRequest(bus, request)) return;
+    if (!loaded) { mapBusIndex = null; return; }
   }
   mapEl.hidden = false;
   toggle.setAttribute("aria-label", "地図を隠す");
