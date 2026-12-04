@@ -27,6 +27,7 @@ const requiredIds = [
   "departures", "stop-title", "stop-actions", "bus-status", "buses",
   "details", "detail-title", "detail-icons", "detail-back-row", "detail-back-itinerary", "detail-trend", "detail-status", "map-toggle", "map", "route-list", "detail-bus",
   "itinerary", "itinerary-title", "itinerary-sub", "itinerary-fare", "itinerary-steps", "itinerary-back",
+  "itin-detail", "itin-detail-title", "itin-detail-sub", "itin-detail-fare", "itin-detail-list", "itin-detail-back",
   "share-bus", "share-status", "simple-share-bus", "simple-share-status",
 ];
 for (const id of requiredIds) {

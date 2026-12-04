@@ -340,27 +340,31 @@ function itineraryLegFare(bus, alightName) {
 // 届いた時点でこの組から目安を出し直す。
 let itineraryFareLegs = [];
 
-// 運賃の目安を所要時間の下に出す。全区間が分かる時だけ合計を出し、
+// 区間の組から運賃の目安の文を作る。全区間が分かる時だけ合計を出し、
 // 一部でも分からなければ合計を断定せず、分かる分の金額に「一部の
-// 区間は運賃が分かりません」と添える。全く分からなければ出さない。
+// 区間は運賃が分かりません」と添える。全く分からなければ null。
 // 大人1人分が前提（乗り継ぎ割引などは反映しない目安）。
+function itineraryFareText(pairs) {
+  const prices = pairs.map(({ bus, alightName }) => itineraryLegFare(bus, alightName));
+  const known = prices.filter(price => price !== undefined);
+  if (!known.length) return null;
+  const total = known.reduce((sum, price) => sum + price, 0);
+  return known.length === prices.length
+    ? `運賃 目安 ${total}円（大人1人）`
+    : `運賃 目安 ${total}円から（大人1人・一部の区間は運賃が分かりません）`;
+}
+
+// 運賃の目安を所要時間の下に出す。
 function updateItineraryFare() {
   const fareEl = $("itinerary-fare");
   if (!fareEl) return; // 古い画面との混在時は運賃表示だけ休む
-  if ($("itinerary").hidden || !itineraryFareLegs.length) {
+  const text = !$("itinerary").hidden && itineraryFareLegs.length
+    ? itineraryFareText(itineraryFareLegs) : null;
+  if (text === null) {
     fareEl.hidden = true;
     return;
   }
-  const prices = itineraryFareLegs.map(({ bus, alightName }) => itineraryLegFare(bus, alightName));
-  const known = prices.filter(price => price !== undefined);
-  if (!known.length) {
-    fareEl.hidden = true;
-    return;
-  }
-  const total = known.reduce((sum, price) => sum + price, 0);
-  fareEl.textContent = known.length === prices.length
-    ? `運賃 目安 ${total}円（大人1人）`
-    : `運賃 目安 ${total}円から（大人1人・一部の区間は運賃が分かりません）`;
+  fareEl.textContent = text;
   fareEl.hidden = false;
 }
 
@@ -404,6 +408,10 @@ function returnToItinerary() {
 // 点線にする（区間の種類は step.link が持つ）。
 function showItinerary(kind, item, walk = null) {
   const now = Date.now() / 1000;
+  currentItinerary = { kind, item, walk };
+  // 別の旅程の案内を開いたら、前に開いた全体の時刻表は閉じる。
+  const detailSection = $("itin-detail");
+  if (detailSection) detailSection.hidden = true;
   const steps = itineraryGuideSteps(kind, item, walk, now);
   const depFirst = kind === "direct" ? item.dep : item.dep1;
   const arrLast = kind === "direct" ? item.arr : kind === "walk" ? walk.total : item.destArrival;
@@ -474,7 +482,9 @@ function showItinerary(kind, item, walk = null) {
         main.setAttribute("role", "button");
         main.setAttribute("tabindex", "0");
         main.setAttribute("aria-label", `${step.head} ${step.sub ?? ""}の詳細を見る`);
-        const open = () => void openItineraryLeg(bus);
+        // 区間の「詳細」は、その区間だけの詳細ではなく、乗り換えを
+        // 含めた行き方全体の時刻表を開く。
+        const open = () => showItineraryDetail();
         main.addEventListener("click", open);
         main.addEventListener("keydown", event => {
           if (event.key === "Enter" || event.key === " ") {
@@ -506,21 +516,154 @@ function showItinerary(kind, item, walk = null) {
   section.scrollIntoView({ block: "start" });
 }
 
-// 案内画面のバス区間から、そのバスの詳細画面を開く。乗るバス停を
-// 選択状態にしてから showBus する（手で辿る時と同じ経路）。
-// 開く前に案内でのスクロール位置を覚え、詳細側に「行き方に戻る」を
-// 出す（戻り先の受け渡しは pendingItineraryReturn 経由）。
-async function openItineraryLeg(bus) {
-  pendingItineraryReturn = { scrollY: window.scrollY };
-  selectStop({ stopId: bus.stopId });
-  await showBus(bus);
-  if (pendingItineraryReturn) {
-    // 詳細が開かなかった（選択が途中で変わった等）時は、戻り先を
-    // 持ち越して通常の詳細に「行き方に戻る」を出したりしない。
-    pendingItineraryReturn = null;
+// 表示中の案内（行き方）そのもの。区間から「全体の時刻表」を開く時に、
+// どの旅程の案内かを取り直すために showItinerary が控えておく。
+let currentItinerary = null;
+
+// 案内の手順（itineraryGuideSteps）を、乗り換え込みの時刻表の行に
+// 展開する。各バス区間は、乗るバス停から降りるバス停までの経由を
+// すべて並べ、区間の間には乗り換え・徒歩の区切り行を挟む。
+// 戻り値は { rows, legs }。rows は { time, title, sub, row, link } の
+// 並びで、row は "board"（乗車）／"stop"（経由）／"alight"（降車）／
+// "divider"（乗り換え・徒歩の区切り）／"dest"（徒歩の到着）。
+// link はその行から次の行への区間の種類（"bus"／"walk"／"break"）で、
+// 縦線の切り替えに使う。legs は運賃の目安用に、復元できた区間と
+// 降りる停留所の組。時刻は案内と同じ時刻表ベースでそろえる。
+function itineraryDetailPlan(kind, item, walk) {
+  const steps = itineraryGuideSteps(kind, item, walk, Date.now() / 1000);
+  const rows = [];
+  const legs = [];
+  let pending = null;
+  const closeSegment = alightStep => {
+    const { bus, step } = pending;
+    pending = null;
+    rows.push({ time: step.time, title: step.head, sub: step.sub, row: "board", link: "bus" });
+    if (bus) {
+      legs.push({ bus, alightName: alightStep.alightName });
+      const calls = data.trips[bus.index];
+      // 降りる停留所の位置は、乗車位置より後ろで最初に同名になる停車。
+      // 見つからなければ終点を降車位置とする。
+      let alightPosition = calls.length - 1;
+      for (let position = bus.position + 1; position < calls.length; position++) {
+        if (data.stops[calls[position][0]].name === alightStep.alightName) {
+          alightPosition = position;
+          break;
+        }
+      }
+      for (let position = bus.position + 1; position < alightPosition; position++) {
+        rows.push({
+          time: bus.day.start + calls[position][1] * 60,
+          title: data.stops[calls[position][0]].name, sub: null, row: "stop", link: "bus",
+        });
+      }
+    }
+    rows.push({ time: alightStep.time, title: alightStep.head, sub: alightStep.sub, row: "alight", link: alightStep.link });
+  };
+  for (const step of steps) {
+    if (step.leg) {
+      pending = { bus: itineraryLegBus(step.leg), step };
+    } else if (step.alightName && pending) {
+      closeSegment(step);
+    } else if (!step.stop) {
+      rows.push({ time: null, title: step.head, sub: step.sub, row: "divider", link: step.link, divider: step.divider });
+    } else {
+      rows.push({ time: step.time, title: step.head, sub: step.sub, row: "dest", link: step.link });
+    }
+  }
+  if (pending) {
+    // 降りる行が手順に続かない形は想定しないが、区間を落とさず
+    // 乗車行だけでも出す。
+    rows.push({ time: pending.step.time, title: pending.step.head, sub: pending.step.sub, row: "board", link: "bus" });
+  }
+  return { rows, legs };
+}
+
+// 全体の時刻表を開いた時の戻り先（案内でのスクロール位置）と、
+// 運賃の目安を出すための区間の組。
+let itinDetailReturn = null;
+let itinDetailFareLegs = [];
+
+function renderItinDetailFare() {
+  const fareEl = $("itin-detail-fare");
+  if (!fareEl) return; // 古い画面との混在時は運賃表示だけ休む
+  const section = $("itin-detail");
+  const text = section && !section.hidden && itinDetailFareLegs.length
+    ? itineraryFareText(itinDetailFareLegs) : null;
+  if (text === null) {
+    fareEl.hidden = true;
     return;
   }
-  $("details").scrollIntoView({ block: "start" });
+  fareEl.textContent = text;
+  fareEl.hidden = false;
+}
+
+// 案内の区間から、その行き方全体の時刻表（乗り換え込み）を開く。
+// 区間ごとの単独詳細ではなく、出発から到着までを1本につながった
+// 経由リストで見せる。見た目は詳細画面・案内と同じ .route-list で、
+// 乗り換えでは縦線を切り、徒歩の区間は点線にする。
+function showItineraryDetail() {
+  const section = $("itin-detail");
+  if (!section || !currentItinerary) return;
+  const { kind, item, walk } = currentItinerary;
+  const plan = itineraryDetailPlan(kind, item, walk);
+  itinDetailFareLegs = plan.legs;
+  itinDetailReturn = { scrollY: window.scrollY };
+  $("itin-detail-title").textContent = $("itinerary-title").textContent;
+  $("itin-detail-sub").textContent = $("itinerary-sub").textContent;
+  const list = $("itin-detail-list");
+  list.replaceChildren();
+  const now = Date.now() / 1000;
+  let prevLi = null;
+  let prevLink = null;
+  let lineStartPending = false;
+  for (const row of plan.rows) {
+    const li = element("li");
+    if (row.row === "divider") {
+      li.classList.add("itin-divider", row.divider === "walk" ? "itin-walk" : "itin-break");
+    }
+    if (row.row === "board") li.classList.add("boarding");
+    if (prevLi && prevLink === "walk") {
+      prevLi.classList.add("seg-walk-out");
+      if (row.row !== "divider") li.classList.add("seg-walk-in");
+    }
+    if (prevLi && prevLink === "break") {
+      prevLi.classList.add("line-end");
+      lineStartPending = true;
+    }
+    if (lineStartPending && row.row !== "divider") {
+      li.classList.add("line-start");
+      lineStartPending = false;
+    }
+    const prefix = row.time !== null ? dayPrefixOf(row.time, now) : "";
+    li.append(element("time", row.time !== null ? timeText(row.time) : ""));
+    li.append(element("span", undefined, "tl-dot"));
+    const main = element("span", undefined, "tl-main");
+    main.append(element("span", `${prefix}${row.title}`, "tl-name"));
+    if (row.sub) main.append(element("span", row.sub, "guide-sub"));
+    li.append(main);
+    list.append(li);
+    prevLi = li;
+    prevLink = row.link;
+  }
+  renderItinDetailFare();
+  // 運賃データは遅延読み込み。届いたら目安を出し直す（案内と同じ）。
+  void ensureFares().then(() => renderItinDetailFare());
+  $("itinerary").hidden = true;
+  section.hidden = false;
+  $("itin-detail-title").focus();
+  section.scrollIntoView({ block: "start" });
+}
+
+// 全体の時刻表を閉じて、同じ旅程の案内に戻る。案内の内容は DOM に
+// 残っているのでそのまま再表示し、スクロール位置も戻す。
+function closeItineraryDetail() {
+  const back = itinDetailReturn;
+  itinDetailReturn = null;
+  const section = $("itin-detail");
+  if (section) section.hidden = true;
+  $("itinerary").hidden = false;
+  window.scrollTo(0, back?.scrollY ?? 0);
+  $("itinerary-title").focus();
 }
 
 // 案内を開いている間、最初のバスの「今ここ」を運行情報の更新に
@@ -819,6 +962,8 @@ async function renderRouteResults() {
   box.replaceChildren();
   // 探し直したら、前に開いた旅程の案内は古くなるので閉じる。
   $("itinerary").hidden = true;
+  const staleDetail = $("itin-detail");
+  if (staleDetail) staleDetail.hidden = true;
   if (!routeDestination) return;
   if (!routeOrigin) {
     box.append(element("p", "出発地が決まると、ここに行き方が出ます。", "muted"));
@@ -990,8 +1135,13 @@ function resetRouteSearch() {
 $("route-reset").addEventListener("click", resetRouteSearch);
 $("itinerary-back").addEventListener("click", () => {
   $("itinerary").hidden = true;
+  const detailSection = $("itin-detail");
+  if (detailSection) detailSection.hidden = true;
   $("route-results").scrollIntoView({ block: "start" });
 });
+// 全体の時刻表から案内へ戻る。古い画面との混在でボタンが無い時は
+// 配線だけ休む（detail-back-itinerary と同じ扱い）。
+$("itin-detail-back")?.addEventListener("click", closeItineraryDetail);
 // 古い画面との混在でボタンが無い時は配線だけ休む（この行で例外が出ると、
 // 後ろにある行き先検索の配線まで止まってしまう）。
 $("detail-back-itinerary")?.addEventListener("click", returnToItinerary);

@@ -70,6 +70,8 @@ function selectStop(target, updateUrl = true) {
   clearAlightAlarm();
   $("details").hidden = true;
   $("itinerary").hidden = true;
+  const itinDetailSection = $("itin-detail");
+  if (itinDetailSection) itinDetailSection.hidden = true;
   routeRequest?.abort();
   if (updateUrl) {
     history.replaceState(null, "", sharePath(target));

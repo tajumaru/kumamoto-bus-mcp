@@ -172,15 +172,16 @@
      乗るバス停から降りるバス停までを点と縦線でつないで見せる。
      乗り換えの行では線を切り、徒歩の区間は点線にする。 */
   #itinerary-steps { margin: .8rem 0; }
-  #itinerary-steps .tl-name { font-weight: 700; font-size: 1.05rem; }
-  #itinerary-steps .guide-sub, #itinerary-steps .guide-live { flex: 1 1 100%; }
-  #itinerary-steps li.itin-divider .tl-dot { visibility: hidden; }
-  #itinerary-steps li.itin-break::before { display: none; }
-  #itinerary-steps li.itin-walk::before { background: repeating-linear-gradient(180deg, var(--line) 0, var(--line) 5px, transparent 5px, transparent 10px); }
-  #itinerary-steps li.line-end::before { bottom: 55%; }
-  #itinerary-steps li.line-start::before { top: 55%; }
-  #itinerary-steps li.seg-walk-out::before { background-color: transparent; background-image: repeating-linear-gradient(180deg, var(--line) 0, var(--line) 5px, transparent 5px, transparent 10px), linear-gradient(var(--line), var(--line)); background-size: 100% 50%, 100% 50%; background-position: 0 100%, 0 0; background-repeat: no-repeat; }
-  #itinerary-steps li.seg-walk-in::before { background-color: transparent; background-image: repeating-linear-gradient(180deg, var(--line) 0, var(--line) 5px, transparent 5px, transparent 10px), linear-gradient(var(--line), var(--line)); background-size: 100% 50%, 100% 50%; background-position: 0 0, 0 100%; background-repeat: no-repeat; }
+  #itin-detail-list { margin: .8rem 0; }
+  #itinerary-steps .tl-name, #itin-detail-list .tl-name { font-weight: 700; font-size: 1.05rem; }
+  #itinerary-steps .guide-sub, #itinerary-steps .guide-live, #itin-detail-list .guide-sub { flex: 1 1 100%; }
+  #itinerary-steps li.itin-divider .tl-dot, #itin-detail-list li.itin-divider .tl-dot { visibility: hidden; }
+  #itinerary-steps li.itin-break::before, #itin-detail-list li.itin-break::before { display: none; }
+  #itinerary-steps li.itin-walk::before, #itin-detail-list li.itin-walk::before { background: repeating-linear-gradient(180deg, var(--line) 0, var(--line) 5px, transparent 5px, transparent 10px); }
+  #itinerary-steps li.line-end::before, #itin-detail-list li.line-end::before { bottom: 55%; }
+  #itinerary-steps li.line-start::before, #itin-detail-list li.line-start::before { top: 55%; }
+  #itinerary-steps li.seg-walk-out::before, #itin-detail-list li.seg-walk-out::before { background-color: transparent; background-image: repeating-linear-gradient(180deg, var(--line) 0, var(--line) 5px, transparent 5px, transparent 10px), linear-gradient(var(--line), var(--line)); background-size: 100% 50%, 100% 50%; background-position: 0 100%, 0 0; background-repeat: no-repeat; }
+  #itinerary-steps li.seg-walk-in::before, #itin-detail-list li.seg-walk-in::before { background-color: transparent; background-image: repeating-linear-gradient(180deg, var(--line) 0, var(--line) 5px, transparent 5px, transparent 10px), linear-gradient(var(--line), var(--line)); background-size: 100% 50%, 100% 50%; background-position: 0 0, 0 100%; background-repeat: no-repeat; }
   .guide-sub { color: var(--muted); font-weight: 650; margin-top: .15rem; }
   .guide-live { color: var(--primary); font-weight: 700; margin-top: .15rem; }
   .guide-leg-link { cursor: pointer; }

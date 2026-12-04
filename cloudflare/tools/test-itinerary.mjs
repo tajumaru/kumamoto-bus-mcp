@@ -182,6 +182,88 @@ function assertClean(steps) {
   assert.equal(first.position, 0, "8:00発は1度目の停車位置");
 }
 
+// --- 全体の時刻表（itineraryDetailPlan）：案内の区間を、乗り換え
+// 込みで1本につながった経由の並びに展開する。区間は乗車から降車
+// までで止まり、便の終点までは伸ばさない ---
+{
+  const start = 1767193200; // 2026-01-01 00:00 JST
+  const planData = {
+    stops: [
+      { id: "a", name: "上保田窪" }, { id: "b", name: "中間" },
+      { id: "c", name: "味噌天神（電車通り）" }, { id: "d", name: "高速中間" },
+      { id: "e", name: "筑紫野（福岡線）" }, { id: "f", name: "終点X" },
+    ],
+    trips: [
+      // 1本目：上保田窪 6:56 → 中間 → 味噌天神 7:04 → 終点X
+      [[0, 416], [1, 420], [2, 424], [5, 430]],
+      // 2本目：味噌天神 7:17 → 高速中間 → 筑紫野 8:50 → 終点X
+      [[2, 437], [3, 480], [4, 530], [5, 540]],
+    ],
+    times: { a: { 0: [[416, 0, 0, 0]] }, c: { 0: [[437, 1, 1, 1]] } },
+    groups: [{ start: "20260101", end: "20261231", mask: "1111111", add: [], rem: [] }],
+    routes: ["H1-1：長嶺団地", "産交：福岡空港"],
+    heads: ["長嶺団地", "福岡空港国際線ターミナル"],
+  };
+  const planFactory = new Function(
+    "data", "stopsByName", "estimate", "jst", "daySeconds",
+    `${sliceFunction("routeLineLabel")}\n${sliceFunction("serviceDay")}\n${sliceFunction("runsOn")}\n` +
+    `${sliceFunction("itineraryGuideSteps")}\n${sliceFunction("itineraryLegBus")}\n${sliceFunction("itineraryDetailPlan")}\n` +
+    "return { itineraryDetailPlan };",
+  );
+  const env = planFactory(planData,
+    new Map([["上保田窪", ["a"]], ["味噌天神（電車通り）", ["c"]]]),
+    () => ({}), 9 * 3600, 86400);
+  const item = {
+    originName: "上保田窪", dep1: start + 416 * 60, route1: 0, head1: 0, index1: 0,
+    transferName: "味噌天神（電車通り）", transferIds: ["c"], arrTransfer: start + 424 * 60,
+    transferPfFrom: "", transferPfTo: "",
+    dep2: start + 437 * 60, route2: 1, head2: 1, index2: 1, wait: 13 * 60,
+    destArrival: start + 530 * 60, arrStopName: "筑紫野（福岡線）",
+    transferWalkMinutes: 1,
+  };
+  const plan = env.itineraryDetailPlan("transfer", item, null);
+  assert.deepEqual(plan.rows.map(row => row.row),
+    ["board", "stop", "alight", "divider", "board", "stop", "alight"],
+    "乗り換え込みで、乗車→経由→降車→区切り→乗車→経由→降車 の順に並ぶ");
+  assert.equal(plan.rows[0].title, "上保田窪 発");
+  assert.equal(plan.rows[0].time, start + 416 * 60);
+  assert.equal(plan.rows[1].title, "中間");
+  assert.equal(plan.rows[1].time, start + 420 * 60);
+  assert.equal(plan.rows[2].title, "味噌天神（電車通り） 着");
+  assert.equal(plan.rows[2].time, start + 424 * 60);
+  assert.equal(plan.rows[2].link, "break", "降車行から乗り換えへの区間は線を切る");
+  assert.equal(plan.rows[3].divider, "break");
+  assert.match(plan.rows[3].sub, /待ち約13分/);
+  assert.match(plan.rows[3].sub, /徒歩 約1分/);
+  assert.equal(plan.rows[4].title, "味噌天神（電車通り） 発");
+  assert.equal(plan.rows[4].time, start + 437 * 60);
+  assert.equal(plan.rows[5].title, "高速中間");
+  assert.equal(plan.rows[6].title, "筑紫野（福岡線） 着");
+  assert.equal(plan.rows[6].time, start + 530 * 60);
+  assert.ok(!plan.rows.some(row => row.title.includes("終点X")),
+    "区間は降りるバス停で止まり、便の終点までは並べない");
+  assert.equal(plan.legs.length, 2, "運賃用に2区間とも復元できている");
+  assert.equal(plan.legs[0].alightName, "味噌天神（電車通り）");
+  assert.equal(plan.legs[1].alightName, "筑紫野（福岡線）");
+
+  // 直通：区間は1つだけで、区切り行は入らない。
+  const direct = env.itineraryDetailPlan("direct", {
+    originName: "上保田窪", dep: start + 416 * 60, arr: start + 424 * 60,
+    route: 0, head: 0, index: 0, arrStopName: "味噌天神（電車通り）",
+  }, null);
+  assert.deepEqual(direct.rows.map(row => row.row), ["board", "stop", "alight"]);
+  assert.equal(direct.legs.length, 1);
+}
+
+// --- 全体の時刻表の配線：案内の区間からは単独詳細ではなく全体の
+// 時刻表を開き、戻るボタンで案内へ戻る ---
+assert.ok(html.includes("function showItineraryDetail()"), "showItineraryDetail が無い");
+assert.ok(html.includes("const open = () => showItineraryDetail();"),
+  "案内の区間のタップが全体の時刻表を開いていない");
+assert.ok(!html.includes("openItineraryLeg"), "単独詳細へ渡す openItineraryLeg が残っている");
+assert.ok(html.includes('$("itin-detail-back")?.addEventListener("click", closeItineraryDetail)'),
+  "全体の時刻表から案内へ戻る配線が無い");
+
 // --- A3 の配線：案内の「今ここ」は運行情報の更新で書き換わり、
 // 案内の便は取得対象に残る ---
 assert.ok(html.includes("function refreshItineraryLive()"), "refreshItineraryLive が無い");
