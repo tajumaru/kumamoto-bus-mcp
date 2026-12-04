@@ -2890,8 +2890,16 @@ function toggleSpeech() {
     speechSpeaking = false;
     renderDepartures();
   };
-  window.speechSynthesis.cancel();
-  window.speechSynthesis.speak(utterance);
+  // iOS Safari では、止まっている時の cancel() 直後の speak() が
+  // 無音になることがある。喋っていない時は cancel() を挟まず、
+  // 挟んだ時も少し間を置いてから喋らせる。
+  const synth = window.speechSynthesis;
+  if (synth.speaking || synth.pending) {
+    synth.cancel();
+    setTimeout(() => synth.speak(utterance), 60);
+  } else {
+    synth.speak(utterance);
+  }
   renderDepartures();
 }
 
