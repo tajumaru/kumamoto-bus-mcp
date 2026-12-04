@@ -1,0 +1,76 @@
+// ヘッダーの曜日色分け（土=青、日・祝=赤）のテスト。対象は
+// public/js/departures.js の jpHolidays / dowColorClass /
+// paintServiceType と public/style.css の .dow-* ルール。
+// 祝日表は 2025・2026年分（振替休日・国民の休日を含む）で、
+// 内閣府の公表内容と一致すること、色の優先順位（祝日＞土曜）を守る。
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const departures = await readFile(new URL("../public/js/departures.js", import.meta.url), "utf8");
+const style = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+
+function sliceBetween(source, startMark, endMark) {
+  const start = source.indexOf(startMark);
+  assert.ok(start >= 0, `${startMark} が無い`);
+  const end = source.indexOf(endMark, start);
+  assert.ok(end >= 0, `${endMark} が無い`);
+  return source.slice(start, end + endMark.length);
+}
+
+const factory = new Function(
+  `${sliceBetween(departures, "const jpHolidays", "]);")}\n` +
+  `${sliceBetween(departures, "function dowColorClass", "\n}\n")}\n` +
+  "return { jpHolidays, dowColorClass };",
+);
+const { jpHolidays, dowColorClass } = factory();
+
+// --- 祝日表の収録範囲と件数 ---
+{
+  const y2025 = [...jpHolidays].filter(key => key.startsWith("2025"));
+  const y2026 = [...jpHolidays].filter(key => key.startsWith("2026"));
+  assert.equal(y2025.length, 19, `2025年の祝日は19日: ${y2025.length}`);
+  assert.equal(y2026.length, 18, `2026年の祝日は18日: ${y2026.length}`);
+  assert.equal(jpHolidays.size, 37, "収録は2025・2026年分だけ");
+  for (const key of jpHolidays) assert.match(key, /^202[56]\d{4}$/, `日付キーの形: ${key}`);
+}
+
+// --- 振替休日・国民の休日が入っている ---
+for (const key of [
+  "20250224", // 天皇誕生日（日曜）の振替
+  "20250506", // みどりの日（日曜）の振替（5/5も祝日のため6日）
+  "20251124", // 勤労感謝の日（日曜）の振替
+  "20260506", // 憲法記念日（日曜）の振替
+  "20260922", // 国民の休日（敬老の日と秋分の日の間）
+  "20260320", // 春分の日
+  "20260923", // 秋分の日
+  "20260101", // 元日
+]) {
+  assert.ok(jpHolidays.has(key), `${key} が祝日表に無い`);
+}
+
+// --- 祝日でない日は入っていない ---
+for (const key of ["20261205", "20260924", "20251225", "20260102"]) {
+  assert.ok(!jpHolidays.has(key), `${key} は祝日ではない`);
+}
+
+// --- 色の判定（weekday は月=0〜日=6） ---
+assert.equal(dowColorClass({ key: "20261205", weekday: 5 }), "dow-sat", "土曜は青");
+assert.equal(dowColorClass({ key: "20261206", weekday: 6 }), "dow-sun", "日曜は赤");
+assert.equal(dowColorClass({ key: "20260922", weekday: 2 }), "dow-holiday", "祝日（火曜）は赤");
+assert.equal(dowColorClass({ key: "20250503", weekday: 5 }), "dow-holiday", "土曜の祝日は赤が優先");
+assert.equal(dowColorClass({ key: "20261207", weekday: 0 }), "", "平日は色なし");
+
+// --- paintServiceType が日付＋色付き曜日＋ダイヤ種別を組み立てる ---
+{
+  const paint = sliceBetween(departures, "function paintServiceType", "\n}\n");
+  assert.ok(paint.includes("dowColorClass(day)"), "曜日の色クラスを使っている");
+  assert.ok(paint.includes("dowChars[day.weekday]"), "曜日文字を出している");
+  assert.ok(paint.includes("serviceTypeLabel(day)"), "ダイヤ種別は既存判定と一致させる");
+  assert.ok(paint.includes("本日は${typeLabel}です。"), "ダイヤ種別の文言は従来どおり");
+}
+
+// --- CSS に色ルールがある ---
+assert.match(style, /\.dow-sat\s*\{\s*color:\s*#[0-9a-f]{6};/i, "土曜の青ルールがある");
+assert.match(style, /\.dow-sun, \.dow-holiday\s*\{\s*color:\s*#[0-9a-f]{6};/i, "日曜・祝日の赤ルールがある");
+
+console.log("test-dowcolor: OK（祝日表37日・色判定・CSS）");
