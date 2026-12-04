@@ -372,8 +372,6 @@
      回り込むようにし、停名が1文字ずつ縦に潰れるのを防ぐ。 */
   .tl-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; flex-wrap: wrap; gap: .15rem .6rem; }
   .tl-name { flex: 1 1 auto; min-width: 7em; }
-  button.tl-name { background: transparent; border: 0; border-radius: 0; padding: 0; color: inherit; text-align: left; text-decoration: underline dotted; text-decoration-color: var(--accent); text-underline-offset: .22em; }
-  button.tl-name:hover { background: transparent; color: var(--primary); }
   .tl-chip { flex: none; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: .08rem .55rem; background: var(--primary); color: var(--primary-ink); margin-top: .18rem; }
   .tl-chip.end { background: transparent; color: var(--muted); border: 1.5px solid var(--muted); }
   .tl-chip.fare { background: transparent; color: var(--muted); border: 1.5px solid var(--muted); }

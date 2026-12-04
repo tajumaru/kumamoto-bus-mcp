@@ -208,12 +208,17 @@ function updateDetails() {
       position === at && "now"].filter(Boolean).join(" ");
     const item = element("li", undefined, classes || undefined);
     const stopName = data.stops[index].name;
-    const stopButton = stopNameButton(data.stops[index], stopName, () => selectStop({ stopName }));
-    stopButton.classList.add("tl-name");
+    // 経由リストの停名はリンクにしない。スクロール中の誤タップで
+    // バス停画面へ飛んでしまうのを防ぎ、この画面は「このバスを追う」
+    // ことに絞る。停名＋ローマ字をただの文字として出す。
+    const nameNode = element("span", undefined, "tl-name");
+    nameNode.append(document.createTextNode(stopName));
+    const romaji = romajiNode(data.stops[index]);
+    if (romaji) nameNode.append(romaji);
     // 停名とチップは .tl-main にまとめ、チップが多い行ではチップが
     // 停名の下に回り込むようにする（停名だけが潰れないように）。
     const main = element("span", undefined, "tl-main");
-    main.append(stopButton);
+    main.append(nameNode);
     item.append(element("time", timeText(call.predicted)), element("span", undefined, "tl-dot"),
       main);
     if (position === at) main.append(element("span", "今ここ", "tl-chip now"));
