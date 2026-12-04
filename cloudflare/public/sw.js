@@ -10,7 +10,7 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v52";
+const CACHE_NAME = "busdoko-v53";
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
@@ -73,8 +73,8 @@ self.addEventListener("push", event => {
     ? payload.title : "Kumamoto BusDoko";
   const options = {
     body: typeof payload.body === "string" ? payload.body : "",
-    icon: "/icon-192.png",
-    badge: "/icon-192.png",
+    icon: "/icon-192-v2.png",
+    badge: "/icon-192-v2.png",
     data: { url: typeof payload.url === "string" && payload.url ? payload.url : "/" },
   };
   event.waitUntil((async () => {
