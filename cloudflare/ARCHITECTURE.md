@@ -48,6 +48,25 @@
 
 状態の置き場: お気に入り・設定・指紋などは localStorage（キーは `kumamoto-bus-` 接頭辞）。バス停やお気に入りを開いた状態は URL に同期され、共有リンクで再現できる。
 
+### 絵素材（月＋城）の正本ルール
+
+くま耳の月＋熊本城の絵には**正本が1つ**ある。採用アイコンの元絵（`icon-bearmoon-castle`、生成物は `public/icon-*-v3.png`）が正本で、他の場所の月＋城はすべてこの正本から作る。
+
+- **手描きで描き直して寄せてはならない**。SVG 等で描き直すと形が必ずずれ、場所ごとに別の城になる（実際に2回起きた）。ヘッダー帯・スプラッシュ・OGP の月＋城は、正本から切り出すか、そのまま流用して作ること。
+- 各表示場所が使う素材:
+
+| 場所 | 素材 |
+|---|---|
+| ホーム画面アイコン | `icon-180-v3.png`（apple-touch-icon）。追加し直さないと端末側に反映されない |
+| favicon / PWA アイコン | `icon-192-v3.png` / `icon-512-v3.png`（manifest.webmanifest） |
+| 通知のアイコン・バッジ | `icon-192-v3.png`（sw.js の通知指定） |
+| OGP（共有プレビュー） | `og.png`（1200×630）。絵の部分は正本の流用、文字入りレイアウトは従来どおり |
+| ヘッダー帯・スプラッシュ | `index.html` 内の月＋城の意匠。正本と同一の絵になるよう、正本から作る |
+
+- アイコンを差し替える時は、ファイル名の版を上げる（現行 v3。iOS のアイコンキャッシュ対策で、§5・§8 の既存ルールどおり）。`_headers` の immutable 指定も新しいファイル名に追随させる。
+- 画面側の版数3点同期（`sw.js` の `CACHE_NAME` ＝ `js/core.js` の `APP_VERSION` ＝ `index.html` の meta `busdoko-app-version`）は §5 の手順どおり。絵だけの差し替えでも画面側の変更として版数を上げる。
+- **絵を差し替えたら、本番に出す前に正本と並べたスクリーンショットで形が一致していることを目で確認する**。確認なしに「差し替わった」と言わない。
+
 ## 3. サーバー側（`src/worker.js`）
 
 ### 経路一覧
@@ -126,7 +145,7 @@ Service Worker（`public/sw.js`）は stale-while-revalidate で、キャッシ�
 2. `tools/test-sw.mjs` の期待値（現行版数の文字列）も同じ PR で一致させる。ずれているとテストが落ちる。
 3. **マージ直前に origin/main の最新版数を必ず確認する**。並行 PR が先に版数を消費していることが多く、衝突の定番箇所。
 
-`_headers`: `/sw.js`・`/style.css`・`/js/*` は `no-cache`、`/data.json`・`/trip-map.json`・manifest は `max-age=86400`、アイコン（`icon-*-v2.png`）は immutable 30日。アイコンのファイル名に版（v2）が付いているのは、iOS Safari のアイコンキャッシュが強いための対策。
+`_headers`: `/sw.js`・`/style.css`・`/js/*` は `no-cache`、`/data.json`・`/trip-map.json`・manifest は `max-age=86400`、アイコン（`icon-*-v3.png`）は immutable 30日。アイコンのファイル名に版（v3）が付いているのは、iOS Safari のアイコンキャッシュが強いための対策。絵素材の正本ルールは §2 の「絵素材（月＋城）の正本ルール」を見ること。
 
 ## 6. テストの地図（`tools/test-*.mjs`、`npm test` で全29スイート）
 
