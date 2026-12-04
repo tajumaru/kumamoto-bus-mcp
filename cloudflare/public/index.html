@@ -3159,7 +3159,7 @@ function renderDepartures() {
     if (fares.flat?.[bus.route]) card.append(element("small", `運賃 ${fares.flat[bus.route]}円（全区間均一）`, "muted"));
     const trend = trendNote(bus);
     if (trend) card.append(element("small", trend, "muted"));
-    if (!stop) {
+    if (cardStopDiffers(bus)) {
       const cardStop = stopsById.get(bus.stopId);
       const label = stopLabel(cardStop);
       const distance = selection.distances?.[bus.stopId];
@@ -3230,7 +3230,7 @@ function renderFullday(fullday, last, first, now) {
     card.append(row);
     if (via) card.append(element("small", `経由：${via}`, "muted"));
     if (bus.predicted < now) card.classList.add("fd-passed");
-    if (!stop) {
+    if (cardStopDiffers(bus)) {
       const cardStop = stopsById.get(bus.stopId);
       if (cardStop) card.append(element("p", stopLabel(cardStop), "muted"));
     }
@@ -3244,6 +3244,19 @@ function renderFullday(fullday, last, first, now) {
     });
     list.append(card);
   });
+}
+
+
+// カードに出す乗車バス停名が見出しと重複するか。見出しはバス停を
+// 選んだ時点で出ているので、同じ名前ならカード側は出さない。
+// 現在地付近など複数バス停が混ざる一覧では、名前が違うカードにだけ出す。
+function cardStopDiffers(bus) {
+  const cardStop = stopsById.get(bus.stopId);
+  if (!cardStop) return false;
+  const title = selection?.stopId
+    ? stopsById.get(selection.stopId)?.name
+    : selection?.stopName;
+  return title !== undefined && cardStop.name !== title;
 }
 
 function delayText(seconds) {
