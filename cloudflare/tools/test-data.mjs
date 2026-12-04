@@ -10,6 +10,8 @@ const tripMap = JSON.parse(await readFile(new URL("../public/trip-map.json", imp
 const routeMap = JSON.parse(await readFile(new URL("../public/route-map.json", import.meta.url), "utf8"));
 const liteText = await readFile(new URL("../public/stops-lite.json", import.meta.url), "utf8");
 const lite = JSON.parse(liteText);
+const routesInfo = JSON.parse(await readFile(new URL("../public/stops-routes.json", import.meta.url), "utf8"));
+const geoInfo = JSON.parse(await readFile(new URL("../public/stops-geo.json", import.meta.url), "utf8"));
 
 const { stops, routes, heads, groups, trips, times } = data;
 
@@ -105,23 +107,31 @@ assert.equal(routeMap.version, data.version, "route-map の版は時刻表と一
 assert.ok(Array.isArray(routeMap.entries), "route-map の entries は配列");
 assert.equal(routeMap.entries.length, routes.length, "route-map の件数は routes と一致する");
 
-// --- stops-lite.json: 起動時に先読みする軽量版が data.json と一致すること ---
-// lite は版と共通の索引だけを持ち、trips / times を含まない。
-// stops は空の pf を省いた形で入っているので、比較時は data 側も揃える。
-assert.deepEqual(Object.keys(lite).sort(), ["chunkCount", "groups", "heads", "routes", "stopRoutes", "stops", "tripCount", "version"]);
+// --- stops-lite.json: 起動時に先読みする検索用コアが data.json と一致すること ---
+// lite は検索用コアだけを持ち、trips / times / 路線情報 / 緯度経度を含まない。
+// stops は空の pf を省き、緯度経度を除いた形で入っているので、
+// 比較時は data 側も揃える。路線情報は stops-routes.json、緯度経度は
+// stops-geo.json に分かれており、版は3ファイルとも本体と一致する。
+assert.deepEqual(Object.keys(lite).sort(), ["chunkCount", "stops", "tripCount", "version"]);
 assert.match(dataText, /^\{"version":"[a-f0-9]{64}",/);
 const content = dataText.replace(/^\{"version":"[a-f0-9]{64}",/, "{");
 assert.equal(data.version, createHash("sha256").update(content).digest("hex"), "本体の版は内容と一致する");
 assert.equal(lite.version, data.version, "軽量版と本体の版が一致する");
 const slimStops = stops.map(stop => {
-  if (stop.pf) return stop;
-  const { pf, ...rest } = stop;
-  return rest;
+  const { lat, lon, pf, ...rest } = stop;
+  return stop.pf ? { ...rest, pf } : rest;
 });
 assert.deepEqual(lite.stops, slimStops, "stops-lite.json の stops が data.json と一致しない（build-lite.mjs の再実行が必要）");
-assert.deepEqual(lite.routes, routes, "stops-lite.json の routes が data.json と一致しない");
-assert.deepEqual(lite.heads, heads, "stops-lite.json の heads が data.json と一致しない");
-assert.deepEqual(lite.groups, groups, "stops-lite.json の groups が data.json と一致しない");
+assert.ok(lite.stops.every(stop => !("lat" in stop) && !("lon" in stop)), "lite の stops に緯度経度は含めない");
+assert.deepEqual(Object.keys(routesInfo).sort(), ["groups", "heads", "routes", "stopRoutes", "version"]);
+assert.equal(routesInfo.version, data.version, "stops-routes.json と本体の版が一致する");
+assert.deepEqual(routesInfo.routes, routes, "stops-routes.json の routes が data.json と一致しない");
+assert.deepEqual(routesInfo.heads, heads, "stops-routes.json の heads が data.json と一致しない");
+assert.deepEqual(routesInfo.groups, groups, "stops-routes.json の groups が data.json と一致しない");
+assert.equal(routesInfo.stopRoutes.length, stops.length, "stopRoutes はバス停と同数");
+assert.deepEqual(Object.keys(geoInfo).sort(), ["geo", "version"]);
+assert.equal(geoInfo.version, data.version, "stops-geo.json と本体の版が一致する");
+assert.deepEqual(geoInfo.geo, stops.map(stop => [stop.lat, stop.lon]), "stops-geo.json の緯度経度が data.json と一致しない");
 assert.ok(Buffer.byteLength(liteText) < 1200 * 1024,
   `stops-lite.json は 1200KiB 以下（現在 ${Buffer.byteLength(liteText)} バイト）`);
 
