@@ -1,0 +1,48 @@
+name: bus-delay-ranking
+
+# 遅れがちな便ランキングの週次集計。
+# 本番サーバーが便ごとに蓄積している遅れ傾向（/api/rt の trends /
+# trendProgress）を cloudflare/tools/delay-ranking.mjs で集計し、
+# cloudflare/analysis/delay-ranking.md に差分があれば PR を作る。
+# アプリ本体には触らない（生成物は public/ の外なので本番配信にも
+# 乗らない）。ランキングの対象（観測5日以上・平均遅れ3分以上）が
+# 出始めるのは記録開始（2026-12-03）から5日経った頃の見込みで、
+# それまでは「対象0件＋蓄積状況」が正直な結果になる。
+on:
+  schedule:
+    - cron: "0 3 * * 2" # 毎週火曜 12:00 JST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  ranking:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: 本番の遅れ傾向を集計する
+        run: node cloudflare/tools/delay-ranking.mjs
+      - name: 差分があれば PR を作る
+        env:
+          GH_TOKEN: <redacted>
+        run: |
+          if [ -z "$(git status --porcelain -- cloudflare/analysis/delay-ranking.md)" ]; then
+            echo "ランキングに差分なし"
+            exit 0
+          fi
+          branch="delay-ranking/${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add cloudflare/analysis/delay-ranking.md
+          git commit -m "遅れがちな便ランキングを更新"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "遅れがちな便ランキングの定期集計" \
+            --body "bus-delay-ranking ワークフローが本番 /api/rt の遅れ傾向（trends / trendProgress）を集計し、cloudflare/analysis/delay-ranking.md を更新しました。アプリ本体の変更はありません。内容を確認してからマージしてください。"
