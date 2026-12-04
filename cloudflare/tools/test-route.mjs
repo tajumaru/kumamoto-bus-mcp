@@ -177,6 +177,24 @@ const originIds = new Set(["o"]);
   assert.equal(found[0].destArrival, start + 640 * 60);
 }
 
+// --- transferOptions（中7）：前日サービス分の深夜便も1本目になる ---
+// 0時01分に検索。前日サービス分に「実発車は今日0:10」の便があり、
+// 0:30の2本目に乗り換えて0:50に着けるなら、出発指定でも候補に出る。
+{
+  const tripList = [...trips, [[0, 1450], [1, 1465]], [[1, 1470], [3, 1490]]];
+  const times = {
+    "o": { 0: [[1450, 0, 0, 4]] },
+    "x-near": { 0: [[1470, 0, 0, 5]] },
+    "x-far": {},
+    "d": {},
+  };
+  const nightEnv = makeEnv(times, tripList);
+  const found = await nightEnv.transferOptions("出発地", destIds, start + 60);
+  assert.equal(found.length, 1, "前日サービス分の深夜便が乗り換えの1本目になる");
+  assert.equal(found[0].dep1, start + 600, "1本目は今日0:10発");
+  assert.equal(found[0].destArrival, start + 3000, "到着は今日0:50");
+}
+
 // --- 同名の停留所・行き先で終バスを1件にそろえる ---
 {
   const stopIds = new Map(stops.map(stop => [stop.id, stop]));

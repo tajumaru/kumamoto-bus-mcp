@@ -1687,6 +1687,21 @@ function dailyUpcoming(anchor, nowMs = Date.now()) {
   return [...new Set(epochs)].sort((a, b) => a - b).slice(0, 7);
 }
 
+// 毎日購読の対象便を、現在の時刻表で特定し直す。登録時の便番号
+// （trip）がそのままあればそれを使い、ダイヤ改正で番号がずれて
+// いても、発車分と路線名・行き先名が同じ便があればその番号を返す。
+// どちらでも特定できない時は null（便が消えた・手掛かり不足）。
+function resolveDailyAnchor(entry) {
+  const rows = Object.values(data.times[entry.anchorId] ?? {}).flat();
+  if (rows.some(([minutes, , , index]) => index === entry.trip && minutes === entry.minutes)) {
+    return entry.trip;
+  }
+  if (entry.routeName == null || entry.headName == null) return null;
+  const found = rows.find(([minutes, route, head, index]) => minutes === entry.minutes
+    && data.routes[route] === entry.routeName && data.heads[head] === entry.headName);
+  return found ? found[3] : null;
+}
+
 // 毎日購読の再充填: 起動時に端末側の購読一覧にある「毎日」について
 // 7日分を再計算し、前回送ったリストと変わっていれば送り直す。
 // サーバー側で休眠した購読はこれで目覚める。確認通知は silent で抑止。
@@ -1708,8 +1723,31 @@ async function refillDailyPush() {
     }
     let changed = false;
     for (const entry of dailies) {
+      // ダイヤ改正で便番号がずれていれば、まず現在の時刻表で便を
+      // 特定し直す。特定できなければ通知は休眠したままになるので、
+      // 止まっていることを画面で伝えられるよう印を付けて保存する
+      // （運行が無い期間だけの空振りとは区別する）。
+      const resolved = resolveDailyAnchor(entry);
+      if (resolved === null) {
+        if (!entry.stale) { entry.stale = true; changed = true; }
+        continue;
+      }
+      let mustSend = false;
+      if (entry.stale) { delete entry.stale; changed = true; }
+      if (resolved !== entry.trip) {
+        entry.trip = resolved;
+        // RT 照合キーは旧便のものなので外す（次に送る分から付けない）。
+        delete entry.rtTrip;
+        delete entry.rtStopId;
+        delete entry.rtSeq;
+        changed = true;
+        mustSend = true;
+      }
       const upcoming = dailyUpcoming({ id: entry.anchorId, trip: entry.trip, minutes: entry.minutes });
-      if (!upcoming.length) continue; // 時刻表から消えた便は休眠のまま置く
+      if (!upcoming.length) continue; // 運行が無い期間は休眠のまま置く
+      // 便が変わった時は、発車リストが同じでも（RT 照合キーを外した
+      // 分を反映するため）送り直す。
+      if (!mustSend && JSON.stringify(upcoming) === JSON.stringify(entry.upcoming ?? [])) continue;
       if (JSON.stringify(upcoming) === JSON.stringify(entry.upcoming ?? [])) continue;
       const watch = {
         name: entry.name, id: entry.id, kind: "daily",
@@ -1773,6 +1811,13 @@ function renderPushAction(actions, timetableReady) {
     actions.append(element("small",
       entry.kind === "daily" ? "毎日お知らせ中" : "今日のバスだけお知らせ中", "muted"));
     actions.append(element("small", `${leadMinutesOf(entry)}分前に知らせます`, "muted"));
+    if (entry.kind === "daily" && entry.stale) {
+      // ダイヤ改正で対象の便が特定できず、再充填できていない状態。
+      // 「お知らせ中」のまま黙っていると止まっていることに気付け
+      // ないので、止まっている旨と直し方をここに出す。
+      actions.append(element("small",
+        "ダイヤ改正で対象のバスが見つからず、通知は止まっています。一度「通知をやめる」で解除してから、新しい時刻表で登録し直してください。", "muted"));
+    }
   } else if (optionsOpen) {
     // 展開した時だけ「今日だけ／毎日」とタイミングの選択を、
     // ボタンの下の行に出す。
@@ -1910,6 +1955,10 @@ async function togglePush(btn, stop) {
       localEntry = {
         ...stop, kind: "daily", anchorId: anchor.id, trip: anchor.trip,
         minutes: anchor.minutes, label: watch.label, upcoming,
+        // ダイヤ改正で便の番号（trip）がずれても同じ便を探せるよう、
+        // 時刻表の版をまたいで使える手掛かり（路線名・行き先名）も
+        // 一緒に持つ。
+        routeName: data.routes[next.route], headName: data.heads[next.head],
       };
       if (watch.rtTrip) localEntry.rtTrip = watch.rtTrip;
       if (watch.rtStopId) localEntry.rtStopId = watch.rtStopId;
@@ -2434,13 +2483,18 @@ function matchingBuses(target, now) {
   const days = [-1, 0, 1].map(offset => serviceDay(midnight + offset * daySeconds));
   const ids = targetStopIds(target);
   const all = ids.flatMap(id => busesAtStop(id, target, days));
-  // 今日の便（深夜帯の前日サービス分を含む day.start <= midnight）が
-  // 1本でも残っている間は、翌日分（day.start > midnight）を混ぜない。
-  // 翌日分は今日の便が全部終わった（終バス通過後）時だけ出す。
-  // 発車リスト・現在地・いつものバス停はすべてこの収集を通るので、
-  // ここで揃えれば表示ごとに結果がずれない。
-  const hasTodayLeft = all.some(bus => bus.day.start <= midnight && bus.predicted >= now);
-  const matches = hasTodayLeft ? all.filter(bus => bus.day.start <= midnight) : all;
+  // 「今日の便」はサービス日ではなく、実際に発車する日付で分ける
+  // （下の「本日の全便」と同じ基準）。前日サービス分の深夜便（実発車
+  // は今日）は今日の便に、当日サービス分の25時台（実発車は明日）は
+  // 明日の便に入る。運行曜日の判定（runsOn）はサービス日のままで、
+  // ここで分けるのは表示上の「本日／翌日」だけ。
+  // 今日の便が1本でも残っている間は翌日分を混ぜず、翌日分は今日の
+  // 便が全部終わった（終バス通過後）時だけ出す。発車リスト・現在地・
+  // いつものバス停はすべてこの収集を通るので、ここで揃えれば表示
+  // ごとに結果がずれない。
+  const departsToday = bus => bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds;
+  const hasTodayLeft = all.some(bus => departsToday(bus) && bus.predicted >= now);
+  const matches = hasTodayLeft ? all.filter(bus => bus.scheduled < midnight + daySeconds) : all;
   return { matches, midnight };
 }
 
@@ -2568,6 +2622,7 @@ function busesAtStop(stopId, target, days) {
       if (routeFilter !== undefined && routeFilter !== String(route) && routeFilter !== data.routes[route]) continue;
       if (headFilterValue !== undefined && headFilterValue !== String(head) && headFilterValue !== data.heads[head]) continue;
       const calls = data.trips[index];
+      if (!calls) continue; // 便の停車順がまだ無い行は対象にしない（読み込み漏れで止めない）
       const position = calls.findIndex(([stopIndex, time], i) => data.stops[stopIndex].id === stopId &&
         time === minutes && (!target.destinations || calls.slice(i + 1).some(([downstream]) =>
           target.destinations.has(data.stops[downstream].id))));
@@ -2629,6 +2684,7 @@ async function secondLeg(xStop, arrival, day0, destinationIds, originIds, state,
   for (const leg2 of departures) {
     if (state.budget-- <= 0) break;
     const calls = data.trips[leg2.index];
+    if (!calls) continue;
     const position = calls.findIndex(([stopIndex, time]) =>
       data.stops[stopIndex].id === leg2.stopId && time === leg2.minutes);
     if (position < 0) continue;
@@ -2657,9 +2713,11 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
   const originIds = stopsByName.get(originName) ?? [];
   if (!originIds.length || !destinationIds.size) return [];
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
-  // 到着指定では、深夜の前日分も含めて締切まで探す。
-  // 出発指定の3時間・60便は従来どおり。
-  const days = (deadline === null ? [0, 1] : [-1, 0, 1])
+  // 前日サービス分の深夜便（実発車は今日の0時台）は、出発指定でも
+  // 乗り換えの1本目になりうるので、到着指定と同じく前日分も読む。
+  // 実際に発車する日時が範囲内（dep >= now）の便だけが残るため、
+  // 前日の日中便が混ざることはない。3時間・60便の上限は従来どおり。
+  const days = [-1, 0, 1]
     .map(offset => serviceDay(midnight + offset * daySeconds));
   const latest = deadline ?? now + 3 * 3600;
   const originIdSet = new Set(originIds);
@@ -2692,6 +2750,7 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
   for (const leg1 of candidates) {
     if (found.length >= 3 || state.budget <= 0) break;
     const calls = data.trips[leg1.index];
+    if (!calls) continue;
     const position = calls.findIndex(([stopIndex, time]) =>
       data.stops[stopIndex].id === leg1.stopId && time === leg1.minutes);
     if (position < 0) continue;
@@ -2785,6 +2844,7 @@ function arriveByOptions(originName, destinationIds, deadline, now) {
       if (!runningDays.length) continue;
       for (const [minutes, route, head, index] of rows) {
         const calls = data.trips[index];
+        if (!calls) continue;
         const position = calls.findIndex(([stopIndex, time]) =>
           data.stops[stopIndex].id === id && time === minutes);
         if (position < 0) continue;
@@ -2827,6 +2887,7 @@ function directOptions(originName, destinationIds, now) {
       if (!runningDays.length) continue;
       for (const [minutes, route, head, index] of rows) {
         const calls = data.trips[index];
+        if (!calls) continue;
         const position = calls.findIndex(([stopIndex, time]) =>
           data.stops[stopIndex].id === id && time === minutes);
         if (position < 0) continue;
@@ -3094,7 +3155,7 @@ function renderDepartures() {
     head: data.heads[bus.head],
     predicted: bus.predicted,
     delay: bus.live ? bus.delay : 0,
-    nextDay: bus.day.start > midnight,
+    nextDay: bus.scheduled >= midnight + daySeconds,
   }));
   if ("speechSynthesis" in window) {
     subActions.append(button(speechSpeaking ? "読み上げを止める" : "読み上げ", toggleSpeech));
@@ -3103,7 +3164,7 @@ function renderDepartures() {
     renderFullday(fullday, last, first, now);
     return;
   }
-  const today = upcoming.filter(bus => bus.day.start <= midnight);
+  const today = upcoming.filter(bus => bus.scheduled < midnight + daySeconds);
   if (!upcoming.length && (expressOnly || headFilter !== null || platformFilter !== null)) {
     list.append(element("p", headFilter !== null
       ? "この行き先の便は、この先の時刻表にありません。"
@@ -3113,7 +3174,7 @@ function renderDepartures() {
     list.append(element("p", "上の絞り込みを外すと、他の便が表示されます。", "muted"));
   } else {
     if (!today.length) {
-      const hadService = matches.some(bus => bus.day.start === midnight);
+      const hadService = matches.some(bus => bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds);
       list.append(element("p", hadService ? "本日の終バスは出発済みです。" : "本日の残りの便はありません。"));
       // 本日分が終わった時は、今日の全便（時刻表）を確認できる導線を
       // ここにも出す。翌日分がある場合は「翌日の始発」の見出しが下に
@@ -3130,12 +3191,12 @@ function renderDepartures() {
   }
   // 始発前（今日の便がまだ1本も出ていない）かどうか。終バス後の
   // 翌日分と同じ見出しで、始発のまとまりだと分かるようにする。
-  const todaysPool = matches.filter(bus => bus.day.start <= midnight);
+  const todaysPool = matches.filter(bus => bus.scheduled < midnight + daySeconds);
   const dayNotStarted = todaysPool.length > 0 && todaysPool.every(bus => bus.predicted >= now);
   let dayHeadingShown = false;
   for (const bus of upcoming.slice(0, 16)) {
     if (!dayHeadingShown) {
-      if (bus.day.start > midnight) {
+      if (bus.scheduled >= midnight + daySeconds) {
         list.append(element("h3", "翌日の始発", "day-heading"));
         dayHeadingShown = true;
       } else if (dayNotStarted) {
@@ -3147,7 +3208,7 @@ function renderDepartures() {
     const row = element("div", undefined, "row");
     const line = { stopId: bus.stopId, route: String(bus.route), head: String(bus.head) };
     const countdown = countdownText(bus.predicted, now);
-    row.append(element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
+    row.append(element("time", (bus.scheduled >= midnight + daySeconds ? "翌日 " : "") + timeText(bus.predicted)),
       element("span", countdown, "cd"));
     if (bus.live) row.append(element("small", `予測（定刻 ${timeText(bus.scheduled)}・${delayText(bus.delay)}）`,
       (bus.delay ?? 0) >= 300 ? "delay-late" : undefined));
@@ -5316,6 +5377,21 @@ async function getJson(url, options = {}) {
   }
 }
 
+// 起動時に採用するデータの形の確認。JSON として読めても中身が空
+// （{} など）のことがあり、そのまま進むとバス停一覧の作成で止まる。
+// 必要な項目がそろっていない分は「取得できなかった」として扱い、
+// 次の取得先を試すために使う。
+function validLiteData(candidate) {
+  return !!candidate && Array.isArray(candidate.stops) && Array.isArray(candidate.routes)
+    && Array.isArray(candidate.heads) && Array.isArray(candidate.groups) && !!candidate.version;
+}
+
+function validFullData(candidate) {
+  return !!candidate && Array.isArray(candidate.stops) && Array.isArray(candidate.trips)
+    && Array.isArray(candidate.routes) && Array.isArray(candidate.heads)
+    && Array.isArray(candidate.groups) && !!candidate.times && !!candidate.version;
+}
+
 // 保存データを一切通らない復旧口から時刻表本体を取り直す。端末に
 // 壊れた保存データが残り、上書きもできない状態では、通常の読み込み
 // （SW のキャッシュ経由）は何度やっても同じ壊れた分を受け取るため、
@@ -5324,7 +5400,7 @@ async function getJson(url, options = {}) {
 async function fetchRecoveryTimetable() {
   try {
     const full = await getJson("./api/timetable-recovery", { timeoutMs: 120000 });
-    if (!full || !Array.isArray(full.stops) || !Array.isArray(full.trips) || !full.times || !full.version) return null;
+    if (!validFullData(full)) return null;
     return full;
   } catch {
     return null;
@@ -5351,10 +5427,15 @@ function ensureTimetableBuckets(kind, indices, total) {
     return loadFullTimetable().then(ok => ok && data === source);
   }
   const cache = timetableChunks[kind];
-  const buckets = new Set(Array.from(indices, index => timetableBucket(index, total, count)));
-  buckets.delete(undefined);
+  const byBucket = new Map();
+  for (const index of indices) {
+    const bucket = timetableBucket(index, total, count);
+    if (bucket === undefined) continue;
+    if (!byBucket.has(bucket)) byBucket.set(bucket, []);
+    byBucket.get(bucket).push(index);
+  }
   const pending = [];
-  for (const bucket of buckets) {
+  for (const [bucket, bucketIndices] of byBucket) {
     if (!cache.has(bucket)) {
       const request = getJson(`./${kind}-chunks/${kind}-${bucket}.json`).then(chunk => {
         const entries = chunk[kind];
@@ -5362,6 +5443,18 @@ function ensureTimetableBuckets(kind, indices, total) {
           throw new Error("timetable chunk mismatch");
         }
         if (data === source && timetableChunks) Object.assign(source[kind], entries);
+        // 版・形が正しくても中身が欠けた分割ファイルがありうる。
+        // times は中身が空なら壊れているとみなす（その範囲のバス停に
+        // 発車が無いことと見分けがつかないため）。trips は、今回必要
+        // な便の停車順がそろっていることを確かめる。不足なら本体を
+        // 取り直す（catch 側の経路）。
+        if (kind === "times" && !Object.keys(entries).length) {
+          throw new Error("timetable chunk incomplete");
+        }
+        if (kind === "trips" && data === source && bucketIndices.some(index =>
+          !Array.isArray(source.trips[index]) || !source.trips[index].length)) {
+          throw new Error("timetable chunk incomplete");
+        }
         cache.set(bucket, null);
         return data === source;
       }).catch(() => loadFullTimetable().then(ok => ok && data === source));
@@ -5437,6 +5530,14 @@ function loadFullTimetable() {
       buildStopIndexes();
       buildRouteCodeIndex();
       buildTripIndexes();
+      // 時刻表の版が変わったら、旧版の対応表（便・路線）は別の便を
+      // 指しかねないので外し、新しい版を取り直す。
+      tripMap = [];
+      routeMap = [];
+      tripMapPromise = null;
+      routeMapPromise = null;
+      void ensureTripMap();
+      void ensureRouteMap();
       showDataPeriod();
       checkDataUpdate();
       activeBus = null;
@@ -5461,23 +5562,60 @@ function loadFullTimetable() {
 // trip-map.json（便と RT の照合表）は発車案内の実データ表示に使う。
 // lite が届くまでは読み始めず、初回の帯域を lite に
 // 譲る。失敗しても時刻表ベースの表示は続く（照合できないだけ）。
+// 対応表は時刻表の配列番号で引くため、ダイヤ改正で並びが変わった
+// 旧版の表は別の便を指してしまう。版番号つきの表は時刻表と版が
+// 一致する時だけ採用し、合わなければ少し待って一度だけ取り直す
+// （SW の裏側更新で新しい表が保存されるのを待つ）。版番号の無い
+// 旧形式は、件数が時刻表と一致する時だけ従来どおり使う。
+function adoptTripMap(results) {
+  if (!results || !data) return false;
+  if (Array.isArray(results)) {
+    if (results.length !== (data.tripCount ?? data.trips?.length)) return false;
+    tripMap = results;
+    return true;
+  }
+  if (results.version !== data.version || !Array.isArray(results.entries)) return false;
+  tripMap = results.entries;
+  return true;
+}
+
 function ensureTripMap() {
   if (!tripMapPromise) {
-    tripMapPromise = getJson("./trip-map.json", { signal: AbortSignal.timeout(12000) }).then(results => {
-      if (results) tripMap = results;
-      return results;
-    }).catch(() => null);
+    tripMapPromise = (async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const results = await getJson("./trip-map.json", { signal: AbortSignal.timeout(12000) }).catch(() => null);
+        if (adoptTripMap(results)) return results;
+        if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 3000));
+      }
+      return null;
+    })();
   }
   return tripMapPromise;
 }
 
 // route-map.json（アラートと路線の対応づけ）も trip-map と同じ扱い。
+function adoptRouteMap(results) {
+  if (!results || !data) return false;
+  if (Array.isArray(results)) {
+    if (results.length !== data.routes?.length) return false;
+    routeMap = results;
+    return true;
+  }
+  if (results.version !== data.version || !Array.isArray(results.entries)) return false;
+  routeMap = results.entries;
+  return true;
+}
+
 function ensureRouteMap() {
   if (!routeMapPromise) {
-    routeMapPromise = getJson("./route-map.json", { signal: AbortSignal.timeout(12000) }).then(results => {
-      if (results) routeMap = results;
-      return results;
-    }).catch(() => null);
+    routeMapPromise = (async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const results = await getJson("./route-map.json", { signal: AbortSignal.timeout(12000) }).catch(() => null);
+        if (adoptRouteMap(results)) return results;
+        if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 3000));
+      }
+      return null;
+    })();
   }
   return routeMapPromise;
 }
@@ -5676,23 +5814,41 @@ async function finishStartupSplash() {
   }, Math.max(0, 600 - timeout.currentTime));
 }
 
+// どの取得先からも時刻表が取れなかった時の表示。再読み込み任せに
+// せず、画面内のボタンから読み込みをやり直せるようにする（通信が
+// 戻れば、復旧口からの取り直しで回復できる）。
+function showStartFailure() {
+  const status = $("status");
+  status.hidden = false;
+  status.textContent = "時刻表を読み込めませんでした。";
+  status.append(button("もう一度試す", () => {
+    status.hidden = true;
+    void start();
+  }));
+}
+
 async function start() {
+  let lite = null;
   try {
-    data = await getJson("./stops-lite.json");
+    lite = await getJson("./stops-lite.json");
+  } catch { lite = null; }
+  if (validLiteData(lite)) {
+    data = lite;
     timetableChunks = { times: new Map(), trips: new Map() };
     data.times = {};
     data.trips = [];
     stopRoutes = data.stopRoutes ?? [];
-  } catch {
+  } else {
+    let full = null;
     try {
-      data = await getJson("./data.json");
-    } catch {
-      data = await fetchRecoveryTimetable();
-      if (!data) {
-        $("status").textContent = "時刻表を読み込めませんでした。ページを再読み込みしてください。";
-        return;
-      }
+      full = await getJson("./data.json");
+    } catch { full = null; }
+    if (!validFullData(full)) full = await fetchRecoveryTimetable();
+    if (!full) {
+      showStartFailure();
+      return;
     }
+    data = full;
   }
   buildStopIndexes();
   buildRouteCodeIndex();
