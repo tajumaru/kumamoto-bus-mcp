@@ -207,8 +207,8 @@ function simplePositionText(bus) {
   const at = eventPosition(bus, currentTrip(bus));
   if (at < 0 || at > bus.position) return null;
   const late = bus.delay != null && bus.delay > 0 ? `・${delayText(bus.delay)}` : "";
-  if (at === bus.position) return `今、乗るバス停にいます${late}`;
-  return `今 ${data.stops[calls[at][0]].name}（あと${bus.position - at}停留所）${late}`;
+  if (at === bus.position) return `今、乗るバス停におるよ${late}`;
+  return `今 ${data.stops[calls[at][0]].name}におるよ（あと${bus.position - at}停留所）${late}`;
 }
 
 // かんたん発車表示：次の3本だけを大きく出す。バッジや絞り込みは出さない。
@@ -253,7 +253,7 @@ function renderSimpleDepartures() {
   const upcoming = matches.filter(bus => bus.predicted >= now)
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
   if (!upcoming.length) {
-    list.append(element("p", "本日の残りの便はありません。", "simple-none"));
+    list.append(element("p", "今日の残りのバスはなかよ。", "simple-none"));
     return;
   }
   for (const bus of upcoming) {
@@ -294,13 +294,13 @@ function renderSimpleDetails() {
   $("simple-detail-title").textContent = `${data.heads[bus.head]}行き`;
   const nowSummary = $("simple-now");
   if (at >= 0 && at < bus.position) {
-    nowSummary.textContent = `バスは今「${data.stops[calls[at][0]].name}」（ここまであと${bus.position - at}停留所）`;
+    nowSummary.textContent = `バスは今「${data.stops[calls[at][0]].name}」におるよ（ここまであと${bus.position - at}停留所）`;
     nowSummary.hidden = false;
   } else if (at === bus.position && at >= 0) {
-    nowSummary.textContent = "バスは今、乗るバス停にいます";
+    nowSummary.textContent = "バスは今、乗るバス停におるよ";
     nowSummary.hidden = false;
   } else if (at > bus.position) {
-    nowSummary.textContent = "バスは乗るバス停を通り過ぎました";
+    nowSummary.textContent = "バスは乗るバス停を通り過ぎたよ";
     nowSummary.hidden = false;
   } else {
     nowSummary.hidden = true;
@@ -310,10 +310,10 @@ function renderSimpleDetails() {
     const targetName = data.stops[calls[target][0]].name;
     const remaining = at >= 0 ? target - at : null;
     banner.textContent = remaining !== null && remaining <= 0
-      ? `まもなく降りるバス停です（「${targetName}」）`
+      ? `まもなく降りるバス停ばい（「${targetName}」）`
       : remaining !== null && remaining <= 2
-        ? `まもなく「${targetName}」です（あと${remaining}停留所）`
-        : `「${targetName}」で降りる設定中です`;
+        ? `もうすぐ「${targetName}」に着くよ（あと${remaining}停留所）`
+        : `「${targetName}」で降りるようになっとるよ`;
     banner.hidden = false;
   } else {
     banner.hidden = true;
