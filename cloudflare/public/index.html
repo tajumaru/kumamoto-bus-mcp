@@ -3503,7 +3503,13 @@ function departStartAt(now, value) {
 // 締切までに目的地側の停留所へ着く直通便を、到着が締切に近い順
 // （＝最も遅く出られる順）に最大3件返す。対象は締切当日の
 // サービスデーと前日分（深夜便が締切当日の未明に着くことがある）。
-function arriveByOptions(originName, destinationIds, deadline, now) {
+// 徒歩（乗るバス停まで／降りてから行き先まで）は件数を絞る前に
+// 考慮する。バス停への到着だけで先に3件へ絞ると、徒歩を足すと
+// 締切を過ぎる便ばかりが残り、徒歩込みでは間に合う便が落ちて
+// いた（レビュー第5弾・中3）。walk.earliest は徒歩込みで乗れる
+// 最早の発車（秒）、walk.destWalkSeconds は降りるバス停の名前から
+// 目的地までの徒歩（秒）を返す関数。
+function arriveByOptions(originName, destinationIds, deadline, now, walk = {}) {
   const originIds = stopsByName.get(originName) ?? [];
   if (!originIds.length || !destinationIds.size) return [];
   const deadlineMidnight = Math.floor((deadline + jst) / daySeconds) * daySeconds - jst;
@@ -3527,13 +3533,14 @@ function arriveByOptions(originName, destinationIds, deadline, now) {
           const dep = day.start + minutes * 60;
           const arr = day.start + rest[destOffset][1] * 60;
           if (dep < now || arr > deadline) continue;
+          const arrStopName = data.stops[rest[destOffset][0]].name;
+          // 徒歩込みで間に合う便だけを候補にする（件数の絞り込み前）。
+          if (walk.earliest != null && dep < walk.earliest) continue;
+          if (arr + (walk.destWalkSeconds?.(arrStopName) ?? 0) > deadline) continue;
           const key = `${index}|${day.key}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          found.push({
-            originName, dep, arr, route, head, index,
-            arrStopName: data.stops[rest[destOffset][0]].name,
-          });
+          found.push({ originName, dep, arr, route, head, index, arrStopName });
         }
       }
     }
@@ -5442,10 +5449,11 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
   };
   if (deadline !== null) {
     const directs = [];
-    for (const candidate of arriveByOptions(originName, destinationIds, deadline, now)) {
-      if (earliest !== null && candidate.dep < earliest) continue;
-      // バス停に着いてから目的地まで歩くと締切を過ぎる便は出さない。
-      if (candidate.arr + destWalkSeconds(candidate.arrStopName) > deadline) continue;
+    // 徒歩の条件は arriveByOptions の中で件数を絞る前に適用される
+    // （ここで改めて落とすと、徒歩込みで間に合う便が先に絞られて
+    // 消える。レビュー第5弾・中3）。
+    for (const candidate of arriveByOptions(originName, destinationIds, deadline, now,
+      { earliest, destWalkSeconds })) {
       candidate.destIds = destinationIds;
       directs.push(candidate);
       cards.push({ arr: candidate.arr, arrStopName: candidate.arrStopName, node: directCard(mark(candidate), now) });
