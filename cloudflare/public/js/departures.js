@@ -662,12 +662,28 @@ function speechTimeText(seconds) {
   return `${hour}時${minute}分`;
 }
 
+// 読み上げ専用の残り時間の言い方。画面表示の countdownText は標準語の
+// ままにし、音声だけ熊本弁で柔らかく言う（数字はそのままはっきり読む）。
+function speechCountdownText(predicted, now) {
+  const minutes = Math.ceil((predicted - now) / 60);
+  if (minutes < 1) return "まもなく来よるよ";
+  if (minutes < 60) return `あと${minutes}分ばい`;
+  return `あと${Math.floor(minutes / 60)}時間${minutes % 60 ? `${minutes % 60}分` : ""}ばい`;
+}
+
+// 読み上げ専用の遅れ・早着の言い方（画面表示の delayText とは別）。
+function speechDelayText(seconds) {
+  const length = Math.abs(seconds);
+  const duration = length < 60 ? `${length}秒` : `${Math.round(length / 60)}分`;
+  return seconds > 0 ? `${duration}遅れとるよ。` : `${duration}早かよ。`;
+}
+
 function buildSpeechText() {
-  if (!speechBuses.length) return "この先のバスはありません。";
+  if (!speechBuses.length) return "この先のバスはなかよ。";
   const now = Date.now() / 1000;
   const sentence = (bus, lead) => {
-    const delay = bus.delay ? `、${delayText(bus.delay)}` : "";
-    return `${lead}、${bus.head}行き、${bus.nextDay ? "翌日の" : ""}${speechTimeText(bus.predicted)}発、${countdownText(bus.predicted, now)}${delay}です。`;
+    const main = `${lead}、${bus.head}行き、${bus.nextDay ? "翌日の" : ""}${speechTimeText(bus.predicted)}発、${speechCountdownText(bus.predicted, now)}。`;
+    return bus.delay ? main + speechDelayText(bus.delay) : main;
   };
   const parts = [sentence(speechBuses[0], "次のバスは")];
   if (speechBuses[1]) parts.push(sentence(speechBuses[1], "2本目は"));
