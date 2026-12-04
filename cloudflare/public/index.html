@@ -231,9 +231,9 @@
   /* 絞り込みチップ内の行き先名・のりば名は1行で省略する。長い名前で
      チップが縦に伸びたり、行からはみ出したりしないようにする。 */
   .chip.small { padding: .26rem .6rem; font-size: .82rem; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* 通知の選択肢（今日だけ／毎日・◯分前）は展開した時だけ、
-     ボタンの下の行に出す。 */
-  .push-options { flex-basis: 100%; }
+  /* 通知の設定パネルは開いた時だけ、要約ボタンの代わりに出す。
+     いつ／タイミングの選択と設定ボタンを1つに集約する。 */
+  .push-panel { flex-basis: 100%; border: 1px solid var(--line); border-radius: 14px; padding: .6rem .7rem; display: flex; flex-direction: column; gap: .5rem; }
   /* 近くの施設カテゴリ：1行に収まる控えめな並びにする。 */
   .poi-cats { flex-wrap: nowrap; gap: .35rem; margin-top: .6rem; overflow-x: auto; scrollbar-width: none; }
   .poi-cats::-webkit-scrollbar { display: none; }
@@ -2238,22 +2238,28 @@ function renderPushAction(actions, timetableReady) {
   if (!stop.name && !stop.id) return;
   const entry = pushStops.find(other => samePushStop(other, stop));
   const subscribed = !!entry;
-  // 既定ではボタン1つだけ出す。未登録の時は、まず押して選択肢
-  // （今日だけ／毎日・◯分前）をその場に展開し、選んでからもう一度
-  // 押して登録する。
+  // 既定ではボタン1つだけ出す。未登録の時は、まず押して設定を
+  // その場に開く。開いた状態では要約ボタンは出さず、いつ／
+  // タイミングの選択と「設定する」を小さいパネル1つに集約する。
   const optionsOpen = !subscribed && pushOptionsFor !== null && samePushStop(pushOptionsFor, stop);
-  const btn = button(subscribed ? "通知をやめる"
-      : optionsOpen ? `近づいたら知らせる（${pushLeadMinutes}分前）` : "近づいたら知らせる",
-    subscribed || optionsOpen
-      ? () => void togglePush(btn, stop)
-      : () => { pushOptionsFor = stop; renderDepartures(); });
-  if (!pushRegistration) {
-    btn.disabled = true;
-    btn.title = "通知はホーム画面に追加したアプリで使えます";
-  }
-  if (!subscribed && !timetableReady) btn.disabled = true;
   pushNote = element("span", "", "muted");
-  actions.append(btn);
+  if (subscribed) {
+    const btn = button("通知をやめる", () => void togglePush(btn, stop));
+    if (!pushRegistration) {
+      btn.disabled = true;
+      btn.title = "通知はホーム画面に追加したアプリで使えます";
+    }
+    actions.append(btn);
+  } else if (!optionsOpen) {
+    const btn = button("近づいたら知らせる",
+      () => { pushOptionsFor = stop; renderDepartures(); });
+    if (!pushRegistration) {
+      btn.disabled = true;
+      btn.title = "通知はホーム画面に追加したアプリで使えます";
+    }
+    if (!timetableReady) btn.disabled = true;
+    actions.append(btn);
+  }
   if (subscribed) {
     // 登録済みの種別（今日だけ／毎日）とタイミングを小さく添える
     // （変更は一度やめて登録し直す形）。
@@ -2268,9 +2274,12 @@ function renderPushAction(actions, timetableReady) {
         "ダイヤ改正で対象のバスが見つからず、通知は止まっています。一度「通知をやめる」で解除してから、新しい時刻表で登録し直してください。", "muted"));
     }
   } else if (optionsOpen) {
-    // 展開した時だけ「今日だけ／毎日」とタイミングの選択を、
-    // ボタンの下の行に出す。
-    const options = element("div", undefined, "row push-options");
+    // 開いた時だけ出す設定パネル。要約ボタンは出さず、「いつ」
+    // （今日だけ／毎日）と「タイミング」（◯分前）の選択と
+    // 「設定する」をこの1つに集約する。
+    const panel = element("div", undefined, "push-panel");
+    const choices = element("div", undefined, "row");
+    choices.append(element("span", "いつ", "filter-label"));
     const kind = element("select");
     kind.setAttribute("aria-label", "通知の対象");
     for (const [value, label] of [["once", "今日だけ"], ["daily", "毎日"]]) {
@@ -2281,7 +2290,8 @@ function renderPushAction(actions, timetableReady) {
     kind.value = pushKindChoice;
     kind.disabled = !pushRegistration;
     kind.addEventListener("change", () => { pushKindChoice = kind.value; });
-    options.append(kind);
+    choices.append(kind);
+    choices.append(element("span", "タイミング", "filter-label"));
     const select = element("select");
     select.setAttribute("aria-label", "通知するタイミング");
     for (const minutes of pushLeadOptions) {
@@ -2294,11 +2304,20 @@ function renderPushAction(actions, timetableReady) {
     select.addEventListener("change", () => {
       pushLeadMinutes = Number(select.value);
       savePushLead();
-      renderDepartures();
     });
-    options.append(select);
-    options.append(button("閉じる", () => { pushOptionsFor = null; renderDepartures(); }));
-    actions.append(options);
+    choices.append(select);
+    panel.append(choices);
+    const confirmRow = element("div", undefined, "row");
+    const confirm = button("設定する", () => void togglePush(confirm, stop));
+    if (!pushRegistration) {
+      confirm.disabled = true;
+      confirm.title = "通知はホーム画面に追加したアプリで使えます";
+    }
+    if (!timetableReady) confirm.disabled = true;
+    confirmRow.append(confirm);
+    confirmRow.append(button("閉じる", () => { pushOptionsFor = null; renderDepartures(); }));
+    panel.append(confirmRow);
+    actions.append(panel);
   }
   actions.append(pushNote);
   // iOS のブラウザ内表示では通知が届かない（ホーム画面に追加した
