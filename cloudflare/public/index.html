@@ -953,6 +953,11 @@ let fullLoadFailed = false;
 // 初回表示用の lite と帯域を取り合わないための分割で、
 // 読み手は ensureTripMap / ensureRouteMap / ensureFares。
 let tripMapPromise = null, routeMapPromise = null, faresPromise = null;
+// 路線情報（stops-routes.json）と緯度経度（stops-geo.json）の遅延
+// 読み込み状態。lite 採用時のみ未完了で始まり、時刻表本体（全部
+// 入り）を採用した場合は最初から完了扱いにする。
+let routeInfoPromise = null, geoPromise = null;
+let routeInfoReady = false, geoReady = false;
 let faresState = "idle"; // idle | loading | ready | failed
 let stopIndexById, stopRoutes = [];
 let routeCodeIndex = new Map();
@@ -2025,14 +2030,18 @@ function appendLineCard(box, favorite, now, editing = false, move = null) {
   titleRow.append(title);
   card.append(titleRow);
   if (move) card.append(move);
-  const rawRoute = String(data.routes[favorite.route]);
-  const [routeName, ...viaParts] = rawRoute.split("：");
-  const chainOnly = !viaParts.length && rawRoute.includes("→");
-  const headName = favorite.head !== undefined ? data.heads[favorite.head] : undefined;
-  card.append(element("p", headName
-    ? (chainOnly ? `${headName}行き` : `${routeName} ／ ${headName}行き`)
-    : routeName, "line"));
   const pending = fullLoaded && !fullLoadFailed && ensureStopDepartures(targetStopIds(favorite) ?? [], true);
+  // 路線名・行き先名は路線情報の到着後にだけ出す（未着の間に
+  // 欠けたラベルを出さない。到着は pending 側で待って描き直す）。
+  if (!pending && fullLoaded && !fullLoadFailed) {
+    const rawRoute = String(data.routes[favorite.route]);
+    const [routeName, ...viaParts] = rawRoute.split("：");
+    const chainOnly = !viaParts.length && rawRoute.includes("→");
+    const headName = favorite.head !== undefined ? data.heads[favorite.head] : undefined;
+    card.append(element("p", headName
+      ? (chainOnly ? `${headName}行き` : `${routeName} ／ ${headName}行き`)
+      : routeName, "line"));
+  }
   if (!fullLoaded || fullLoadFailed || pending) {
     if (!fullLoadFailed) card.append(skeletonRows(2));
     card.append(element("p", fullLoadFailed
@@ -3590,6 +3599,18 @@ function busMatchesHeadFilter(bus) {
   return calls.slice(boardIndex + 1).some(([stopIdx]) => data.stops[stopIdx] && data.stops[stopIdx].name === targetName);
 }
 
+// 「本日は○○ダイヤです」の注記。運行日グループ（路線情報）が
+// 要るので、起動時と路線情報の到着時の両方から呼ぶ。
+function paintServiceType() {
+  const now = Date.now() / 1000;
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const typeLabel = serviceTypeLabel(serviceDay(midnight));
+  if (typeLabel) {
+    $("service-type").textContent = `本日は${typeLabel}です。`;
+    $("service-type").hidden = false;
+  }
+}
+
 function renderDepartures() {
   if (!selection) return;
   kickTripMap();
@@ -4555,6 +4576,7 @@ async function loadMap(bus, request) {
     $("detail-status").textContent = "地図を読み込めませんでした。";
     return false;
   }
+  await ensureGeo();
   const points = data.trips[bus.index].map(([index]) => data.stops[index])
     .filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
     .map(stop => [stop.lat, stop.lon]);
@@ -4850,6 +4872,8 @@ async function openPlaceMap() {
     return;
   }
   // 読み込み中に閉じられていたら、隠れた要素で地図を作らない。
+  if ($("place-map-modal").hidden) return;
+  await ensureGeo();
   if ($("place-map-modal").hidden) return;
   if (!placeMap) {
     placeMap = L.map("place-map");
@@ -6075,8 +6099,10 @@ async function getJson(url, options = {}) {
 // 必要な項目がそろっていない分は「取得できなかった」として扱い、
 // 次の取得先を試すために使う。
 function validLiteData(candidate) {
-  return !!candidate && Array.isArray(candidate.stops) && Array.isArray(candidate.routes)
-    && Array.isArray(candidate.heads) && Array.isArray(candidate.groups) && !!candidate.version;
+  // lite は検索用コア（stops と版・件数）だけを持つ。路線情報と
+  // 緯度経度は別ファイル（stops-routes.json / stops-geo.json）に
+  // 分けてあり、ensureRouteInfo / ensureGeo が後から補う。
+  return !!candidate && Array.isArray(candidate.stops) && !!candidate.version;
 }
 
 function validFullData(candidate) {
@@ -6199,7 +6225,13 @@ function ensureStopDepartures(stopIds, includeSameName = false) {
     : stopIds;
   const times = ensureTimesForStops(ids);
   const ensureTrips = () => ensureTripsFor(tripIndicesAtStops(stopIds));
-  return times ? times.then(ok => ok && (ensureTrips() ?? true)) : ensureTrips();
+  const timetable = times ? times.then(ok => ok && (ensureTrips() ?? true)) : ensureTrips();
+  // 発車表示は路線情報（路線名・行き先・運行日）も要る。まだ届いて
+  // いなければ、その到着も「読み込み中」に含めて表示を待たせる。
+  if (routeInfoReady) return timetable;
+  const routes = ensureRouteInfo();
+  if (!routes) return timetable;
+  return timetable ? timetable.then(ok => routes.then(() => ok)) : routes.then(() => true);
 }
 
 function loadFullTimetable() {
@@ -6232,6 +6264,22 @@ function loadFullTimetable() {
     if (full.version === data.version) {
       data.times = full.times;
       data.trips = full.trips;
+      // lite に分けていた路線情報・緯度経度も、本体からは補える。
+      if (!routeInfoReady) {
+        data.routes = full.routes;
+        data.heads = full.heads;
+        data.groups = full.groups;
+        data.stopRoutes = full.stopRoutes ?? [];
+        stopRoutes = data.stopRoutes;
+        routeInfoReady = true;
+      }
+      if (!geoReady) {
+        full.stops.forEach((fullStop, index) => {
+          const stop = data.stops[index];
+          if (stop) { stop.lat = fullStop.lat; stop.lon = fullStop.lon; }
+        });
+        geoReady = true;
+      }
       buildTripIndexes();
     } else {
       data = full;
@@ -6244,6 +6292,11 @@ function loadFullTimetable() {
       routeMap = [];
       tripMapPromise = null;
       routeMapPromise = null;
+      // 本体は路線情報・緯度経度も全部持っている。
+      routeInfoReady = true;
+      geoReady = true;
+      routeInfoPromise = null;
+      geoPromise = null;
       tripMapKicked = false;
       kickTripMap();
       void ensureRouteMap();
@@ -6313,6 +6366,92 @@ function ensureTripMap() {
     })();
   }
   return tripMapPromise;
+}
+
+// stops-routes.json（路線情報）は lite と分けた分。版が時刻表と
+// 一致する時だけ採用する（古い版の路線情報は別の便・路線を指し
+// かねないため、trip-map と同じ扱い）。取れなければ時刻表本体
+// （全部入り）から補う。
+function adoptRouteInfo(results) {
+  if (!results || !data) return false;
+  if (results.version !== data.version) return false;
+  if (!Array.isArray(results.routes) || !Array.isArray(results.heads)
+    || !Array.isArray(results.groups) || !Array.isArray(results.stopRoutes)) return false;
+  data.routes = results.routes;
+  data.heads = results.heads;
+  data.groups = results.groups;
+  data.stopRoutes = results.stopRoutes;
+  stopRoutes = results.stopRoutes;
+  routeInfoReady = true;
+  return true;
+}
+
+function onRouteInfoReady() {
+  buildRouteCodeIndex();
+  paintServiceType();
+  renderFavorites();
+  renderUsual();
+  renderSimpleViews();
+  renderRouteResults();
+  if (selection) renderDepartures();
+  void refreshRealtime();
+}
+
+function ensureRouteInfo() {
+  if (routeInfoReady) return null;
+  if (!routeInfoPromise) {
+    routeInfoPromise = (async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const results = await getJson("./stops-routes.json", { signal: AbortSignal.timeout(12000) }).catch(() => null);
+        if (adoptRouteInfo(results)) {
+          onRouteInfoReady();
+          return results;
+        }
+        if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 3000));
+      }
+      await loadFullTimetable().catch(() => null);
+      if (routeInfoReady) {
+        onRouteInfoReady();
+        return true;
+      }
+      return null;
+    })();
+  }
+  return routeInfoPromise;
+}
+
+// stops-geo.json（バス停の緯度経度）も lite と分けた分。stops と
+// 同じ並びの [lat, lon] を各バス停へ戻す。近くのバス停・施設の
+// 目安表示・地図が使う。取れない間は座標を使う表示だけが休み、
+// 検索や発車表示は座標なしでも動く（利用側は有限値だけを使う）。
+function adoptGeo(results) {
+  if (!results || !data) return false;
+  if (results.version !== data.version || !Array.isArray(results.geo)) return false;
+  if (results.geo.length !== data.stops.length) return false;
+  data.stops.forEach((stop, index) => {
+    const point = results.geo[index];
+    if (point) {
+      stop.lat = point[0];
+      stop.lon = point[1];
+    }
+  });
+  geoReady = true;
+  return true;
+}
+
+function ensureGeo() {
+  if (geoReady) return null;
+  if (!geoPromise) {
+    geoPromise = (async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const results = await getJson("./stops-geo.json", { signal: AbortSignal.timeout(12000) }).catch(() => null);
+        if (adoptGeo(results)) return results;
+        if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 3000));
+      }
+      return null;
+    })();
+  }
+  return geoPromise;
 }
 
 // route-map.json（アラートと路線の対応づけ）も trip-map と同じ扱い。
@@ -6559,7 +6698,14 @@ async function start() {
     timetableChunks = { times: new Map(), trips: new Map() };
     data.times = {};
     data.trips = [];
-    stopRoutes = data.stopRoutes ?? [];
+    data.routes = [];
+    data.heads = [];
+    data.groups = [];
+    stopRoutes = [];
+    routeInfoReady = false;
+    geoReady = false;
+    routeInfoPromise = null;
+    geoPromise = null;
   } else {
     let full = null;
     try {
@@ -6571,22 +6717,23 @@ async function start() {
       return;
     }
     data = full;
+    routeInfoReady = true;
+    geoReady = true;
   }
   buildStopIndexes();
   buildRouteCodeIndex();
+  // lite で起動した時は、路線情報と緯度経度を裏で読み始める
+  // （検索は lite だけで使える。発車表示は ensureStopDepartures
+  // 側でも到着を待つ）。
+  if (!routeInfoReady) void ensureRouteInfo();
+  if (!geoReady) void ensureGeo();
   $("stop-query").disabled = false;
   $("voice-button").disabled = false;
   $("place-query").disabled = false;
   $("geo-button").disabled = false;
   renderRecentStops();
   showDataPeriod();
-  const liteNow = Date.now() / 1000;
-  const liteMidnight = Math.floor((liteNow + jst) / daySeconds) * daySeconds - jst;
-  const typeLabel = serviceTypeLabel(serviceDay(liteMidnight));
-  if (typeLabel) {
-    $("service-type").textContent = `本日は${typeLabel}です。`;
-    $("service-type").hidden = false;
-  }
+  paintServiceType();
   renderFavorites();
   renderPlaceFavorites();
   void finishStartupSplash();

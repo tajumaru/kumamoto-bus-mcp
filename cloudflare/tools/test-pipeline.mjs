@@ -134,6 +134,15 @@ try {
 
   const lite = await readJson("stops-lite.json");
   assert.equal(lite.version, data.version, "stops-lite.json の版が一致する");
+  assert.ok(lite.stops.every(stop => !("lat" in stop) && !("lon" in stop)), "lite の stops に緯度経度は含めない");
+
+  const routesInfo = await readJson("stops-routes.json");
+  assert.equal(routesInfo.version, data.version, "stops-routes.json の版が一致する");
+  assert.deepEqual(routesInfo.routes, data.routes, "stops-routes.json の routes が一致する");
+
+  const geoInfo = await readJson("stops-geo.json");
+  assert.equal(geoInfo.version, data.version, "stops-geo.json の版が一致する");
+  assert.deepEqual(geoInfo.geo, data.stops.map(stop => [stop.lat, stop.lon]), "stops-geo.json の緯度経度が一致する");
 
   const tripMap = await readJson("trip-map.json");
   assert.equal(tripMap.version, data.version, "trip-map.json の版が一致する");

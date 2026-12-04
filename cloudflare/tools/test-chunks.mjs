@@ -10,6 +10,9 @@ const makeLoader = new Function("getJson", "fetchRecoveryTimetable", `
   const stopIndexById = new Map(data.stops.map((stop, index) => [stop.id, index]));
   let timetableChunks = { times: new Map(), trips: new Map() };
   let fullLoadFailed = false;
+  let routeInfoReady = true;
+  let geoReady = true;
+  let stopRoutes = [];
   let fullTimetableRequest = null;
   const buildTripIndexes = () => {};
   ${source}
