@@ -156,6 +156,18 @@ async function shareBusStatus() {
   showStatus(`コピーできませんでした。この文をコピーして送ってください：${text}`);
 }
 
+// 定刻の上では「もう走っているはず」の便かどうか。始発バス停の
+// 定刻出発を過ぎ、終点の定刻到着までの間だけ true。運行情報が無い
+// ことへの注記はこの間の便にだけ出す: 出発前や終着後の便は運行情報
+// が無くて当たり前で、注記を出すと利用者を不安にさせる。
+function tripEnRouteBySchedule(bus, now = Date.now() / 1000) {
+  const calls = data.trips[bus.index];
+  if (!calls?.length) return false;
+  const firstDeparture = bus.day.start + calls[0][1] * 60;
+  const lastArrival = bus.day.start + calls[calls.length - 1][1] * 60;
+  return now >= firstDeparture && now <= lastArrival;
+}
+
 function updateDetails() {
   if (!activeBus) return;
   renderDetailTrend(activeBus);
@@ -178,9 +190,10 @@ function updateDetails() {
   } else if (at > activeBus.position) {
     summary.textContent = "バスは乗るバス停を通り過ぎました";
     summary.hidden = false;
-  } else if (!live.trip) {
+  } else if (!live.trip && tripEnRouteBySchedule(activeBus)) {
     // この便の運行情報自体が届いていない。黙って時刻表表示にすると
-    // 不具合に見えるので、理由を明示する。
+    // 不具合に見えるので、理由を明示する。ただし定刻ではまだ走って
+    // いるはずの便だけが対象（出発前・終着後は無言で時刻表表示）。
     summary.textContent = "このバスの運行情報は届いていません。時刻表で表示しています。";
     summary.classList.add("no-live");
     summary.hidden = false;
