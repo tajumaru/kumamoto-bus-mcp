@@ -1687,6 +1687,21 @@ function dailyUpcoming(anchor, nowMs = Date.now()) {
   return [...new Set(epochs)].sort((a, b) => a - b).slice(0, 7);
 }
 
+// 毎日購読の対象便を、現在の時刻表で特定し直す。登録時の便番号
+// （trip）がそのままあればそれを使い、ダイヤ改正で番号がずれて
+// いても、発車分と路線名・行き先名が同じ便があればその番号を返す。
+// どちらでも特定できない時は null（便が消えた・手掛かり不足）。
+function resolveDailyAnchor(entry) {
+  const rows = Object.values(data.times[entry.anchorId] ?? {}).flat();
+  if (rows.some(([minutes, , , index]) => index === entry.trip && minutes === entry.minutes)) {
+    return entry.trip;
+  }
+  if (entry.routeName == null || entry.headName == null) return null;
+  const found = rows.find(([minutes, route, head, index]) => minutes === entry.minutes
+    && data.routes[route] === entry.routeName && data.heads[head] === entry.headName);
+  return found ? found[3] : null;
+}
+
 // 毎日購読の再充填: 起動時に端末側の購読一覧にある「毎日」について
 // 7日分を再計算し、前回送ったリストと変わっていれば送り直す。
 // サーバー側で休眠した購読はこれで目覚める。確認通知は silent で抑止。
@@ -1708,8 +1723,31 @@ async function refillDailyPush() {
     }
     let changed = false;
     for (const entry of dailies) {
+      // ダイヤ改正で便番号がずれていれば、まず現在の時刻表で便を
+      // 特定し直す。特定できなければ通知は休眠したままになるので、
+      // 止まっていることを画面で伝えられるよう印を付けて保存する
+      // （運行が無い期間だけの空振りとは区別する）。
+      const resolved = resolveDailyAnchor(entry);
+      if (resolved === null) {
+        if (!entry.stale) { entry.stale = true; changed = true; }
+        continue;
+      }
+      let mustSend = false;
+      if (entry.stale) { delete entry.stale; changed = true; }
+      if (resolved !== entry.trip) {
+        entry.trip = resolved;
+        // RT 照合キーは旧便のものなので外す（次に送る分から付けない）。
+        delete entry.rtTrip;
+        delete entry.rtStopId;
+        delete entry.rtSeq;
+        changed = true;
+        mustSend = true;
+      }
       const upcoming = dailyUpcoming({ id: entry.anchorId, trip: entry.trip, minutes: entry.minutes });
-      if (!upcoming.length) continue; // 時刻表から消えた便は休眠のまま置く
+      if (!upcoming.length) continue; // 運行が無い期間は休眠のまま置く
+      // 便が変わった時は、発車リストが同じでも（RT 照合キーを外した
+      // 分を反映するため）送り直す。
+      if (!mustSend && JSON.stringify(upcoming) === JSON.stringify(entry.upcoming ?? [])) continue;
       if (JSON.stringify(upcoming) === JSON.stringify(entry.upcoming ?? [])) continue;
       const watch = {
         name: entry.name, id: entry.id, kind: "daily",
@@ -1773,6 +1811,13 @@ function renderPushAction(actions, timetableReady) {
     actions.append(element("small",
       entry.kind === "daily" ? "毎日お知らせ中" : "今日のバスだけお知らせ中", "muted"));
     actions.append(element("small", `${leadMinutesOf(entry)}分前に知らせます`, "muted"));
+    if (entry.kind === "daily" && entry.stale) {
+      // ダイヤ改正で対象の便が特定できず、再充填できていない状態。
+      // 「お知らせ中」のまま黙っていると止まっていることに気付け
+      // ないので、止まっている旨と直し方をここに出す。
+      actions.append(element("small",
+        "ダイヤ改正で対象のバスが見つからず、通知は止まっています。一度「通知をやめる」で解除してから、新しい時刻表で登録し直してください。", "muted"));
+    }
   } else if (optionsOpen) {
     // 展開した時だけ「今日だけ／毎日」とタイミングの選択を、
     // ボタンの下の行に出す。
@@ -1910,6 +1955,10 @@ async function togglePush(btn, stop) {
       localEntry = {
         ...stop, kind: "daily", anchorId: anchor.id, trip: anchor.trip,
         minutes: anchor.minutes, label: watch.label, upcoming,
+        // ダイヤ改正で便の番号（trip）がずれても同じ便を探せるよう、
+        // 時刻表の版をまたいで使える手掛かり（路線名・行き先名）も
+        // 一緒に持つ。
+        routeName: data.routes[next.route], headName: data.heads[next.head],
       };
       if (watch.rtTrip) localEntry.rtTrip = watch.rtTrip;
       if (watch.rtStopId) localEntry.rtStopId = watch.rtStopId;
