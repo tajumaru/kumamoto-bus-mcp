@@ -128,9 +128,14 @@
   #geo-button:disabled { opacity: .55; }
   /* 時間まわり（2択チップ＋時刻入力）は、場所入力の段と区切って
      ひとかたまりに見せる。詰まった並びにならないよう段間に余白を取る。 */
-  .route-time { margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
-  .route-time-heading { font-weight: 700; margin: 0 0 .65rem; }
+  .route-time { margin-top: 1.2rem; padding-top: 1.15rem; padding-bottom: .5rem; border-top: 1px solid var(--line); }
+  .route-time-heading { font-weight: 700; margin: 0 0 .9rem; }
   .route-time .row + .row { margin-top: .75rem; }
+  /* 時間ブロックの中は、見出し→切替→時刻行がくっついて詰まって
+     見えないよう段間を広げる。切替は横幅いっぱいにせず、左右にも
+     少し余白を持たせてカードの縁から離す。 */
+  .route-time .seg { margin: 0 .35rem; }
+  .route-time .seg + .row { margin-top: .9rem; }
   /* 出発／到着の切り替えは、1本のバーに収めたセグメント型にする。 */
   .seg { display: flex; border: 1.5px solid var(--primary); border-radius: 999px; overflow: hidden; }
   .seg button { flex: 1; border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: .45rem .4rem; font-weight: 600; min-height: 44px; }
