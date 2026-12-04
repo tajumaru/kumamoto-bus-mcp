@@ -202,6 +202,8 @@ let fulldayMode = false;
 let platformFilter = null;
 let headChipsExpanded = false;
 let platformChipsExpanded = false;
+// 試作A（折りたたみ）: 絞り込みチップ群を開いているか。
+let filtersOpen = false;
 let realtime = { trips: {}, alerts: [] };
 const tripSeenAt = new Map();
 

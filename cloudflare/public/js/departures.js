@@ -894,12 +894,17 @@ function renderDepartures() {
     : upcomingAll;
   const headKeys = [...new Set(chipSource.map(bus => String(bus.head)))];
   if (headFilter !== null && !headKeys.includes(headFilter)) headFilter = null;
+  // 試作A（折りたたみ）: チップの行は chipRows に集め、最後に
+  // 「絞り込み」1行の後ろへ開いた時だけ差し込む。
+  const chipRows = element("div", undefined, "chip-rows");
   if (headKeys.length >= 2) {
     const row = element("div", undefined, "row");
     row.append(element("span", "行き先で絞る", "filter-label"));
     for (const key of visibleFilterKeys(headKeys, headFilter, headChipsExpanded)) {
       const chip = button(`${data.heads[key]}行き`, () => {
         headFilter = headFilter === key ? null : key;
+        // 試作A: 選んだら畳む（条件は上の1行に残る）。
+        filtersOpen = false;
         renderDepartures();
       });
       chip.classList.add("chip", "small");
@@ -915,7 +920,7 @@ function renderDepartures() {
       toggle.setAttribute("aria-expanded", String(headChipsExpanded));
       row.append(toggle);
     }
-    filters.append(row);
+    chipRows.append(row);
   }
   // のりばチップ：同名バス停に複数ののりば（pf）があり、それぞれから
   // 発車がある時にだけ並べる。pf を持つ発車が1種類だけのバス停や、
@@ -930,6 +935,8 @@ function renderDepartures() {
     for (const key of visibleFilterKeys(pfKeys, platformFilter, platformChipsExpanded)) {
       const chip = button(`${key}のりば`, () => {
         platformFilter = platformFilter === key ? null : key;
+        // 試作A: 選んだら畳む（条件は上の1行に残る）。
+        filtersOpen = false;
         renderDepartures();
       });
       chip.classList.add("chip", "small");
@@ -945,7 +952,25 @@ function renderDepartures() {
       toggle.setAttribute("aria-expanded", String(platformChipsExpanded));
       row.append(toggle);
     }
-    filters.append(row);
+    chipRows.append(row);
+  }
+  // 試作A: チップ群がある時は、まず「絞り込み＋現在の条件」の1行だけを
+  // 出す。タップで開き、条件を選ぶと畳む（もう一度タップすれば開ける）。
+  if (chipRows.childElementCount) {
+    const summary = element("div", undefined, "row filter-summary-row");
+    const toggle = button(filtersOpen ? "絞り込みを閉じる" : "絞り込み", () => {
+      filtersOpen = !filtersOpen;
+      renderDepartures();
+    });
+    toggle.classList.add("chip", "small");
+    toggle.setAttribute("aria-expanded", String(filtersOpen));
+    summary.append(toggle);
+    const active = [];
+    if (headFilter !== null) active.push(`行き先：${data.heads[headFilter]}行き`);
+    if (platformFilter !== null) active.push(`${platformFilter}のりば`);
+    summary.append(element("span", active.length ? active.join("／") : "条件なし", "filter-current"));
+    filters.append(summary);
+    if (filtersOpen) filters.append(chipRows);
   }
   if (filters.childElementCount) actions.append(filters);
   const upcoming = upcomingAll.filter(bus =>
