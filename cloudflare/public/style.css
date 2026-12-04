@@ -46,6 +46,9 @@
      「本日は○○ダイヤです」が左端で見切れる。 */
   .header-note { margin-top: .65rem; }
   .service-type { font-weight: 700; }
+  /* 曜日の色分け（カレンダーの慣例）。ヘッダーの黒地でも読める明るさ。 */
+  .dow-sat { color: #7aa8ff; }
+  .dow-sun, .dow-holiday { color: #ff8d7e; }
   .themes { display: flex; gap: .4rem; flex-wrap: nowrap; margin-top: .7rem; }
   .themes button { white-space: nowrap; min-width: 0; }
   .themes button { display: inline-flex; align-items: center; gap: .35rem; background: transparent; color: var(--primary-ink); border: 1.5px solid var(--primary-ink); opacity: .85; padding: .28rem .6rem; border-radius: 999px; font-size: .82rem; }

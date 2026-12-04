@@ -757,16 +757,48 @@ function busMatchesHeadFilter(bus) {
   return calls.slice(boardIndex + 1).some(([stopIdx]) => data.stops[stopIdx] && data.stops[stopIdx].name === targetName);
 }
 
-// 「本日は○○ダイヤです」の注記。運行日グループ（路線情報）が
-// 要るので、起動時と路線情報の到着時の両方から呼ぶ。
+// 日本の祝日（2025・2026年分、振替休日・国民の休日を含む）。
+// ヘッダーの曜日色（土=青、日・祝=赤、カレンダーの慣例）専用で、
+// 時刻表のサービス日判定とは別物。通信には頼らず、この表だけで決める。
+const jpHolidays = new Set([
+  "20250101", "20250113", "20250211", "20250223", "20250224", "20250320",
+  "20250429", "20250503", "20250504", "20250505", "20250506", "20250721",
+  "20250811", "20250915", "20250923", "20251013", "20251103", "20251123",
+  "20251124",
+  "20260101", "20260112", "20260211", "20260223", "20260320", "20260429",
+  "20260503", "20260504", "20260505", "20260506", "20260720", "20260811",
+  "20260921", "20260922", "20260923", "20261012", "20261103", "20261123",
+]);
+
+const dowChars = "月火水木金土日";
+
+// 曜日の色分け（カレンダーの慣例）。祝日は土曜より優先して赤にする。
+function dowColorClass(day) {
+  if (jpHolidays.has(day.key)) return "dow-holiday";
+  if (day.weekday === 5) return "dow-sat";
+  if (day.weekday === 6) return "dow-sun";
+  return "";
+}
+
+// ヘッダーの「○月○日（○） 本日は○○ダイヤです」の行。日付と曜日は
+// 路線情報が無くても出せるので常に出し、ダイヤ種別は運行日グループ
+// （路線情報）が要るので、起動時と路線情報の到着時の両方から呼んで
+// 届いた時点で付け足す。曜日はカレンダーの慣例で色分けする
+// （土=青、日・祝=赤）。色だけだと見落とす人向けに、ダイヤ種別の
+// 文字も併記する（従来の文言のまま）。
 function paintServiceType() {
   const now = Date.now() / 1000;
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
-  const typeLabel = serviceTypeLabel(serviceDay(midnight));
-  if (typeLabel) {
-    $("service-type").textContent = `本日は${typeLabel}です。`;
-    $("service-type").hidden = false;
-  }
+  const day = serviceDay(midnight);
+  const typeLabel = serviceTypeLabel(day);
+  const dow = element("span", dowChars[day.weekday], dowColorClass(day));
+  $("service-type").replaceChildren(
+    `${Number(day.key.slice(4, 6))}月${Number(day.key.slice(6, 8))}日（`,
+    dow,
+    "）",
+    ...(typeLabel ? [` 本日は${typeLabel}です。`] : []),
+  );
+  $("service-type").hidden = false;
 }
 
 // 発車カード共通の部品：路線表記の分解（路線名／経由／経由が
