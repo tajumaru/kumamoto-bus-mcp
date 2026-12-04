@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 100;
+const APP_VERSION = 101;
 
 // 設定の持ち運び：お気に入りや表示設定などを、リンク1本で別の端末へ
 // 移せるようにする（家族のスマホへ渡す用途）。設定は JSON にして

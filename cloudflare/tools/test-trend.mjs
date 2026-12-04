@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import {
   RtStore, TREND_MAX_KEYS, recordDelay, summarizeTrend, trendDateKey,
-  trendForDisplay, tripDelaySample,
+  trendDateKeyBefore, trendForDisplay, tripDelaySample,
 } from "../src/worker.js";
 
 // --- tripDelaySample ---
@@ -139,4 +139,29 @@ await cappedStore.recordTrends(snapshot("20261201", {
 }));
 assert.equal(await cappedStore.trendRecord("kumabus:NEW"), null, "上限到達後は新規キーを作らない");
 
-console.log("test-trend: OK（サンプル抽出、日別蓄積・保持上限、表示条件、応答への混載、キー上限、メモリ蓄積と persist 相乗り）");
+// --- 保持・集計は暦日で切る（監査ラウンド6・A8） ---
+// 「サンプルが取れた最大14日分」ではなく直近14暦日で切るため、
+// 運行しなくなった便の古い観測は、集計の基準日が進むと期限切れに
+// なる（記録側の掃除は新しいサンプルが来た時にしか走らない）。
+assert.equal(trendDateKeyBefore("20270101", 1), "20261231", "年をまたいで前日を返す");
+assert.equal(trendDateKeyBefore("20270301", 13), "20270216", "月をまたいで13日前を返す");
+const january = build([1, 2, 3, 4, 5].map(d => [`2027010${d}`, [300]]));
+assert.deepEqual(trendForDisplay(january, "20270105"), { days: 5, avg: 300 },
+  "観測した週は従来どおり出す");
+assert.equal(trendForDisplay(january, "20270120"), null,
+  "直近14暦日の窓を過ぎたら、観測が残っていても出さない");
+assert.equal(summarizeTrend(january, "20270120"), null, "集計でも窓の外は数えない");
+// 窓の境界は基準日を含めて14暦日：1/5 の観測は 1/18 まで残り、
+// 1/19 から落ちる。
+const singleDay = build([["20270105", [300]]]);
+assert.deepEqual(summarizeTrend(singleDay, "20270118"), { days: 1, avg: 300 },
+  "14暦日目までは残る");
+assert.equal(summarizeTrend(singleDay, "20270119"), null, "15暦日目で落ちる");
+// 記録側も暦日で落とす：間隔が空いた次のサンプルで古い日が消える
+// （件数ベースなら3日分しかないので残ってしまうケース）。
+let sparse = build([["20270101", [300]], ["20270102", [300]]]);
+sparse = recordDelay(sparse, "20270301", 300);
+assert.deepEqual(Object.keys(sparse.days), ["20270301"],
+  "間隔が空いたら古い日は記録からも落ちる");
+
+console.log("test-trend: OK（サンプル抽出、日別蓄積・保持上限、表示条件、応答への混載、キー上限、メモリ蓄積と persist 相乗り、暦日での期限切れ）");
