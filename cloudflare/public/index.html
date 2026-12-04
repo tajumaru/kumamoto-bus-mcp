@@ -2353,7 +2353,16 @@ function eventPosition(bus, live) {
   const now = Date.now() / 1000;
   let at = -1;
   for (let position = 0; position < calls.length; position++) {
-    if (estimate(bus, position, true, live, true).predicted <= now) at = position;
+    const est = estimate(bus, position, true, live, true);
+    // 予測の根拠（停留所ごとの予測か、便全体の遅れ）がない停留所は、
+    // 定刻を過ぎていても「通過した」とは判定しない。根拠のないまま
+    // 先まで数えると、手前の停留所にもまだ着いていないのに、予測の
+    // ない降車先を「今ここ」にしてしまう（到着通知の誤発の元）。
+    if (!est.live) continue;
+    // 実予測が未来の停留所に来たら、バスはまだそこへ着いていない。
+    // それより先は現在位置にしない。
+    if (est.predicted > now) break;
+    at = position;
   }
   return at;
 }

@@ -39,7 +39,7 @@ const factory = new Function(
   "const lineFavorites = () => [];\n" +
   "const routeBadge = () => null;\n" +
   `${sliceFunction("currentRtKeys")}\n` +
-  "return { currentTrip, estimate, predictionsLive, rtStatusText, currentRtKeys, " +
+  "return { currentTrip, estimate, eventPosition, predictionsLive, rtStatusText, currentRtKeys, " +
   "setActiveBus: value => { activeBus = value; }, " +
   "setState: value => { rtState = value; } };",
 );
@@ -124,5 +124,45 @@ assert.deepEqual(env.currentRtKeys(), ["rt-trip-1"],
   "詳細を開いている便は取得対象に残る");
 env.setActiveBus(null);
 assert.deepEqual(env.currentRtKeys(), [], "詳細を閉じれば対象から外れる");
+
+// --- 現在位置：予測のない停留所を定刻だけで「通過した」としない ---
+// 手前の停留所に「5分後に発車」の実予測があり、降車先には予測が
+// なく便全体の遅れも無いケース。降車先の定刻は過ぎているが、バスは
+// まだ手前にも着いていないので、現在位置は不明（-1）になるべき
+// （旧実装は定刻で数えて降車先を現在位置にし、到着通知が誤って
+// 出ていた。高3の回帰確認）。
+const stops3 = [
+  { id: "op:100_1", name: "始発", lat: 32.8, lon: 130.7 },
+  { id: "op:200_1", name: "手前", lat: 32.81, lon: 130.7 },
+  { id: "op:300_1", name: "降車先", lat: 32.82, lon: 130.7 },
+];
+const data3 = { stops: stops3, trips: [[[0, 0], [1, 20], [2, 40]]] };
+const tripMap3 = { 0: [["rt-trip-9", [1, 2, 3]]] };
+// 定刻は 始発=50分前、手前=30分前、降車先=10分前。
+const bus3 = { index: 0, day: { start: nowSec - 50 * 60, key: "20261204" } };
+const realtime3 = {
+  trips: { "rt-trip-9": { sequence: { 2: { dep: nowSec + 300 } } } },
+  generatedAt: nowSec, feedAt: nowSec, alerts: [],
+};
+const env3 = factory(data3, tripMap3, realtime3, seconds => `T${seconds}`);
+assert.equal(env3.eventPosition(bus3, env3.currentTrip(bus3)), -1,
+  "手前に未来の予測がある間は、予測のない降車先を現在位置にしない");
+
+// 実予測がそろっていれば、通過した最後の停留所が現在位置になる。
+realtime3.trips["rt-trip-9"] = {
+  sequence: { 1: { dep: nowSec - 600 }, 2: { dep: nowSec - 300 }, 3: { dep: nowSec + 600 } },
+};
+assert.equal(env3.eventPosition(bus3, env3.currentTrip(bus3)), 1,
+  "実予測がそろえば通過した最後の停留所を返す");
+
+// 停留所ごとの予測が無くても、便全体の遅れがあればそれで数える。
+const realtime4 = {
+  trips: { "rt-trip-9": { delay: 120 } },
+  generatedAt: nowSec, feedAt: nowSec, alerts: [],
+};
+const env4 = factory(data3, tripMap3, realtime4, seconds => `T${seconds}`);
+const bus4 = { index: 0, day: { start: nowSec - 1500, key: "20261204" } };
+assert.equal(env4.eventPosition(bus4, env4.currentTrip(bus4)), 1,
+  "便全体の遅れだけでも現在位置を数えられる");
 
 console.log("test-realtime OK");
