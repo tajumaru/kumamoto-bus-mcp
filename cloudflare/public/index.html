@@ -1374,6 +1374,7 @@ function simplePositionText(bus) {
 // かんたん発車表示：次の3本だけを大きく出す。バッジや絞り込みは出さない。
 function renderSimpleDepartures() {
   if (!selection) return;
+  kickTripMap();
   const stop = stopsById.get(selection.stopId);
   $("simple-stop-title").textContent = stop ? stopLabel(stop) : selection.stopName;
   const status = $("simple-bus-status");
@@ -3591,6 +3592,7 @@ function busMatchesHeadFilter(bus) {
 
 function renderDepartures() {
   if (!selection) return;
+  kickTripMap();
   const generation = ++departureRenderGeneration;
   const stop = stopsById.get(selection.stopId);
   const origin = stop ? { stopId: stop.id } : { stopName: selection.stopName };
@@ -6242,7 +6244,8 @@ function loadFullTimetable() {
       routeMap = [];
       tripMapPromise = null;
       routeMapPromise = null;
-      void ensureTripMap();
+      tripMapKicked = false;
+      kickTripMap();
       void ensureRouteMap();
       showDataPeriod();
       checkDataUpdate();
@@ -6283,6 +6286,19 @@ function adoptTripMap(results) {
   if (results.version !== data.version || !Array.isArray(results.entries)) return false;
   tripMap = results.entries;
   return true;
+}
+
+// trip-map の読み込み開始は発車表示を初めて開く時まで遅らせる
+// （速度改善3）。起動直後に先読みすると、未圧縮611KBの表が lite や
+// 最初のバス停表示と帯域を取り合うため。開始は一度だけで、到着した
+// ら RT を取り直して遅れ・現在位置を反映する。
+let tripMapKicked = false;
+function kickTripMap() {
+  if (tripMapKicked) return;
+  tripMapKicked = true;
+  void ensureTripMap().then(results => {
+    if (results) void refreshRealtime();
+  });
 }
 
 function ensureTripMap() {
@@ -6593,14 +6609,13 @@ async function start() {
   if (!selection) void refreshRealtime();
   setInterval(refreshRealtime, 30000);
   setInterval(() => paintRtStatus(), 1000);
-  // 照合データ（trip-map / route-map）は、発車案内が使えるように
-  // なったこの時点で読み始める。初回は lite を優先し、
-  // 帯域を取り合わない。fares はここでも読まない（詳細画面で読む）。
+  // route-map（アラートと路線の対応づけ）は小さいので、この時点で
+  // 読み始める。trip-map は発車表示を初めて開く時まで読み始めない
+  // （kickTripMap）。fares はここでも読まない（詳細画面で読む）。
   const refreshWithMappings = results => {
     if (results) void refreshRealtime();
     return results;
   };
-  void ensureTripMap().then(refreshWithMappings);
   const routeResults = await ensureRouteMap().then(refreshWithMappings);
   if (!routeResults) {
     $("status").hidden = false;
