@@ -1041,6 +1041,11 @@ $("place-form").addEventListener("submit", async event => {
     // 読み込めない時は、従来の地名検索にそのまま進む。
     let results = await searchPoiPlaces(query);
     if (request.signal.aborted) return;
+    // 施設データに無い時は、同梱のバス停データからも探す。地名検索は
+    // 熊本周辺に範囲を絞っているため、県外のバス停（博多・大分など）は
+    // バス停データからでないと行き先に選べない。
+    if (!results.length) results = await searchStopPlaces(query);
+    if (request.signal.aborted) return;
     if (!results.length) results = placeCache.get(query);
     if (!results) {
       if (performance.now() - placeLastRequest < 1000) {
