@@ -17,11 +17,14 @@
   追加日, 除外日) の組。calendar_dates の exception_type 1 が追加日、
   2 が除外日。並びはフィード順（kumabus, toshibus, sankobus, dentetsu）
   × calendar.txt の出現順。
-- trips: service_id が calendar.txt に無い便（calendar_dates のみの
-  臨時便）は丸ごと除外する。残りの便が data の trips になり、並びは
-  slug 昇順 → trip_id 昇順。便のパターンは stop_times を stop_sequence
-  順に並べた [stop index, 分] の列で、分は departure_time（無ければ
-  arrival_time）の時×60＋分（秒は捨てる）。
+- trips: service_id が calendar.txt に無い便のうち、calendar_dates の
+  追加日だけに載る便（特定日だけ走る臨時便）は、曜日マスク無し・
+  追加日だけのグループを作って取り込む。追加日も無い service の便は
+  除外する。残りの便が data の trips になり、並びは slug 昇順 →
+  trip_id 昇順。便のパターンは stop_times を stop_sequence 順に並べた
+  [stop index, 分] の列で、分は departure_time（無ければ arrival_time）
+  の時×60＋分（秒は捨てる）。同じ停留所・同じ時刻が連続する行は、
+  同じ乗車機会の二重登録として1件にまとめる。
 - heads: 行き先（trip_headsign）の初出順。走査はフィード順 ×
   trips.txt の出現順で、対象は除外されなかった便のみ。
 - times: stop_times.txt をフィード順 × ファイル順に走査し、乗車できる
@@ -111,6 +114,32 @@ def main(directory, output):
                 })
             service_group[(slug, row["service_id"])] = group_indices[key]
 
+    # --- calendar_dates の追加日だけに載る service（臨時便） ---
+    # calendar.txt に無い service は通常の曜日パターンを持たない。
+    # 追加日（exception_type 1）があるものは、曜日マスク無しで追加日
+    # だけを add に持つグループを作る。画面の runsOn は add の日付で
+    # 運行すると判定するので、通常のグループと同じに扱える。追加日が
+    # 無い service（除外日だけ）は走る日が無いので取り込まない
+    # （レビュー第4弾・中7）。
+    for slug in FEEDS:
+        known = {row["service_id"] for row in feeds[slug]["calendar"]}
+        for service_id in sorted(feeds[slug]["exceptions"]):
+            if service_id in known:
+                continue
+            add, rem = feeds[slug]["exceptions"][service_id]
+            if not add:
+                continue
+            dates = sorted(add + rem)
+            key = (slug, "0000000", dates[0], dates[-1],
+                   tuple(sorted(add)), tuple(sorted(rem)))
+            if key not in group_indices:
+                group_indices[key] = len(groups)
+                groups.append({
+                    "slug": key[0], "mask": key[1], "start": key[2], "end": key[3],
+                    "add": list(key[4]), "rem": list(key[5]),
+                })
+            service_group[(slug, service_id)] = group_indices[key]
+
     # --- stops（slug 昇順 → 名前 → stop_id） ---
     stops = []
     for slug in sorted(FEEDS):
@@ -168,8 +197,15 @@ def main(directory, output):
     for slug in sorted(FEEDS):
         for trip in sorted(included[slug], key=lambda t: t["trip_id"]):
             ordered = sorted(calls[(slug, trip["trip_id"])])
-            pattern = [[stop_indices[slug + ":" + stop_id], minute]
-                       for _, stop_id, minute, _ in ordered]
+            pattern = []
+            for _, stop_id, minute, _ in ordered:
+                entry = [stop_indices[slug + ":" + stop_id], minute]
+                # 同じ停留所・同じ時刻が連続する行は、同じ乗車機会の
+                # 二重登録なので1件にまとめる。別の時刻に同じ停留所へ
+                # 戻る便（周回など）は残す（レビュー第4弾・中6）。
+                if pattern and pattern[-1] == entry:
+                    continue
+                pattern.append(entry)
             trip_indices[(slug, trip["trip_id"])] = len(trips)
             trip_meta[len(trips)] = (
                 service_group[(slug, trip["service_id"])],
@@ -194,8 +230,11 @@ def main(directory, output):
             by_group.setdefault(group, []).append(
                 [minutes(time), route, head, trip_index])
     for by_group in times.values():
-        for rows in by_group.values():
+        for group, rows in by_group.items():
             rows.sort()  # [分, route, head, trip] の昇順
+            # 停車順の重複と同じ根で、同じ行が二重に入っていたら落とす。
+            by_group[group] = [row for i, row in enumerate(rows)
+                               if i == 0 or row != rows[i - 1]]
 
     data = {
         "stops": stops,

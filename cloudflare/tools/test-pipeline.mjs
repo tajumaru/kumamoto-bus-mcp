@@ -40,14 +40,22 @@ for slug in ${JSON.stringify(slugs)}:
             "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\\n"
             "SVC1,1,1,1,1,1,1,1,20260101,20261231\\n"
         ),
+        "calendar_dates.txt": (
+            "service_id,date,exception_type\\n"
+            "SVC2,20261205,1\\n"
+        ),
         "trips.txt": (
             "route_id,service_id,trip_id,trip_headsign\\n"
             f"R1,SVC1,T1,{slug}終点\\n"
+            f"R1,SVC2,T2,{slug}終点\\n"
         ),
         "stop_times.txt": (
             "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type\\n"
             "T1,08:00:00,08:00:00,S1,1,\\n"
-            "T1,08:10:00,08:10:00,S2,2,\\n"
+            "T1,08:00:00,08:00:00,S1,2,\\n"
+            "T1,08:10:00,08:10:00,S2,3,\\n"
+            "T2,09:00:00,09:00:00,S1,1,\\n"
+            "T2,09:10:00,09:10:00,S2,2,\\n"
         ),
         "fare_attributes.txt": "fare_id,price\\nF1,200\\n",
         "fare_rules.txt": (
@@ -104,7 +112,25 @@ try {
   const readJson = async name => JSON.parse(await readFile(join(pub, name), "utf8"));
   const data = await readJson("data.json");
   assert.match(data.version ?? "", /^[a-f0-9]{64}$/, "data.json に版番号が付く");
-  assert.equal(data.trips.length, slugs.length, "小さな入力の便が取り込まれる");
+  assert.equal(data.trips.length, slugs.length * 2,
+    "通常便と calendar_dates のみの臨時便が取り込まれる（レビュー第4弾・中7）");
+  const special = data.groups.filter(group => group.mask === "0000000");
+  assert.equal(special.length, slugs.length, "臨時便用の追加日だけのグループができる");
+  assert.ok(special.every(group => group.add.length === 1 && group.add[0] === "20261205"),
+    "臨時便のグループは指定日だけを add に持つ");
+  for (const pattern of data.trips) {
+    for (let i = 1; i < pattern.length; i++) {
+      assert.notDeepEqual(pattern[i], pattern[i - 1],
+        "停車順に同じ停留所・同じ時刻は連続しない（中6）");
+    }
+  }
+  for (const byGroup of Object.values(data.times)) {
+    for (const rows of Object.values(byGroup)) {
+      const keys = rows.map(row => JSON.stringify(row));
+      assert.equal(new Set(keys).size, keys.length,
+        "発車一覧に同一の行は重複しない（中6）");
+    }
+  }
 
   const lite = await readJson("stops-lite.json");
   assert.equal(lite.version, data.version, "stops-lite.json の版が一致する");

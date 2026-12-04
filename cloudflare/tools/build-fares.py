@@ -95,7 +95,13 @@ def feed_tables(directory, slug):
             route = trip_route.get(trip_id)
             if route is None:
                 continue
-            zones = [stop_zone.get(stop) for _, stop in sorted(calls)]
+            # 同じ停留所が連続する行は、同じ乗車機会の二重登録として
+            # 1件に数える（export-data.py と同じ規則）。そのまま数えると
+            # 同一ゾーン間のペアが「提供ペア」に混ざり、運賃表に無い
+            # ペアとして均一運賃の認定まで落ちてしまう（中6）。
+            stops_in_order = [stop for _, stop in sorted(calls)]
+            zones = [stop_zone.get(stop) for i, stop in enumerate(stops_in_order)
+                     if i == 0 or stop != stops_in_order[i - 1]]
             for i in range(len(zones)):
                 for j in range(i + 1, len(zones)):
                     if zones[i] and zones[j]:

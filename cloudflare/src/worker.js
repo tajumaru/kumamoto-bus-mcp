@@ -868,14 +868,26 @@ export function leadMsFor(watch) {
 // 3時間以上ずれる場合は、その発車の RT ではないとみなして使わない。
 const RT_PREDICTION_WINDOW_MS = 3 * 3600 * 1000;
 
+// 予測を使い続ける上限（ミリ秒）。画面の RT_PREDICTION_TTL（180秒）と
+// 同じ物差し。その便の予測自体の更新時刻（trip.feedAt）からこれを
+// 過ぎていたら、古い遅れは捨てて時刻表の予定で判定する。配信が止まって
+// 最後の予測（例: 20分遅れ）が残り続けると、実際は定刻で出る便の通知が
+// 予測に引きずられて遅れてしまう（レビュー第4弾・中4）。feedAt が無い
+// 便は古さを判定できないので従来どおり予測を使う。
+const RT_PREDICTION_TTL_MS = 180 * 1000;
+
+function predictionFresh(trip, nowMs) {
+  return !Number.isFinite(trip.feedAt) || nowMs - trip.feedAt * 1000 <= RT_PREDICTION_TTL_MS;
+}
+
 // 購読（watch）の予測発車時刻（ミリ秒）。RtStore のスナップショットに
 // 対象便があれば、停留所イベントの実時刻 → イベント／便の遅れを
 // 予定に足した時刻、の順で推定し、無ければ時刻表の予定どおり。
 // rtTrips は RtStore の trips（キー "slug:tripId"）そのもの。
-export function predictDepartureMs(watch, rtTrips) {
+export function predictDepartureMs(watch, rtTrips, nowMs = Date.now()) {
   let ms = watch.departAt;
   const trip = watch.rtTrip && rtTrips ? rtTrips[watch.rtTrip] : undefined;
-  if (trip) {
+  if (trip && predictionFresh(trip, nowMs)) {
     const bySeq = watch.rtSeq != null ? trip.sequence?.[watch.rtSeq] : undefined;
     const event = bySeq && (!bySeq.stopId || bySeq.stopId === watch.rtStopId)
       ? bySeq : trip.stops?.[watch.rtStopId];
@@ -896,7 +908,7 @@ export function predictDepartureMs(watch, rtTrips) {
 // "drop" = 発車を過ぎた・形式が古いので掃除する。
 export function decideWatch(watch, rtTrips, nowMs) {
   if (!Number.isFinite(watch?.departAt)) return "drop";
-  const predicted = predictDepartureMs(watch, rtTrips);
+  const predicted = predictDepartureMs(watch, rtTrips, nowMs);
   if (nowMs > predicted) return "drop";
   if (watch.sentAt) return "keep";
   return predicted - nowMs <= leadMsFor(watch) ? "send" : "keep";
@@ -905,10 +917,10 @@ export function decideWatch(watch, rtTrips, nowMs) {
 // 毎日購読の先頭エポックに対する予測発車時刻。別日の便の RT を
 // 当てない仕組みは predictDepartureMs 側に入っているが、先頭の
 // エポックでも同じ窓で二重に確認する。
-export function predictDailyMs(watch, rtTrips) {
+export function predictDailyMs(watch, rtTrips, nowMs = Date.now()) {
   const head = watch.upcoming?.[0];
   if (!Number.isFinite(head)) return NaN;
-  const predicted = predictDepartureMs({ ...watch, departAt: head }, rtTrips);
+  const predicted = predictDepartureMs({ ...watch, departAt: head }, rtTrips, nowMs);
   return Math.abs(predicted - head) <= RT_PREDICTION_WINDOW_MS ? predicted : head;
 }
 
@@ -919,7 +931,7 @@ export function predictDailyMs(watch, rtTrips) {
 export function advanceDailyWatch(watch, rtTrips, nowMs) {
   if (!Array.isArray(watch.upcoming)) watch.upcoming = [];
   let changed = false;
-  while (watch.upcoming.length && nowMs > predictDailyMs(watch, rtTrips)) {
+  while (watch.upcoming.length && nowMs > predictDailyMs(watch, rtTrips, nowMs)) {
     watch.upcoming.shift();
     changed = true;
   }
@@ -937,7 +949,7 @@ export function advanceDailyWatch(watch, rtTrips, nowMs) {
 
 function pushPayloadFor(watch, rtTrips, nowMs) {
   const predicted = watch.kind === "daily"
-    ? predictDailyMs(watch, rtTrips) : predictDepartureMs(watch, rtTrips);
+    ? predictDailyMs(watch, rtTrips, nowMs) : predictDepartureMs(watch, rtTrips, nowMs);
   const minutes = Math.max(1, Math.round((predicted - nowMs) / 60000));
   const params = new URLSearchParams(watch.id ? { stop: watch.id } : { name: watch.name ?? "" });
   return {
@@ -1003,6 +1015,16 @@ export class PushStore {
     if (Number.isFinite(stop.rtSeq)) entry.rtSeq = stop.rtSeq;
     if (PUSH_LEAD_MINUTES.includes(stop.leadMinutes)) entry.leadMinutes = stop.leadMinutes;
     const label = JSON.stringify({ name: entry.name ?? null, id: entry.id ?? null });
+    // 同じバス停の再登録で、先頭の発車が置き換え前と同じなら通知済みの
+    // 印を引き継ぐ。画面は今後の予定が変わると（翌日以降の補充など）
+    // 登録を送り直すため、引き継がないと送信済みの当日の発車が新しい
+    // 登録として扱われ、同じ便の通知が二度届く（レビュー第4弾・中3）。
+    const replaced = (record.stops ?? []).find(
+      s => JSON.stringify({ name: s.name ?? null, id: s.id ?? null }) === label);
+    if (replaced?.sentAt && Number.isFinite(entry.departAt)
+      && replaced.departAt === entry.departAt) {
+      entry.sentAt = replaced.sentAt;
+    }
     record.stops = (record.stops ?? []).filter(
       s => JSON.stringify({ name: s.name ?? null, id: s.id ?? null }) !== label);
     record.stops.push(entry);
@@ -1078,7 +1100,7 @@ export class PushStore {
           const { state, changed: advanced } = advanceDailyWatch(watch, rtTrips, now);
           if (advanced) changed = true;
           if (state === "active" && !watch.sentAt
-            && predictDailyMs(watch, rtTrips) - now <= leadMsFor(watch)) {
+            && predictDailyMs(watch, rtTrips, now) - now <= leadMsFor(watch)) {
             try {
               await sendPush(record, JSON.stringify(pushPayloadFor(watch, rtTrips, now)), this.env);
               watch.sentAt = now;
