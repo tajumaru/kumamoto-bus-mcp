@@ -5639,12 +5639,24 @@ async function searchPoiCategory(key) {
   try {
     const poiData = await loadPoiData();
     if (request.signal.aborted) return;
-    const results = (poiData[key] ?? [])
+    const sorted = (poiData[key] ?? [])
       .map(([name, lat, lon, branch]) => ({
         lat, lon, display_name: poiLabel(name, branch, lat, lon), distance: distanceMeters(center.lat, center.lon, { lat, lon }),
       }))
       .filter(poi => poi.distance <= 10000)
-      .sort((a, b) => a.distance - b.distance).slice(0, 10);
+      .sort((a, b) => a.distance - b.distance);
+    // 同じ表示ラベルで距離表示まで同じものは、同じ施設の重複として
+    // 1件に落とす（poi.json 側で寄せても残った場合の保険。データ側は
+    // tools/build-poi.py の dedupe が同名・近接を寄せている）。
+    const seenLabels = new Set();
+    const results = [];
+    for (const poi of sorted) {
+      const labelKey = `${poi.display_name}|${distanceLabel(poi.distance)}`;
+      if (seenLabels.has(labelKey)) continue;
+      seenLabels.add(labelKey);
+      results.push(poi);
+      if (results.length >= 10) break;
+    }
     if (!results.length) {
       status.textContent = `${centerNote}の半径10km以内に${category.label}が見つかりませんでした。施設名が分かれば、上の入力欄からも探せます。`;
       return;
