@@ -48,6 +48,7 @@ const factory = new Function(
     limitLine,
     sliceFunction("visibleFilterKeys"),
     "let headFilter = null;",
+    sliceFunction("busMatchesHead"),
     sliceFunction("busMatchesHeadFilter"),
   ].join("\n") +
   "\nreturn { busesAtStop, fulldayBuses, visibleFilterKeys, FILTER_CHIP_LIMIT, busMatchesHeadFilter, setHeadFilter: value => { headFilter = value; } };",

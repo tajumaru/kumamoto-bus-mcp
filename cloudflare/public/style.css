@@ -246,6 +246,9 @@
   @media (prefers-reduced-motion: reduce) { .skel-bar { animation: none; } }
   .chip { border: 1.5px solid var(--line); background: white; border-radius: 999px; padding: .38rem .75rem; font-size: .9rem; box-shadow: none; }
   .chip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); font-weight: 700; }
+  /* 絞り込みの相互絞り込みで選べない候補（組み合わせると0件になる）は
+     薄くして押せなくする。 */
+  .chip:disabled { opacity: .38; box-shadow: none; }
   /* バス停画面の操作整理：副次ボタン（全便表示・読み上げ）は操作ボタンの
      行と分け、小さめの別行にまとめる。行き先・のりばの絞り込みは
      見出し付きの別行に小さめのチップで並べる。 */
