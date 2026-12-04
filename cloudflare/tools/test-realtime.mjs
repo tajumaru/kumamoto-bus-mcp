@@ -54,7 +54,7 @@ const tripMap = { 0: [["rt-trip-1", [1, 2]]] };
 const nowSec = Math.floor(Date.now() / 1000);
 // 10分遅れの予測を持つスナップショット。鮮度は feedAt で決まる。
 const realtime = {
-  trips: { "rt-trip-1": { delay: 600 } },
+  trips: { "rt-trip-1": { delay: 600, delayAt: nowSec } },
   generatedAt: nowSec, feedAt: nowSec, alerts: [],
 };
 const env = factory(data, tripMap, realtime, seconds => `T${seconds}`);
@@ -72,8 +72,10 @@ assert.equal(env.predictionsLive(), true);
 // フィード自体が古くなったら、古い予測は捨てて時刻表の時刻に戻る。
 // サーバーが同じ古い情報を返し続けても（受信自体は成功しても）、
 // feedAt が進まない限り予測は生き返らない（高2の回帰確認）。
+// 予測自体の時刻（delayAt）もフィードと一緒に古くなる。
 realtime.feedAt = nowSec - 3600;
 realtime.generatedAt = nowSec - 3600;
+realtime.trips["rt-trip-1"].delayAt = nowSec - 3600;
 assert.equal(env.predictionsLive(), false,
   "古いフィードを受け取り直しても予測は生き返らない");
 assert.deepEqual(env.currentTrip(bus), {}, "古い予測は返さない");
@@ -93,6 +95,7 @@ assert.equal(env.predictionsLive(), false, "generatedAt が古ければ予測は
 // 一度も運行情報が来ていなければ時刻表のまま。
 realtime.feedAt = undefined;
 realtime.generatedAt = undefined;
+realtime.trips["rt-trip-1"].delayAt = undefined;
 assert.equal(env.predictionsLive(), false);
 assert.equal(env.estimate(bus, 0).predicted, scheduled);
 
@@ -141,7 +144,7 @@ const tripMap3 = { 0: [["rt-trip-9", [1, 2, 3]]] };
 // 定刻は 始発=50分前、手前=30分前、降車先=10分前。
 const bus3 = { index: 0, day: { start: nowSec - 50 * 60, key: "20261204" } };
 const realtime3 = {
-  trips: { "rt-trip-9": { sequence: { 2: { dep: nowSec + 300 } } } },
+  trips: { "rt-trip-9": { sequence: { 2: { dep: nowSec + 300 } }, delayAt: nowSec } },
   generatedAt: nowSec, feedAt: nowSec, alerts: [],
 };
 const env3 = factory(data3, tripMap3, realtime3, seconds => `T${seconds}`);
@@ -151,13 +154,14 @@ assert.equal(env3.eventPosition(bus3, env3.currentTrip(bus3)), -1,
 // 実予測がそろっていれば、通過した最後の停留所が現在位置になる。
 realtime3.trips["rt-trip-9"] = {
   sequence: { 1: { dep: nowSec - 600 }, 2: { dep: nowSec - 300 }, 3: { dep: nowSec + 600 } },
+  delayAt: nowSec,
 };
 assert.equal(env3.eventPosition(bus3, env3.currentTrip(bus3)), 1,
   "実予測がそろえば通過した最後の停留所を返す");
 
 // 停留所ごとの予測が無くても、便全体の遅れがあればそれで数える。
 const realtime4 = {
-  trips: { "rt-trip-9": { delay: 120 } },
+  trips: { "rt-trip-9": { delay: 120, delayAt: nowSec } },
   generatedAt: nowSec, feedAt: nowSec, alerts: [],
 };
 const env4 = factory(data3, tripMap3, realtime4, seconds => `T${seconds}`);
@@ -165,12 +169,12 @@ const bus4 = { index: 0, day: { start: nowSec - 1500, key: "20261204" } };
 assert.equal(env4.eventPosition(bus4, env4.currentTrip(bus4)), 1,
   "便全体の遅れだけでも現在位置を数えられる");
 
-// --- 鮮度は便ごとに、その予測の更新時刻（trip.feedAt）で判断する ---
+// --- 鮮度は便ごとに、その予測自体の更新時刻（trip.delayAt）で判断する ---
 // 全体の feedAt が新しくても（他社の新着情報で進んでも）、その便の
 // 予測が10分前のままなら使わない。逆に全体が古くても、その便の
 // 予測が新しければ使う（レビュー第4弾・高2の回帰確認）。
 const realtime5 = {
-  trips: { "rt-trip-1": { delay: 600, feedAt: nowSec - 600 } },
+  trips: { "rt-trip-1": { delay: 600, delayAt: nowSec - 600 } },
   generatedAt: nowSec, feedAt: nowSec, alerts: [],
 };
 const env5 = factory(data, tripMap, realtime5, seconds => `T${seconds}`);
@@ -182,11 +186,30 @@ assert.deepEqual(env5.currentTrip(bus), {},
   assert.equal(est.live, false);
   assert.equal(est.predicted, scheduled, "古い予測の便は時刻表で表示する");
 }
-realtime5.trips["rt-trip-1"].feedAt = nowSec;
+realtime5.trips["rt-trip-1"].delayAt = nowSec;
 assert.ok(env5.currentTrip(bus).trip, "その便の予測が新しければ使う");
 realtime5.feedAt = nowSec - 3600;
 realtime5.generatedAt = nowSec - 3600;
 assert.equal(env5.predictionsLive(), false, "全体は古い");
 assert.ok(env5.currentTrip(bus).trip, "全体が古くても、その便の予測が新しければ使う");
+
+// --- 時刻不明の遅れは、車両位置の新しさでは新鮮に見せない（第5弾・高1） ---
+// 遅れ予測に更新時刻（delayAt）が無く、feedAt だけが新しい（車両位置
+// フィードの時刻で埋まった）便は、予測を使わず時刻表で表示する。
+const realtime6 = {
+  trips: { "rt-trip-1": { delay: 600, feedAt: nowSec } },
+  generatedAt: nowSec, feedAt: nowSec, alerts: [],
+};
+const env6 = factory(data, tripMap, realtime6, seconds => `T${seconds}`);
+assert.deepEqual(env6.currentTrip(bus), {},
+  "delayAt の無い遅れは feedAt が新しくても使わない");
+{
+  const est = env6.estimate(bus, 0);
+  assert.equal(est.live, false);
+  assert.equal(est.predicted, scheduled, "時刻不明の遅れは時刻表で表示する");
+}
+// 予測を持たない便（車両位置だけ）は従来どおり feedAt で判断する。
+realtime6.trips["rt-trip-1"] = { vehicle: { lat: 32.8, lon: 130.7 }, feedAt: nowSec };
+assert.ok(env6.currentTrip(bus).trip, "車両位置だけの便は feedAt で判断する");
 
 console.log("test-realtime OK");

@@ -1013,17 +1013,30 @@ let rtState = "loading";
 // 受信した時刻では測らない。配信元が止まってサーバーが同じ古い情報を
 // 返し続けた場合、受信のたびに期限が延びて古い予測が生き続け、
 // 発車表示・現在位置・降車アラームが古い遅れで判定し続けてしまう。
-// 鮮度は便ごとに、その予測自体の更新時刻（trip.feedAt、配信側が
-// 予測を出したフィードのヘッダー時刻を便に付けたもの）で判断する。
+// 鮮度は便ごとに、その予測自体の更新時刻で判断する。
 // 全体の feedAt は他社やお知らせの新しさで進むため、それで全便を
 // 判定すると一社の古い予測が延命されてしまう（レビュー第4弾・高2）。
+// 遅れ予測の鮮度は、予測自体の時刻（trip.delayAt、配信側が TripUpdate
+// の時刻か便フィードのヘッダー時刻を付けたもの）だけで測る。車両位置
+// の時刻で埋まった feedAt では測らない：時刻の無い古い遅れが車両位置
+// の新しさで新鮮に見えてしまう（レビュー第5弾・高1）。予測を持つのに
+// delayAt が無い便は、時刻を確かめられないので予測を使わない。
+// 予測を持たない便（車両位置だけ）は従来どおり feedAt で判断する。
 // trip を渡さない呼び出し（状態表示用）は全体の時点で判定する。
 // 発車表示・現在位置・降車アラームはすべて currentTrip の判定を
 // 通るので、便ごとの鮮度の物差しはここに一本化する。
 const RT_PREDICTION_TTL = 180;
 function predictionsLive(trip) {
-  const at = trip ? trip.feedAt ?? realtime.feedAt ?? realtime.generatedAt
-    : realtime.feedAt ?? realtime.generatedAt;
+  let at;
+  if (trip) {
+    const hasPrediction = trip.delay != null
+      || (trip.stops && Object.keys(trip.stops).length)
+      || (trip.sequence && Object.keys(trip.sequence).length);
+    at = hasPrediction ? trip.delayAt
+      : (trip.feedAt ?? realtime.feedAt ?? realtime.generatedAt);
+  } else {
+    at = realtime.feedAt ?? realtime.generatedAt;
+  }
   return at > 0 && Date.now() / 1000 - at <= RT_PREDICTION_TTL;
 }
 function ageText(at) {
@@ -2336,6 +2349,7 @@ async function refillDailyPush() {
       };
       if (entry.label) watch.label = entry.label;
       if (entry.rtTrip) watch.rtTrip = entry.rtTrip;
+      if (entry.rtTrip) watch.rtDate = serviceDay(upcoming[0] / 1000 - entry.minutes * 60).key;
       if (entry.rtStopId) watch.rtStopId = entry.rtStopId;
       if (entry.rtSeq != null) watch.rtSeq = entry.rtSeq;
       const response = await fetch("/api/push/subscribe", {
@@ -2527,6 +2541,9 @@ async function togglePush(btn, stop) {
     const [rtId, rtSequences] = (tripMap[next.index] ?? [])[0] ?? [];
     if (rtId) {
       watch.rtTrip = rtId;
+      // 対象便の運行日も記録する。通知側は予測の運行日と照合し、
+      // 別日の遅れで発車時刻がずれないようにする（レビュー第5弾・中6）。
+      watch.rtDate = next.day.key;
       const seq = rtSequences?.[next.position];
       if (seq != null) watch.rtSeq = seq;
       const callStop = data.stops[data.trips[next.index][next.position][0]];
@@ -2551,6 +2568,8 @@ async function togglePush(btn, stop) {
       watch.kind = "daily";
       watch.upcoming = upcoming;
       watch.departAt = upcoming[0];
+      // 先頭発車の運行日（サービス日の開始＋発車分から復元）を記録する。
+      if (watch.rtTrip) watch.rtDate = serviceDay(upcoming[0] / 1000 - anchor.minutes * 60).key;
       localEntry = {
         ...stop, kind: "daily", anchorId: anchor.id, trip: anchor.trip,
         minutes: anchor.minutes, label: watch.label, upcoming,

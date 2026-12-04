@@ -32,36 +32,44 @@ assert.equal(decideWatch({ ...watchAt(11), leadMinutes: 7 }, null, NOW), "keep",
 // --- predictDepartureMs: RT での推定 ---
 const rtWatch = { name: "x", departAt: NOW + 15 * MIN, rtTrip: "sankobus:t1", rtStopId: "123" };
 assert.equal(predictDepartureMs(rtWatch, null), NOW + 15 * MIN, "RT が無ければ予定どおり");
-assert.equal(predictDepartureMs(rtWatch, { "sankobus:t1": { delay: 600, stops: {} } }),
+assert.equal(predictDepartureMs(rtWatch, { "sankobus:t1": { delay: 600, stops: {}, delayAt: NOW / 1000 } }),
   NOW + 25 * MIN, "便全体の遅れを予定に足す");
-assert.equal(decideWatch(rtWatch, { "sankobus:t1": { delay: 600, stops: {} } }, NOW),
+assert.equal(decideWatch(rtWatch, { "sankobus:t1": { delay: 600, stops: {}, delayAt: NOW / 1000 } }, NOW),
   "keep", "遅れで10分より先になれば送らない");
-assert.equal(decideWatch(rtWatch, { "sankobus:t1": { delay: -600, stops: {} } }, NOW),
+assert.equal(decideWatch(rtWatch, { "sankobus:t1": { delay: -600, stops: {}, delayAt: NOW / 1000 } }, NOW),
   "send", "早着で10分以内に入れば送る");
-const eventTrips = { "sankobus:t1": { delay: 0, stops: { "123": { dep: (NOW + 8 * MIN) / 1000, delay: 0 } } } };
+const eventTrips = { "sankobus:t1": { delay: 0, delayAt: NOW / 1000, stops: { "123": { dep: (NOW + 8 * MIN) / 1000, delay: 0 } } } };
 assert.equal(predictDepartureMs(rtWatch, eventTrips), NOW + 8 * MIN, "停留所イベントの実時刻を優先する");
 assert.equal(decideWatch(rtWatch, eventTrips, NOW), "send", "実時刻で10分以内なら送る");
 const seqWatch = { ...rtWatch, rtSeq: 7 };
-const seqTrips = { "sankobus:t1": { delay: 0, stops: {}, sequence: { 7: { dep: (NOW + 3 * MIN) / 1000, stopId: "123" } } } };
+const seqTrips = { "sankobus:t1": { delay: 0, delayAt: NOW / 1000, stops: {}, sequence: { 7: { dep: (NOW + 3 * MIN) / 1000, stopId: "123" } } } };
 assert.equal(predictDepartureMs(seqWatch, seqTrips), NOW + 3 * MIN, "停車順のイベントも使う");
 
 // --- 古い予測は通知に使わない（レビュー第4弾・中4） ---
 // 配信が止まって最後の予測（20分遅れ）だけが残っても、通知は時刻表の
-// 予定で判定する。予測自体の更新時刻（feedAt）が画面と同じ物差し
+// 予定で判定する。予測自体の更新時刻（delayAt）が画面と同じ物差し
 // （180秒）を過ぎていたら、その便の遅れ・実時刻は使わない。
-const staleTrips = { "sankobus:t1": { delay: 1200, stops: {}, feedAt: NOW / 1000 - 3600 } };
+// feedAt が新しくても（車両位置の新しさで埋まっていても）delayAt が
+// 古ければ使わない（レビュー第5弾・高1）。
+const staleTrips = { "sankobus:t1": { delay: 1200, stops: {}, feedAt: NOW / 1000, delayAt: NOW / 1000 - 3600 } };
 assert.equal(predictDepartureMs(rtWatch, staleTrips, NOW), NOW + 15 * MIN,
   "予測が古ければ遅れを使わず予定どおり");
 const soonWatch = { name: "x", departAt: NOW + 5 * MIN, rtTrip: "sankobus:t1", rtStopId: "123" };
 assert.equal(decideWatch(soonWatch, staleTrips, NOW), "send",
   "古い20分遅れに引きずられず、予定の5分先で送る");
-const staleEventTrips = { "sankobus:t1": { delay: 0, feedAt: NOW / 1000 - 3600,
+const staleEventTrips = { "sankobus:t1": { delay: 0, delayAt: NOW / 1000 - 3600,
   stops: { "123": { dep: (NOW + 30 * MIN) / 1000, delay: 1200 } } } };
 assert.equal(predictDepartureMs(rtWatch, staleEventTrips, NOW), NOW + 15 * MIN,
   "古い予測の停留所実時刻も使わない");
-const freshTrips = { "sankobus:t1": { delay: 1200, stops: {}, feedAt: NOW / 1000 } };
+const freshTrips = { "sankobus:t1": { delay: 1200, stops: {}, delayAt: NOW / 1000 } };
 assert.equal(predictDepartureMs(rtWatch, freshTrips, NOW), NOW + 35 * MIN,
   "新しい予測なら遅れを予定に足す");
+// 遅れ予測に時刻が付いていない（delayAt 無し）場合は、feedAt が新しく
+// ても予測を使わない（レビュー第5弾・高1：時刻不明の遅れが車両位置の
+// 新しさで新鮮に見える問題）。
+const untimedTrips = { "sankobus:t1": { delay: 1200, stops: {}, feedAt: NOW / 1000 } };
+assert.equal(predictDepartureMs(rtWatch, untimedTrips, NOW), NOW + 15 * MIN,
+  "時刻不明の遅れ予測は使わず予定どおり");
 assert.equal(predictDailyMs(
   { kind: "daily", departAt: NOW + 5 * MIN, upcoming: [NOW + 5 * MIN], rtTrip: "sankobus:t1", rtStopId: "123" },
   staleTrips, NOW), NOW + 5 * MIN, "毎日購読でも古い予測は使わない");
@@ -69,13 +77,32 @@ assert.equal(predictDailyMs(
 // --- 日付違いの RT を当てない（翌日の便に今日の予測を使わない） ---
 const DAY_MS = 24 * 3600 * 1000;
 const nextDayWatch = { name: "x", departAt: NOW + DAY_MS + 5 * MIN, rtTrip: "sankobus:t1", rtStopId: "123" };
-const todayEventTrips = { "sankobus:t1": { delay: 0, stops: { "123": { dep: (NOW + 5 * MIN) / 1000, delay: 0 } } } };
+const todayEventTrips = { "sankobus:t1": { delay: 0, delayAt: NOW / 1000, stops: { "123": { dep: (NOW + 5 * MIN) / 1000, delay: 0 } } } };
 assert.equal(predictDepartureMs(nextDayWatch, todayEventTrips), NOW + DAY_MS + 5 * MIN,
   "翌日の便には今日の RT 実時刻を使わず予定どおり");
 assert.equal(decideWatch(nextDayWatch, todayEventTrips, NOW), "keep",
   "今日の便の予測では翌日の通知を送らない");
 assert.equal(decideWatch(nextDayWatch, todayEventTrips, NOW + 10 * MIN), "keep",
   "今日の便が発車済みでも翌日の予約は消さない");
+
+// --- 別日の遅れを当てない（レビュー第5弾・中6） ---
+// NOW は 2027-01-15 17:00 JST。登録便の運行日は 20270115。
+// 実時刻のない「20分遅れ」だけの予測でも、運行日が違えば使わない
+// （従来は3時間窓の内側なので別日の遅れがそのまま効いていた）。
+const datedWatch = { ...rtWatch, rtDate: "20270115" };
+const otherDayTrips = { "sankobus:t1": { delay: 1200, stops: {}, delayAt: NOW / 1000, date: "20270114" } };
+assert.equal(predictDepartureMs(datedWatch, otherDayTrips, NOW), NOW + 15 * MIN,
+  "別日の遅れは登録便に当てない");
+const sameDayTrips = { "sankobus:t1": { delay: 1200, stops: {}, delayAt: NOW / 1000, date: "20270115" } };
+assert.equal(predictDepartureMs(datedWatch, sameDayTrips, NOW), NOW + 35 * MIN,
+  "同じ運行日の遅れは使う");
+// 深夜便：暦日は翌日（2027-01-16 01:30 JST 発車）でも運行日は前日。
+// rtDate が無くても、発車エポックから運行日を復元して照合する。
+const nightDepartAt = NOW + 510 * MIN; // 2027-01-16 01:30 JST
+const nightWatch = { name: "x", departAt: nightDepartAt, rtTrip: "sankobus:t1", rtStopId: "123" };
+const nightTrips = { "sankobus:t1": { delay: 1200, stops: {}, delayAt: nightDepartAt / 1000, date: "20270115" } };
+assert.equal(predictDepartureMs(nightWatch, nightTrips, nightDepartAt), nightDepartAt + 20 * MIN,
+  "深夜便は前日を運行日として照合する");
 
 // --- runNotifications: 購読→送信→再送なし→掃除 ---
 const vapidKeys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
@@ -217,7 +244,7 @@ try {
   // 翌日の便へのワンショット登録が、今日の RT で誤送信・誤掃除されない。
   const nextDayStorage = new FakeStorage();
   const nextDayStore = new PushStore({ storage: nextDayStorage }, env);
-  rtTrips["sankobus:t1"] = { delay: 0, stops: { "123": { dep: (NOW + 5 * MIN) / 1000, delay: 0 } } };
+  rtTrips["sankobus:t1"] = { delay: 0, delayAt: NOW / 1000, stops: { "123": { dep: (NOW + 5 * MIN) / 1000, delay: 0 } } };
   await nextDayStore.fetch(new Request("https://x/api/push/subscribe", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ subscription, stop: {

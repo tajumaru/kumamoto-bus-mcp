@@ -95,10 +95,15 @@ function stopEvent(reader) {
 function tripUpdate(reader) {
   let trip;
   let delay = null;
+  let at = null;
   const stops = Object.create(null);
   const sequence = Object.create(null);
   reader.read({
     10: r => { trip = tripDescriptor(r.message()); },
+    // TripUpdate 自体の更新時刻（field 4）。遅れ予測の鮮度はこの時刻
+    // （無ければフィードのヘッダー時刻）で測り、車両位置の時刻とは
+    // 混ぜない（レビュー第5弾・高1）。
+    32: r => { at = r.int(); },
     18: r => {
       let id, seq;
       let arrival = {}, departure = {};
@@ -115,7 +120,7 @@ function tripUpdate(reader) {
     },
     40: r => { delay = r.signed(); },
   });
-  return { trip, delay, stops, sequence };
+  return { trip, delay, stops, sequence, at };
 }
 
 function vehiclePosition(reader) {
@@ -268,6 +273,13 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
         if (Object.keys(entry.sequence).length) trip.sequence = entry.sequence;
         // 予測の更新時刻は、その予測を出したフィードのヘッダー時刻。
         if (Number.isFinite(ts) && ts > 0) trip.feedAt = ts;
+        // 遅れ予測自体の更新時刻は別に持つ（TripUpdate の時刻、無ければ
+        // 便フィードのヘッダー時刻）。車両位置の時刻で feedAt が埋まって
+        // も、遅れの鮮度はこちらで測る。どちらからも時刻が取れない予測
+        // は delayAt が付かず、画面・通知とも定刻に倒れる
+        // （レビュー第5弾・高1）。
+        const delayAt = entry.at ?? ts;
+        if (Number.isFinite(delayAt) && delayAt > 0) trip.delayAt = delayAt;
       } else if (Number.isFinite(entry.vehicle.lat) && Number.isFinite(entry.vehicle.lon)) {
         trip.vehicle = entry.vehicle;
         // 車両だけが届く便は、車両フィードの時刻を予測の時刻とする。
@@ -869,15 +881,49 @@ export function leadMsFor(watch) {
 const RT_PREDICTION_WINDOW_MS = 3 * 3600 * 1000;
 
 // 予測を使い続ける上限（ミリ秒）。画面の RT_PREDICTION_TTL（180秒）と
-// 同じ物差し。その便の予測自体の更新時刻（trip.feedAt）からこれを
+// 同じ物差し。その便の予測自体の更新時刻（trip.delayAt）からこれを
 // 過ぎていたら、古い遅れは捨てて時刻表の予定で判定する。配信が止まって
 // 最後の予測（例: 20分遅れ）が残り続けると、実際は定刻で出る便の通知が
-// 予測に引きずられて遅れてしまう（レビュー第4弾・中4）。feedAt が無い
-// 便は古さを判定できないので従来どおり予測を使う。
+// 予測に引きずられて遅れてしまう（レビュー第4弾・中4）。
+// 鮮度は遅れ予測自体の時刻（delayAt）で測る。車両位置の時刻で埋まった
+// feedAt では測らない：時刻の無い古い遅れが、車両位置の新しさで新鮮に
+// 見えてしまう（レビュー第5弾・高1）。予測を持つのに delayAt が無い便は、
+// 時刻を確かめられないので予測を使わない（定刻に倒す）。
 const RT_PREDICTION_TTL_MS = 180 * 1000;
 
+function tripHasPrediction(trip) {
+  return trip.delay != null
+    || (trip.stops && Object.keys(trip.stops).length > 0)
+    || (trip.sequence && Object.keys(trip.sequence).length > 0);
+}
+
 function predictionFresh(trip, nowMs) {
-  return !Number.isFinite(trip.feedAt) || nowMs - trip.feedAt * 1000 <= RT_PREDICTION_TTL_MS;
+  if (Number.isFinite(trip.delayAt)) {
+    return nowMs - trip.delayAt * 1000 <= RT_PREDICTION_TTL_MS;
+  }
+  return !tripHasPrediction(trip);
+}
+
+// 予測の運行日（YYYYMMDD）と、通知する発車の運行日が一致するか。
+// 便番号は日をまたいで同じで、画面は便の日付と照合しているが、通知は
+// 便番号と新しさだけで予測を選んでいたため、別日の遅れ（実時刻なし）
+// でも登録便の発車がずれた（レビュー第5弾・中6）。運行日は登録時に
+// 記録した rtDate を正とし、無い場合は発車エポックから復元する
+// （深夜便は暦日が翌日でも運行日は前日のままなので、0〜4時台の発車は
+// 前日も候補に入れる）。
+function jstDateKey(ms) {
+  const d = new Date(ms + 9 * 3600 * 1000);
+  return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}`
+    + `${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+function predictionDateMatches(watch, trip) {
+  if (!trip.date) return true;
+  const allowed = new Set([jstDateKey(watch.departAt)]);
+  const hour = new Date(watch.departAt + 9 * 3600 * 1000).getUTCHours();
+  if (hour < 4) allowed.add(jstDateKey(watch.departAt - 24 * 3600 * 1000));
+  if (typeof watch.rtDate === "string") allowed.add(watch.rtDate);
+  return allowed.has(trip.date);
 }
 
 // 購読（watch）の予測発車時刻（ミリ秒）。RtStore のスナップショットに
@@ -887,7 +933,7 @@ function predictionFresh(trip, nowMs) {
 export function predictDepartureMs(watch, rtTrips, nowMs = Date.now()) {
   let ms = watch.departAt;
   const trip = watch.rtTrip && rtTrips ? rtTrips[watch.rtTrip] : undefined;
-  if (trip && predictionFresh(trip, nowMs)) {
+  if (trip && predictionFresh(trip, nowMs) && predictionDateMatches(watch, trip)) {
     const bySeq = watch.rtSeq != null ? trip.sequence?.[watch.rtSeq] : undefined;
     const event = bySeq && (!bySeq.stopId || bySeq.stopId === watch.rtStopId)
       ? bySeq : trip.stops?.[watch.rtStopId];
@@ -920,7 +966,9 @@ export function decideWatch(watch, rtTrips, nowMs) {
 export function predictDailyMs(watch, rtTrips, nowMs = Date.now()) {
   const head = watch.upcoming?.[0];
   if (!Number.isFinite(head)) return NaN;
-  const predicted = predictDepartureMs({ ...watch, departAt: head }, rtTrips, nowMs);
+  // rtDate は登録時点の先頭発車の運行日。先頭が進んだ先の発車には
+  // 当てない（運行日は各発車のエポックから復元して照合する）。
+  const predicted = predictDepartureMs({ ...watch, departAt: head, rtDate: undefined }, rtTrips, nowMs);
   return Math.abs(predicted - head) <= RT_PREDICTION_WINDOW_MS ? predicted : head;
 }
 
@@ -962,7 +1010,7 @@ function pushPayloadFor(watch, rtTrips, nowMs) {
 // 購読の保存先。RtStore とは別クラスにしてある（役割も更新頻度も違う）。
 // 1 endpoint = 1 レコード（キー s:<endpoint の SHA-256>）で、その中に
 // 通知対象のバス停（stop: { name?, id?, departAt?, label?, rtTrip?,
-// rtStopId?, rtSeq?, leadMinutes?, sentAt?, kind?, upcoming? }）の配列を持つ。
+// rtStopId?, rtSeq?, rtDate?, leadMinutes?, sentAt?, kind?, upcoming? }）の配列を持つ。
 // kind: "daily" のものは upcoming（発車エポックの配列）を持ち、
 // 先頭が次の対象になる。リストが尽きたものは休眠として残る。
 export class PushStore {
@@ -1013,6 +1061,9 @@ export class PushStore {
     if (typeof stop.rtTrip === "string" && stop.rtTrip) entry.rtTrip = stop.rtTrip.slice(0, 200);
     if (typeof stop.rtStopId === "string" && stop.rtStopId) entry.rtStopId = stop.rtStopId.slice(0, 100);
     if (Number.isFinite(stop.rtSeq)) entry.rtSeq = stop.rtSeq;
+    // 通知する発車の運行日（YYYYMMDD）。予測の運行日照合に使う
+    // （レビュー第5弾・中6）。
+    if (typeof stop.rtDate === "string" && /^\d{8}$/.test(stop.rtDate)) entry.rtDate = stop.rtDate;
     if (PUSH_LEAD_MINUTES.includes(stop.leadMinutes)) entry.leadMinutes = stop.leadMinutes;
     const label = JSON.stringify({ name: entry.name ?? null, id: entry.id ?? null });
     // 同じバス停の再登録で、先頭の発車が置き換え前と同じなら通知済みの
