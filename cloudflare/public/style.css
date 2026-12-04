@@ -9,7 +9,10 @@
   :root[data-font="large"] { font-size: 112.5%; }
   * { box-sizing: border-box; }
   body { margin: 0; }
-  header { background: var(--primary); color: var(--primary-ink); padding: 0 0 1.2rem; border-bottom: 5px solid var(--accent); }
+  /* display: flow-root で子要素の上マージンがヘッダーの外へ突き抜ける
+     （マージンの相殺）のを防ぐ。帯（.led）をヘッダーの外へ出したため、
+     注記の margin-top が帯との間にページ背景の白い帯を作っていた。 */
+  header { display: flow-root; background: var(--primary); color: var(--primary-ink); padding: 0 0 1.2rem; border-bottom: 5px solid var(--accent); }
   /* 看板（帯）はヘッダーの外（body 直下）に置き、スクロールしても
      上端に残るようにする。残るのは帯だけで、日付の注記と設定ピルは
      ヘッダー側に残って流れていく。 */

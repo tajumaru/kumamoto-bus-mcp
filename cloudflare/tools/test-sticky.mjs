@@ -61,6 +61,15 @@ function ruleBody(source, selector) {
   assert.match(style, /main > section, main > aside \{ scroll-margin-top:/, "本文のスクロール余白がある");
 }
 
+// --- 帯とヘッダーの間に白い帯が出ない ---
+// 帯をヘッダーの外へ出したため、ヘッダー内の最初の子の上マージンが
+// ヘッダーを突き抜けて相殺され、帯との間にページ背景が見えていた。
+// header の display: flow-root で子のマージンを内側に留める。
+{
+  const header = ruleBody(style, "\n  header {");
+  assert.match(header, /display:\s*flow-root/, "ヘッダーは子のマージンを内側に留める");
+}
+
 // --- スクロールで is-stuck を付け外しする ---
 {
   assert.ok(startup.includes('classList.toggle("is-stuck", window.scrollY > 4)'), "startup.js が is-stuck を付け外しする");
