@@ -133,6 +133,7 @@ try {
   };
   const storage = new FakeStorage();
   const store = new PushStore({ storage }, env);
+  store.now = () => NOW; // 登録の当日判定はテストの現在時刻で見る
   const subscription = {
     endpoint: "https://push.example.jp/wpush/v2/abc",
     keys: { p256dh: b64url(uaPublic), auth: b64url(authSecret) },
@@ -241,17 +242,31 @@ try {
   const nearHead = { kind: "daily", departAt: NOW + 15 * MIN, upcoming: [NOW + 15 * MIN], rtTrip: "sankobus:t1", rtStopId: "123" };
   assert.equal(predictDailyMs(nearHead, eventTrips), NOW + 8 * MIN, "今日の発車には RT 実時刻を適用する");
 
-  // 翌日の便へのワンショット登録が、今日の RT で誤送信・誤掃除されない。
+  // 「今日だけ」で翌日の便は登録できない（レビュー第5弾・中5）。
   const nextDayStorage = new FakeStorage();
   const nextDayStore = new PushStore({ storage: nextDayStorage }, env);
+  nextDayStore.now = () => NOW;
   rtTrips["sankobus:t1"] = { delay: 0, delayAt: NOW / 1000, stops: { "123": { dep: (NOW + 5 * MIN) / 1000, delay: 0 } } };
-  await nextDayStore.fetch(new Request("https://x/api/push/subscribe", {
+  const nextDayRes = await nextDayStore.fetch(new Request("https://x/api/push/subscribe", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ subscription, stop: {
       name: "保田窪本町", id: "sankobus:123", departAt: NOW + DAY + 5 * MIN,
       label: "熊本駅前行き", rtTrip: "sankobus:t1", rtStopId: "123",
     } }),
   }));
+  assert.equal(nextDayRes.status, 400, "翌日の便の「今日だけ」登録は拒否される");
+  assert.equal(nextDayStorage.map.size, 0, "拒否された登録は保存されない");
+  // 規則より前に保存された翌日分の登録（旧クライアント由来）は、
+  // 今日の RT で誤送信・誤掃除されない。当日の便で登録してから
+  // 発車時刻だけ翌日にずらして再現する。
+  await nextDayStore.fetch(new Request("https://x/api/push/subscribe", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ subscription, stop: {
+      name: "保田窪本町", id: "sankobus:123", departAt: NOW + 5 * MIN,
+      label: "熊本駅前行き", rtTrip: "sankobus:t1", rtStopId: "123",
+    } }),
+  }));
+  [...nextDayStorage.map.values()][0].stops[0].departAt = NOW + DAY + 5 * MIN;
   pushCalls = 0;
   result = await nextDayStore.runNotifications(NOW);
   assert.equal(result.sent, 0, "翌日の登録は今日の予測では送らない");
@@ -324,6 +339,7 @@ try {
   // 鍵未設定の環境ではスキップして落ちない。
   const bareStorage = new FakeStorage();
   const bare = new PushStore({ storage: bareStorage }, {});
+  bare.now = () => NOW;
   await bare.fetch(new Request("https://x/api/push/subscribe", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ subscription, stop: { name: "x", departAt: NOW + MIN } }),
