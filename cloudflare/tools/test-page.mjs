@@ -25,8 +25,8 @@ const requiredIds = [
   "time-mode-depart", "time-mode-arrive", "time-label", "arrive-by-time",
   "favorite-results",
   "departures", "stop-title", "stop-actions", "bus-status", "buses",
-  "details", "detail-title", "detail-trend", "detail-status", "map-toggle", "map", "route-list", "detail-bus",
-  "itinerary", "itinerary-title", "itinerary-sub", "itinerary-steps", "itinerary-back",
+  "details", "detail-title", "detail-back-row", "detail-back-itinerary", "detail-trend", "detail-status", "map-toggle", "map", "route-list", "detail-bus",
+  "itinerary", "itinerary-title", "itinerary-sub", "itinerary-fare", "itinerary-steps", "itinerary-back",
   "share-bus", "share-status", "simple-share-bus", "simple-share-status",
 ];
 for (const id of requiredIds) {

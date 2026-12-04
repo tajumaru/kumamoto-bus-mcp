@@ -169,7 +169,8 @@
   #itinerary-steps li.seg-walk-in::before { background-color: transparent; background-image: repeating-linear-gradient(180deg, var(--line) 0, var(--line) 5px, transparent 5px, transparent 10px), linear-gradient(var(--line), var(--line)); background-size: 100% 50%, 100% 50%; background-position: 0 0, 0 100%; background-repeat: no-repeat; }
   .guide-sub { color: var(--muted); font-weight: 650; margin-top: .15rem; }
   .guide-live { color: var(--primary); font-weight: 700; margin-top: .15rem; }
-  .guide-leg { margin-top: .45rem; }
+  .guide-leg-link { cursor: pointer; }
+  .guide-more { color: var(--primary); font-weight: 700; margin-left: .45rem; white-space: nowrap; }
   ul, ol { padding-left: 1.4rem; }
   li { margin: .45rem 0; }
   .results { list-style: none; padding: 0; }
