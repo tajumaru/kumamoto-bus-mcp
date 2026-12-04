@@ -1,0 +1,115 @@
+// public/index.html の旅程案内（選んだ旅程の手順組み立て）の単体テスト。
+// インライン script から対象関数だけを切り出し、合成データで
+// 直通・乗り換え1回・降りて歩く の3形について、手順の並びと文言、
+// バス区間（詳細画面へ渡す leg）の内容を検証する。
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+
+function sliceFunction(name) {
+  const start = html.indexOf(`function ${name}`);
+  assert.ok(start >= 0, `${name} が無い`);
+  return html.slice(start, html.indexOf("\n}\n", start) + 3);
+}
+
+const factory = new Function(
+  "data",
+  `${sliceFunction("routeLineLabel")}\n${sliceFunction("itineraryGuideSteps")}\n` +
+  "return { itineraryGuideSteps };",
+);
+
+const data = {
+  routes: ["H1-1：九品寺・水前寺", "G1-4：県庁・水道町"],
+  heads: ["桜町バスターミナル", "小峯営業所"],
+};
+const { itineraryGuideSteps } = factory(data);
+const now = 1767225600; // 2026-01-01 09:00 JST 相当のダミー
+
+function assertClean(steps) {
+  for (const step of steps) {
+    for (const text of [step.head, step.sub]) {
+      assert.ok(!/NaN|undefined|null/.test(text), `壊れた文字列が混入: ${text}`);
+    }
+  }
+}
+
+// --- 直通：乗る → 降りる → 降りてから徒歩 ---
+{
+  const item = {
+    originName: "上保田窪", dep: 1000, arr: 1900, route: 0, head: 0, index: 5,
+    arrStopName: "水道町", walkDestMinutes: 4,
+  };
+  const steps = itineraryGuideSteps("direct", item, null, now);
+  assert.equal(steps.length, 3);
+  assert.equal(steps[0].time, 1000);
+  assert.equal(steps[0].head, "上保田窪 発");
+  assert.match(steps[0].sub, /桜町バスターミナル行き に乗ります/);
+  assert.deepEqual(steps[0].leg,
+    { index: 5, boardName: "上保田窪", boardTime: 1000, route: 0, head: 0 });
+  assert.equal(steps[1].head, "水道町 着");
+  assert.equal(steps[1].sub, "ここで降ります");
+  assert.equal(steps[1].leg, null);
+  assert.equal(steps[2].head, "行き先まで歩く");
+  assert.match(steps[2].sub, /水道町から徒歩 約4分/);
+  assertClean(steps);
+}
+
+// --- 乗り換え1回：乗る → 降りる → 乗り換え → 乗る → 降りる ---
+{
+  const item = {
+    originName: "上保田窪", dep1: 1000, route1: 0, head1: 1, index1: 7,
+    transferName: "日赤病院前", transferIds: ["x"], arrTransfer: 1500,
+    transferPfFrom: "", transferPfTo: "2",
+    dep2: 1560, route2: 1, head2: 0, index2: 9, wait: 60,
+    destArrival: 2100, arrStopName: "鶴田病院・鶴翔苑",
+    transferWalkMinutes: 0,
+  };
+  const steps = itineraryGuideSteps("transfer", item, null, now);
+  assert.equal(steps.length, 5);
+  assert.equal(steps[0].head, "上保田窪 発");
+  assert.equal(steps[0].leg.index, 7);
+  assert.equal(steps[1].head, "日赤病院前 着");
+  assert.equal(steps[1].sub, "ここで降ります");
+  assert.equal(steps[2].head, "日赤病院前で乗り換え");
+  assert.equal(steps[2].sub, "待ち約1分");
+  assert.equal(steps[3].head, "日赤病院前 発");
+  assert.deepEqual(steps[3].leg,
+    { index: 9, boardName: "日赤病院前", boardTime: 1560, route: 1, head: 0 });
+  assert.equal(steps[4].head, "鶴田病院・鶴翔苑 着");
+  assert.equal(steps[4].time, 2100);
+  assertClean(steps);
+}
+
+// --- 降りて歩く：乗る → 降りる＋徒歩 → 行き先 着 ---
+{
+  const item = {
+    originName: "上保田窪", dep1: 1000, route1: 0, head1: 1, index1: 7,
+    transferName: "九品寺交差点", transferIds: ["y"],
+  };
+  const walk = { arr1: 1700, total: 2300, walkMinutes: 10, distance: 783 };
+  const steps = itineraryGuideSteps("walk", item, walk, now);
+  assert.equal(steps.length, 3);
+  assert.equal(steps[0].leg.index, 7);
+  assert.equal(steps[1].head, "九品寺交差点で降りる");
+  assert.match(steps[1].sub, /徒歩 約10分（約783m）/);
+  assert.equal(steps[2].head, "行き先 着");
+  assert.equal(steps[2].time, 2300);
+  assertClean(steps);
+}
+
+// --- 出発バス停まで歩く場合は先頭に徒歩の手順が付く ---
+{
+  const item = {
+    originName: "上保田窪", dep: 1000, arr: 1900, route: 0, head: 0, index: 5,
+    arrStopName: "水道町", walkOriginMinutes: 6,
+  };
+  const steps = itineraryGuideSteps("direct", item, null, now);
+  assert.equal(steps.length, 3);
+  assert.equal(steps[0].head, "上保田窪まで歩く");
+  assert.match(steps[0].sub, /徒歩 約6分/);
+  assert.equal(steps[1].leg.index, 5);
+  assertClean(steps);
+}
+
+console.log("test-itinerary: OK（直通・乗り換え・降りて歩く・徒歩つき直通の手順を検証）");

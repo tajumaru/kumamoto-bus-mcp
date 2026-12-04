@@ -168,6 +168,17 @@
   /* 徒歩の目安カード：歩いた方が早い時だけ、旅程の一番上に控えめに出す。 */
   .walk-card { border: 1.5px dashed var(--muted); border-radius: 1rem; padding: .6rem .9rem; margin-top: .6rem; color: var(--muted); font-weight: 650; }
   .itin-total { flex: none; margin-left: auto; white-space: nowrap; color: var(--accent); font-weight: 700; }
+  /* 旅程の案内画面：選んだ旅程の手順を、番号つきで上から順に読める形にする。 */
+  .guide-steps { list-style: none; padding: 0; margin: .8rem 0; }
+  .guide-steps li { display: flex; gap: .7rem; margin: 0; padding: .6rem 0; }
+  .guide-steps li + li { border-top: 1px solid var(--line); }
+  .guide-num { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--primary); color: var(--primary-ink); font-size: .9rem; font-weight: 800; margin-top: .15rem; }
+  .guide-body { flex: 1 1 auto; min-width: 0; }
+  .guide-head { font-weight: 700; font-size: 1.05rem; }
+  .guide-head time { font-weight: 750; font-variant-numeric: tabular-nums; margin-right: .45rem; }
+  .guide-sub { color: var(--muted); font-weight: 650; margin-top: .15rem; }
+  .guide-live { color: var(--primary); font-weight: 700; margin-top: .15rem; }
+  .guide-leg { margin-top: .45rem; }
   ul, ol { padding-left: 1.4rem; }
   li { margin: .45rem 0; }
   .results { list-style: none; padding: 0; }
@@ -794,6 +805,12 @@
     </div>
     <p id="now-summary" class="now-summary" hidden></p>
     <ol id="route-list"></ol>
+  </section>
+  <section id="itinerary" hidden>
+    <h2 id="itinerary-title" tabindex="-1">選んだ行き方</h2>
+    <p id="itinerary-sub" class="muted"></p>
+    <ol id="itinerary-steps" class="guide-steps"></ol>
+    <div class="row"><button type="button" id="itinerary-back">行き方の一覧に戻る</button></div>
   </section>
 </main>
 <footer>
@@ -2702,6 +2719,7 @@ function selectStop(target, updateUrl = true) {
   activeBus = undefined;
   clearAlightAlarm();
   $("details").hidden = true;
+  $("itinerary").hidden = true;
   routeRequest?.abort();
   if (updateUrl) {
     history.replaceState(null, "", sharePath(target));
@@ -3464,6 +3482,7 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
       found.push({
         originName,
         dep1: leg1.dep, route1: leg1.route, head1: leg1.head,
+        index1: leg1.index, index2: result.leg2.index,
         transferName: xStop.name, transferIds: stopsByName.get(xStop.name) ?? [xStop.id],
         arrTransfer: arrival,
         transferPfFrom: xStop.pf ?? "",
@@ -5322,11 +5341,8 @@ function directCard(candidate, now) {
       `${candidate.arrStopName}から行き先まで徒歩 約${candidate.walkDestMinutes}分です。`, "itin-walk"));
   }
   return clickableCard(card,
-    // この便を見つけた探索で使った到着側のバス停群で発車一覧を絞る。
-    // 徒歩圏まで広げて見つけた便は、最初の候補群（routeDestination.ids）
-    // では絞り込みから漏れて一覧に出てこないため。
-    () => selectStop({ stopName: candidate.originName, destinations: candidate.destIds ?? routeDestination.ids }),
-    `${candidate.originName} ${timeText(candidate.dep)}発、${candidate.arrStopName} ${timeText(candidate.arr)}着の直通便`);
+    () => showItinerary("direct", candidate),
+    `${candidate.originName} ${timeText(candidate.dep)}発、${candidate.arrStopName} ${timeText(candidate.arr)}着の直通便の行き方`);
 }
 
 // 旅程カード（乗り換え1回）：1本目 → 乗り換えバス停と待ち時間 →
@@ -5372,8 +5388,8 @@ function transferCard(t, now) {
       `${t.arrStopName}から行き先まで徒歩 約${t.walkDestMinutes}分です。`, "itin-walk"));
   }
   return clickableCard(card,
-    () => selectStop({ stopName: t.originName, destinations: new Set(t.transferIds) }),
-    `${t.originName} ${timeText(t.dep1)}発、${t.transferName}で乗り換え、${t.arrStopName} ${timeText(t.destArrival)}着`);
+    () => showItinerary("transfer", t),
+    `${t.originName} ${timeText(t.dep1)}発、${t.transferName}で乗り換え、${t.arrStopName} ${timeText(t.destArrival)}着の行き方`);
 }
 
 // 乗り換え地点で降りて目的地まで歩く案。乗り換え地点への到着時刻は
@@ -5425,8 +5441,130 @@ function walkTransferCard(t, walk, now) {
     element("span", `所要 約${Math.max(1, Math.round((walk.total - t.dep1) / 60))}分`, "itin-total"));
   card.append(bottom);
   return clickableCard(card,
-    () => selectStop({ stopName: t.originName, destinations: new Set(t.transferIds) }),
-    `${t.originName} ${timeText(t.dep1)}発、${t.transferName}で降りて歩く`);
+    () => showItinerary("walk", t, walk),
+    `${t.originName} ${timeText(t.dep1)}発、${t.transferName}で降りて歩く行き方`);
+}
+
+// 旅程カードの1区間（バス）を、便の停車順と時刻表から復元する。
+// カードが持つ「乗るバス停名・発車時刻（絶対秒）・路線・行き先・便番号」
+// から、詳細画面（showBus）に渡せる bus の形にする。見つからなければ null。
+function itineraryLegBus(leg) {
+  const calls = data.trips[leg.index];
+  if (!calls) return null;
+  for (const stopId of stopsByName.get(leg.boardName) ?? []) {
+    for (const [group, rows] of Object.entries(data.times[stopId] ?? {})) {
+      for (const [minutes, route, head, index] of rows) {
+        if (index !== leg.index || route !== leg.route || head !== leg.head) continue;
+        const day = serviceDay(leg.boardTime - minutes * 60);
+        if (!runsOn(data.groups[group], day)) continue;
+        const position = calls.findIndex(([stopIndex, time]) =>
+          data.stops[stopIndex].id === stopId && time === minutes);
+        if (position < 0) continue;
+        const bus = { route, head, index, day, position, stopId };
+        return { ...bus, ...estimate(bus, position, true) };
+      }
+    }
+  }
+  return null;
+}
+
+// 選んだ旅程を「手順」の並びに組み立てる。各 step は
+// { time（絶対秒・無ければ null）, head, sub, leg（バス区間・無ければ null） }。
+// 文言と情報は、旅程カードが既に持っているものだけから作る。
+function itineraryGuideSteps(kind, item, walk, now) {
+  const steps = [];
+  const board = (time, name, route, head, leg) => steps.push({
+    time, head: `${name} 発`, sub: `${routeLineLabel(route, head)} に乗ります`, leg,
+  });
+  const alight = (time, name, sub = "ここで降ります") =>
+    steps.push({ time, head: `${name} 着`, sub, leg: null });
+  if (item.walkOriginMinutes) {
+    steps.push({ time: null, head: `${item.originName}まで歩く`,
+      sub: `現在地から徒歩 約${item.walkOriginMinutes}分`, leg: null });
+  }
+  if (kind === "direct") {
+    board(item.dep, item.originName, item.route, item.head,
+      { index: item.index, boardName: item.originName, boardTime: item.dep, route: item.route, head: item.head });
+    alight(item.arr, item.arrStopName);
+  } else {
+    board(item.dep1, item.originName, item.route1, item.head1,
+      { index: item.index1, boardName: item.originName, boardTime: item.dep1, route: item.route1, head: item.head1 });
+    if (kind === "walk") {
+      steps.push({ time: walk.arr1, head: `${item.transferName}で降りる`,
+        sub: `行き先まで徒歩 約${walk.walkMinutes}分（約${Math.round(walk.distance)}m）`, leg: null });
+      steps.push({ time: walk.total, head: "行き先 着", sub: "到着です", leg: null });
+      return steps;
+    }
+    alight(item.arrTransfer, item.transferName,
+      item.transferPfFrom ? `${item.transferPfFrom}のりばに着きます。ここで降ります` : "ここで降ります");
+    const waitText = item.wait < 60 ? "待ちなし" : `待ち約${Math.round(item.wait / 60)}分`;
+    const walkText = item.transferWalkMinutes ? `・のりば間 徒歩 約${item.transferWalkMinutes}分` : "";
+    steps.push({ time: null, head: `${item.transferName}で乗り換え`, sub: `${waitText}${walkText}`, leg: null });
+    board(item.dep2, item.transferName, item.route2, item.head2,
+      { index: item.index2, boardName: item.transferName, boardTime: item.dep2, route: item.route2, head: item.head2 });
+    alight(item.destArrival, item.arrStopName);
+  }
+  if (item.walkDestMinutes) {
+    steps.push({ time: null, head: "行き先まで歩く",
+      sub: `${item.arrStopName}から徒歩 約${item.walkDestMinutes}分`, leg: null });
+  }
+  return steps;
+}
+
+// 旅程カードを選んだ時に開く案内画面。選んだ旅程そのものを手順で示し、
+// 各バスの区間からは既存の詳細画面へ進める。最初のバスは、今の運行
+// 状況（今ここ）が分かればその場に添える。
+function showItinerary(kind, item, walk = null) {
+  const now = Date.now() / 1000;
+  const steps = itineraryGuideSteps(kind, item, walk, now);
+  const depFirst = kind === "direct" ? item.dep : item.dep1;
+  const arrLast = kind === "direct" ? item.arr : kind === "walk" ? walk.total : item.destArrival;
+  $("itinerary-title").textContent =
+    `${item.originName} → ${kind === "walk" ? "行き先" : item.arrStopName} の行き方`;
+  $("itinerary-sub").textContent =
+    `所要 約${Math.max(1, Math.round((arrLast - depFirst) / 60))}分${kind === "transfer" ? "・乗り換え1回" : ""}`;
+  const list = $("itinerary-steps");
+  list.replaceChildren();
+  let legSeen = false;
+  for (const [i, step] of steps.entries()) {
+    const li = element("li");
+    li.append(element("span", String(i + 1), "guide-num"));
+    const body = element("div", undefined, "guide-body");
+    const head = element("div", undefined, "guide-head");
+    if (step.time !== null) {
+      head.append(element("time", `${dayPrefixOf(step.time, now)}${timeText(step.time)}`));
+    }
+    head.append(element("span", step.head));
+    body.append(head);
+    if (step.sub) body.append(element("div", step.sub, "guide-sub"));
+    if (step.leg) {
+      const bus = itineraryLegBus(step.leg);
+      if (bus) {
+        if (!legSeen) {
+          const posText = simplePositionText(bus);
+          if (posText) body.append(element("div", posText, "guide-live"));
+        }
+        const detailButton = button("このバスの詳細を見る", () => void openItineraryLeg(bus));
+        detailButton.classList.add("guide-leg");
+        body.append(detailButton);
+      }
+      legSeen = true;
+    }
+    li.append(body);
+    list.append(li);
+  }
+  const section = $("itinerary");
+  section.hidden = false;
+  $("itinerary-title").focus();
+  section.scrollIntoView({ block: "start" });
+}
+
+// 案内画面のバス区間から、そのバスの詳細画面を開く。乗るバス停を
+// 選択状態にしてから showBus する（手で辿る時と同じ経路）。
+async function openItineraryLeg(bus) {
+  selectStop({ stopId: bus.stopId });
+  await showBus(bus);
+  $("details").scrollIntoView({ block: "start" });
 }
 
 // 1つの出発地×到着側バス停群の組み合わせで、直通と乗り換えを
@@ -5580,6 +5718,8 @@ async function renderRouteResults() {
   const isCurrent = () => generation === routeRenderGeneration;
   const box = $("route-results");
   box.replaceChildren();
+  // 探し直したら、前に開いた旅程の案内は古くなるので閉じる。
+  $("itinerary").hidden = true;
   if (!routeDestination) return;
   if (!routeOrigin) {
     box.append(element("p", "出発地が決まると、ここに行き方が出ます。", "muted"));
@@ -5733,6 +5873,10 @@ function resetRouteSearch() {
 }
 
 $("route-reset").addEventListener("click", resetRouteSearch);
+$("itinerary-back").addEventListener("click", () => {
+  $("itinerary").hidden = true;
+  $("route-results").scrollIntoView({ block: "start" });
+});
 $("place-query").addEventListener("input", updateRouteResetVisibility);
 $("time-mode-depart").addEventListener("click", updateRouteResetVisibility);
 $("time-mode-arrive").addEventListener("click", updateRouteResetVisibility);
