@@ -6489,6 +6489,11 @@ function adoptRouteInfo(results) {
 
 function onRouteInfoReady() {
   buildRouteCodeIndex();
+  // 期間表示と更新通知は groups が要るので、lite 起動時は路線情報の
+  // 到着を待ってここで出す（start 側の呼び出しは groups が空の間
+  // 何もしない）。
+  showDataPeriod();
+  checkDataUpdate();
   paintServiceType();
   renderFavorites();
   renderUsual();
@@ -6657,10 +6662,19 @@ function buildTripIndexes() {
 }
 
 function dataLastDayText() {
-  const lastDay = Math.max(...data.groups.map(group => group.end ?? 0));
-  if (!lastDay) return "";
-  const text = String(lastDay);
-  return `${text.slice(0, 4)}年${Number(text.slice(4, 6))}月${Number(text.slice(6, 8))}日`;
+  // groups がまだ届いていない（空）・終了日が壊れている時は、壊れた
+  // 日付を出さないよう空文字を返す。空配列に Math.max をかけると
+  // -Infinity になり、そのまま整形すると「-Inf年NaN月NaN日」に
+  // なってしまうため、8桁の日付として読める値だけを使う。
+  const ends = data.groups
+    .map(group => String(group.end ?? ""))
+    .filter(end => /^\d{8}$/.test(end));
+  if (!ends.length) return "";
+  const text = ends.reduce((a, b) => (a > b ? a : b));
+  const month = Number(text.slice(4, 6));
+  const day = Number(text.slice(6, 8));
+  if (month < 1 || month > 12 || day < 1 || day > 31) return "";
+  return `${text.slice(0, 4)}年${month}月${day}日`;
 }
 
 function showDataPeriod() {
@@ -6684,6 +6698,11 @@ function dataFingerprint() {
 // 初回は指紋を保存するだけで知らせない。2回目以降に指紋が変わっていたら
 // 「新しくなりました」の帯を一度だけ出し、表示した時点で指紋を更新する。
 function checkDataUpdate() {
+  // groups は路線情報（stops-routes.json）側にあり、lite 起動直後は
+  // まだ届いていない。その状態で判定すると期間が空の指紋を保存して
+  // しまい、壊れた期限日まで出してしまう。到着後に onRouteInfoReady
+  // から呼び直すので、ここでは何もせず戻る。
+  if (!data.groups.length) return;
   const current = dataFingerprint();
   let saved = null;
   try {
