@@ -1937,28 +1937,27 @@ function renderPushAction(actions, timetableReady) {
   if (!stop.name && !stop.id) return;
   const entry = pushStops.find(other => samePushStop(other, stop));
   const subscribed = !!entry;
-  // 既定ではボタン1つだけ出す。未登録の時は、まず押して設定を
-  // その場に開く。開いた状態では要約ボタンは出さず、いつ／
-  // タイミングの選択と「設定する」を小さいパネル1つに集約する。
+  // 入口はバス停名の横のベルアイコンの切り替え（利用者の案：☆・共有と
+  // 同じ並びに置き、操作行の文字ボタンを無くしてすっきりさせる）。
+  // 登録済みはベルの塗り＋金色で見分けがつく。押した時の動きは従来の
+  // 文字ボタンと同じで、未登録なら設定をその場に開き（開いた状態では
+  // いつ／タイミングの選択と「設定する」を小さいパネル1つに集約する）、
+  // 登録済みなら解除する。パネルと登録内容の注記は従来どおり操作行に出す。
   const optionsOpen = !subscribed && pushOptionsFor !== null && samePushStop(pushOptionsFor, stop);
   pushNote = element("span", "", "muted");
-  if (subscribed) {
-    const btn = button("通知をやめる", () => void togglePush(btn, stop));
-    if (!pushRegistration) {
-      btn.disabled = true;
-      btn.title = "通知はホーム画面に追加したアプリで使えます";
-    }
-    actions.append(btn);
-  } else if (!optionsOpen) {
-    const btn = button("近づいたら知らせる",
-      () => { pushOptionsFor = stop; renderDepartures(); });
-    if (!pushRegistration) {
-      btn.disabled = true;
-      btn.title = "通知はホーム画面に追加したアプリで使えます";
-    }
-    if (!timetableReady) btn.disabled = true;
-    actions.append(btn);
+  const bell = button("", () => {
+    if (subscribed) void togglePush(bell, stop);
+    else { pushOptionsFor = stop; renderDepartures(); }
+  }, subscribed);
+  bell.classList.add("icon-btn", "push-icon");
+  bell.setAttribute("aria-label", subscribed ? "通知をやめる" : "近づいたら知らせる");
+  bell.innerHTML = `<svg width="21" height="21" viewBox="0 0 24 24" fill="${subscribed ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`;
+  if (!pushRegistration) {
+    bell.disabled = true;
+    bell.title = "通知はホーム画面に追加したアプリで使えます";
   }
+  if (!subscribed && !timetableReady) bell.disabled = true;
+  $("stop-head-icons")?.append(bell);
   if (subscribed) {
     // 登録済みの種別（今日だけ／毎日）とタイミングを小さく添える
     // （変更は一度やめて登録し直す形）。
