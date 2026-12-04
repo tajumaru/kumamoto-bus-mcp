@@ -1,0 +1,276 @@
+"use strict";
+function distanceMeters(lat, lon, stop) {
+  const rad = Math.PI / 180;
+  const distance = Math.sin((stop.lat - lat) * rad / 2) ** 2 +
+    Math.cos(lat * rad) * Math.cos(stop.lat * rad) * Math.sin((stop.lon - lon) * rad / 2) ** 2;
+  return 12742000 * Math.asin(Math.min(1, Math.sqrt(distance)));
+}
+
+// 「お気に入りの場所」: 行き先として選んだ施設・地名を ☆ で登録し、
+// 行き先から探すの先頭に小さく並べる。押すとその場所を選び直した
+// 状態（近くのバス停と行き方）になる。保存はバス停のお気に入りと
+// 同じ流儀で localStorage。登録が無い時は一切出さない。
+const placeFavKey = "__STORAGE_PREFIX__-place-favs";
+let placeFavorites = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(placeFavKey));
+    return Array.isArray(saved) ? saved.filter(e => e && typeof e.name === "string"
+      && Number.isFinite(e.lat) && Number.isFinite(e.lon)) : [];
+  } catch { return []; }
+})();
+
+function savePlaceFavorites() {
+  try { localStorage.setItem(placeFavKey, JSON.stringify(placeFavorites)); } catch {}
+}
+
+function placeFavoriteEntry(place) {
+  const lat = Number(place.lat);
+  const lon = Number(place.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return { name: placeShortLabel(place).main, lat, lon };
+}
+
+// 同じ場所の判定：名前が同じで、座標が 100m 以内なら同一とみなす
+// （検索経路によって座標が少しずれるため）。
+function samePlaceFavorite(a, b) {
+  return a.name === b.name && distanceMeters(a.lat, a.lon, b) < 100;
+}
+
+function isPlaceFavorite(place) {
+  const entry = placeFavoriteEntry(place);
+  return entry !== null && placeFavorites.some(other => samePlaceFavorite(other, entry));
+}
+
+function togglePlaceFavorite(place) {
+  const entry = placeFavoriteEntry(place);
+  if (!entry || !entry.name) return;
+  if (placeFavorites.some(other => samePlaceFavorite(other, entry))) {
+    placeFavorites = placeFavorites.filter(other => !samePlaceFavorite(other, entry));
+  } else {
+    placeFavorites = [entry, ...placeFavorites].slice(0, 10);
+  }
+  savePlaceFavorites();
+  renderPlaceFavorites();
+  updatePlaceFavoriteToggle();
+}
+
+function renderPlaceFavorites() {
+  const box = $("place-favs");
+  if (!box) return;
+  box.replaceChildren();
+  box.hidden = !placeFavorites.length;
+  if (!placeFavorites.length) return;
+  box.append(element("span", "お気に入りの場所", "place-favs-label"));
+  for (const entry of placeFavorites) {
+    const chip = button(entry.name, () => {
+      if (!data) return;
+      $("place-query").value = entry.name;
+      showNearby({ name: entry.name, display_name: entry.name, lat: entry.lat, lon: entry.lon });
+    });
+    chip.classList.add("chip", "place-fav-chip");
+    box.append(chip);
+  }
+}
+
+// 場所を選んだ時だけ、その場所の ☆ トグルを場所名表示の下に出す。
+function updatePlaceFavoriteToggle() {
+  const row = $("place-fav-row");
+  const place = routeDestination?.place;
+  if (!place) {
+    if (row) row.hidden = true;
+    return;
+  }
+  row.hidden = false;
+  $("place-fav-toggle").textContent = isPlaceFavorite(place)
+    ? "★ お気に入りの場所（押すと解除）"
+    : "☆ この場所をお気に入りに登録";
+}
+
+$("place-fav-toggle")?.addEventListener("click", () => {
+  const place = routeDestination?.place;
+  if (place) togglePlaceFavorite(place);
+});
+
+function showNearby(place) {
+  const nearest = data.stops.filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
+    .map(stop => ({ stop, distance: distanceMeters(Number(place.lat), Number(place.lon), stop) }))
+    .sort((a, b) => a.distance - b.distance);
+  const seenNames = new Set();
+  const destinations = nearest.filter(({ stop }) => {
+    if (seenNames.has(stop.name)) return false;
+    seenNames.add(stop.name);
+    return true;
+  }).slice(0, 5);
+  const ids = new Set(destinations.flatMap(({ stop }) => stopsByName.get(stop.name) ?? [stop.id]));
+  // 徒歩圏の候補：提示した最寄り候補で見つからない時に使う予備の到着側
+  // バス停群（場所から500m以内、同名は最寄りの距離）。幹線のバス停が
+  // 少し離れた場所にあるケース（例：大津町役場→大津駅前）を拾うため。
+  const walkByName = new Map();
+  for (const { stop, distance } of nearest) {
+    if (distance > 500) break;
+    if (!walkByName.has(stop.name)) walkByName.set(stop.name, distance);
+    if (walkByName.size >= 12) break;
+  }
+  const wideIds = new Set([...walkByName.keys()]
+    .flatMap(name => stopsByName.get(name) ?? []));
+  const list = $("nearby");
+  list.replaceChildren();
+  $("place-status").hidden = false;
+  $("place-status").textContent = `${placeShortLabel(place).main} 周辺のバス停。距離と徒歩時間は直線距離からの目安です。`;
+  $("nearby-heading").hidden = false;
+  $("place-map-row").hidden = false;
+  destinations.forEach(({ stop, distance }, index) => {
+    const item = button(`${stop.name} — 約${Math.round(distance)}m・徒歩 約${Math.max(1, Math.ceil(distance / 80))}分`,
+      () => selectStop({ stopName: stop.name }));
+    if (index === 0) item.prepend(element("span", "最寄り", "near-badge"));
+    listItem(list, item);
+  });
+  routeDestination = {
+    place,
+    ids,
+    wideIds,
+    walkByName,
+    stops: destinations,
+  };
+  routeOrigin = null;
+  // 出発地パネルを出す。初期値は現在地（GPS の最寄りバス停）。
+  $("route-panel").hidden = false;
+  $("route-origin-form").hidden = true;
+  $("route-origin-results").replaceChildren();
+  $("route-origin-status").hidden = true;
+  const selectedButton = $("route-origin-selected");
+  const selectedName = selection
+    ? stopsById.get(selection.stopId)?.name
+      ?? (selection.stopName && selection.stopName !== "現在地付近のバス停" ? selection.stopName : undefined)
+    : undefined;
+  if (selectedName) {
+    selectedButton.hidden = false;
+    selectedButton.textContent = `いま見ている「${selectedName}」から出発`;
+    selectedButton.onclick = () => setRouteOrigin({ name: selectedName, note: "いま見ているバス停" });
+  } else {
+    selectedButton.hidden = true;
+    selectedButton.onclick = null;
+  }
+  $("route-origin-label").textContent = "出発地を探しています…";
+  $("route-results").replaceChildren(
+    element("p", "出発地が決まると、ここに行き方が出ます。", "muted"));
+  setRouteOriginFromGeo();
+  updatePlaceFavoriteToggle();
+}
+
+// 行き先の場所そのものを見る地図ポップアップ。詳細画面の地図（#map）
+// とは別インスタンスで、タイルの種類と保存済みの選択はそちらと揃える。
+// 初期化は初めて開く時まで遅らせる（隠れた要素で作ると表示が崩れる）。
+let placeMap, placeMapLayer;
+
+function placeMapTileLayers() {
+  const tileAttribution = '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
+  return {
+    std: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
+      maxZoom: 18, attribution: tileAttribution,
+    }),
+    pale: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
+      maxZoom: 18, attribution: tileAttribution,
+    }),
+    photo: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
+      maxZoom: 18,
+      attribution: '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル（航空写真）</a>',
+    }),
+  };
+}
+
+async function openPlaceMap() {
+  const destination = routeDestination;
+  if (!destination) return;
+  const place = destination.place;
+  const lat = Number(place.lat);
+  const lon = Number(place.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+  $("place-map-title").textContent = `${placeShortLabel(place).main} の地図`;
+  const status = $("place-map-status");
+  status.hidden = true;
+  status.textContent = "";
+  $("place-map-modal").hidden = false;
+  document.body.style.overflow = "hidden";
+  if (!await ensureLeaflet()) {
+    status.hidden = false;
+    status.textContent = "地図を読み込めませんでした。";
+    return;
+  }
+  // 読み込み中に閉じられていたら、隠れた要素で地図を作らない。
+  if ($("place-map-modal").hidden) return;
+  await ensureGeo();
+  if ($("place-map-modal").hidden) return;
+  if (!placeMap) {
+    placeMap = L.map("place-map");
+    const tileLayers = placeMapTileLayers();
+    let tileKey = "std";
+    try { tileKey = localStorage.getItem(mapTileKey) || "std"; } catch { /* 読めない環境では標準 */ }
+    if (!tileLayers[tileKey]) tileKey = "std";
+    tileLayers[tileKey].addTo(placeMap);
+    L.control.layers(
+      { "標準": tileLayers.std, "淡色": tileLayers.pale, "写真": tileLayers.photo },
+      null, { collapsed: true },
+    ).addTo(placeMap);
+    placeMap.on("baselayerchange", event => {
+      const key = Object.keys(tileLayers).find(name => tileLayers[name] === event.layer);
+      if (key) { try { localStorage.setItem(mapTileKey, key); } catch { /* 保存できない環境では切り替えだけ行う */ } }
+    });
+  }
+  placeMapLayer?.remove();
+  const group = L.layerGroup();
+  const bounds = [[lat, lon]];
+  // 行き先：しずくピンの先端を場所の座標に合わせ、上に「行き先」
+  // バッジを重ねる（どちらも熊本城ブラック＋金）。
+  L.marker([lat, lon], {
+    icon: L.divIcon({
+      className: "",
+      html: '<div class="place-pin-wrap"><span class="place-pin">行き先</span><span class="place-pin-mark"></span></div>',
+      iconSize: [40, 54],
+      iconAnchor: [20, 54],
+    }),
+  }).addTo(group).bindTooltip(element("span", placeShortLabel(place).main),
+    { permanent: true, direction: "bottom", offset: [0, 8], className: "stop-label" });
+  // 一覧に出ている最寄りバス停（詳細画面の地図と同じピン＋名前）。
+  for (const { stop } of destination.stops ?? []) {
+    if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) continue;
+    L.marker([stop.lat, stop.lon], { icon: stopPinIcon("") })
+      .addTo(group).bindTooltip(element("span", stop.name),
+        { permanent: true, direction: "top", offset: [0, -9], className: "stop-label" });
+    bounds.push([stop.lat, stop.lon]);
+  }
+  // 現在地：分かっていれば重ね、無ければ開いたついでに取りに行く
+  // （取れない・許可されない時は静かに何もしない）。
+  const addMe = (position) => {
+    L.marker([position.lat, position.lon], { icon: mePinIcon() })
+      .addTo(group).bindTooltip("現在地", { direction: "top", offset: [0, -10], className: "stop-label" });
+    bounds.push([position.lat, position.lon]);
+  };
+  if (lastPosition && Date.now() - lastPosition.at < 300000) {
+    addMe(lastPosition);
+  } else {
+    void currentPosition().then(position => {
+      if (!position || placeMapLayer !== group || $("place-map-modal").hidden) return;
+      addMe(position);
+      placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
+    });
+  }
+  placeMapLayer = group.addTo(placeMap);
+  placeMap.invalidateSize();
+  placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
+}
+
+function closePlaceMap() {
+  $("place-map-modal").hidden = true;
+  document.body.style.overflow = "";
+}
+
+$("place-map-open").addEventListener("click", openPlaceMap);
+$("place-map-close").addEventListener("click", closePlaceMap);
+$("place-map-modal").addEventListener("click", event => {
+  if (event.target === event.currentTarget) closePlaceMap();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !$("place-map-modal").hidden) closePlaceMap();
+});
+

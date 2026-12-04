@@ -12,17 +12,29 @@ const html = await readFile(new URL("../public/index.html", import.meta.url), "u
 
 // --- 主要 id の存在（JS が getElementById 相当で掴む要素） ---
 const requiredIds = [
-  "status", "alerts",
+  "status", "alerts", "service-type",
+  "settings-share", "settings-share-status",
+  "data-update", "data-update-text", "data-update-close",
+  "install-guide", "install-ios", "install-android", "install-guide-close",
+  "guide-card", "guide-close", "guide-open",
   "stop-form", "stop-query", "stop-results", "geo-button", "geo-status",
-  "place-form", "place-query", "place-status", "places", "nearby",
+  "voice-button", "voice-status",
+  "place-form", "place-query", "place-status", "places", "nearby", "route-reset",
+  "place-favs", "place-fav-row", "place-fav-toggle",
+  "time-mode-depart", "time-mode-arrive", "time-label", "arrive-by-time",
   "favorite-results",
   "departures", "stop-title", "stop-actions", "bus-status", "buses",
-  "details", "detail-title", "detail-status", "map-toggle", "map", "route-list",
+  "details", "detail-title", "detail-trend", "detail-status", "map-toggle", "map", "route-list", "detail-bus",
+  "itinerary", "itinerary-title", "itinerary-sub", "itinerary-steps", "itinerary-back",
+  "share-bus", "share-status", "simple-share-bus", "simple-share-status",
 ];
 for (const id of requiredIds) {
   assert.ok(html.includes(`id="${id}"`), `必須要素 id="${id}" が index.html にない`);
 }
 assert.match(html, /<title>[^<]+<\/title>/, "<title> がある");
+// 段階2: スタイルは style.css へ分離し、<head> の link で読み込む（インライン <style> は残さない）。
+assert.ok(html.includes('<link rel="stylesheet" href="/style.css">'), "style.css の <link> がない");
+assert.ok(!html.includes("<style"), "インライン <style> が残っている");
 
 // --- インライン script の構文チェック ---
 const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)]
@@ -35,6 +47,29 @@ for (const [index, source] of scripts.entries()) {
     await run(process.execPath, ["--check", file]);
   } catch (error) {
     assert.fail(`インライン script #${index + 1} の構文エラー:\n${error.stderr || error.message}`);
+  } finally {
+    await rm(file, { force: true });
+  }
+}
+
+// --- 段階3: 本体スクリプトは public/js/ へ分割し、<script src> を元の順序で読み込む ---
+const expectedScripts = [
+  "core.js", "simple.js", "home.js", "push.js", "stops.js", "departures.js",
+  "detail.js", "map.js", "places.js", "route.js", "poi.js", "realtime.js",
+  "data.js", "startup.js",
+];
+const scriptTags = [...html.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/script>/g)]
+  .map(match => `${match[1]}.js`);
+assert.deepEqual(scriptTags, expectedScripts, "本体 JS の <script src> の並びが想定と違う");
+// 分割した各ファイルの構文も、インライン時代と同じく全数チェックする。
+for (const name of expectedScripts) {
+  const source = await readFile(new URL(`../public/js/${name}`, import.meta.url), "utf8");
+  const file = join(tmpdir(), `busdoko-page-js-${process.pid}-${name}`);
+  await writeFile(file, source);
+  try {
+    await run(process.execPath, ["--check", file]);
+  } catch (error) {
+    assert.fail(`public/js/${name} の構文エラー:\n${error.stderr || error.message}`);
   } finally {
     await rm(file, { force: true });
   }

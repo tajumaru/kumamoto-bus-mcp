@@ -95,10 +95,15 @@ function stopEvent(reader) {
 function tripUpdate(reader) {
   let trip;
   let delay = null;
+  let at = null;
   const stops = Object.create(null);
   const sequence = Object.create(null);
   reader.read({
     10: r => { trip = tripDescriptor(r.message()); },
+    // TripUpdate 自体の更新時刻（field 4）。遅れ予測の鮮度はこの時刻
+    // （無ければフィードのヘッダー時刻）で測り、車両位置の時刻とは
+    // 混ぜない（レビュー第5弾・高1）。
+    32: r => { at = r.int(); },
     18: r => {
       let id, seq;
       let arrival = {}, departure = {};
@@ -115,7 +120,7 @@ function tripUpdate(reader) {
     },
     40: r => { delay = r.signed(); },
   });
-  return { trip, delay, stops, sequence };
+  return { trip, delay, stops, sequence, at };
 }
 
 function vehiclePosition(reader) {
@@ -217,11 +222,24 @@ export async function loadFeed(slug, type, fetcher = fetch) {
   throw new Error(`${slug}/${feeds[type]}: ${lastError.message}`, { cause: lastError });
 }
 
+// generatedAt はこのスナップショットを組み立てた時刻、feedAt は
+// GTFS-RT ヘッダーの時刻のうち最新のもの（＝データ自体の時点）。
+// 上流が古いスナップショットを返し続ける場合に generatedAt だけを
+// 見ると「更新（0秒前）」と新しく見えてしまうため、feedAt を分けて
+// 持ち、データの古さはこちらで判定する（isFeedStale）。
+// feedAt は予測を持つフィード（便・車両）だけで測る。お知らせは
+// 予測ではないので、その新しさで全体の時点を進めない。さらに便
+// ごとに、その予測を出したフィードのヘッダー時刻を trip.feedAt
+// として持つ。画面の鮮度判定は便ごとの時刻で行い、一社の古い
+// 予測が他社の新着情報で延命されることはない（レビュー第4弾・高2）。
 export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000)) {
   const trips = Object.create(null);
   const alerts = [];
   const seenAlerts = new Map();
+  let feedAt = null;
   for (const { slug, type, entries } of results) {
+    const ts = entries?.timestamp;
+    if (type !== "alerts" && Number.isFinite(ts) && ts > 0 && (feedAt === null || ts > feedAt)) feedAt = ts;
     if (type === "alerts") {
       for (const entry of entries) {
         const key = `${(entry.header ?? "").trim()}\n${(entry.description ?? "").trim()}`;
@@ -253,12 +271,23 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
         trip.delay = entry.delay;
         trip.stops = entry.stops;
         if (Object.keys(entry.sequence).length) trip.sequence = entry.sequence;
+        // 予測の更新時刻は、その予測を出したフィードのヘッダー時刻。
+        if (Number.isFinite(ts) && ts > 0) trip.feedAt = ts;
+        // 遅れ予測自体の更新時刻は別に持つ（TripUpdate の時刻、無ければ
+        // 便フィードのヘッダー時刻）。車両位置の時刻で feedAt が埋まって
+        // も、遅れの鮮度はこちらで測る。どちらからも時刻が取れない予測
+        // は delayAt が付かず、画面・通知とも定刻に倒れる
+        // （レビュー第5弾・高1）。
+        const delayAt = entry.at ?? ts;
+        if (Number.isFinite(delayAt) && delayAt > 0) trip.delayAt = delayAt;
       } else if (Number.isFinite(entry.vehicle.lat) && Number.isFinite(entry.vehicle.lon)) {
         trip.vehicle = entry.vehicle;
+        // 車両だけが届く便は、車両フィードの時刻を予測の時刻とする。
+        if (Number.isFinite(ts) && ts > 0) trip.feedAt ??= ts;
       }
     }
   }
-  return { trips, alerts, generatedAt };
+  return { trips, alerts, generatedAt, feedAt };
 }
 
 // Buses flicker in and out of the source feeds: a vehicle that was
@@ -269,6 +298,12 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
 // with when the feed last actually reported them (lastSeen), and only
 // while that stamp is under 150 seconds old — a bus that really ended
 // its run ages out instead of lingering.
+// 1フィードの取得に失敗したとき、前回成功した取り込みをそのまま
+// 使える上限（ミリ秒）。mergeWithPrevious の引き継ぎ上限（150秒）と
+// 揃える。これを超えた失敗フィードの情報は新しい取り込みに混ぜず、
+// 取得できたフィードの情報だけで組み立て直す。
+const FEED_CARRY_MS = 150000;
+
 export function mergeWithPrevious(fresh, previous) {
   if (!previous?.trips) return fresh;
   let trips = null;
@@ -282,6 +317,79 @@ export function mergeWithPrevious(fresh, previous) {
   return trips ? { ...fresh, trips } : fresh;
 }
 
+// --- 遅れの傾向 ---
+// 「この便はいつも◯分遅れがち」を出すための実績蓄積。スナップショット
+// 更新のたびに、便ごとの遅れサンプルを日別バケットへ足していく。
+// 蓄積はメモリ上だけで行い、ストレージへの保存は RtStore.persist()
+// （最大5分に1回）に相乗りさせる。refresh のたびに書くと Durable
+// Objects 無料枠の書き込み行数を使い切ってしまうため、ここでは
+// 絶対に書かない。
+// 蓄積キーは RT の便ID（"slug:tripId"）: フィードの trip_id は日付を
+// 含まず、同じダイヤの便は毎日同じ ID で現れる（クライアント側も
+// trip.date と分けて照合している）ので、日々繰り返し現れる単位になる。
+// 記録はキー d:<便ID> に { days: { "YYYYMMDD": { sum, n } } } を持ち、
+// 保持は直近 TREND_KEEP_DAYS 日分だけ、キー総数は trendmeta の
+// カウンタで TREND_MAX_KEYS 件までに抑える（肥大化防止）。
+// 表示条件（観測 TREND_MIN_DAYS 日以上・平均遅れ TREND_MIN_DELAY_SEC
+// 以上）を満たした便だけを /api/rt の応答に trends として混ぜる。
+// データが貯まるまでは trends 自体が付かない＝画面には何も出ない。
+// 蓄積途中の便は日数だけを trendProgress として混ぜ、詳細画面が
+// 「記録中」と出す（発車カードには出さない）。
+export const TREND_MIN_DAYS = 5;
+export const TREND_MIN_DELAY_SEC = 180;
+export const TREND_KEEP_DAYS = 14;
+export const TREND_MAX_KEYS = 20000;
+
+// 1便分の遅れサンプル（秒）。便全体の delay があればそれを、無ければ
+// 停留所ごとの delay の中央値を使う（外れ値に引っ張られないため）。
+export function tripDelaySample(trip) {
+  if (Number.isFinite(trip?.delay)) return trip.delay;
+  const delays = [];
+  for (const stop of Object.values(trip?.stops ?? {})) {
+    if (Number.isFinite(stop?.delay)) delays.push(stop.delay);
+  }
+  if (!delays.length) return null;
+  delays.sort((a, b) => a - b);
+  return delays[Math.floor(delays.length / 2)];
+}
+
+// JST の日付キー（"YYYYMMDD"）。便の service date が無い時の代替。
+export function trendDateKey(epochSec) {
+  return new Date((epochSec + 9 * 3600) * 1000).toISOString().slice(0, 10).replaceAll("-", "");
+}
+
+// 記録に1日分のサンプルを足し、保持日数を超えた古い日を落とす。
+export function recordDelay(record, dateKey, sampleSec) {
+  const days = { ...(record?.days ?? {}) };
+  const bucket = days[dateKey] ?? { sum: 0, n: 0 };
+  days[dateKey] = { sum: bucket.sum + sampleSec, n: bucket.n + 1 };
+  const keys = Object.keys(days).sort();
+  while (keys.length > TREND_KEEP_DAYS) delete days[keys.shift()];
+  return { days };
+}
+
+// 記録の要約: 観測日数と、全日通算の平均遅れ（秒）。
+export function summarizeTrend(record) {
+  let sum = 0;
+  let n = 0;
+  let days = 0;
+  for (const bucket of Object.values(record?.days ?? {})) {
+    if (!bucket?.n) continue;
+    days++;
+    sum += bucket.sum;
+    n += bucket.n;
+  }
+  if (!n) return null;
+  return { days, avg: Math.round(sum / n) };
+}
+
+// 表示してよい傾向だけを返す（条件未満は null）。
+export function trendForDisplay(record) {
+  const summary = summarizeTrend(record);
+  if (!summary || summary.days < TREND_MIN_DAYS || summary.avg < TREND_MIN_DELAY_SEC) return null;
+  return summary;
+}
+
 // The merged realtime snapshot lives in a single Durable Object so
 // every edge location serves the same data and the carry-over history
 // actually persists. (With the per-location Cache API, each location
@@ -290,44 +398,357 @@ export function mergeWithPrevious(fresh, previous) {
 // which location a request happened to land on.)
 // Trips are stored one key each: a whole snapshot exceeds the
 // per-value storage limit.
+
+// /api/diag の usage に併記する Cloudflare 無料枠の1日上限。
+export const USAGE_REQUESTS_LIMIT = 100000;
+export const USAGE_ROWS_WRITTEN_LIMIT = 100000;
+
+// フィード自体の古さの判定。loadFeed が「新鮮」とみなす上限（120秒）を、
+// 全フィードのヘッダー時刻の最新（feedAt）から測った年齢が超えていたら、
+// 取り込み自体は成功していても上流が古いスナップショットを返し続けて
+// いるとみなす。ヘッダー時刻が無い場合は判定できないので古いとはしない。
+function isFeedStale(data) {
+  return Boolean(data?.feedAt) && Date.now() / 1000 - data.feedAt > 120;
+}
+
 export class RtStore {
   constructor(state, env) {
     this.state = state;
     this.data = null;
     this.loading = null;
+    // 永続化の節約（Durable Objects 無料枠の書き込み行数対策）：
+    // 全便を20秒ごとに書き直すと1日の上限を使い切ってしまうため、
+    // 保存は最大5分に1回・変わった便だけに絞る。通常の応答は
+    // メモリ上の this.data から返すので、保存が失敗しても
+    // （上限到達など）表示は止めない。
+    this.persistedJson = null;
+    this.lastPersistAt = 0;
+    this.lastError = null;
+    this.lastErrorAt = null;
+    this.lastSuccessAt = null;
+    // 遅れ傾向はメモリ上で蓄積し、保存は persist() に相乗りさせる。
+    // trendDirty は「前回の保存から変わった記録」の便IDの集合。
+    this.trends = new Map();
+    this.trendCount = null;
+    this.trendDirty = new Set();
+    this.trendMetaDirty = false;
+    // 今日の利用量（/api/rt の応答回数と、persist() が書いた行数）。
+    // 最後に保存できた確定値（usageBase）と、確定以降にメモリ上で
+    // 数えた応答回数の増分（usagePending）を分けて持つ。実体が
+    // 入れ替わっても確定値は meta から戻るので、日次の累計として
+    // 積み上がる。失われ得るのは最後の persist 以降に数えた増分
+    // だけで、誤差は最大でも persist 1区間（5分）分の応答回数に
+    // 収まる（rowsWritten は確定した put の分まで正確）。
+    // 保存は persist() の meta への相乗りだけで、利用量のため
+    // だけの書き込みは作らない。
+    this.usageBase = null;
+    this.usagePending = 0;
+    // フィードごとの前回成功した取り込み（"slug:type" -> {entries, at}）。
+    // 一部の取得が失敗したとき、期限内のものだけ差し戻して使う。
+    // メモリ上だけに持ち、保存はしない（再起動直後は空でよい:
+    // 保存済みスナップショットと mergeWithPrevious がつなぐ）。
+    this.feedCache = new Map();
+  }
+
+  // 今日（UTC＝無料枠のリセット境界）の利用量。確定値と増分の
+  // 合計を返す。日付が変わっていたらどちらも 0 から数え直す。
+  usageToday() {
+    const date = new Date().toISOString().slice(0, 10);
+    if (!this.usageBase || this.usageBase.date !== date) {
+      this.usageBase = { date, rtRequests: 0, rowsWritten: 0 };
+      this.usagePending = 0;
+    }
+    return {
+      date,
+      rtRequests: this.usageBase.rtRequests + this.usagePending,
+      rowsWritten: this.usageBase.rowsWritten,
+    };
+  }
+
+  // /api/rt の応答を1回分、増分として数える。確定は persist() が
+  // meta へ相乗り保存する時に行う（ここでは書き込みをしない）。
+  countRtRequest() {
+    this.usageToday();
+    this.usagePending++;
+  }
+
+  // /api/diag に載せる形（無料枠の上限を併記）。
+  usageSnapshot() {
+    const usage = this.usageToday();
+    return {
+      date: usage.date,
+      rtRequests: usage.rtRequests,
+      rowsWritten: usage.rowsWritten,
+      requestsLimit: USAGE_REQUESTS_LIMIT,
+      rowsWrittenLimit: USAGE_ROWS_WRITTEN_LIMIT,
+    };
+  }
+
+  noteError(error) {
+    this.lastError = String(error?.message ?? error);
+    this.lastErrorAt = Date.now();
+  }
+
+  // 遅れ傾向の記録（無ければ null）を、メモリキャッシュ越しに読む。
+  async trendRecord(id) {
+    if (this.trends.has(id)) return this.trends.get(id);
+    const record = (await this.state.storage.get(`d:${id}`)) ?? null;
+    this.trends.set(id, record);
+    return record;
+  }
+
+  async trendCountTotal() {
+    if (this.trendCount == null) {
+      this.trendCount = (await this.state.storage.get("trendmeta"))?.count ?? 0;
+    }
+    return this.trendCount;
+  }
+
+  // 新鮮なスナップショットの各便から遅れサンプルを取り、日別バケット
+  // へ蓄積する。更新はメモリ上だけで、ストレージへは書かない（保存は
+  // persist() が最大5分に1回まとめて行う）。サンプルの無い便は記録
+  // しない。新規キーは上限まで。
+  async recordTrends(fresh) {
+    try {
+      for (const [id, trip] of Object.entries(fresh.trips)) {
+        const sample = tripDelaySample(trip);
+        if (sample == null) continue;
+        const dateKey = /^\d{8}$/.test(trip.date ?? "") ? trip.date : trendDateKey(fresh.generatedAt);
+        let record = await this.trendRecord(id);
+        if (!record) {
+          if (await this.trendCountTotal() >= TREND_MAX_KEYS) continue;
+          this.trendCount++;
+          this.trendMetaDirty = true;
+          record = { days: {} };
+        }
+        this.trends.set(id, recordDelay(record, dateKey, sample));
+        this.trendDirty.add(id);
+      }
+    } catch (error) {
+      // 傾向の蓄積で取り込みや応答自体を落とさない。
+      this.noteError(error);
+    }
+  }
+
+  // /api/rt の応答に、表示条件を満たした便の傾向だけを trends として
+  // 混ぜる（?trips= で要求された便だけを引く）。蓄積途中（観測
+  // 1〜TREND_MIN_DAYS-1 日）の便は日数だけを trendProgress として
+  // 混ぜる。詳細画面が「記録中」と出すためで、表示条件（閾値）は
+  // trends 側と変えていない。記録の無い便には何も付けない。
+  async withTrends(data, url) {
+    const body = filterData(data, url);
+    const wanted = url.searchParams.get("trips");
+    if (!wanted) return body;
+    const trends = {};
+    const trendProgress = {};
+    for (const id of wanted.split(",").filter(Boolean).slice(0, 300)) {
+      const record = await this.trendRecord(id);
+      const display = trendForDisplay(record);
+      if (display) {
+        trends[id] = display;
+        continue;
+      }
+      const summary = summarizeTrend(record);
+      if (summary && summary.days < TREND_MIN_DAYS) {
+        trendProgress[id] = { days: summary.days };
+      }
+    }
+    if (Object.keys(trends).length) body.trends = trends;
+    if (Object.keys(trendProgress).length) body.trendProgress = trendProgress;
+    return body;
   }
 
   async load() {
     if (this.data) return this.data;
-    const meta = await this.state.storage.get("meta");
-    if (!meta) return null;
-    const entries = await this.state.storage.list({ prefix: "t:" });
-    const trips = {};
-    for (const [key, trip] of entries) trips[key.slice(2)] = trip;
-    this.data = { trips, alerts: meta.alerts, generatedAt: meta.generatedAt };
-    return this.data;
+    try {
+      const meta = await this.state.storage.get("meta");
+      if (!meta) return null;
+      // 利用量は meta の確定値を usageBase として戻す。増分
+      // （usagePending）とは別に持つので、load() より前に数えた
+      // 増分が上書きで消えることはない（旧実装は this.usage を
+      // 丸ごと差し替えていたため、実体の入れ替わり直後の増分が
+      // 消えていた）。日付が今日でない確定値は引き継がず、今日の
+      // 0 を base にする（今日すでに数えた増分はそのまま残す）。
+      if (meta.usage) {
+        const date = new Date().toISOString().slice(0, 10);
+        this.usageBase = meta.usage.date === date
+          ? { date, rtRequests: meta.usage.rtRequests ?? 0, rowsWritten: meta.usage.rowsWritten ?? 0 }
+          : { date, rtRequests: 0, rowsWritten: 0 };
+      }
+      const entries = await this.state.storage.list({ prefix: "t:" });
+      const trips = {};
+      const persisted = new Map();
+      for (const [key, trip] of entries) {
+        trips[key.slice(2)] = trip;
+        persisted.set(key.slice(2), JSON.stringify(trip));
+      }
+      this.persistedJson = persisted;
+      this.lastPersistAt = Date.now();
+      this.data = { trips, alerts: meta.alerts, generatedAt: meta.generatedAt, feedAt: meta.feedAt ?? null };
+      return this.data;
+    } catch (error) {
+      // 保存まわりの障害（上限到達など）で応答自体を落とさない。
+      this.noteError(error);
+      return null;
+    }
   }
 
   async refresh() {
     const previous = await this.load();
-    const results = await Promise.all(operators.flatMap(slug =>
-      Object.keys(feeds).map(async type => ({ slug, type, entries: await loadFeed(slug, type) }))));
+    // フィード単位で取り込む。1つの取得失敗で全体を止めない:
+    // 失敗したフィードは、前回成功した取り込みが期限内
+    // （FEED_CARRY_MS）ならそれを差し戻し、取得できた会社の
+    // 情報は更新する。期限切れの失敗フィードは今回の組み立て
+    // から外れ、その便は mergeWithPrevious の引き継ぎ（150秒）
+    // の範囲でだけ残る。全部のフィードが（差し戻しも含め）使え
+    // なければ、従来どおり失敗として呼び出し側に返す。
+    const results = [];
+    const failures = [];
+    await Promise.all(operators.flatMap(slug =>
+      Object.keys(feeds).map(async type => {
+        const key = `${slug}:${type}`;
+        try {
+          const entries = await loadFeed(slug, type);
+          this.feedCache.set(key, { entries, at: Date.now() });
+          results.push({ slug, type, entries });
+        } catch (error) {
+          const cached = this.feedCache.get(key);
+          if (cached && Date.now() - cached.at <= FEED_CARRY_MS) {
+            results.push({ slug, type, entries: cached.entries });
+          } else {
+            failures.push(error);
+            this.noteError(error);
+          }
+        }
+      })));
+    if (!results.length && failures.length) throw failures[0];
     const fresh = combineFeeds(results);
     for (const trip of Object.values(fresh.trips)) trip.lastSeen = fresh.generatedAt;
     const data = mergeWithPrevious(fresh, previous);
-    const puts = { meta: { alerts: data.alerts, generatedAt: data.generatedAt } };
-    for (const [id, trip] of Object.entries(data.trips)) puts[`t:${id}`] = trip;
-    await this.state.storage.put(puts);
-    if (previous) {
-      const gone = Object.keys(previous.trips).filter(id => !(id in data.trips)).map(id => `t:${id}`);
-      if (gone.length) await this.state.storage.delete(gone);
-    }
     this.data = data;
+    this.lastSuccessAt = Date.now();
+    await this.recordTrends(fresh);
+    await this.persist(data);
     return data;
+  }
+
+  // 保存は最大5分に1回、変わった便だけ。失敗しても例外にしない
+  // （メモリから応答できる）。失敗は lastError に残して /api/diag で見える。
+  // 遅れ傾向の記録も同じタイミング・同じ put で保存する（相乗り）。
+  // 保存できなかった分は trendDirty に残り、次回の保存で再試行する。
+  async persist(data) {
+    const now = Date.now();
+    if (this.persistedJson && now - this.lastPersistAt < 300000) return;
+    try {
+      // 利用量は meta に相乗りで保存する（専用の書き込みは作らない）。
+      // 今回の put で書く行数（キー数、meta 自身を含む）も含めた値を
+      // 確定値として書き、成功したら usageBase をその値まで進めて
+      // 増分を差し引く。失敗時はここへ来ないので増分は残り、次回の
+      // 保存で改めて確定を試みる（書けなかった行数は数えない）。
+      const totals = this.usageToday();
+      const pending = this.usagePending;
+      const meta = {
+        alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null,
+        usage: null,
+      };
+      const puts = { meta };
+      const next = new Map();
+      for (const [id, trip] of Object.entries(data.trips)) {
+        const json = JSON.stringify(trip);
+        next.set(id, json);
+        if (!this.persistedJson || this.persistedJson.get(id) !== json) puts[`t:${id}`] = trip;
+      }
+      for (const id of this.trendDirty) {
+        const record = this.trends.get(id);
+        if (record) puts[`d:${id}`] = record;
+      }
+      if (this.trendMetaDirty && this.trendCount != null) puts.trendmeta = { count: this.trendCount };
+      const committed = {
+        date: totals.date,
+        rtRequests: totals.rtRequests,
+        rowsWritten: totals.rowsWritten + Object.keys(puts).length,
+      };
+      meta.usage = committed;
+      // DO のストレージは put／delete とも1回に最大128キーまで
+      // （Cloudflare の上限）。便＋傾向が128件を超える保存は一括では
+      // 必ず失敗し、保存が止まったままメモリだけが進んでしまう
+      // （2026-12-03 18:16 で保存が凍った障害の原因）。128件ずつに
+      // 分けて書き、消去も同じく分ける。確定値や保存済み印は、
+      // 書き込みと消去が全部成功してから進める（途中で失敗したら
+      // 増分も dirty も残し、次回の保存で丸ごと再試行する）。
+      const putEntries = Object.entries(puts);
+      for (let i = 0; i < putEntries.length; i += 128) {
+        await this.state.storage.put(Object.fromEntries(putEntries.slice(i, i + 128)));
+      }
+      if (this.persistedJson) {
+        const gone = [...this.persistedJson.keys()].filter(id => !next.has(id)).map(id => `t:${id}`);
+        for (let i = 0; i < gone.length; i += 128) {
+          await this.state.storage.delete(gone.slice(i, i + 128));
+        }
+      }
+      this.usageBase = committed;
+      // 保存中に数えた増分は差し引かずに残す。
+      this.usagePending -= pending;
+      this.persistedJson = next;
+      this.lastPersistAt = now;
+      this.trendDirty.clear();
+      this.trendMetaDirty = false;
+    } catch (error) {
+      this.noteError(error);
+    }
+  }
+
+  // /api/rt の応答を組み立てる。本文に ETag を付け、クライアントの
+  // If-None-Match が一致したら本文なしの 304 を返す（30秒ポーリングの
+  // 大半はスナップショット不変なので、通信量がほぼゼロになる）。
+  // stale 時は 304 にも X-RT-Stale を付け、クライアントが状態表示を
+  // 維持できるようにする。
+  async rtResponse(request, data, url, stale) {
+    const text = JSON.stringify(await this.withTrends(data, url));
+    const etag = etagFor(text);
+    const headers = { "Cache-Control": "no-store", ETag: etag };
+    if (stale) headers["X-RT-Stale"] = "1";
+    if (etagMatches(request.headers.get("If-None-Match"), etag)) {
+      return new Response(null, { status: 304, headers });
+    }
+    return new Response(text, { headers: { ...headers, "Content-Type": "application/json" } });
   }
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/diag") {
+      // DO が再起動（evict）された直後はメモリが空でも、保存済みの
+      // 実態を返すため、まず load() で取り込んでから答える。
+      // load() は失敗しても例外にせず null を返すので、ここも落ちない。
+      // ただし保存済みが古い場合は /api/rt と同じく取り込み直して
+      // から答える。以前は load() だけで答えていたため、保存が
+      // 止まると diag だけが保存時点の古い実態（generatedAt 等）を
+      // 返し続け、本体の新しさと食い違って見えた。
+      let data = await this.load();
+      const fresh = data && Date.now() / 1000 - data.generatedAt < 20;
+      if (!fresh) {
+        try {
+          this.loading ??= this.refresh().finally(() => { this.loading = null; });
+          data = await this.loading;
+        } catch { /* 取り込めなければ保存済みの実態で答える */ }
+      }
+      // 利用量が数えられなくても diag の既存項目は従来どおり返す。
+      let usage = null;
+      try { usage = this.usageSnapshot(); } catch { /* usage だけ落とす */ }
+      return Response.json({
+        generatedAt: data?.generatedAt ?? null,
+        feedAt: data?.feedAt ?? null,
+        trips: data ? Object.keys(data.trips).length : 0,
+        lastSuccessAt: this.lastSuccessAt,
+        lastError: this.lastError,
+        lastErrorAt: this.lastErrorAt,
+        usage,
+      }, { headers: { "Cache-Control": "no-store" } });
+    }
+    // /api/rt の応答回数を数える（利用量の可視化用）。数える処理の
+    // 例外で応答自体を落とさない。保存は persist() の相乗り任せで、
+    // ここではメモリ上のカウンタを進めるだけ（書き込みは増えない）。
+    try { this.countRtRequest(); } catch { /* 数えられなくても応答は返す */ }
     let data = await this.load();
     const fresh = data && Date.now() / 1000 - data.generatedAt < 20;
     if (!fresh) {
@@ -338,11 +759,523 @@ export class RtStore {
         if (!data) {
           return Response.json({ error: error.message }, { status: 502, headers: { "Cache-Control": "no-store" } });
         }
-        return Response.json(filterData(data, url), { headers: { "Cache-Control": "no-store", "X-RT-Stale": "1" } });
+        return this.rtResponse(request, data, url, true);
       }
     }
-    return Response.json(filterData(data, url), { headers: { "Cache-Control": "no-store" } });
+    // 取り込みが成功していても、フィード自体が古ければ stale として
+    // 返す（画面が「○○時点の情報を表示中」と正直に出せるように）。
+    return this.rtResponse(request, data, url, isFeedStale(data));
   }
+}
+
+// --- Web Push ---
+// 購読の保存（PushStore）、登録直後の確認通知1通、そして定期送信
+// ジョブ（Cron から毎分 PushStore.runNotifications を呼び、対象バスの
+// 予測発車が10分以内に入った購読へ1通だけ送る）。
+// 購読はワンショット: 登録時に「次のバス」（発車予定・行き先ラベル・
+// RT 照合キー）を一緒に保存し、送ったら再送せず、発車を過ぎたら掃除する。
+// 「毎日」購読（kind: "daily"）は、登録時にクライアントが時刻表から
+// 計算した今後7日分の発車エポック（upcoming、先頭が次の対象）を一緒に
+// 保存する。Cron は過ぎた先頭を落として次の発車へ進め、リストが尽きたら
+// 休眠（送らないが記録は残す）にする。休眠の再開は、次にアプリを開いた
+// 時にクライアントがリストを再計算して送り直す（再充填）ことで行う。
+// 再充填の POST は silent: true を付け、確認通知は送らない。
+// VAPID 鍵は env の secret（VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY /
+// VAPID_SUBJECT）で渡す。未設定なら /api/push/key が enabled:false を
+// 返し、画面側は通知ボタン自体を出さない。登録だけは鍵なしでも受け、
+// テスト送信と定期送信は鍵がある時だけ行う。
+// 鍵の形式: PUBLIC は非圧縮点（65バイト）の base64url、PRIVATE は
+// 秘密スカラー d（32バイト）の base64url。
+
+function bytesFromB64url(value) {
+  const base64 = String(value).replace(/-/g, "+").replace(/_/g, "/");
+  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+  return Uint8Array.from(atob(padded), ch => ch.charCodeAt(0));
+}
+
+function bytesToB64url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function pushConfigured(env) {
+  return Boolean(env?.VAPID_PUBLIC_KEY && env?.VAPID_PRIVATE_KEY);
+}
+
+async function hmacSha256(keyBytes, data) {
+  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, data));
+}
+
+// VAPID (RFC 8292): push サービス宛ての JWT を ES256 で署名する。
+export async function createVapidJwt(endpoint, env) {
+  const publicBytes = bytesFromB64url(env.VAPID_PUBLIC_KEY);
+  if (publicBytes.length !== 65 || publicBytes[0] !== 4) {
+    throw new Error("VAPID_PUBLIC_KEY は非圧縮点（65バイト）で指定してください");
+  }
+  const jwk = {
+    kty: "EC", crv: "P-256",
+    x: bytesToB64url(publicBytes.subarray(1, 33)),
+    y: bytesToB64url(publicBytes.subarray(33, 65)),
+    d: env.VAPID_PRIVATE_KEY,
+  };
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const encode = value => bytesToB64url(new TextEncoder().encode(JSON.stringify(value)));
+  const input = `${encode({ typ: "JWT", alg: "ES256" })}.${encode({
+    aud: new URL(endpoint).origin,
+    exp: Math.floor(Date.now() / 1000) + 12 * 3600,
+    sub: env.VAPID_SUBJECT || "mailto:busdoko@example.invalid",
+  })}`;
+  const signature = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(input));
+  return `${input}.${bytesToB64url(new Uint8Array(signature))}`;
+}
+
+// ペイロード暗号化 (RFC 8291, aes128gcm)。戻り値はそのまま POST の body。
+export async function encryptPayload(payload, p256dh, auth) {
+  const uaPublic = bytesFromB64url(p256dh);
+  const authSecret = bytesFromB64url(auth);
+  const serverKeys = await crypto.subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const serverPublic = new Uint8Array(await crypto.subtle.exportKey("raw", serverKeys.publicKey));
+  const uaKey = await crypto.subtle.importKey(
+    "raw", uaPublic, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: "ECDH", public: uaKey }, serverKeys.privateKey, 256));
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const prkKey = await hmacSha256(authSecret, shared);
+  const info = new Uint8Array([...new TextEncoder().encode("WebPush: info\0"), ...uaPublic, ...serverPublic]);
+  const ikm = await hmacSha256(prkKey, new Uint8Array([...info, 1]));
+  const prk = await hmacSha256(salt, ikm);
+  const cek = (await hmacSha256(prk,
+    new Uint8Array([...new TextEncoder().encode("Content-Encoding: aes128gcm\0"), 1]))).subarray(0, 16);
+  const nonce = (await hmacSha256(prk,
+    new Uint8Array([...new TextEncoder().encode("Content-Encoding: nonce\0"), 1]))).subarray(0, 12);
+  const aesKey = await crypto.subtle.importKey("raw", cek, { name: "AES-GCM" }, false, ["encrypt"]);
+  // 単一レコード前提: 本文 + 区切り 0x02（パディングなし）。
+  const plain = new Uint8Array([...new TextEncoder().encode(payload), 2]);
+  const cipher = new Uint8Array(await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv: nonce }, aesKey, plain));
+  const header = new Uint8Array(16 + 4 + 1 + serverPublic.length);
+  header.set(salt, 0);
+  new DataView(header.buffer).setUint32(16, 4096);
+  header[20] = serverPublic.length;
+  header.set(serverPublic, 21);
+  return new Uint8Array([...header, ...cipher]);
+}
+
+export async function sendPush(subscription, payload, env, fetcher = fetch) {
+  const jwt = await createVapidJwt(subscription.endpoint, env);
+  const body = await encryptPayload(payload, subscription.keys.p256dh, subscription.keys.auth);
+  const response = await fetcher(subscription.endpoint, {
+    method: "POST",
+    headers: {
+      "Authorization": `vapid t=${jwt}, k=${env.VAPID_PUBLIC_KEY}`,
+      "Content-Encoding": "aes128gcm",
+      "Content-Type": "application/octet-stream",
+      "TTL": "60",
+    },
+    body,
+  });
+  if (!response.ok && response.status !== 201) {
+    throw new Error(`push サービスが HTTP ${response.status} を返しました`);
+  }
+  return response.status;
+}
+
+// 通知を出すのは「予測発車まで◯分以内」に入ってから。◯分は購読ごとに
+// 5／10／15分から選べる。未指定・不正な値の購読（旧レコードを含む）は
+// 既定の10分として扱う。
+export const PUSH_LEAD_MINUTES = [5, 10, 15];
+export const DEFAULT_PUSH_LEAD_MINUTES = 10;
+
+export function leadMsFor(watch) {
+  const minutes = PUSH_LEAD_MINUTES.includes(watch?.leadMinutes)
+    ? watch.leadMinutes : DEFAULT_PUSH_LEAD_MINUTES;
+  return minutes * 60 * 1000;
+}
+
+// RT の便は識別番号が日をまたいで同じで、スナップショットに載るのは
+// 運行中の（＝今日の）便だけ。登録した発車日と違う日の便の実時刻を
+// 当てると約24時間ずれた予測になり、通知が1日早く届いたり、まだ
+// 先の予約が「発車済み」と誤判定されて消えたりする。予測が予定と
+// 3時間以上ずれる場合は、その発車の RT ではないとみなして使わない。
+const RT_PREDICTION_WINDOW_MS = 3 * 3600 * 1000;
+
+// 予測を使い続ける上限（ミリ秒）。画面の RT_PREDICTION_TTL（180秒）と
+// 同じ物差し。その便の予測自体の更新時刻（trip.delayAt）からこれを
+// 過ぎていたら、古い遅れは捨てて時刻表の予定で判定する。配信が止まって
+// 最後の予測（例: 20分遅れ）が残り続けると、実際は定刻で出る便の通知が
+// 予測に引きずられて遅れてしまう（レビュー第4弾・中4）。
+// 鮮度は遅れ予測自体の時刻（delayAt）で測る。車両位置の時刻で埋まった
+// feedAt では測らない：時刻の無い古い遅れが、車両位置の新しさで新鮮に
+// 見えてしまう（レビュー第5弾・高1）。予測を持つのに delayAt が無い便は、
+// 時刻を確かめられないので予測を使わない（定刻に倒す）。
+const RT_PREDICTION_TTL_MS = 180 * 1000;
+
+function tripHasPrediction(trip) {
+  return trip.delay != null
+    || (trip.stops && Object.keys(trip.stops).length > 0)
+    || (trip.sequence && Object.keys(trip.sequence).length > 0);
+}
+
+function predictionFresh(trip, nowMs) {
+  if (Number.isFinite(trip.delayAt)) {
+    return nowMs - trip.delayAt * 1000 <= RT_PREDICTION_TTL_MS;
+  }
+  return !tripHasPrediction(trip);
+}
+
+// 予測の運行日（YYYYMMDD）と、通知する発車の運行日が一致するか。
+// 便番号は日をまたいで同じで、画面は便の日付と照合しているが、通知は
+// 便番号と新しさだけで予測を選んでいたため、別日の遅れ（実時刻なし）
+// でも登録便の発車がずれた（レビュー第5弾・中6）。運行日は登録時に
+// 記録した rtDate を正とし、無い場合は発車エポックから復元する
+// （深夜便は暦日が翌日でも運行日は前日のままなので、0〜4時台の発車は
+// 前日も候補に入れる）。
+function jstDateKey(ms) {
+  const d = new Date(ms + 9 * 3600 * 1000);
+  return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}`
+    + `${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+// 日本時間のその日の開始（エポックミリ秒）。
+function jstDayStartMs(ms) {
+  const DAY_MS = 24 * 3600 * 1000;
+  return Math.floor((ms + 9 * 3600 * 1000) / DAY_MS) * DAY_MS - 9 * 3600 * 1000;
+}
+
+function predictionDateMatches(watch, trip) {
+  if (!trip.date) return true;
+  const allowed = new Set([jstDateKey(watch.departAt)]);
+  const hour = new Date(watch.departAt + 9 * 3600 * 1000).getUTCHours();
+  if (hour < 4) allowed.add(jstDateKey(watch.departAt - 24 * 3600 * 1000));
+  if (typeof watch.rtDate === "string") allowed.add(watch.rtDate);
+  return allowed.has(trip.date);
+}
+
+// 購読（watch）の予測発車時刻（ミリ秒）。RtStore のスナップショットに
+// 対象便があれば、停留所イベントの実時刻 → イベント／便の遅れを
+// 予定に足した時刻、の順で推定し、無ければ時刻表の予定どおり。
+// rtTrips は RtStore の trips（キー "slug:tripId"）そのもの。
+export function predictDepartureMs(watch, rtTrips, nowMs = Date.now()) {
+  let ms = watch.departAt;
+  const trip = watch.rtTrip && rtTrips ? rtTrips[watch.rtTrip] : undefined;
+  if (trip && predictionFresh(trip, nowMs) && predictionDateMatches(watch, trip)) {
+    const bySeq = watch.rtSeq != null ? trip.sequence?.[watch.rtSeq] : undefined;
+    const event = bySeq && (!bySeq.stopId || bySeq.stopId === watch.rtStopId)
+      ? bySeq : trip.stops?.[watch.rtStopId];
+    const reported = event?.dep ?? event?.arr;
+    if (reported != null) ms = reported * 1000;
+    else {
+      const delay = event?.delay ?? trip.delay;
+      if (delay != null) ms = watch.departAt + delay * 1000;
+    }
+    // 別日の便の実時刻だった場合は予定どおりに倒す（上のコメント参照）。
+    if (Math.abs(ms - watch.departAt) > RT_PREDICTION_WINDOW_MS) ms = watch.departAt;
+  }
+  return ms;
+}
+
+// 1件の購読について、この分の Cron でどうするか。
+// "send" = 今送る / "keep" = まだ（または送信済みで）残す /
+// "drop" = 発車を過ぎた・形式が古いので掃除する。
+export function decideWatch(watch, rtTrips, nowMs) {
+  if (!Number.isFinite(watch?.departAt)) return "drop";
+  const predicted = predictDepartureMs(watch, rtTrips, nowMs);
+  if (nowMs > predicted) return "drop";
+  if (watch.sentAt) return "keep";
+  return predicted - nowMs <= leadMsFor(watch) ? "send" : "keep";
+}
+
+// 毎日購読の先頭エポックに対する予測発車時刻。別日の便の RT を
+// 当てない仕組みは predictDepartureMs 側に入っているが、先頭の
+// エポックでも同じ窓で二重に確認する。
+export function predictDailyMs(watch, rtTrips, nowMs = Date.now()) {
+  const head = watch.upcoming?.[0];
+  if (!Number.isFinite(head)) return NaN;
+  // rtDate は登録時点の先頭発車の運行日。先頭が進んだ先の発車には
+  // 当てない（運行日は各発車のエポックから復元して照合する）。
+  const predicted = predictDepartureMs({ ...watch, departAt: head, rtDate: undefined }, rtTrips, nowMs);
+  return Math.abs(predicted - head) <= RT_PREDICTION_WINDOW_MS ? predicted : head;
+}
+
+// 毎日購読の先頭を「まだ発車していない最初のエポック」まで進める。
+// 進めたら送信済み印は落とす（次の発車は未送信として扱う）。
+// リストが尽きたら休眠: departAt / sentAt を外し、記録自体は残す。
+// 戻り値は { state: "active" | "dormant", changed }。
+export function advanceDailyWatch(watch, rtTrips, nowMs) {
+  if (!Array.isArray(watch.upcoming)) watch.upcoming = [];
+  let changed = false;
+  while (watch.upcoming.length && nowMs > predictDailyMs(watch, rtTrips, nowMs)) {
+    watch.upcoming.shift();
+    changed = true;
+  }
+  if (!watch.upcoming.length) {
+    if (watch.departAt !== undefined || watch.sentAt !== undefined) changed = true;
+    delete watch.departAt;
+    delete watch.sentAt;
+    return { state: "dormant", changed };
+  }
+  if (watch.departAt !== watch.upcoming[0]) changed = true;
+  watch.departAt = watch.upcoming[0];
+  if (changed) delete watch.sentAt;
+  return { state: "active", changed };
+}
+
+function pushPayloadFor(watch, rtTrips, nowMs) {
+  const predicted = watch.kind === "daily"
+    ? predictDailyMs(watch, rtTrips, nowMs) : predictDepartureMs(watch, rtTrips, nowMs);
+  const minutes = Math.max(1, Math.round((predicted - nowMs) / 60000));
+  const params = new URLSearchParams(watch.id ? { stop: watch.id } : { name: watch.name ?? "" });
+  return {
+    title: "__MANIFEST_NAME__",
+    body: `${watch.name ?? "バス停"} ${watch.label ?? "バス"} あと約${minutes}分で発車します`,
+    url: `/?${params}`,
+  };
+}
+
+// 購読の保存先。RtStore とは別クラスにしてある（役割も更新頻度も違う）。
+// 1 endpoint = 1 レコード（キー s:<endpoint の SHA-256>）で、その中に
+// 通知対象のバス停（stop: { name?, id?, departAt?, label?, rtTrip?,
+// rtStopId?, rtSeq?, rtDate?, leadMinutes?, sentAt?, kind?, upcoming? }）の配列を持つ。
+// kind: "daily" のものは upcoming（発車エポックの配列）を持ち、
+// 先頭が次の対象になる。リストが尽きたものは休眠として残る。
+export class PushStore {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    // 登録の当日判定に使う時計（テストで差し替えられるよう独立させる）。
+    this.now = () => Date.now();
+  }
+
+  async keyFor(endpoint) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint));
+    return "s:" + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  async subscribe(body, nowMs = Date.now()) {
+    const subscription = body?.subscription;
+    const stop = body?.stop;
+    const endpoint = subscription?.endpoint;
+    const keys = subscription?.keys;
+    if (typeof endpoint !== "string" || !endpoint.startsWith("https://")
+      || typeof keys?.p256dh !== "string" || typeof keys?.auth !== "string"
+      || !stop || (typeof stop.name !== "string" && typeof stop.id !== "string")) {
+      return Response.json({ error: "購読の形式が不正です" }, { status: 400 });
+    }
+    const key = await this.keyFor(endpoint);
+    const record = await this.state.storage.get(key)
+      ?? { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, stops: [] };
+    record.keys = { p256dh: keys.p256dh, auth: keys.auth };
+    // ワンショット購読: バス停が同じ再登録は「次のバス」の付け替え
+    // （古い対象は捨てる）。行き先ラベルや RT 照合キーは任意で、
+    // 形が合うものだけ長さを区切って取り込む。
+    const entry = { name: stop.name ?? undefined, id: stop.id ?? undefined };
+    if (stop.kind === "daily") {
+      // 毎日購読: 今後7日分の発車エポック（ミリ秒）を先頭から消費する。
+      // 形が合うものだけ昇順・重複なし・最大7件に整えて取り込み、
+      // 先頭を次の対象（departAt）にする。空なら登録自体を拒む。
+      const upcoming = [...new Set(
+        (Array.isArray(stop.upcoming) ? stop.upcoming : [])
+          .filter(ms => Number.isFinite(ms) && ms > 0),
+      )].sort((a, b) => a - b).slice(0, 7);
+      if (!upcoming.length) {
+        return Response.json({ error: "毎日の発車リストが空です" }, { status: 400 });
+      }
+      entry.kind = "daily";
+      entry.upcoming = upcoming;
+      entry.departAt = upcoming[0];
+    } else if (Number.isFinite(stop.departAt)) {
+      // 「今日だけ」は日本時間の当日に発車する便だけを受ける。翌日の
+      // 便を1回限りとして保存すると、画面の「今日のバスだけお知らせ中」
+      // という表示と実態が食い違う（レビュー第5弾・中5）。
+      if (jstDayStartMs(stop.departAt) > jstDayStartMs(nowMs)) {
+        return Response.json({ error: "今日だけの通知は当日の便だけ登録できます" }, { status: 400 });
+      }
+      entry.departAt = stop.departAt;
+    }
+    if (typeof stop.label === "string" && stop.label) entry.label = stop.label.slice(0, 100);
+    if (typeof stop.rtTrip === "string" && stop.rtTrip) entry.rtTrip = stop.rtTrip.slice(0, 200);
+    if (typeof stop.rtStopId === "string" && stop.rtStopId) entry.rtStopId = stop.rtStopId.slice(0, 100);
+    if (Number.isFinite(stop.rtSeq)) entry.rtSeq = stop.rtSeq;
+    // 通知する発車の運行日（YYYYMMDD）。予測の運行日照合に使う
+    // （レビュー第5弾・中6）。
+    if (typeof stop.rtDate === "string" && /^\d{8}$/.test(stop.rtDate)) entry.rtDate = stop.rtDate;
+    if (PUSH_LEAD_MINUTES.includes(stop.leadMinutes)) entry.leadMinutes = stop.leadMinutes;
+    const label = JSON.stringify({ name: entry.name ?? null, id: entry.id ?? null });
+    // 同じバス停の再登録で、先頭の発車が置き換え前と同じなら通知済みの
+    // 印を引き継ぐ。画面は今後の予定が変わると（翌日以降の補充など）
+    // 登録を送り直すため、引き継がないと送信済みの当日の発車が新しい
+    // 登録として扱われ、同じ便の通知が二度届く（レビュー第4弾・中3）。
+    const replaced = (record.stops ?? []).find(
+      s => JSON.stringify({ name: s.name ?? null, id: s.id ?? null }) === label);
+    if (replaced?.sentAt && Number.isFinite(entry.departAt)
+      && replaced.departAt === entry.departAt) {
+      entry.sentAt = replaced.sentAt;
+    }
+    record.stops = (record.stops ?? []).filter(
+      s => JSON.stringify({ name: s.name ?? null, id: s.id ?? null }) !== label);
+    record.stops.push(entry);
+    if (record.stops.length > 20) record.stops = record.stops.slice(-20);
+    record.updatedAt = Date.now();
+    await this.state.storage.put(key, record);
+    // 登録できた確認として1通だけ送る。鍵未設定なら送らず、その旨を返す。
+    // 再充填（silent: true）はアプリ起動のたびに起こりうるので送らない。
+    let testSent = false;
+    if (pushConfigured(this.env) && body.silent !== true) {
+      try {
+        await sendPush(record, JSON.stringify({
+          title: "__MANIFEST_NAME__",
+          body: "通知を登録しました。対象のバスが近づいたらお知らせします。",
+        }), this.env);
+        testSent = true;
+      } catch { /* 送信失敗でも登録自体は有効。testSent:false で伝える */ }
+    }
+    return Response.json({ ok: true, testSent, stops: record.stops.length });
+  }
+
+  async unsubscribe(body) {
+    const endpoint = body?.endpoint;
+    if (typeof endpoint !== "string") {
+      return Response.json({ error: "endpoint が必要です" }, { status: 400 });
+    }
+    const key = await this.keyFor(endpoint);
+    const record = await this.state.storage.get(key);
+    if (!record) return Response.json({ ok: true, stops: 0 });
+    if (body.stop) {
+      const label = JSON.stringify({ name: body.stop.name ?? null, id: body.stop.id ?? null });
+      record.stops = record.stops.filter(
+        s => JSON.stringify({ name: s.name ?? null, id: s.id ?? null }) !== label);
+    } else {
+      record.stops = [];
+    }
+    if (!record.stops.length) await this.state.storage.delete(key);
+    else await this.state.storage.put(key, record);
+    return Response.json({ ok: true, stops: record.stops.length });
+  }
+
+  // Cron（毎分）からの定期送信。未送信の購読を走査し、予測発車まで
+  // 購読ごとの leadMinutes（既定10分）以内に入ったものへ1通送って
+  // 送信済みにし、発車を過ぎた購読は掃除する。毎日購読だけは掃除せず、
+  // 先頭を次の発車へ進める（リストが尽きたら休眠として残す）。
+  // VAPID 鍵が未設定の環境では送信をスキップして落ちない。
+  async runNotifications(now = Date.now()) {
+    const result = { sent: 0, dropped: 0, skipped: false };
+    if (!pushConfigured(this.env)) {
+      result.skipped = true;
+      return result;
+    }
+    let rtTrips = null;
+    try {
+      const stub = this.env.RT_STORE?.get(this.env.RT_STORE.idFromName("global"));
+      if (stub) {
+        const response = await stub.fetch(new Request("https://rt.internal/api/rt"));
+        if (response.ok) rtTrips = (await response.json()).trips ?? null;
+      }
+    } catch { rtTrips = null; } // RT が取れなければ時刻表の予定で判定する
+    const entries = await this.state.storage.list({ prefix: "s:" });
+    for (const [key, record] of entries) {
+      let changed = false;
+      let dead = false;
+      const kept = [];
+      for (const watch of record.stops ?? []) {
+        if (watch.kind === "daily") {
+          // 毎日購読: 過ぎた発車を落として先頭を進める。リストが
+          // 尽きたら休眠（送らず、記録は残す。クライアントが次に
+          // アプリを開いた時に再充填する）。先頭が購読ごとの
+          // leadMinutes（既定10分）以内に入ったら、その発車について
+          // 1通だけ送る。
+          const { state, changed: advanced } = advanceDailyWatch(watch, rtTrips, now);
+          if (advanced) changed = true;
+          if (state === "active" && !watch.sentAt
+            && predictDailyMs(watch, rtTrips, now) - now <= leadMsFor(watch)) {
+            try {
+              await sendPush(record, JSON.stringify(pushPayloadFor(watch, rtTrips, now)), this.env);
+              watch.sentAt = now;
+              result.sent++;
+              changed = true;
+            } catch (error) {
+              if (/HTTP (404|410)/.test(error.message)) { dead = true; break; }
+            }
+          }
+          kept.push(watch);
+          continue;
+        }
+        const decision = decideWatch(watch, rtTrips, now);
+        if (decision === "drop") {
+          result.dropped++;
+          changed = true;
+          continue;
+        }
+        if (decision === "send") {
+          changed = true;
+          try {
+            await sendPush(record, JSON.stringify(pushPayloadFor(watch, rtTrips, now)), this.env);
+            watch.sentAt = now;
+            result.sent++;
+          } catch (error) {
+            // 購読そのものが消えている（404/410）なら記録ごと捨てる。
+            // 一時的な失敗は未送信のまま残し、次の分に再試行する。
+            if (/HTTP (404|410)/.test(error.message)) { dead = true; break; }
+          }
+        }
+        kept.push(watch);
+      }
+      if (dead || !kept.length) {
+        await this.state.storage.delete(key);
+        if (dead) result.dropped++;
+      } else if (changed) {
+        record.stops = kept;
+        await this.state.storage.put(key, record);
+      }
+    }
+    return result;
+  }
+
+  async fetch(request) {
+    const pathname = new URL(request.url).pathname;
+    if (pathname === "/api/push/run") {
+      // Worker の scheduled ハンドラだけが叩く内部経路（外向きの
+      // ルーティングには無いので、通常のリクエストは届かない）。
+      if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+      return Response.json(await this.runNotifications());
+    }
+    if (pathname !== "/api/push/subscribe") {
+      return Response.json({ error: "not found" }, { status: 404 });
+    }
+    let body;
+    try { body = await request.json(); } catch {
+      return Response.json({ error: "JSON が不正です" }, { status: 400 });
+    }
+    if (request.method === "POST") return this.subscribe(body, this.now());
+    if (request.method === "DELETE") return this.unsubscribe(body);
+    return new Response(null, { status: 405, headers: { Allow: "POST, DELETE" } });
+  }
+}
+
+// /api/rt の条件付き取得（ETag / 304）用に、応答本文から検証子を作る。
+// 本文がそのまま材料なので、?trips= などの絞り条件が違えば本文が違い、
+// ETag も自然に変わる。本文が一致すれば ETag も一致する。
+function etagFor(text) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `"${(h2 >>> 0).toString(16).padStart(8, "0")}${(h1 >>> 0).toString(16).padStart(8, "0")}"`;
+}
+
+function etagMatches(header, etag) {
+  if (!header) return false;
+  return header.split(",").some(part => {
+    const value = part.trim().replace(/^W\//, "");
+    return value === "*" || value === etag;
+  });
 }
 
 // Clients only need realtime data for the trips on screen. Filtering here
@@ -350,7 +1283,7 @@ export class RtStore {
 // ?alerts=1 = alerts only, ?trips=id,id = just those trips plus alerts.
 function filterData(data, url) {
   if (url.searchParams.has("alerts")) {
-    return { trips: {}, alerts: data.alerts, generatedAt: data.generatedAt };
+    return { trips: {}, alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null };
   }
   const wanted = url.searchParams.get("trips");
   if (!wanted) return data;
@@ -360,15 +1293,45 @@ function filterData(data, url) {
   for (const key of keys) {
     if (Object.hasOwn(data.trips, key)) trips[key] = data.trips[key];
   }
-  return { trips, alerts: data.alerts, generatedAt: data.generatedAt };
+  return { trips, alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null };
 }
 
 export default {
   async fetch(request, env) {
     const requestUrl = new URL(request.url);
-    if (requestUrl.pathname !== "/api/rt") return env.ASSETS.fetch(request);
+    if (requestUrl.pathname === "/api/push/key") {
+      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      const enabled = pushConfigured(env);
+      return Response.json(
+        { enabled, publicKey: enabled ? env.VAPID_PUBLIC_KEY : null },
+        { headers: { "Cache-Control": "no-store" } });
+    }
+    if (requestUrl.pathname === "/api/push/subscribe") {
+      const stub = env.PUSH_STORE.get(env.PUSH_STORE.idFromName("global"));
+      return stub.fetch(request);
+    }
+    if (requestUrl.pathname === "/api/timetable-recovery") {
+      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      // 時刻表本体の復旧口。/api/ は Service Worker がキャッシュしない
+      // ため、端末に壊れた保存データが残っていても、ここからなら
+      // 新しい本体をそのまま受け取れる（調査 FINDINGS.md の推し）。
+      const asset = await env.ASSETS.fetch(new Request(new URL("/data.json", requestUrl.origin)));
+      if (!asset.ok) return new Response(null, { status: 502 });
+      const headers = new Headers(asset.headers);
+      headers.set("Cache-Control", "no-store");
+      headers.set("Content-Type", "application/json");
+      return new Response(asset.body, { status: 200, headers });
+    }
+    if (requestUrl.pathname !== "/api/rt" && requestUrl.pathname !== "/api/diag") return env.ASSETS.fetch(request);
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
     const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
     return stub.fetch(request);
+  },
+
+  // 毎分の Cron: PushStore に未送信の購読を走査させ、発車10分前に
+  // 入った対象へ通知を送る。判定と送信は PushStore 側にある。
+  async scheduled(event, env) {
+    const stub = env.PUSH_STORE.get(env.PUSH_STORE.idFromName("global"));
+    await stub.fetch(new Request("https://push.internal/api/push/run", { method: "POST" }));
   },
 };

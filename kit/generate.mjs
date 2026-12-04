@@ -37,7 +37,7 @@ if (existsSync(outDir) && (await readdir(outDir)).length) {
 await cp(templateDir, outDir, { recursive: true });
 
 // テキストとして扱う拡張子。これ以外（画像など）はそのままコピーされる。
-const TEXT_EXT = new Set([".html", ".js", ".mjs", ".json", ".toml", ".webmanifest", ".py", ".md", ".txt"]);
+const TEXT_EXT = new Set([".html", ".css", ".js", ".mjs", ".json", ".toml", ".webmanifest", ".py", ".md", ".txt"]);
 const TOKEN_PATTERN = /__[A-Z][A-Z0-9_]*__/g;
 
 async function walk(dir) {

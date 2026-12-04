@@ -4,123 +4,78 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>__PAGE_TITLE__</title>
+<meta name="description" content="__SITE_DESCRIPTION__">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="__MANIFEST_NAME__">
+<meta property="og:title" content="__PAGE_TITLE__">
+<meta property="og:description" content="__SITE_DESCRIPTION__">
+<meta property="og:url" content="__SITE_URL__/">
+<meta property="og:image" content="__SITE_URL__/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:type" content="image/png">
 <meta name="theme-color" content="#33322e">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="apple-touch-icon" href="/icon-180-v2.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192-v2.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="__APP_SHORT_NAME__">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-<script>try { document.documentElement.dataset.theme = localStorage.getItem("__STORAGE_PREFIX__-theme") || "b"; document.documentElement.dataset.font = localStorage.getItem("__STORAGE_PREFIX__-font") || "normal"; } catch (e) { document.documentElement.dataset.theme = "b"; document.documentElement.dataset.font = "normal"; }</script>
-<style>
-  :root { color-scheme: light; font-family: system-ui, sans-serif;
-    --ink: #26241f; --bg: #eceae4; --surface: #fbf9f3; --primary: #33322e; --primary-dark: #26251f;
-    --primary-ink: #f3efe4; --accent: #c9a227; --line: #d8d2bd; --muted: #6f6a5c; --warn: #f5edd3; --hover: #e8e2cf;
-    color: var(--ink); background: var(--bg); }
-  :root[data-theme="a"] { --ink: #221d1a; --bg: #f7f1e6; --surface: #fffdf8; --primary: #c22f1d; --primary-dark: #9c2413; --primary-ink: #ffffff; --accent: #7a1d10; --line: #e3d5c3; --muted: #77685f; --warn: #fff3d6; --hover: #fbe9e2; }
-  :root[data-theme="c"] { --ink: #162e2a; --bg: #eef4f0; --surface: #ffffff; --primary: #123e35; --primary-dark: #0d2f28; --primary-ink: #ffffff; --accent: #1d6a4f; --line: #dbe6df; --muted: #4c635a; --warn: #fff1cf; --hover: #d7eee2; }
-  :root[data-font="large"] { font-size: 112.5%; }
-  * { box-sizing: border-box; }
-  body { margin: 0; }
-  header { background: var(--primary); color: var(--primary-ink); padding: 1.4rem max(1rem, calc((100% - 52rem) / 2)); border-bottom: 5px solid var(--accent); }
-  .led { position: relative; overflow: hidden; background: linear-gradient(180deg, #171713, #0b0b0d); border: 3px solid rgba(255, 255, 255, .28); border-radius: .6rem; padding: .8rem 1rem; }
-  .led-text { position: relative; z-index: 1; }
-  .led-title { font-weight: 900; font-size: clamp(1.55rem, 6vw, 2.1rem); letter-spacing: .05em; color: #f3ead2; }
-  .led-sub { font-family: "Courier New", monospace; color: #c9a227; font-size: .8rem; letter-spacing: .34em; margin-top: .3rem; }
-  .led-art { position: absolute; right: .4rem; bottom: 0; z-index: 0; }
-  .header-note { margin: .65rem 0 0; }
-  .themes { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .7rem; }
-  .themes button { display: inline-flex; align-items: center; gap: .35rem; background: transparent; color: var(--primary-ink); border: 1.5px solid var(--primary-ink); opacity: .85; padding: .28rem .6rem; border-radius: 999px; font-size: .82rem; }
-  .themes button::before { content: ""; width: .7rem; height: .7rem; border-radius: 50%; background: var(--dot, #888); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18), 0 0 0 1px rgba(255, 255, 255, .35); flex: none; }
-  .themes button[data-theme-pick="a"] { --dot: #c22f1d; }
-  .themes button[data-theme-pick="b"] { --dot: #33322e; }
-  .themes button[data-theme-pick="c"] { --dot: #1d6a4f; }
-  .themes button[aria-pressed="true"] { background: var(--primary-ink); color: var(--primary); opacity: 1; font-weight: 700; }
-  .themes button.font-toggle::before { content: none; }
-  h1, h2, h3 { margin: 0 0 .7rem; line-height: 1.3; }
-  h1 { font-size: clamp(1.65rem, 5vw, 2.3rem); }
-  header h1 { margin: 0; }
-  main, footer { max-width: 54rem; margin: auto; padding: 1rem; }
-  section, aside { background: var(--surface); border-radius: 1rem; margin-bottom: 1rem; padding: 1rem; }
-  aside { background: var(--warn); }
-  form, .row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
-  input, button { font: inherit; border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; }
-  input { min-width: 0; flex: 1 1 12rem; background: white; }
-  button { background: var(--surface); color: var(--primary); cursor: pointer; }
-  button:hover, button[aria-pressed="true"] { background: var(--hover); }
-  form button { background: var(--primary); color: var(--primary-ink); }
-  form button:hover { background: var(--primary-dark); }
-  a { color: var(--primary); }
-  ul, ol { padding-left: 1.4rem; }
-  li { margin: .45rem 0; }
-  .results { list-style: none; padding: 0; }
-  .results button { text-align: left; }
-  .muted, small, footer { color: var(--muted); }
-  .bus { border-top: 1px solid var(--line); padding: .65rem .35rem; border-radius: .6rem; }
-  /* 発車カードの行は折り返さない：カウントダウン・終バス・バッジは
-     常に右側に残し、窮屈な時は注記や行き先を省略表示にする。 */
-  .bus .row { flex-wrap: nowrap; }
-  .bus .row time { flex: none; white-space: nowrap; }
-  .bus .row .cd { margin-left: auto; white-space: nowrap; flex: none; }
-  .bus .row .dest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .bus .row small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .bus .row .last, .bus .row .badge { flex: none; white-space: nowrap; }
-  .chip { border-radius: 999px; padding: .3rem .65rem; font-size: .9rem; }
-  .usual-title { font-size: 1.05rem; font-weight: 700; }
-  .bus.clickable:active { background: var(--hover); }
-  .bus.selected { background: var(--hover); }
-  .go { color: var(--accent); font-weight: 700; margin-left: auto; white-space: nowrap; }
-  .bus time { font-size: 1.3rem; font-weight: 750; }
-  .bus:last-child { padding-bottom: 0; }
-  .last { font-weight: bold; color: #884022; }
-  details.alert { border-top: 1px solid var(--line); padding: .5rem 0; }
-  details.alert summary { cursor: pointer; font-weight: 650; }
-  .rel-badge { display: inline-block; margin-left: .5rem; padding: .05rem .45rem; border-radius: 999px; background: var(--primary); color: var(--primary-ink); font-size: .72rem; font-weight: 700; vertical-align: .12em; }
-  details.alert p { margin: .45rem 0 0; }
-  .bus .line { font-size: 1.08rem; font-weight: 650; margin: .2rem 0; }
-  #map { height: min(50vh, 25rem); min-height: 15rem; border-radius: .65rem; margin-top: .75rem; }
-  #route-list { list-style: none; padding: 0; margin: 0; }
-  #route-list li { display: flex; align-items: flex-start; gap: .6rem; padding: .38rem 0; position: relative; }
-  #route-list li::before { content: ""; position: absolute; left: calc(4.4rem - 1.5px); top: 0; bottom: 0; width: 3px; background: var(--line); }
-  #route-list li:first-child::before { top: 55%; }
-  #route-list li:last-child::before { bottom: 55%; }
-  #route-list time { font-variant-numeric: tabular-nums; width: 3.4rem; flex: none; font-weight: 650; }
-  .tl-dot { flex: none; width: .8rem; height: .8rem; border-radius: 50%; border: 3px solid var(--primary); background: var(--surface); margin-top: .28rem; position: relative; z-index: 1; }
-  li.boarding .tl-dot { background: var(--primary); }
-  li.boarding .tl-name { font-weight: 800; }
-  li.passed { opacity: .5; }
-  .tl-name { flex: 1 1 auto; min-width: 0; }
-  button.tl-name { background: transparent; border: 0; border-radius: 0; padding: 0; color: inherit; text-align: left; text-decoration: underline dotted; text-decoration-color: var(--accent); text-underline-offset: .22em; }
-  button.tl-name:hover { background: transparent; color: var(--primary); }
-  .tl-chip { flex: none; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: .08rem .55rem; background: var(--primary); color: var(--primary-ink); margin-top: .18rem; }
-  .tl-chip.end { background: transparent; color: var(--muted); border: 1.5px solid var(--muted); }
-  li.now .tl-dot { background: #b7481d; border-color: #b7481d; }
-  li.now .tl-name { font-weight: 800; }
-  .tl-chip.now { background: #b7481d; }
-  .now-summary { font-weight: 800; color: #b7481d; margin: .3rem 0 .1rem; }
-  .badge { background: var(--primary); color: var(--primary-ink); border-radius: .35rem; padding: .05rem .5rem; font-size: .78rem; font-weight: 800; letter-spacing: .06em; }
-  .clickable { cursor: pointer; }
-  [hidden] { display: none !important; }
-</style>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
+<script>try { document.documentElement.dataset.font = localStorage.getItem("__STORAGE_PREFIX__-font") || "normal"; document.documentElement.dataset.romaji = localStorage.getItem("__STORAGE_PREFIX__-romaji") || "off"; document.documentElement.dataset.simple = localStorage.getItem("__STORAGE_PREFIX__-simple") === "on" ? "on" : "off"; } catch (e) { document.documentElement.dataset.font = "normal"; document.documentElement.dataset.romaji = "off"; document.documentElement.dataset.simple = "off"; }</script>
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<div class="startup-splash" aria-hidden="true">
+  <svg class="startup-castle" viewBox="24 16 168 106"><use href="#__HEADER_ART_ID__"/></svg>
+  <div class="startup-inner">
+    <svg width="180" viewBox="196 24 116 86"><use href="#sanko-bus"/></svg>
+    <div class="startup-title">__APP_NAME__</div>
+    <div class="startup-sub">__APP_SUB__</div>
+    <div class="startup-bar"></div>
+  </div>
+</div>
 <header>
   <div class="led">
     <svg class="led-art" width="190" height="86" viewBox="0 0 320 120" aria-hidden="true">
-      <path d="M28 120 Q109 98 190 120 Z" fill="#2a2822"/>
-      <path d="M60 108 L64 84 L56 84 L78 66 L72 62 L92 48 L86 44 L104 30 L100 24 L118 24 L114 30 L132 44 L126 48 L146 62 L140 66 L162 84 L154 84 L158 108 Z" fill="#2a2822"/>
-      <rect x="102" y="52" width="5" height="7" fill="#c9a227"/>
-      <rect x="112" y="70" width="5" height="7" fill="#c9a227"/>
-      <rect x="94" y="70" width="5" height="7" fill="#c9a227"/>
-      <g>
-        <rect x="216" y="34" width="86" height="66" rx="12" fill="#f5f2ea"/>
-        <rect x="226" y="42" width="66" height="10" rx="3" fill="#33322e"/>
-        <rect x="226" y="58" width="66" height="20" rx="3" fill="#8fc7dd"/>
-        <circle cx="238" cy="90" r="6" fill="#ffd94d"/>
-        <circle cx="280" cy="90" r="6" fill="#ffd94d"/>
-        <rect x="248" y="86" width="22" height="7" rx="3" fill="#33322e"/>
+      <g id="__HEADER_ART_ID__">
+        <!-- 大天守と小天守の反った軒、裾が広がる武者返しの石垣。 -->
+        <path fill="#2a2822" d="
+          M45 89 Q62 83 68 70 L68 66 Q61 66 56 62 Q73 61 80 46
+          L80 42 Q73 41 69 37 Q85 36 94 23 Q103 36 119 37
+          Q115 41 108 42 L108 46 Q115 61 132 62 Q127 66 120 66
+          L120 70 Q126 83 143 89 Q135 92 126 91 L126 97 H62
+          L62 91 Q53 92 45 89 Z
+          M117 91 Q132 86 137 71 L137 67 Q131 67 127 63
+          Q144 63 152 49 Q160 63 177 63 Q173 67 167 67 L167 71
+          Q172 86 187 91 Q180 94 172 93 V98 H132 V93 Q124 94 117 91 Z"/>
+        <path fill="#2a2822" d="M62 95 H172 C173 106 179 113 192 120 H28
+          C50 113 60 106 62 95 Z"/>
+        <path fill="none" stroke="#191813" stroke-width="1.5"
+          d="M62 95 H172 M80 42 Q94 45 108 42 M68 66 Q94 70 120 66 M137 67 Q152 70 167 67"/>
+        <path fill="#c9a227" d="M92 49 h4 v6 h-4 z M81 74 h4 v6 h-4 z
+          M103 74 h4 v6 h-4 z M150 74 h4 v6 h-4 z"/>
+      </g>
+      <defs>
+        <pattern id="leddots" width="3" height="3" patternUnits="userSpaceOnUse">
+          <circle cx="1.5" cy="1.5" r="0.95" fill="#0a0a0a" fill-opacity="0.55"/>
+        </pattern>
+      </defs>
+      <g id="sanko-bus">
+        <rect x="204" y="32" width="100" height="70" rx="11" fill="#0a8cc9"/>
+        <path d="M204 50 L204 43 A11 11 0 0 1 215 32 L293 32 A11 11 0 0 1 304 43 L304 50 Z" fill="#f7f6f2"/>
+        <rect x="212" y="36" width="5" height="4" rx="1" fill="#ffb03a"/>
+        <rect x="291" y="36" width="5" height="4" rx="1" fill="#ffb03a"/>
+        <rect x="211" y="52" width="86" height="15" rx="2" fill="#0a0a0a"/>
+        <text x="254" y="63.5" text-anchor="middle" font-family="'Courier New', monospace" font-size="10" font-weight="bold" letter-spacing="1" fill="#ff9a1f">バスどこ？</text>
+        <rect x="211" y="52" width="86" height="15" fill="url(#leddots)"/>
+        <rect x="212" y="71" width="84" height="16" rx="3" fill="#c4e2ef"/>
+        <rect x="253" y="71" width="2.5" height="16" fill="#0a8cc9"/>
+        <rect x="216" y="89" width="12" height="12" rx="2" fill="#004b93" stroke="#ffffff" stroke-width="1"/>
+        <text x="222" y="98.5" text-anchor="middle" font-size="9" fill="#ffffff">♿</text>
+        <circle cx="240" cy="95" r="5" fill="#ffe98a"/>
+        <circle cx="284" cy="95" r="5" fill="#ffe98a"/>
+        <rect x="250" y="91" width="20" height="6" rx="3" fill="#0b5d88"/>
       </g>
     </svg>
     <div class="led-text">
@@ -128,29 +83,87 @@
       <div class="led-sub">__APP_SUB__</div>
     </div>
   </div>
-  <p class="header-note">__HEADER_NOTE__</p>
-  <div class="themes" role="group" aria-label="デザイン切り替え">
-    <button type="button" data-theme-pick="a">__THEME_A_NAME__</button>
-    <button type="button" data-theme-pick="b">__THEME_B_NAME__</button>
-    <button type="button" data-theme-pick="c">__THEME_C_NAME__</button>
+  <p class="header-note service-type" id="service-type" hidden></p>
+  <div class="themes" role="group" aria-label="表示切り替え">
     <button type="button" class="font-toggle" data-font-toggle aria-pressed="false">文字：標準</button>
+    <button type="button" class="romaji-toggle" data-romaji-toggle aria-pressed="false">ローマ字：オフ</button>
+    <button type="button" class="plain-toggle" id="settings-share">設定を移す</button>
   </div>
+  <p class="header-note" id="settings-share-status" role="status" hidden></p>
 </header>
 <main>
   <p id="status" role="status">時刻表を読み込んでいます…</p>
+  <aside id="data-update" aria-label="時刻表データ更新のお知らせ" hidden>
+    <span id="data-update-text"></span>
+    <button type="button" id="data-update-close">閉じる</button>
+  </aside>
   <aside id="alerts" aria-label="運行情報" hidden></aside>
-  <section id="usual-section" hidden>
+  <section id="guide-card" aria-label="使い方" hidden>
+    <p class="guide-title">使い方</p>
+    <p class="guide-step"><span class="guide-num">1</span>バス停を入れる</p>
+    <p class="guide-step"><span class="guide-num">2</span>バスを選ぶ</p>
+    <p class="guide-step"><span class="guide-num">3</span>「ここで降りる」を押すと、近づいたら知らせます</p>
+    <button type="button" id="guide-close">わかった</button>
+  </section>
+  <aside id="install-guide" aria-label="ホーム画面への追加のご案内" hidden>
+    <p class="install-title">ホーム画面に追加すると、バスが近づいたときに通知で知らせられます。</p>
+    <p id="install-ios">iPhone／iPad の場合：下の共有ボタン（四角から上向き矢印が出たマーク）を押して、「ホーム画面に追加」を選んでください。</p>
+    <p id="install-android">Android の場合：右上のメニュー（点が縦に3つのボタン）を開いて、「ホーム画面に追加」または「アプリをインストール」を選んでください。</p>
+    <button type="button" id="install-guide-close">閉じる</button>
+  </aside>
+  <section id="simple-entry">
+    <button type="button" class="simple-entry-btn" id="simple-on">かんたんモード</button>
+    <p class="muted">文字が大きく、操作がかんたんな画面になります。</p>
+  </section>
+  <section class="simple-view" id="simple-exit" hidden>
+    <button type="button" class="simple-exit-btn" id="simple-off">通常モードに戻る</button>
+  </section>
+  <section class="simple-view" id="simple-home" hidden>
     <h2>いつものバス停</h2>
+    <p class="simple-hint" hidden>長押しで消せます</p>
+    <div id="simple-usual"></div>
+    <h2>バス停を探す</h2>
+    <form id="simple-form">
+      <input id="simple-query" type="search" aria-label="バス停名" placeholder="例：__EXAMPLE_STOP__">
+      <button type="submit" class="simple-search-btn">検索</button>
+    </form>
+    <div id="simple-results"></div>
+  </section>
+  <section class="simple-view" id="simple-departures" hidden>
+    <button type="button" class="simple-back" id="simple-dep-back">← もどる</button>
+    <h2 id="simple-stop-title" tabindex="-1"></h2>
+    <p id="simple-bus-status" class="muted" role="status"></p>
+    <div id="simple-buses"></div>
+  </section>
+  <section class="simple-view" id="simple-details" hidden>
+    <button type="button" class="simple-back" id="simple-det-back">← もどる</button>
+    <h2 id="simple-detail-title" tabindex="-1"></h2>
+    <p id="simple-now" class="simple-now" hidden></p>
+    <p id="simple-alight-banner" class="simple-alight-banner" hidden></p>
+    <button type="button" class="simple-share-btn" id="simple-share-bus">家族に送る</button>
+    <p id="simple-share-status" class="simple-share-status" role="status" hidden></p>
+    <ol id="simple-route-list" class="simple-route-list"></ol>
+  </section>
+  <section id="usual-section" hidden>
+    <div class="row">
+      <h2>いつものバス停</h2>
+      <button type="button" id="fav-order-toggle" hidden>並び替え</button>
+    </div>
     <div id="usual-stops"></div>
   </section>
   <section>
     <h2>バス停を探す</h2>
     <form id="stop-form">
-      <input id="stop-query" type="search" aria-label="バス停名" placeholder="例：__EXAMPLE_STOP__" disabled required>
-      <button>検索</button>
+      <div class="bar">
+        <svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+        <input id="stop-query" type="search" aria-label="バス停名" placeholder="例：__EXAMPLE_STOP__" disabled required>
+        <button type="button" id="voice-button" aria-pressed="false" disabled hidden>音声で検索</button>
+        <button class="bar-go">検索</button>
+      </div>
     </form>
+    <p id="voice-status" class="muted" role="status" hidden></p>
     <div class="row">
-      <button type="button" id="geo-button" disabled>現在地から すぐ来るバス</button>
+      <button type="button" id="geo-button" disabled><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg><span>現在地から すぐ来るバス</span></button>
     </div>
     <p id="geo-status" class="muted" role="status" hidden></p>
     <ul class="results" id="stop-results"></ul>
@@ -160,1159 +173,206 @@
     <ul class="results" id="favorite-results"></ul>
   </section>
   <section>
-    <h2>行き先から探す</h2>
+    <div class="row route-head">
+      <h2>行き先から探す</h2>
+      <button type="button" id="route-reset" hidden>リセット</button>
+    </div>
+    <div class="row place-favs" id="place-favs" hidden></div>
+    <p class="route-step"><span class="route-step-num">1</span>行きたい場所を入れる</p>
     <form id="place-form">
-      <input id="place-query" type="search" aria-label="行き先の地名や施設名" placeholder="例：__EXAMPLE_PLACE__" disabled required>
-      <button>地名検索</button>
+      <div class="bar">
+        <svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+        <input id="place-query" type="search" aria-label="行き先の地名や施設名" placeholder="例：__EXAMPLE_PLACE__" disabled required>
+        <button class="bar-go">検索</button>
+      </div>
     </form>
+    <div class="row poi-cats" role="group" aria-label="近くの施設から探す">
+      <button type="button" class="chip poi-chip" data-poi="hospital">病院</button>
+      <button type="button" class="chip poi-chip" data-poi="supermarket">スーパー</button>
+      <button type="button" class="chip poi-chip" data-poi="convenience">コンビニ</button>
+      <button type="button" class="chip poi-chip" data-poi="pharmacy">薬局</button>
+      <button type="button" class="chip poi-chip" data-poi="station">駅</button>
+      <button type="button" class="chip poi-chip" data-poi="school">学校</button>
+      <button type="button" class="chip poi-chip" data-poi="mall">商業施設</button>
+    </div>
+    <div class="route-time">
+      <p class="route-time-heading">時間を指定する</p>
+      <div class="seg" role="group" aria-label="時間の探し方">
+        <button type="button" id="time-mode-depart" aria-pressed="true">出発する時間</button>
+        <button type="button" id="time-mode-arrive" aria-pressed="false">着きたい時間</button>
+      </div>
+      <div class="row">
+        <label class="time-label" id="time-label" for="arrive-by-time">出発する時間</label>
+        <input type="time" id="arrive-by-time" aria-label="出発する時間">
+      </div>
+    </div>
     <p id="place-status" class="muted" role="status" hidden></p>
+    <div class="row" id="place-fav-row" hidden>
+      <button type="button" id="place-fav-toggle"></button>
+    </div>
     <ul class="results" id="places"></ul>
+    <p id="nearby-heading" class="route-heading" hidden>行き先の近くのバス停（近い順）</p>
     <ul class="results" id="nearby"></ul>
+    <div class="row" id="place-map-row" hidden>
+      <button type="button" id="place-map-open">地図を見る</button>
+    </div>
+    <div id="route-panel" hidden>
+      <p class="route-step"><span class="route-step-num">2</span>出発地を確認する</p>
+      <p id="route-origin-label" class="route-origin-label"></p>
+      <div class="row">
+        <button type="button" id="route-geo-button">現在地を使う</button>
+        <button type="button" id="route-origin-change">バス停名で変更</button>
+        <button type="button" id="route-origin-selected" hidden></button>
+      </div>
+      <form id="route-origin-form" hidden>
+        <div class="bar">
+          <svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+          <input id="route-origin-query" type="search" aria-label="出発するバス停名" placeholder="例：__EXAMPLE_ORIGIN__">
+          <button class="bar-go">検索</button>
+        </div>
+      </form>
+      <ul class="results" id="route-origin-results"></ul>
+      <p id="route-origin-status" class="muted" role="status" hidden></p>
+      <p class="route-step"><span class="route-step-num">3</span>行き方を見る</p>
+      <div id="route-results"></div>
+    </div>
   </section>
   <section id="departures" hidden>
-    <h2 id="stop-title" tabindex="-1"></h2>
+    <div class="stop-head">
+      <h2 id="stop-title" tabindex="-1"></h2>
+      <div class="stop-head-icons" id="stop-head-icons"></div>
+    </div>
     <div class="row" id="stop-actions"></div>
     <p id="bus-status" class="muted"></p>
     <div id="buses"></div>
   </section>
   <section id="details" hidden>
     <h2 id="detail-title" tabindex="-1">経由バス停</h2>
+    <p id="detail-fare" class="muted" hidden></p>
+    <p id="detail-trend" class="muted" hidden></p>
     <p id="detail-status" class="muted" hidden></p>
+    <p id="alight-banner" class="alight-banner" role="alert" hidden></p>
     <div class="row"><button type="button" id="map-toggle" aria-expanded="false">地図を見る</button></div>
+    <div class="row"><button type="button" id="share-bus">家族に送る</button></div>
+    <p id="share-status" class="muted" role="status" hidden></p>
+    <div class="row" id="alight-row" hidden></div>
+    <div id="tomarimasu-slot" hidden></div>
     <div id="map" aria-label="運行経路と車両位置" hidden></div>
+    <div id="detail-bus" class="detail-bus" data-state="wait" hidden>
+      <svg viewBox="0 0 320 96" aria-hidden="true">
+        <defs>
+          <clipPath id="db-win-clip"><rect x="110" y="38" width="36" height="30" rx="3"/></clipPath>
+          <!-- 動物は30×30の全身シルエット：丸い頭＋耳＋小さな体＋両足。
+               体と足は3種共通で、頭（耳）としっぽだけ種別に変える。 -->
+          <g id="animal-bear" fill="#2a2822">
+            <circle cx="8.2" cy="5.2" r="3.3"/><circle cx="21.8" cy="5.2" r="3.3"/>
+            <circle cx="15" cy="11" r="8.3"/>
+            <ellipse cx="15" cy="22.6" rx="6.6" ry="5.6"/>
+            <ellipse cx="8.3" cy="21.5" rx="1.8" ry="3.4" transform="rotate(14 8.3 21.5)"/>
+            <ellipse cx="21.7" cy="21.5" rx="1.8" ry="3.4" transform="rotate(-14 21.7 21.5)"/>
+            <circle cx="22.3" cy="26.8" r="2.2"/>
+            <ellipse cx="9.6" cy="28.2" rx="3.4" ry="1.8"/><ellipse cx="20.4" cy="28.2" rx="3.4" ry="1.8"/>
+          </g>
+          <g id="animal-cat" fill="#2a2822">
+            <path d="M8.6 7.4 L10 0.8 L14.2 5.6 Z"/><path d="M21.4 7.4 L20 0.8 L15.8 5.6 Z"/>
+            <circle cx="15" cy="11" r="8.3"/>
+            <path d="M21.5 25.5 C27.5 25 28.8 18.5 26.8 12.5" fill="none" stroke="#2a2822" stroke-width="3.4" stroke-linecap="round"/>
+            <ellipse cx="15" cy="22.6" rx="6.6" ry="5.6"/>
+            <ellipse cx="8.3" cy="21.5" rx="1.8" ry="3.4" transform="rotate(14 8.3 21.5)"/>
+            <ellipse cx="21.7" cy="21.5" rx="1.8" ry="3.4" transform="rotate(-14 21.7 21.5)"/>
+            <ellipse cx="9.6" cy="28.2" rx="3.4" ry="1.8"/><ellipse cx="20.4" cy="28.2" rx="3.4" ry="1.8"/>
+          </g>
+          <g id="animal-rabbit" fill="#2a2822">
+            <ellipse cx="11.3" cy="4.4" rx="2.1" ry="4.2" transform="rotate(-8 11.3 4.4)"/>
+            <ellipse cx="18.7" cy="4.4" rx="2.1" ry="4.2" transform="rotate(8 18.7 4.4)"/>
+            <circle cx="15" cy="12.4" r="7.9"/>
+            <ellipse cx="15" cy="22.6" rx="6.6" ry="5.6"/>
+            <ellipse cx="8.3" cy="21.5" rx="1.8" ry="3.4" transform="rotate(14 8.3 21.5)"/>
+            <ellipse cx="21.7" cy="21.5" rx="1.8" ry="3.4" transform="rotate(-14 21.7 21.5)"/>
+            <circle cx="22.6" cy="26.5" r="2.5"/>
+            <ellipse cx="9.6" cy="28.2" rx="3.4" ry="1.8"/><ellipse cx="20.4" cy="28.2" rx="3.4" ry="1.8"/>
+          </g>
+        </defs>
+        <rect x="8" y="87" width="304" height="2.5" fill="#d8d2bd"/>
+        <rect x="56" y="20" width="236" height="58" rx="10" fill="#0a8cc9"/>
+        <!-- 天井は白のままだとカードのクリーム色（--surface）に同化して消えるため、
+             少し灰色寄りの面＋細い輪郭線で屋根の形が読めるようにする。 -->
+        <path d="M56 30 A10 10 0 0 1 66 20 H282 A10 10 0 0 1 292 30 V34 H56 Z" fill="#eae8e0" stroke="#8f8a7c" stroke-width="1.4"/>
+        <rect x="228" y="23" width="52" height="13" rx="2" fill="#0a0a0a"/>
+        <text x="254" y="32.8" text-anchor="middle" font-family="'Courier New', monospace" font-size="8.5" font-weight="bold" fill="#ff9a1f">バスどこ？</text>
+        <g fill="#c4e2ef">
+          <rect x="66" y="38" width="36" height="30" rx="3"/>
+          <rect x="110" y="38" width="36" height="30" rx="3"/>
+          <rect x="154" y="38" width="36" height="30" rx="3"/>
+          <rect x="198" y="38" width="36" height="30" rx="3"/>
+        </g>
+        <g id="db-animal-wrap" clip-path="url(#db-win-clip)">
+          <g transform="translate(113,38)"><use data-animal href="#animal-bear"/></g>
+          <g transform="translate(134,57.5)"><g class="db-wave-arm">
+            <path d="M0 0 L6 -12" stroke="#2a2822" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+            <circle cx="6.5" cy="-13.5" r="3.2" fill="#2a2822"/>
+          </g></g>
+        </g>
+        <g fill="none" stroke="#0a6ea8" stroke-width="1.5">
+          <rect x="66" y="38" width="36" height="30" rx="3"/>
+          <rect x="110" y="38" width="36" height="30" rx="3"/>
+          <rect x="154" y="38" width="36" height="30" rx="3"/>
+          <rect x="198" y="38" width="36" height="30" rx="3"/>
+        </g>
+        <rect x="252" y="40" width="28" height="38" fill="#a8d4ea" stroke="#0a6ea8" stroke-width="1.5"/>
+        <g transform="translate(250,44)"><g id="db-animal-out"><use data-animal href="#animal-bear"/></g></g>
+        <rect x="65" y="68.5" width="9" height="9" rx="2" fill="#004b93"/>
+        <text x="69.5" y="75.2" text-anchor="middle" font-size="6.8" fill="#ffffff">♿</text>
+        <circle cx="287" cy="70" r="4" fill="#ffe98a"/>
+        <circle cx="94" cy="78" r="9" fill="#33322e"/><circle cx="94" cy="78" r="4" fill="#d8d2bd"/>
+        <circle cx="240" cy="78" r="9" fill="#33322e"/><circle cx="240" cy="78" r="4" fill="#d8d2bd"/>
+      </svg>
+    </div>
     <p id="now-summary" class="now-summary" hidden></p>
-    <ol id="route-list"></ol>
+    <ol id="route-list" class="route-list"></ol>
+  </section>
+  <section id="itinerary" hidden>
+    <h2 id="itinerary-title" tabindex="-1">選んだ行き方</h2>
+    <p id="itinerary-sub" class="muted"></p>
+    <ol id="itinerary-steps" class="route-list"></ol>
+    <div class="row"><button type="button" id="itinerary-back">行き方の一覧に戻る</button></div>
   </section>
 </main>
 <footer>
+  <div class="footer-full">
   <span id="data-period"></span>
   __ATTRIBUTION_HTML__
   <a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>。
-  地図・地名検索 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>。
+  地図・地名・施設検索 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>。
   経路 <a href="https://project-osrm.org/">OSRM</a>。
+  <button type="button" id="guide-open" class="guide-link">使い方</button>
+  </div>
+  <p class="footer-simple">データ：__ATTRIBUTION_SIMPLE_HTML__／地図 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></p>
 </footer>
-<script>
-"use strict";
-
-const $ = id => document.getElementById(id);
-const agencies = __AGENCIES_JS__;
-const jst = 9 * 3600;
-const daySeconds = 86400;
-// 濁点・半濁点の有無違い（はし/ばし、たさき/たざき）を吸収するため、
-// 濁音・半濁音を基本のかなに寄せる。クエリ側と検索文字列側の両方に
-// normalize が掛かるので、表記ゆれがあっても照合できる。
-const dakutenFold = {
-  "が": "か", "ぎ": "き", "ぐ": "く", "げ": "け", "ご": "こ",
-  "ざ": "さ", "じ": "し", "ず": "す", "ぜ": "せ", "ぞ": "そ",
-  "だ": "た", "ぢ": "ち", "づ": "つ", "で": "て", "ど": "と",
-  "ば": "は", "び": "ひ", "ぶ": "ふ", "べ": "へ", "ぼ": "ほ",
-  "ぱ": "は", "ぴ": "ひ", "ぷ": "ふ", "ぺ": "へ", "ぽ": "ほ",
-  "ゔ": "う",
-};
-const normalize = value => value.normalize("NFKC").trim().toLowerCase()
-  .replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60))
-  .replace(/[がぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽゔ]/g, ch => dakutenFold[ch]);
-const clock = new Intl.DateTimeFormat("ja-JP", {
-  timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-});
-const timeText = seconds => clock.format(seconds * 1000);
-let data, tripMap = [], routeMap = [], stopsById, stopsByName, stopsByLabel, stopSearch;
-let stopIndexById, stopRoutes = [];
-let selection, activeBus;
-let expressOnly = false;
-let headFilter = null;
-let realtime = { trips: {}, alerts: [] };
-const tripSeenAt = new Map();
-
-// サーバー側の運行データは便がちらついて欠けることがある。いま表示に
-// 使っている便が今回の応答から消えていても、最後に見てから150秒以内
-// なら前回のデータで表示を続ける（サーバー側の補完は接続先ごとの
-// キャッシュ頼みで効かないことがあるため、こちらでも補う）。
-function smoothRealtime(fresh, keys) {
-  const gen = fresh.generatedAt ?? Math.floor(Date.now() / 1000);
-  for (const id of Object.keys(fresh.trips)) tripSeenAt.set(id, gen);
-  for (const id of keys) {
-    if (id in fresh.trips) continue;
-    const seen = tripSeenAt.get(id);
-    if (seen !== undefined && gen - seen <= 150 && realtime.trips[id]) {
-      fresh.trips[id] = realtime.trips[id];
-    }
-  }
-  for (const [id, seen] of tripSeenAt) {
-    if (gen - seen > 150) tripSeenAt.delete(id);
-  }
-}
-let realtimeStatus = "運行情報を読み込んでいます…";
-let map, routeLine, routeCasing, routePassedLine, routeLatLngs, vehicleLayer, routeRequest;
-let placeRequest;
-let placeLastRequest = -Infinity;
-const placeCache = new Map();
-const favoriteKey = "__STORAGE_PREFIX__-favs-v1";
-let favorites = loadFavorites();
-
-function element(tag, content, className) {
-  const node = document.createElement(tag);
-  if (content !== undefined) node.textContent = content;
-  if (className) node.className = className;
-  return node;
-}
-
-function button(label, action, pressed) {
-  const node = element("button", label);
-  node.type = "button";
-  if (pressed !== undefined) node.setAttribute("aria-pressed", pressed);
-  node.addEventListener("click", action);
-  return node;
-}
-
-function listItem(parent, ...contents) {
-  const node = element("li");
-  node.append(...contents);
-  parent.append(node);
-  return node;
-}
-
-const themeKey = "__STORAGE_PREFIX__-theme";
-const themeColors = { a: "#c22f1d", b: "#33322e", c: "#123e35" };
-function applyTheme(name) {
-  document.documentElement.dataset.theme = name;
-  const themeMeta = document.querySelector('meta[name="theme-color"]');
-  if (themeMeta && themeColors[name]) themeMeta.setAttribute("content", themeColors[name]);
-  for (const pick of document.querySelectorAll("[data-theme-pick]")) {
-    pick.setAttribute("aria-pressed", String(pick.dataset.themePick === name));
-  }
-  try { localStorage.setItem(themeKey, name); } catch { /* 保存できない環境では切り替えだけ行う */ }
-}
-for (const pick of document.querySelectorAll("[data-theme-pick]")) {
-  pick.addEventListener("click", () => applyTheme(pick.dataset.themePick));
-}
-applyTheme(document.documentElement.dataset.theme || "b");
-
-const fontKey = "__STORAGE_PREFIX__-font";
-const fontToggle = document.querySelector("[data-font-toggle]");
-function applyFont(size) {
-  document.documentElement.dataset.font = size;
-  if (fontToggle) {
-    const large = size === "large";
-    fontToggle.setAttribute("aria-pressed", String(large));
-    fontToggle.textContent = large ? "文字：大" : "文字：標準";
-  }
-  try { localStorage.setItem(fontKey, size); } catch { /* 保存できない環境では切り替えだけ行う */ }
-}
-if (fontToggle) {
-  fontToggle.addEventListener("click", () => applyFont(document.documentElement.dataset.font === "large" ? "normal" : "large"));
-}
-applyFont(document.documentElement.dataset.font || "normal");
-
-function loadFavorites() {
-  const result = [];
-  const keys = [favoriteKey, "favorites", "busFavorites"];
-  for (const key of keys) {
-    try {
-      const saved = JSON.parse(localStorage.getItem(key));
-      if (Array.isArray(saved)) result.push(...saved);
-    } catch {}
-  }
-  return result;
-}
-
-function favoriteSelection(entry) {
-  if (typeof entry === "string") {
-    return stopsById.has(entry) ? { stopId: entry } : { stopName: entry };
-  }
-  if (!entry || typeof entry !== "object") return {};
-  return {
-    stopId: entry.sid ?? entry.stopId ?? entry.stop_id ?? entry.stop?.id ?? entry.id,
-    route: (entry.rid ?? entry.route ?? entry.routeIndex ?? entry.route_id ?? entry.routeId)?.toString(),
-    head: (entry.hid ?? entry.head ?? entry.headIndex ?? entry.headsign ?? entry.destination)?.toString(),
-  };
-}
-
-function sameFavorite(a, b) {
-  return a.stopId === b.stopId && a.stopName === b.stopName && a.route === b.route && a.head === b.head;
-}
-
-function saveFavorites() {
-  localStorage.setItem(favoriteKey, JSON.stringify(favorites));
-  localStorage.removeItem("favorites");
-  localStorage.removeItem("busFavorites");
-}
-
-function toggleFavorite(target) {
-  if (favorites.some(entry => sameFavorite(favoriteSelection(entry), target))) {
-    favorites = favorites.filter(entry => !sameFavorite(favoriteSelection(entry), target));
-  } else {
-    favorites.push(target.route === undefined ? target.stopName ?? target.stopId :
-      { t: "line", sid: target.stopId, rid: Number(target.route), hid: Number(target.head) });
-  }
-  try {
-    saveFavorites();
-  } catch {
-    $("status").hidden = false;
-    $("status").textContent = "この端末ではお気に入りを保存できません。";
-  }
-  renderFavorites();
-  renderDepartures();
-  renderUsual();
-}
-
-function favoriteButton(target, kind) {
-  const saved = favorites.some(entry => sameFavorite(favoriteSelection(entry), target));
-  return button((saved ? "★ " : "☆ ") + kind, event => {
-    event.stopPropagation();
-    toggleFavorite(target);
-  }, saved);
-}
-
-function stopLabel(stop) {
-  return `${stop.name}${stop.pf ? " " + stop.pf + "のりば" : ""}`;
-}
-
-function groupKey(stop) {
-  return [stop.name, stop.pf ?? "", stop.agency].join("\n");
-}
-
-function filterLabel(value, labels) {
-  return value === undefined ? undefined : labels[value] ?? value;
-}
-
-function countdownText(predicted, now) {
-  const minutes = Math.ceil((predicted - now) / 60);
-  return minutes < 1 ? "まもなく" : minutes < 60 ? `あと${minutes}分`
-    : `あと${Math.floor(minutes / 60)}時間${minutes % 60 ? `${minutes % 60}分` : ""}`;
-}
-
-// 「いつものバス停」: お気に入り（バス停単位）と、よく開くバス停を
-// 覚えておいて、開いた直後に次のバスが見えるようにする。
-const usualKey = "__STORAGE_PREFIX__-usual";
-let usualStops = (() => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(usualKey));
-    return Array.isArray(saved) ? saved.filter(e => e && typeof e.name === "string") : [];
-  } catch { return []; }
-})();
-
-function recordUsual(target) {
-  const name = target.stopName ?? (target.stopId ? stopsById.get(target.stopId)?.name : undefined);
-  if (!name || !stopsByName.has(name)) return;
-  const entry = usualStops.find(e => e.name === name);
-  if (entry) {
-    entry.count = (entry.count ?? 1) + 1;
-    entry.last = Date.now();
-  } else {
-    usualStops.push({ name, count: 1, last: Date.now() });
-  }
-  usualStops.sort((a, b) => (b.count - a.count) || (b.last - a.last));
-  usualStops = usualStops.slice(0, 8);
-  try { localStorage.setItem(usualKey, JSON.stringify(usualStops)); } catch {}
-}
-
-function usualNames() {
-  const names = [];
-  for (const entry of favorites) {
-    const favorite = favoriteSelection(entry);
-    if (favorite.route !== undefined || favorite.head !== undefined) continue;
-    const name = favorite.stopName ?? (favorite.stopId ? stopsById.get(favorite.stopId)?.name : undefined);
-    if (name && stopsByName.has(name) && !names.includes(name)) names.push(name);
-  }
-  for (const entry of usualStops) {
-    if (names.length >= 3) break;
-    if (!names.includes(entry.name) && stopsByName.has(entry.name)) names.push(entry.name);
-  }
-  return names.slice(0, 3);
-}
-
-function removeUsual(name) {
-  usualStops = usualStops.filter(e => e.name !== name);
-  try { localStorage.setItem(usualKey, JSON.stringify(usualStops)); } catch {}
-  favorites = favorites.filter(entry => {
-    const favorite = favoriteSelection(entry);
-    if (favorite.route !== undefined || favorite.head !== undefined) return true;
-    const favName = favorite.stopName ?? (favorite.stopId ? stopsById.get(favorite.stopId)?.name : undefined);
-    return favName !== name;
-  });
-  try { saveFavorites(); } catch {}
-  renderFavorites();
-  renderUsual();
-}
-
-function renderUsual() {
-  const section = $("usual-section");
-  if (!section) return;
-  const names = data ? usualNames() : [];
-  section.hidden = !names.length;
-  if (!names.length) return;
-  const box = $("usual-stops");
-  box.replaceChildren();
-  const now = Date.now() / 1000;
-  for (const name of names) {
-    const card = element("article", undefined, "bus");
-    const titleRow = element("div", undefined, "row");
-    const title = button(name, () => selectStop({ stopName: name }), undefined);
-    title.classList.add("usual-title");
-    titleRow.append(title, button("消す", () => removeUsual(name)));
-    card.append(titleRow);
-    const { matches, midnight } = matchingBuses({ stopName: name }, now);
-    const upcoming = matches.filter(bus => bus.predicted >= now)
-      .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
-    if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
-    for (const bus of upcoming) {
-      const row = element("div", undefined, "row");
-      row.append(
-        element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
-        element("span", `${data.heads[bus.head]}行き`, "dest"),
-        element("span", countdownText(bus.predicted, now), "cd"),
-      );
-      if (bus.live) row.append(element("small", "予測"));
-      card.append(row);
-    }
-    box.append(card);
-  }
-}
-
-function renderFavorites() {
-  const list = $("favorite-results");
-  list.replaceChildren();
-  const seen = [];
-  for (const entry of favorites) {
-    const favorite = favoriteSelection(entry);
-    const stop = stopsById.get(favorite.stopId);
-    const label = stop ? stopLabel(stop) : stopsByName.has(favorite.stopName) ? favorite.stopName : undefined;
-    if (!label || seen.some(other => sameFavorite(other, favorite))) continue;
-    seen.push(favorite);
-    const suffix = [filterLabel(favorite.route, data.routes), filterLabel(favorite.head, data.heads)]
-      .filter(Boolean).join(" / ");
-    listItem(list, button(label + (suffix ? " / " + suffix : ""), () => selectStop(favorite)),
-      button("削除", () => toggleFavorite(favorite)));
-  }
-  if (!list.children.length) listItem(list, element("span", "登録したバス停や路線がここに表示されます。", "muted"));
-}
-
-function sharePath(target) {
-  const params = new URLSearchParams(target.stopId ? { stop: target.stopId } : { name: target.stopName });
-  if (target.route !== undefined) params.set("route", target.route);
-  if (target.head !== undefined) params.set("head", target.head);
-  return "?" + params;
-}
-
-async function shareStop() {
-  if (!selection) return;
-  const url = new URL(sharePath(selection), location.href).href;
-  if (navigator.share) {
-    try {
-      await navigator.share({ title: document.title, url });
-    } catch { /* 共有をやめた時はそのまま */ }
-    return;
-  }
-  const status = $("bus-status");
-  try {
-    await navigator.clipboard.writeText(url);
-    status.textContent = "リンクをコピーしました。";
-    setTimeout(() => {
-      if (status.textContent === "リンクをコピーしました。") status.textContent = realtimeStatus;
-    }, 3000);
-  } catch {
-    status.textContent = `共有リンク: ${url}`;
-  }
-}
-
-function selectStop(target, updateUrl = true) {
-  if (!target.ids?.length && !stopsById.has(target.stopId) && !stopsByName.has(target.stopName)) return;
-  recordUsual(target);
-  headFilter = null;
-  selection = target;
-  activeBus = undefined;
-  $("details").hidden = true;
-  routeRequest?.abort();
-  if (updateUrl) {
-    history.replaceState(null, "", sharePath(target));
-  }
-  renderDepartures();
-  refreshRealtime();
-  if (updateUrl) $("stop-title").focus();
-}
-
-function renderStopResults(query, limit) {
-  const results = stopSearch.filter(({ search }) => search.includes(query))
-    .sort((a, b) => Number(b.search.startsWith(query)) - Number(a.search.startsWith(query)));
-  const grouped = [...new Map(results.map(({ stop }) => [stop.name, stop])).values()];
-  const list = $("stop-results");
-  list.replaceChildren();
-  for (const stop of grouped.slice(0, limit)) {
-    listItem(list, button(stop.name, () => selectStop({ stopName: stop.name })));
-  }
-  return grouped.length;
-}
-
-$("stop-form").addEventListener("submit", event => {
-  event.preventDefault();
-  if (!data) return;
-  const query = normalize($("stop-query").value);
-  if (!query) return;
-  const count = renderStopResults(query, 40);
-  const list = $("stop-results");
-  if (!count) listItem(list, "バス停が見つかりませんでした。");
-  if (count > 40) listItem(list, "先頭40件を表示しています。バス停名を絞り込んでください。");
-});
-
-$("stop-query").addEventListener("input", () => {
-  if (!data) return;
-  const query = normalize($("stop-query").value);
-  if (!query) {
-    $("stop-results").replaceChildren();
-    return;
-  }
-  renderStopResults(query, 10);
-});
-
-$("geo-button").addEventListener("click", () => {
-  if (!data) return;
-  const status = $("geo-status");
-  status.hidden = false;
-  if (!navigator.geolocation) {
-    status.textContent = "この端末では現在地を使えません。";
-    return;
-  }
-  status.textContent = "現在地を取得しています…";
-  navigator.geolocation.getCurrentPosition(position => {
-    const { latitude, longitude } = position.coords;
-    const nearest = data.stops.filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
-      .map(stop => ({ stop, distance: distanceMeters(latitude, longitude, stop) }))
-      .sort((a, b) => a.distance - b.distance);
-    const seen = new Set();
-    const picked = [];
-    for (const item of nearest) {
-      if (seen.has(item.stop.name)) continue;
-      seen.add(item.stop.name);
-      picked.push(item);
-      if (picked.length >= 5) break;
-    }
-    const near = picked.filter((item, index) => item.distance <= 800 || index < 2).slice(0, 4);
-    if (!near.length) {
-      status.textContent = "近くのバス停が見つかりませんでした。";
-      return;
-    }
-    status.hidden = true;
-    const distances = {};
-    for (const { stop, distance } of near) {
-      const rounded = distance >= 100 ? Math.round(distance / 10) * 10 : Math.round(distance);
-      for (const id of stopsByName.get(stop.name) ?? [stop.id]) distances[id] = rounded;
-    }
-    selectStop({
-      stopName: "現在地付近のバス停",
-      ids: near.flatMap(({ stop }) => stopsByName.get(stop.name) ?? [stop.id]),
-      distances,
-    }, false);
-  }, () => {
-    status.textContent = "現在地を取得できませんでした。位置情報の許可を確認してください。";
-  }, { timeout: 10000, maximumAge: 60000 });
-});
-
-function serviceDay(start) {
-  const date = new Date((start + jst) * 1000);
-  return { start, key: date.toISOString().slice(0, 10).replaceAll("-", ""), weekday: (date.getUTCDay() + 6) % 7 };
-}
-
-function runsOn(group, day) {
-  if (group.rem.includes(day.key)) return false;
-  return group.add.includes(day.key) ||
-    (day.key >= group.start && day.key <= group.end && group.mask[day.weekday] === "1");
-}
-
-function currentTrip(bus) {
-  for (const [id, sequences] of tripMap[bus.index] ?? []) {
-    const trip = Object.hasOwn(realtime.trips, id) ? realtime.trips[id] : undefined;
-    if (trip && (!trip.date || trip.date === bus.day.key)) return { trip, sequences };
-  }
-  return {};
-}
-
-// バスの現在位置は、車両位置フィードではなく予測イベントから出す。
-// 車両位置は会社によって長く止まったままのことがあり（産交では
-// 現在位置のイベントが30分以上過去の車両が大半）、「今ここ」が
-// 過去の場所になったり消えたりする。予測イベントは「あと◯分」と
-// 同じ元データなので、最後に発車予測が現在時刻以前になった
-// 停留所を現在位置とする。
-function eventPosition(bus, live) {
-  const calls = data.trips[bus.index];
-  if (!calls || !live?.trip) return -1;
-  const now = Date.now() / 1000;
-  let at = -1;
-  for (let position = 0; position < calls.length; position++) {
-    if (estimate(bus, position, true, live, true).predicted <= now) at = position;
-  }
-  return at;
-}
-
-function vehicleCallPosition(bus, live) {
-  const vehicle = live.trip?.vehicle;
-  if (!vehicle) return -1;
-  const calls = data.trips[bus.index];
-  if (vehicle.stopId) {
-    for (const [position, [index]] of calls.entries()) {
-      const rawId = data.stops[index].id.slice(data.stops[index].id.indexOf(":") + 1);
-      if (rawId === vehicle.stopId) return position;
-    }
-  }
-  if (Number.isFinite(vehicle.seq)) {
-    let at = -1;
-    for (const [position] of calls.entries()) {
-      const seq = live.sequences?.[position] ?? position + 1;
-      if (seq <= vehicle.seq) at = position;
-    }
-    return at;
-  }
-  return -1;
-}
-
-function estimate(bus, position, departure = false, live = currentTrip(bus), skipPositionFallback = false) {
-  const [stopIndex, minutes] = data.trips[bus.index][position];
-  const stop = data.stops[stopIndex];
-  const rawId = stop.id.slice(stop.id.indexOf(":") + 1);
-  const scheduled = bus.day.start + minutes * 60;
-  const seq = live.sequences?.[position] ?? position + 1;
-  const bySequence = live.trip?.sequence?.[seq];
-  const byStop = live.trip?.stops?.[rawId];
-  const event = bySequence && (!bySequence.stopId || bySequence.stopId === rawId)
-    ? bySequence : byStop && (byStop.seq === undefined || byStop.seq === seq) ? byStop : undefined;
-  const reportedTime = departure ? event?.dep ?? event?.arr : event?.arr ?? event?.dep;
-  let delay = event?.delay ?? live.trip?.delay;
-  let predicted = reportedTime ?? (delay == null ? scheduled : scheduled + delay);
-  let isLive = reportedTime != null || delay != null;
-  if (!isLive && !skipPositionFallback) {
-    // 停留所ごとの予測が無い便でも、バスの実際の位置が分かれば
-    // 「今いる停留所の予定時刻と現在時刻の差」を遅れとして予測する。
-    const at = eventPosition(bus, live);
-    if (at >= 0 && at <= position) {
-      const vehicleDelay = Math.round(Date.now() / 1000) - (bus.day.start + data.trips[bus.index][at][1] * 60);
-      if (Math.abs(vehicleDelay) <= 1800) {
-        delay = vehicleDelay;
-        predicted = scheduled + vehicleDelay;
-        isLive = true;
-      }
-    }
-  }
-  return {
-    scheduled,
-    predicted,
-    delay: delay ?? (reportedTime == null ? null : reportedTime - scheduled),
-    live: isLive,
-  };
-}
-
-function matchingBuses(target, now) {
-  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
-  const days = [-1, 0, 1].map(offset => serviceDay(midnight + offset * daySeconds));
-  const anchor = target.stopId ? stopsById.get(target.stopId) : undefined;
-  const ids = target.ids ?? (anchor ? stopsByLabel.get(groupKey(anchor)) ?? [target.stopId]
-    : stopsByName.get(target.stopName));
-  const matches = ids.flatMap(id => busesAtStop(id, target, days));
-  return { matches, midnight };
-}
-
-function busesAtStop(stopId, target, days) {
-  const matches = [];
-  const groups = data.times[stopId] ?? {};
-  for (const [group, rows] of Object.entries(groups)) {
-    const runningDays = days.filter(day => runsOn(data.groups[group], day));
-    if (!runningDays.length) continue;
-    for (const [minutes, route, head, index] of rows) {
-      if (target.route !== undefined && target.route !== String(route) && target.route !== data.routes[route]) continue;
-      if (target.head !== undefined && target.head !== String(head) && target.head !== data.heads[head]) continue;
-      const calls = data.trips[index];
-      const position = calls.findIndex(([stopIndex, time], i) => data.stops[stopIndex].id === stopId &&
-        time === minutes && (!target.destinations || calls.slice(i + 1).some(([downstream]) =>
-          target.destinations.has(data.stops[downstream].id))));
-      if (position < 0) continue;
-      for (const day of runningDays) {
-        const bus = { route, head, index, day, position, stopId };
-        const timing = estimate(bus, position, true);
-        matches.push({ ...bus, ...timing });
-      }
-    }
-  }
-  return matches;
-}
-
-function routeBadge(bus) {
-  const text = `${data.routes[bus.route]} ${data.heads[bus.head]}`;
-  if (text.includes("特急")) return "特急";
-  if (text.includes("空港")) return "空港";
-  if (text.includes("高速")) return "高速";
-  return null;
-}
-
-function renderDepartures() {
-  if (!selection) return;
-  const stop = stopsById.get(selection.stopId);
-  const origin = stop ? { stopId: stop.id } : { stopName: selection.stopName };
-  const actions = $("stop-actions");
-  const list = $("buses");
-  $("departures").hidden = false;
-  $("stop-title").textContent = stop ? stopLabel(stop) : selection.stopName;
-  actions.replaceChildren();
-  if (!selection.ids) actions.append(favoriteButton(origin, "バス停"), button("共有", shareStop));
-  if (selection.route !== undefined || selection.head !== undefined) {
-    actions.append(button("すべての路線", () => selectStop({ ...origin, destinations: selection.destinations })));
-  }
-  if (selection.destinations) {
-    actions.append(element("span", "行き先付近に停まる直通バス", "muted"),
-      button("直通の絞り込みを解除", () => selectStop(origin)));
-  }
-  $("bus-status").textContent = realtimeStatus;
-  list.replaceChildren();
-  const now = Date.now() / 1000;
-  const { matches, midnight } = matchingBuses(selection, now);
-  if (matches.some(bus => routeBadge(bus))) {
-    const toggle = button("高速・特急・空港のみ", () => { expressOnly = !expressOnly; renderDepartures(); });
-    toggle.setAttribute("aria-pressed", String(expressOnly));
-    actions.append(toggle);
-  }
-  const last = new Map();
-  for (const bus of matches) {
-    const key = [bus.day.key, bus.stopId, bus.route, bus.head].join(":");
-    last.set(key, Math.max(last.get(key) ?? 0, bus.scheduled));
-  }
-  const upcomingAll = matches.filter(bus => bus.predicted >= now)
-    .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
-  // 行き先チップ：このバス停から出る行き先が2つ以上ある時に並べる。
-  const headKeys = [...new Set(upcomingAll.map(bus => String(bus.head)))];
-  if (headFilter !== null && !headKeys.includes(headFilter)) headFilter = null;
-  if (headKeys.length >= 2) {
-    for (const key of headKeys) {
-      const chip = button(`${data.heads[key]}行き`, () => {
-        headFilter = headFilter === key ? null : key;
-        renderDepartures();
-      });
-      chip.classList.add("chip");
-      chip.setAttribute("aria-pressed", String(headFilter === key));
-      actions.append(chip);
-    }
-  }
-  const upcoming = upcomingAll.filter(bus =>
-    (!expressOnly || routeBadge(bus)) && (headFilter === null || String(bus.head) === headFilter));
-  const today = upcoming.filter(bus => bus.day.start <= midnight);
-  if (!upcoming.length && (expressOnly || headFilter !== null)) {
-    list.append(element("p", headFilter !== null
-      ? "この行き先の便は、この先の時刻表にありません。"
-      : "高速・特急・空港の便は、この先の時刻表にありません。"));
-  } else {
-    if (!today.length) {
-      const hadService = matches.some(bus => bus.day.start === midnight);
-      list.append(element("p", hadService ? "本日の終バスは出発済みです。" : "本日の残りの便はありません。"));
-    }
-    if (!upcoming.length) list.append(element("p", "翌日までの時刻表に出発便がありません。"));
-  }
-  for (const bus of upcoming.slice(0, 16)) {
-    const card = element("article", undefined, "bus");
-    const row = element("div", undefined, "row");
-    const line = { stopId: bus.stopId, route: String(bus.route), head: String(bus.head) };
-    const countdown = countdownText(bus.predicted, now);
-    row.append(element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
-      element("span", countdown, "cd"));
-    if (bus.live) row.append(element("small", `予測（定刻 ${timeText(bus.scheduled)}・${delayText(bus.delay)}）`));
-    if (last.get([bus.day.key, bus.stopId, bus.route, bus.head].join(":")) === bus.scheduled) {
-      row.append(element("span", "終バス", "last"));
-    }
-    const badge = routeBadge(bus);
-    if (badge) row.append(element("span", badge, "badge"));
-    const rawRoute = String(data.routes[bus.route]);
-    const [routeName, ...viaParts] = rawRoute.split("：");
-    const via = viaParts.join("：");
-    const chainOnly = !via && rawRoute.includes("→");
-    card.append(row, element("p", chainOnly
-      ? `${data.heads[bus.head]}行き`
-      : `${routeName} ／ ${data.heads[bus.head]}行き`, "line"));
-    const sub = via || (chainOnly ? rawRoute : "");
-    if (sub) card.append(element("small", `経由：${sub}`, "muted"));
-    if (!stop) {
-      const label = stopLabel(stopsById.get(bus.stopId));
-      const distance = selection.distances?.[bus.stopId];
-      card.append(element("p", distance === undefined ? label : `${label}（約${distance}m）`, "muted"));
-    }
-    const buttons = element("div", undefined, "row");
-    buttons.append(favoriteButton(line, "路線"), element("span", "経由を見る ›", "go"));
-    card.append(buttons);
-    if (activeBus && activeBus.index === bus.index && activeBus.day.key === bus.day.key &&
-      activeBus.stopId === bus.stopId && activeBus.scheduled === bus.scheduled) {
-      card.classList.add("selected");
-    }
-    card.classList.add("clickable");
-    card.setAttribute("role", "button");
-    card.setAttribute("tabindex", "0");
-    card.setAttribute("aria-label", `${timeText(bus.predicted)}発 ${data.heads[bus.head]}行きの経由を表示`);
-    card.addEventListener("click", () => showBus(bus));
-    card.addEventListener("keydown", event => {
-      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); showBus(bus); }
-    });
-    list.append(card);
-  }
-}
-
-function delayText(seconds) {
-  if (!seconds) return "定刻";
-  const length = Math.abs(seconds);
-  const duration = length < 60 ? `${length}秒` : `${Math.round(length / 60)}分`;
-  return `${duration}${seconds > 0 ? "遅れ" : "早い"}`;
-}
-
-function updateDetails() {
-  if (!activeBus) return;
-  const list = $("route-list");
-  list.replaceChildren();
-  const live = currentTrip(activeBus);
-  const calls = data.trips[activeBus.index];
-  const at = eventPosition(activeBus, live);
-  const summary = $("now-summary");
-  if (at >= 0 && at < activeBus.position) {
-    summary.textContent = `バスは今「${data.stops[calls[at][0]].name}」（ここまであと${activeBus.position - at}停留所）`;
-    summary.hidden = false;
-  } else if (at === activeBus.position && at >= 0) {
-    summary.textContent = "バスは今、乗るバス停にいます";
-    summary.hidden = false;
-  } else if (at > activeBus.position) {
-    summary.textContent = "バスは乗るバス停を通り過ぎました";
-    summary.hidden = false;
-  } else {
-    summary.hidden = true;
-  }
-  for (const [position, [index]] of calls.entries()) {
-    const call = estimate(activeBus, position, false, live);
-    const boarding = position === activeBus.position;
-    const terminus = position === calls.length - 1;
-    const classes = [boarding && "boarding", !boarding && position < activeBus.position && "passed",
-      position === at && "now"].filter(Boolean).join(" ");
-    const item = element("li", undefined, classes || undefined);
-    const stopName = data.stops[index].name;
-    const stopButton = button(stopName, () => selectStop({ stopName }));
-    stopButton.classList.add("tl-name");
-    item.append(element("time", timeText(call.predicted)), element("span", undefined, "tl-dot"),
-      stopButton);
-    if (position === at) item.append(element("span", "今ここ", "tl-chip now"));
-    if (boarding) {
-      item.append(element("span", "ここから乗車", "tl-chip"));
-      const wait = Math.round((call.predicted - Date.now() / 1000) / 60);
-      item.append(element("span", wait < 0 ? "発車済み" : wait === 0 ? "まもなく" : `あと${wait}分`, "tl-chip"));
-    }
-    if (terminus) item.append(element("span", "終点", "tl-chip end"));
-    list.append(item);
-  }
-  if (map) {
-    vehicleLayer?.remove();
-    vehicleLayer = undefined;
-    // 車両位置が予測イベントの現在位置と大きくずれている時は、
-    // 古い位置なので地図にも出さない。
-    const gpsAt = vehicleCallPosition(activeBus, live);
-    if (live.trip?.vehicle && gpsAt >= 0 && (at < 0 || Math.abs(gpsAt - at) <= 3)) {
-      const { lat, lon } = live.trip.vehicle;
-      vehicleLayer = L.circleMarker([lat, lon], {
-        radius: 9, color: "#fff", weight: 2, fillColor: "#b7481d", fillOpacity: 1,
-      }).addTo(map).bindTooltip("バスの現在位置");
-    } else if (at >= 0) {
-      // GPS が古くて使えない時は、運行イベントから割り出した
-      // 現在の停留所の位置に推定として印を出す。
-      const stop = data.stops[calls[at][0]];
-      if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
-        vehicleLayer = L.circleMarker([stop.lat, stop.lon], {
-          radius: 9, color: "#fff", weight: 2, fillColor: "#b7481d", fillOpacity: 0.55,
-        }).addTo(map).bindTooltip("バスの現在位置（推定）");
-      }
-    }
-    applyRouteSplit(at, calls);
-  }
-}
-
-async function showBus(bus) {
-  activeBus = bus;
-  renderDepartures();
-  routeRequest?.abort();
-  const request = new AbortController();
-  routeRequest = request;
-  const details = $("details");
-  details.hidden = false;
-  $("detail-title").textContent = `${data.heads[bus.head]}行きの経由バス停`;
-  $("detail-title").focus();
-  $("detail-status").hidden = true;
-  mapBusIndex = null;
-  $("map").hidden = true;
-  $("map-toggle").textContent = "地図を見る";
-  $("map-toggle").setAttribute("aria-expanded", "false");
-  removeRoute();
-  vehicleLayer?.remove();
-  vehicleLayer = undefined;
-  updateDetails();
-  refreshRealtime();
-}
-
-let mapBusIndex = null;
-
-// 路線ライン一式（白い縁取り・通過済み区間・主ライン）と
-// その土台の座標列をまとめて取り除く。
-function removeRoute() {
-  routeLine?.remove();
-  routeLine = undefined;
-  routeCasing?.remove();
-  routeCasing = undefined;
-  routePassedLine?.remove();
-  routePassedLine = undefined;
-  routeLatLngs = undefined;
-}
-
-// 現在位置（calls の at 番目の停留所）より前を通過済み区間として
-// グレーで描き直し、残りを主ラインの色で残す。
-// 現在位置が取れない時（at < 0）は全線を主ラインのままにする。
-function applyRouteSplit(at, calls) {
-  if (!routeLine || !routeLatLngs?.length) return;
-  let split = 0;
-  if (at > 0 && calls?.length) {
-    const stop = data.stops[calls[Math.min(at, calls.length - 1)][0]];
-    if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
-      let best = Infinity;
-      for (const [index, [lat, lon]] of routeLatLngs.entries()) {
-        const distance = (lat - stop.lat) ** 2 + (lon - stop.lon) ** 2;
-        if (distance < best) { best = distance; split = index; }
-      }
-    }
-  }
-  routePassedLine?.setLatLngs(split > 0 ? routeLatLngs.slice(0, split + 1) : []);
-  routeLine.setLatLngs(routeLatLngs.slice(split));
-}
-
-async function loadMap(bus, request) {
-  if (!window.L) {
-    $("detail-status").hidden = false;
-    $("detail-status").textContent = "地図を読み込めませんでした。";
-    return false;
-  }
-  const points = data.trips[bus.index].map(([index]) => data.stops[index])
-    .filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
-    .map(stop => [stop.lat, stop.lon]);
-  if (!points.length) return false;
-  $("map").hidden = false;
-  if (!map) {
-    map = L.map("map");
-    L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
-      maxZoom: 18, attribution: '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>',
-    }).addTo(map);
-  }
-  removeRoute();
-  routeLatLngs = points;
-  // 地図の道路色（赤・緑・紫）に埋もれないよう、白い縁取りを下に敷き、
-  // 主ラインは実線の青にする。通過済み区間は別レイヤーでグレーに描く。
-  routeCasing = L.polyline(points, { color: "#ffffff", weight: 10, opacity: 0.85 }).addTo(map);
-  routePassedLine = L.polyline([], { color: "#8a8a8a", weight: 5 }).addTo(map);
-  routeLine = L.polyline(points, { color: "#0b5fff", weight: 5 }).addTo(map);
-  map.invalidateSize();
-  map.fitBounds(routeLine.getBounds(), { padding: [25, 25], maxZoom: 16 });
-  updateDetails();
-  if (points.length < 2) return;
-  const coordinates = points.map(([lat, lon]) => `${lon},${lat}`).join(";");
-  try {
-    const response = await fetch(
-      `https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson`,
-      { signal: AbortSignal.any([request.signal, AbortSignal.timeout(8000)]) },
-    );
-    if (!response.ok) throw new Error();
-    const result = await response.json();
-    const geometry = result.routes?.[0]?.geometry?.coordinates;
-    if (!geometry?.length) throw new Error();
-    if (request.signal.aborted) return;
-    const geometryLatLngs = geometry.map(([lon, lat]) => [lat, lon]);
-    routeLatLngs = geometryLatLngs;
-    routeCasing?.setLatLngs(geometryLatLngs);
-    updateDetails();
-    map.fitBounds(L.latLngBounds(geometryLatLngs), { padding: [25, 25], maxZoom: 16 });
-  } catch {
-    if (!request.signal.aborted) {
-      $("detail-status").hidden = false;
-      $("detail-status").textContent = "道路経路を取得できないため、バス停を直線で結んでいます。";
-    }
-  }
-  return true;
-}
-
-$("map-toggle").addEventListener("click", async () => {
-  const mapEl = $("map");
-  const toggle = $("map-toggle");
-  if (!mapEl.hidden) {
-    mapEl.hidden = true;
-    toggle.textContent = "地図を見る";
-    toggle.setAttribute("aria-expanded", "false");
-    return;
-  }
-  if (!activeBus) return;
-  if (mapBusIndex !== activeBus.index) {
-    mapBusIndex = activeBus.index;
-    routeRequest?.abort();
-    const request = new AbortController();
-    routeRequest = request;
-    if (!await loadMap(activeBus, request)) { mapBusIndex = null; return; }
-  }
-  mapEl.hidden = false;
-  toggle.textContent = "地図を隠す";
-  toggle.setAttribute("aria-expanded", "true");
-  if (map) { map.invalidateSize(); updateDetails(); }
-});
-
-function distanceMeters(lat, lon, stop) {
-  const rad = Math.PI / 180;
-  const distance = Math.sin((stop.lat - lat) * rad / 2) ** 2 +
-    Math.cos(lat * rad) * Math.cos(stop.lat * rad) * Math.sin((stop.lon - lon) * rad / 2) ** 2;
-  return 12742000 * Math.asin(Math.min(1, Math.sqrt(distance)));
-}
-
-function showNearby(place) {
-  const nearest = data.stops.filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
-    .map(stop => ({ stop, distance: distanceMeters(Number(place.lat), Number(place.lon), stop) }))
-    .sort((a, b) => a.distance - b.distance);
-  const seenNames = new Set();
-  const destinations = nearest.filter(({ stop }) => {
-    if (seenNames.has(stop.name)) return false;
-    seenNames.add(stop.name);
-    return true;
-  }).slice(0, 5);
-  const ids = new Set(destinations.flatMap(({ stop }) => stopsByName.get(stop.name) ?? [stop.id]));
-  const list = $("nearby");
-  list.replaceChildren();
-  $("place-status").hidden = false;
-  $("place-status").textContent = `${place.display_name} 周辺のバス停。距離と徒歩時間は直線距離からの目安です。`;
-  for (const { stop, distance } of destinations) {
-    listItem(list, `${stop.name} — ${Math.round(distance)} m・徒歩 約${Math.max(1, Math.ceil(distance / 80))}分`);
-  }
-  if (selection && !selection.destinations) {
-    const { stopId, stopName } = selection;
-    listItem(list, button(`${stopsById.get(stopId)?.name ?? stopName}から直通を表示`, () =>
-      selectStop({ stopId, stopName, destinations: ids })));
-  }
-  const origin = element("form");
-  const query = element("input");
-  query.type = "search";
-  query.required = true;
-  query.placeholder = "乗車するバス停名";
-  query.setAttribute("aria-label", "乗車するバス停名");
-  origin.append(query, element("button", "直通バスを探す"));
-  const results = element("ul", undefined, "results");
-  origin.addEventListener("submit", event => {
-    event.preventDefault();
-    results.replaceChildren();
-    const text = normalize(query.value);
-    if (!text) return;
-    const matches = stopSearch.filter(({ search }) => search.includes(text));
-    const unique = [...new Map(matches.map(({ stop }) => [stop.name, stop])).values()];
-    const direct = unique.filter(stop => matchingBuses({ stopName: stop.name, destinations: ids }, Date.now() / 1000)
-      .matches.some(bus => bus.predicted >= Date.now() / 1000));
-    for (const stop of direct.slice(0, 30)) {
-      listItem(results, button(stop.name, () => selectStop({ stopName: stop.name, destinations: ids })));
-    }
-    if (!direct.length) listItem(results, "該当する乗車バス停から、翌日までの出発予定に直通便が見つかりませんでした。");
-  });
-  listItem(list, origin, results);
-}
-
-$("place-form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const query = $("place-query").value.trim();
-  if (!data || !query) return;
-  const status = $("place-status");
-  status.hidden = false;
-  const places = $("places");
-  places.replaceChildren();
-  $("nearby").replaceChildren();
-  placeRequest?.abort();
-  const request = new AbortController();
-  placeRequest = request;
-  try {
-    let results = placeCache.get(query);
-    if (!results) {
-      if (performance.now() - placeLastRequest < 1000) {
-        status.textContent = "少し待ってから再検索してください。";
-        return;
-      }
-      placeLastRequest = performance.now();
-      status.textContent = "地名を検索しています…";
-      const params = new URLSearchParams({
-        q: query, format: "jsonv2", limit: "5", countrycodes: "jp",
-        viewbox: "130.15,33.22,131.38,32.35", bounded: "1", "accept-language": "ja",
-      });
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`,
-        { signal: AbortSignal.any([request.signal, AbortSignal.timeout(8000)]) });
-      if (!response.ok) throw new Error();
-      results = await response.json();
-      placeCache.set(query, results);
-    }
-    if (request.signal.aborted) return;
-    status.textContent = results.length ? "行き先を選んでください。" : "周辺に該当する地名が見つかりませんでした。";
-    for (const place of results) listItem(places, button(place.display_name, () => showNearby(place)));
-  } catch {
-    if (!request.signal.aborted) status.textContent = "地名検索に接続できませんでした。";
-  }
-});
-
-function currentRtKeys() {
-  const keys = new Set();
-  const now = Date.now() / 1000;
-  const collect = (target, limit) => {
-    const { matches } = matchingBuses(target, now);
-    const upcoming = matches.filter(bus => bus.predicted >= now)
-      .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, limit);
-    for (const bus of upcoming) {
-      for (const [id] of tripMap[bus.index] ?? []) keys.add(id);
-    }
-  };
-  // トップの「いつものバス停」のカウントダウンにも実データを渡す。
-  if (data) for (const name of usualNames()) collect({ stopName: name }, 4);
-  if (!selection) return [...keys].slice(0, 300);
-  let upcoming = matchingBuses(selection, now).matches.filter(bus => bus.predicted >= now)
-    .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
-  if (expressOnly) upcoming = upcoming.filter(bus => routeBadge(bus));
-  for (const bus of upcoming.slice(0, 16)) {
-    for (const [id] of tripMap[bus.index] ?? []) keys.add(id);
-  }
-  return [...keys].slice(0, 300);
-}
-
-// 選択中のバス停に関係するアラートを返す。アラート側の対象バス停が
-// 一致するか、そのバス停を通る路線（route-map.json で GTFS の route_id に
-// 対応づけたもの）が対象に含まれていれば関係ありとする。対応づけが
-// 取れないアラートは対象外のまま（従来表示）。
-function relatedAlerts(alerts) {
-  const related = new Set();
-  if (!selection || !data) return related;
-  const anchor = selection.stopId ? stopsById.get(selection.stopId) : undefined;
-  const ids = selection.ids ?? (anchor ? stopsByLabel.get(groupKey(anchor)) ?? [selection.stopId]
-    : stopsByName.get(selection.stopName)) ?? [];
-  const idSet = new Set(ids);
-  const routeIds = new Set();
-  for (const id of ids) {
-    for (const route of stopRoutes[stopIndexById.get(id)] ?? []) {
-      for (const routeId of routeMap[route] ?? []) routeIds.add(routeId);
-    }
-  }
-  for (const alert of alerts) {
-    if ((alert.stops ?? []).some(id => idSet.has(id))
-      || (alert.routes ?? []).some(id => routeIds.has(id))) related.add(alert);
-  }
-  return related;
-}
-
-async function refreshRealtime() {
-  if (document.hidden) return;
-  try {
-    const keys = currentRtKeys();
-    const query = keys.length ? `?trips=${keys.map(encodeURIComponent).join(",")}` : "?alerts=1";
-    const response = await fetch(`/api/rt${query}`, { signal: AbortSignal.timeout(12000) });
-    if (!response.ok) throw new Error();
-    const fresh = await response.json();
-    if (keys.length) smoothRealtime(fresh, keys);
-    realtime = fresh;
-    realtimeStatus = response.headers.has("X-RT-Stale")
-      ? `運行情報を更新できないため、${timeText(realtime.generatedAt)}時点の情報を表示しています。`
-      : `運行情報 ${timeText(realtime.generatedAt)} 更新`;
-  } catch {
-    realtimeStatus = realtime.generatedAt
-      ? `運行情報に接続できないため、${timeText(realtime.generatedAt)}時点の情報を表示しています。`
-      : "運行情報に接続できないため、時刻表を表示しています。";
-  }
-  const banner = $("alerts");
-  const alerts = realtime.alerts.filter(alert => alert.header || alert.description);
-  banner.hidden = !alerts.length;
-  banner.replaceChildren(element("h2", "運行情報"));
-  const related = relatedAlerts(alerts);
-  const ordered = [...alerts].sort((a, b) => Number(related.has(b)) - Number(related.has(a)));
-  for (const alert of ordered) {
-    const box = element("details", undefined, "alert");
-    const summary = element("summary", alert.header || "お知らせ");
-    if (related.has(alert)) summary.append(element("span", "このバス停に関係", "rel-badge"));
-    box.append(summary);
-    if (alert.description) box.append(element("p", alert.description));
-    banner.append(box);
-  }
-  renderDepartures();
-  updateDetails();
-  renderUsual();
-}
-
-async function getJson(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
-}
-
-async function start() {
-  try {
-    const mapping = getJson("./trip-map.json").catch(() => null);
-    const routeMapping = getJson("./route-map.json").catch(() => null);
-    data = await getJson("./data.json");
-    stopsById = new Map(data.stops.map(stop => [stop.id, stop]));
-    stopsByName = new Map();
-    for (const { id, name } of data.stops) {
-      if (!stopsByName.has(name)) stopsByName.set(name, []);
-      stopsByName.get(name).push(id);
-    }
-    stopsByLabel = new Map();
-    for (const stop of data.stops) {
-      const key = groupKey(stop);
-      if (!stopsByLabel.has(key)) stopsByLabel.set(key, []);
-      stopsByLabel.get(key).push(stop.id);
-    }
-    stopSearch = data.stops.map(stop => ({ stop, search: normalize(`${stop.name}\n${stop.yomi ?? ""}`) }));
-    // バス停ごとに「通る路線」（降車のみの停車も含む）を用意する。
-    // 便→路線は times の行から引けるので、便の停車列を走査して集める。
-    stopIndexById = new Map(data.stops.map((stop, index) => [stop.id, index]));
-    const tripRoute = new Map();
-    for (const per of Object.values(data.times)) {
-      for (const rows of Object.values(per)) {
-        for (const row of rows) tripRoute.set(row[3], row[1]);
-      }
-    }
-    stopRoutes = data.stops.map(() => null);
-    data.trips.forEach((calls, tripIndex) => {
-      const route = tripRoute.get(tripIndex);
-      if (route === undefined) return;
-      for (const [stopIndex] of calls) {
-        (stopRoutes[stopIndex] ??= new Set()).add(route);
-      }
-    });
-    $("stop-query").disabled = false;
-    $("place-query").disabled = false;
-    $("geo-button").disabled = false;
-    $("status").hidden = true;
-    const lastDay = Math.max(...data.groups.map(group => group.end ?? 0));
-    if (lastDay) {
-      const text = String(lastDay);
-      $("data-period").textContent =
-        `時刻表データは${text.slice(0, 4)}年${Number(text.slice(4, 6))}月${Number(text.slice(6, 8))}日までの分です。`;
-    }
-    renderFavorites();
-    renderUsual();
-    const params = new URLSearchParams(location.search);
-    selectStop({ stopId: params.get("stop"), stopName: params.get("name") ?? undefined, route: params.get("route") ?? undefined,
-      head: params.get("head") ?? undefined }, false);
-    const loadResults = await mapping;
-    if (loadResults) tripMap = loadResults;
-    const routeResults = await routeMapping;
-    if (routeResults) routeMap = routeResults;
-    else {
-      $("status").hidden = false;
-      $("status").textContent = "便の照合データを取得できませんでした。";
-    }
-    void refreshRealtime();
-    setInterval(refreshRealtime, 30000);
-  } catch {
-    $("status").textContent = "時刻表を読み込めませんでした。ページを再読み込みしてください。";
-  }
-}
-start();
-
-// Service Worker（画面と時刻表データのキャッシュで起動を速くする）。
-// 対応ブラウザでのみ登録し、失敗しても通常動作に影響させない。
-if ("serviceWorker" in navigator) {
-  const registerServiceWorker = () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  };
-  if (document.readyState === "complete") registerServiceWorker();
-  else window.addEventListener("load", registerServiceWorker);
-}
-</script>
+<button id="to-top" type="button" aria-label="トップへ戻る" hidden>↑</button>
+<div id="place-map-modal" class="place-map-modal" role="dialog" aria-modal="true" aria-label="行き先の地図" hidden>
+  <div class="place-map-box">
+    <div class="place-map-head">
+      <p id="place-map-title" class="place-map-title"></p>
+      <button type="button" id="place-map-close">閉じる</button>
+    </div>
+    <div id="place-map" aria-label="行き先と最寄りバス停の地図"></div>
+    <p id="place-map-status" class="muted" role="status" hidden></p>
+  </div>
+</div>
+<script src="/js/core.js"></script>
+<script src="/js/simple.js"></script>
+<script src="/js/home.js"></script>
+<script src="/js/push.js"></script>
+<script src="/js/stops.js"></script>
+<script src="/js/departures.js"></script>
+<script src="/js/detail.js"></script>
+<script src="/js/map.js"></script>
+<script src="/js/places.js"></script>
+<script src="/js/route.js"></script>
+<script src="/js/poi.js"></script>
+<script src="/js/realtime.js"></script>
+<script src="/js/data.js"></script>
+<script src="/js/startup.js"></script>
 </body>
 </html>

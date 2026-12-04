@@ -1,0 +1,1125 @@
+"use strict";
+function serviceDay(start) {
+  const date = new Date((start + jst) * 1000);
+  return { start, key: date.toISOString().slice(0, 10).replaceAll("-", ""), weekday: (date.getUTCDay() + 6) % 7 };
+}
+
+function runsOn(group, day) {
+  if (group.rem.includes(day.key)) return false;
+  return group.add.includes(day.key) ||
+    (day.key >= group.start && day.key <= group.end && group.mask[day.weekday] === "1");
+}
+
+// ダイヤ種別の判定。グループの mask を「平日系（月〜金のビットのみ）」
+// 「土曜系（土のビット）」「日曜系（日のビット）」の3種に分け、今日
+// 運行する全グループが1種にそろう時だけ種別を返す。年末年始や祝日で
+// 会社ごとにパターンが割れる日は種別を断定できないので null（表示
+// しない）。実データ（2026-12〜2027-03の96日）では88日が全社一致し、
+// 割れたのは年末年始5日と祝日3日だけだった。
+function serviceTypeLabel(day) {
+  const families = new Set();
+  for (const group of data.groups) {
+    if (!runsOn(group, day)) continue;
+    const saturday = group.mask[5] === "1";
+    const sunday = group.mask[6] === "1";
+    families.add(sunday && saturday ? "weekend" : sunday ? "holiday" : saturday ? "saturday" : "weekday");
+    if (families.size > 1) return null;
+  }
+  if (families.size !== 1) return null;
+  return { weekday: "平日ダイヤ", saturday: "土曜ダイヤ", holiday: "日曜・祝日ダイヤ" }[[...families][0]] ?? null;
+}
+
+function currentTrip(bus) {
+  for (const [id, sequences] of tripMap[bus.index] ?? []) {
+    const trip = Object.prototype.hasOwnProperty.call(realtime.trips, id) ? realtime.trips[id] : undefined;
+    if (trip && (!trip.date || trip.date === bus.day.key)) {
+      // その便の予測自体が古くなっていたら、予測は返さない
+      // （estimate は時刻表の時刻で計算するようになる）。全体の
+      // 鮮度ではなく、その便の予測の更新時刻で判断する。
+      if (!predictionsLive(trip)) return {};
+      return { trip, sequences };
+    }
+  }
+  return {};
+}
+
+// 遅れの傾向：Worker が日々の実績を蓄積し、条件（観測5日以上・平均
+// 3分以上の遅れ）を満たした便にだけ /api/rt の trends が付いてくる。
+// データが貯まるまでは trends 自体が無い＝何も出ないのが正しい挙動。
+// 記録の単位は便（毎日同じ時刻に走る便）で、trends の値は
+// { days: 観測日数, avg: 平均遅れ（秒） }。
+function trendOf(bus) {
+  for (const [id] of tripMap[bus.index] ?? []) {
+    const trend = realtime.trends?.[id];
+    if (trend && Number.isFinite(trend.avg)) return trend;
+  }
+  return null;
+}
+
+// 発車カードには短く出す（根拠の日数は詳細画面で見せる）。
+function trendNote(bus) {
+  const trend = trendOf(bus);
+  if (!trend) return null;
+  const minutes = Math.round(trend.avg / 60);
+  if (minutes < 1) return null;
+  return `いつも${minutes}分ほど遅れがち`;
+}
+
+// 詳細画面では根拠（何日分の記録か）まで添えて出す。日数が読めない
+// 形で届いた時は、壊れた文字列を出さないよう根拠の部分だけ落とす。
+function trendDetailNote(bus) {
+  const trend = trendOf(bus);
+  if (!trend) return null;
+  const minutes = Math.round(trend.avg / 60);
+  if (minutes < 1) return null;
+  const basis = Number.isInteger(trend.days) && trend.days > 0 ? `（${trend.days}日分の記録から）` : "";
+  return `この便は平均${minutes}分ほど遅れがちです${basis}`;
+}
+
+// 蓄積途中（観測1〜4日）の便は、詳細画面にだけ小さく「記録中」と出す。
+// 発車カードには出さない（うるさくしないため）。条件を満たした便は
+// 傾向として出るので、ここでは扱わない。記録が無い便は何も出ない。
+function trendProgressNote(bus) {
+  for (const [id] of tripMap[bus.index] ?? []) {
+    const progress = realtime.trendProgress?.[id];
+    if (progress) return `遅れ傾向を記録中です（${progress.days}日分）`;
+  }
+  return null;
+}
+
+function renderDetailTrend(bus) {
+  const detailTrend = $("detail-trend");
+  const note = trendDetailNote(bus) ?? trendProgressNote(bus);
+  detailTrend.hidden = !note;
+  if (note) detailTrend.textContent = note;
+}
+
+// バスの現在位置は、車両位置フィードではなく予測イベントから出す。
+// 車両位置は会社によって長く止まったままのことがあり（産交では
+// 現在位置のイベントが30分以上過去の車両が大半）、「今ここ」が
+// 過去の場所になったり消えたりする。予測イベントは「あと◯分」と
+// 同じ元データなので、最後に発車予測が現在時刻以前になった
+// 停留所を現在位置とする。
+function eventPosition(bus, live) {
+  const calls = data.trips[bus.index];
+  if (!calls || !live?.trip) return -1;
+  const now = Date.now() / 1000;
+  let at = -1;
+  for (let position = 0; position < calls.length; position++) {
+    const est = estimate(bus, position, true, live, true);
+    // 予測の根拠（停留所ごとの予測か、便全体の遅れ）がない停留所は、
+    // 定刻を過ぎていても「通過した」とは判定しない。根拠のないまま
+    // 先まで数えると、手前の停留所にもまだ着いていないのに、予測の
+    // ない降車先を「今ここ」にしてしまう（到着通知の誤発の元）。
+    if (!est.live) continue;
+    // 実予測が未来の停留所に来たら、バスはまだそこへ着いていない。
+    // それより先は現在位置にしない。
+    if (est.predicted > now) break;
+    at = position;
+  }
+  return at;
+}
+
+function vehicleCallPosition(bus, live) {
+  const vehicle = live.trip?.vehicle;
+  if (!vehicle) return -1;
+  const calls = data.trips[bus.index];
+  if (vehicle.stopId) {
+    for (const [position, [index]] of calls.entries()) {
+      const rawId = data.stops[index].id.slice(data.stops[index].id.indexOf(":") + 1);
+      if (rawId === vehicle.stopId) return position;
+    }
+  }
+  if (Number.isFinite(vehicle.seq)) {
+    let at = -1;
+    for (const [position] of calls.entries()) {
+      const seq = live.sequences?.[position] ?? position + 1;
+      if (seq <= vehicle.seq) at = position;
+    }
+    return at;
+  }
+  return -1;
+}
+
+function estimate(bus, position, departure = false, live = currentTrip(bus), skipPositionFallback = false) {
+  const [stopIndex, minutes] = data.trips[bus.index][position];
+  const stop = data.stops[stopIndex];
+  const rawId = stop.id.slice(stop.id.indexOf(":") + 1);
+  const scheduled = bus.day.start + minutes * 60;
+  const seq = live.sequences?.[position] ?? position + 1;
+  const bySequence = live.trip?.sequence?.[seq];
+  const byStop = live.trip?.stops?.[rawId];
+  const event = bySequence && (!bySequence.stopId || bySequence.stopId === rawId)
+    ? bySequence : byStop && (byStop.seq === undefined || byStop.seq === seq) ? byStop : undefined;
+  const reportedTime = departure ? event?.dep ?? event?.arr : event?.arr ?? event?.dep;
+  let delay = event?.delay ?? live.trip?.delay;
+  let predicted = reportedTime ?? (delay == null ? scheduled : scheduled + delay);
+  let isLive = reportedTime != null || delay != null;
+  if (!isLive && !skipPositionFallback) {
+    // 停留所ごとの予測が無い便でも、バスの実際の位置が分かれば
+    // 「今いる停留所の予定時刻と現在時刻の差」を遅れとして予測する。
+    const at = eventPosition(bus, live);
+    if (at >= 0 && at <= position) {
+      const vehicleDelay = Math.round(Date.now() / 1000) - (bus.day.start + data.trips[bus.index][at][1] * 60);
+      if (Math.abs(vehicleDelay) <= 1800) {
+        delay = vehicleDelay;
+        predicted = scheduled + vehicleDelay;
+        isLive = true;
+      }
+    }
+  }
+  return {
+    scheduled,
+    predicted,
+    delay: delay ?? (reportedTime == null ? null : reportedTime - scheduled),
+    live: isLive,
+  };
+}
+
+function targetStopIds(target) {
+  const anchor = target.stopId ? stopsById.get(target.stopId) : undefined;
+  return target.ids ?? (anchor ? stopsByLabel.get(groupKey(anchor)) ?? [target.stopId]
+    : stopsByName.get(target.stopName));
+}
+
+// 「翌日」の印は、時刻表のサービス日ではなく実際の発車日（定刻）で
+// 決める。当日分の時刻表に載る24時以降の発車（実発車は翌日0時台）に
+// 付け、前日分の深夜便（実発車は当日）には付けない。かんたん表示と
+// 「いつものバス停」のカードがサービス日で判定していて、当日分の
+// 深夜便に印が付かなかった（レビュー第4弾・中9）。通常の発車一覧の
+// 基準に全部の表示を揃える。
+function nextDayPrefix(bus, midnight) {
+  return bus.scheduled >= midnight + daySeconds ? "翌日 " : "";
+}
+
+function matchingBuses(target, now) {
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const days = [-1, 0, 1].map(offset => serviceDay(midnight + offset * daySeconds));
+  const ids = targetStopIds(target);
+  const all = ids.flatMap(id => busesAtStop(id, target, days));
+  // 「今日の便」はサービス日ではなく、実際に発車する日付で分ける
+  // （下の「本日の全便」と同じ基準）。前日サービス分の深夜便（実発車
+  // は今日）は今日の便に、当日サービス分の25時台（実発車は明日）は
+  // 明日の便に入る。運行曜日の判定（runsOn）はサービス日のままで、
+  // ここで分けるのは表示上の「本日／翌日」だけ。
+  // 今日の便が1本でも残っている間は翌日分を混ぜず、翌日分は今日の
+  // 便が全部終わった（終バス通過後）時だけ出す。発車リスト・現在地・
+  // いつものバス停はすべてこの収集を通るので、ここで揃えれば表示
+  // ごとに結果がずれない。
+  const departsToday = bus => bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds;
+  const hasTodayLeft = all.some(bus => departsToday(bus) && bus.predicted >= now);
+  const matches = hasTodayLeft ? all.filter(bus => bus.scheduled < midnight + daySeconds) : all;
+  return { matches, midnight };
+}
+
+// 今日の全便（過ぎた便も含む、紙の時刻表の一覧用）。前日サービス日を
+// 読むのは、日付をまたぐ深夜便（実発車が今日）を拾うためだけ。
+// 表示は実際の発車日（定刻）が今日の便だけに絞る：前日の日中便が
+// 「本日の全便」に混ざらず、当日サービス日の深夜便（実発車が明日）も
+// 今日には出ない。今日の便が全部終わった後でも翌日に化けず、
+// 今日の全便をそのまま出す。
+function fulldayBuses(target, now) {
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const days = [serviceDay(midnight - daySeconds), serviceDay(midnight)];
+  const ids = targetStopIds(target) ?? [];
+  const buses = ids.flatMap(id => busesAtStop(id, target, days))
+    .filter(bus => bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds);
+  return { buses, midnight };
+}
+
+function lastDepartureKey(day, stopName, head) {
+  return JSON.stringify([day.key, stopName, data.heads[head]]);
+}
+
+function lastDepartures(buses) {
+  // 表示の絞り込みやのりばの区別にかかわらず、同じ名前の停留所を調べる。
+  const stopDays = new Map();
+  for (const bus of buses) {
+    const name = stopsById.get(bus.stopId).name;
+    if (!stopDays.has(name)) stopDays.set(name, new Map());
+    stopDays.get(name).set(bus.day.key, bus.day);
+  }
+  const last = new Map();
+  for (const [name, days] of stopDays) {
+    for (const stopId of stopsByName.get(name)) {
+      for (const [group, rows] of Object.entries(data.times[stopId] ?? {})) {
+        for (const day of days.values()) {
+          if (!runsOn(data.groups[group], day)) continue;
+          for (const [minutes, , head, index] of rows) {
+            const key = lastDepartureKey(day, name, head);
+            const scheduled = day.start + minutes * 60;
+            // 同時刻なら停留所・便の順で表示する1件を決める。
+            const previous = last.get(key);
+            if (!previous || scheduled > previous.scheduled ||
+                (scheduled === previous.scheduled && (stopId < previous.stopId ||
+                  (stopId === previous.stopId && index < previous.index)))) {
+              last.set(key, { scheduled, stopId, index });
+            }
+          }
+        }
+      }
+    }
+  }
+  return last;
+}
+
+function isLastDeparture(bus, last) {
+  const name = stopsById.get(bus.stopId).name;
+  const selected = last.get(lastDepartureKey(bus.day, name, bus.head));
+  return selected?.scheduled === bus.scheduled && selected.stopId === bus.stopId && selected.index === bus.index;
+}
+
+// 始発の判定は終バスと同じ単位（日・バス停名・行き先ごとの最初の便）。
+// lastDepartures と同じ走査で最小の定刻を拾う。
+function firstDepartures(buses) {
+  const stopDays = new Map();
+  for (const bus of buses) {
+    const name = stopsById.get(bus.stopId).name;
+    if (!stopDays.has(name)) stopDays.set(name, new Map());
+    stopDays.get(name).set(bus.day.key, bus.day);
+  }
+  const first = new Map();
+  for (const [name, days] of stopDays) {
+    for (const stopId of stopsByName.get(name)) {
+      for (const [group, rows] of Object.entries(data.times[stopId] ?? {})) {
+        for (const day of days.values()) {
+          if (!runsOn(data.groups[group], day)) continue;
+          for (const [minutes, , head, index] of rows) {
+            const key = lastDepartureKey(day, name, head);
+            const scheduled = day.start + minutes * 60;
+            const previous = first.get(key);
+            if (!previous || scheduled < previous.scheduled ||
+                (scheduled === previous.scheduled && (stopId < previous.stopId ||
+                  (stopId === previous.stopId && index < previous.index)))) {
+              first.set(key, { scheduled, stopId, index });
+            }
+          }
+        }
+      }
+    }
+  }
+  return first;
+}
+
+function isFirstDeparture(bus, first) {
+  const name = stopsById.get(bus.stopId).name;
+  const selected = first.get(lastDepartureKey(bus.day, name, bus.head));
+  return selected?.scheduled === bus.scheduled && selected.stopId === bus.stopId && selected.index === bus.index;
+}
+
+// その便がこのバス停を始発とするか（便の最初の停車がこのバス停の
+// レコードで、定刻も一致する）。「始発」バッジは isFirstDeparture
+// （行き先ごとの当日最初の便）だけだと、他所始発の便が途中のバス停で
+// その日の最初というだけで付いてしまい、「このバス停から出る便」と
+// 誤解される。バッジ側ではこちらも満たす便だけに絞る。
+function startsAtStop(bus) {
+  const calls = data.trips[bus.index];
+  if (!calls?.length) return false;
+  const [stopIndex, minutes] = calls[0];
+  return data.stops[stopIndex]?.id === bus.stopId && bus.day.start + minutes * 60 === bus.scheduled;
+}
+
+function busesAtStop(stopId, target, days) {
+  const matches = [];
+  const groups = data.times[stopId] ?? {};
+  // 路線・行き先の「指定なし」は undefined のほか、共有リンク等の経路で
+  // null や空文字として届くこともある。どちらも絞り込みなしとして扱う
+  // （空の条件のまま比べると、どの便とも一致せず全便が外れてしまう）。
+  const routeFilter = target.route === undefined || target.route === null || target.route === ""
+    ? undefined : String(target.route);
+  const headFilterValue = target.head === undefined || target.head === null || target.head === ""
+    ? undefined : String(target.head);
+  for (const [group, rows] of Object.entries(groups)) {
+    const runningDays = days.filter(day => runsOn(data.groups[group], day));
+    if (!runningDays.length) continue;
+    // 元データに同じ行が二重に入っていると、同じ便の同じ発車が
+    // 2件並んで枠を埋める（レビュー第4弾・中6）。生成側でも落とすが、
+    // 既存データでも起きないよう、同一の行は1件だけ通す。
+    const seenRows = new Set();
+    for (const [minutes, route, head, index] of rows) {
+      const rowKey = `${minutes}|${route}|${head}|${index}`;
+      if (seenRows.has(rowKey)) continue;
+      seenRows.add(rowKey);
+      if (routeFilter !== undefined && routeFilter !== String(route) && routeFilter !== data.routes[route]) continue;
+      if (headFilterValue !== undefined && headFilterValue !== String(head) && headFilterValue !== data.heads[head]) continue;
+      const calls = data.trips[index];
+      if (!calls) continue; // 便の停車順がまだ無い行は対象にしない（読み込み漏れで止めない）
+      const position = calls.findIndex(([stopIndex, time], i) => data.stops[stopIndex].id === stopId &&
+        time === minutes && (!target.destinations || calls.slice(i + 1).some(([downstream]) =>
+          target.destinations.has(data.stops[downstream].id))));
+      if (position < 0) continue;
+      for (const day of runningDays) {
+        const bus = { route, head, index, day, position, stopId };
+        const timing = estimate(bus, position, true);
+        matches.push({ ...bus, ...timing });
+      }
+    }
+  }
+  return matches;
+}
+
+// 乗り換え（1回）案内は時刻表ベースで計算する。出発指定では
+// 3時間以内の先着60便を調べ、候補3件または走査上限で打ち切る。
+// 同名でも別の場所にあるのりばへ乗り換える場合の徒歩時間（分）。
+// 同じレコード同士、または 50m 以内（同じ停留所の向かいののりば等）は
+// 移動なしとして 0 を返す。座標が無いレコード同士も 0 として扱い、
+// 候補を落とさない。徒歩速度は他の表示と同じ 80m/分で数える。
+function transferWalkMinutes(fromStop, toStop) {
+  if (!fromStop || !toStop || fromStop.id === toStop.id) return 0;
+  if (!Number.isFinite(fromStop.lat) || !Number.isFinite(fromStop.lon) ||
+      !Number.isFinite(toStop.lat) || !Number.isFinite(toStop.lon)) return 0;
+  const distance = distanceMeters(fromStop.lat, fromStop.lon, toStop);
+  return distance <= 50 ? 0 : Math.ceil(distance / 80);
+}
+
+async function secondLeg(xStop, arrival, day0, destinationIds, originIds, state, arrivalLimit) {
+  const days = [day0, serviceDay(day0.start + daySeconds)];
+  const departures = [];
+  const transferIds = stopsByName.get(xStop.name) ?? [xStop.id];
+  const times = ensureTimesForStops(transferIds);
+  if (times && !await times) return null;
+  for (const xid of transferIds) {
+    // 2本目が離れたのりばから出る場合は、のりば間の徒歩を待ち時間で
+    // まかなえる便だけを候補にする（間に合わない乗り換えを出さない）。
+    const walkMinutes = transferWalkMinutes(xStop, stopsById.get(xid));
+    for (const [group, rows] of Object.entries(data.times[xid] ?? {})) {
+      for (const day of days) {
+        if (!runsOn(data.groups[group], day)) continue;
+        for (const [minutes, route, head, index] of rows) {
+          if (state.routes && !state.routes.has(route)) continue;
+          const dep = day.start + minutes * 60;
+          const wait = dep - arrival;
+          if (wait < walkMinutes * 60 || wait > 3600 || dep > (state.deadline ?? Infinity)) continue;
+          if (state.budget-- <= 0) return null;
+          departures.push({ dep, wait, day, minutes, route, head, index, stopId: xid, walkMinutes });
+        }
+      }
+    }
+  }
+  departures.sort((a, b) => a.dep - b.dep);
+  const trips = ensureTripsFor(departures.slice(0, state.budget).map(leg => leg.index));
+  if (trips && !await trips) return null;
+  // 発車が早い順ではなく、行き先への到着が最も早い組み合わせを採る
+  // （後から出て先に着く便を落とさない）。到着が同じなら先発を優先する。
+  let best = null;
+  for (const leg2 of departures) {
+    if (state.budget-- <= 0) break;
+    const calls = data.trips[leg2.index];
+    if (!calls) continue;
+    const position = calls.findIndex(([stopIndex, time]) =>
+      data.stops[stopIndex].id === leg2.stopId && time === leg2.minutes);
+    if (position < 0) continue;
+    const rest = calls.slice(position + 1);
+    const destOffset = rest.findIndex(([stopIndex, minutes]) => {
+      const stop = data.stops[stopIndex];
+      return destinationIds.has(stop.id) &&
+        (!arrivalLimit || leg2.day.start + minutes * 60 <= arrivalLimit(stop.name));
+    });
+    if (destOffset < 0) continue;
+    // 乗り換えた便が乗車バス停を通ってから行き先に着くなら、最初から
+    // その便に乗れば済む（遠回り）ので候補にしない。
+    if (rest.slice(0, destOffset).some(([stopIndex]) => originIds.has(data.stops[stopIndex].id))) continue;
+    const destCall = rest[destOffset];
+    const destArrival = leg2.day.start + destCall[1] * 60;
+    if (best && destArrival >= best.destArrival) continue;
+    best = {
+      leg2, destArrival,
+      arrStopName: data.stops[destCall[0]].name, transferWalkMinutes: leg2.walkMinutes,
+    };
+  }
+  return best;
+}
+
+async function transferOptions(originName, destinationIds, now, deadline = null, arrivalLimit = () => deadline, isCurrent = () => true) {
+  const originIds = stopsByName.get(originName) ?? [];
+  if (!originIds.length || !destinationIds.size) return [];
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  // 前日サービス分の深夜便（実発車は今日の0時台）は、出発指定でも
+  // 乗り換えの1本目になりうるので、到着指定と同じく前日分も読む。
+  // 実際に発車する日時が範囲内（dep >= now）の便だけが残るため、
+  // 前日の日中便が混ざることはない。3時間・60便の上限は従来どおり。
+  const days = [-1, 0, 1]
+    .map(offset => serviceDay(midnight + offset * daySeconds));
+  const latest = deadline ?? now + 3 * 3600;
+  const originIdSet = new Set(originIds);
+  const firstLegs = [];
+  for (const id of originIds) {
+    for (const [group, rows] of Object.entries(data.times[id] ?? {})) {
+      for (const day of days) {
+        if (!runsOn(data.groups[group], day)) continue;
+        for (const [minutes, route, head, index] of rows) {
+          const dep = day.start + minutes * 60;
+          if (dep >= now && dep <= latest) {
+            firstLegs.push({ dep, day, minutes, route, head, index, stopId: id });
+          }
+        }
+      }
+    }
+  }
+  firstLegs.sort((a, b) => a.dep - b.dep);
+  const candidates = deadline === null ? firstLegs.slice(0, 60) : firstLegs;
+  const trips = ensureTripsFor(candidates.map(leg => leg.index));
+  if (trips && !await trips) return [];
+  const source = data;
+  const found = [];
+  const seen = new Set();
+  // 降車のみの停車も含む路線索引で、目的地を通る可能性のある便に絞る。
+  const routes = routesAtStops(destinationIds);
+  const state = { budget: 100000, deadline: deadline ?? Infinity, routes };
+  const canTransferAt = name => !routes || (stopsByName.get(name) ?? [])
+    .some(id => [...(stopRoutes[stopIndexById.get(id)] ?? [])].some(route => routes.has(route)));
+  for (const leg1 of candidates) {
+    if (found.length >= 3 || state.budget <= 0) break;
+    const calls = data.trips[leg1.index];
+    if (!calls) continue;
+    const position = calls.findIndex(([stopIndex, time]) =>
+      data.stops[stopIndex].id === leg1.stopId && time === leg1.minutes);
+    if (position < 0) continue;
+    // この便自体が行き先に着くなら直通として出るので、乗り換えは探さない。
+    if (calls.slice(position + 1).some(([stopIndex]) => destinationIds.has(data.stops[stopIndex].id))) continue;
+    for (let i = position + 1; i < calls.length; i++) {
+      if (found.length >= 3 || state.budget <= 0) break;
+      const [xIndex, xMinutes] = calls[i];
+      const xStop = data.stops[xIndex];
+      if (xStop.name === originName || !canTransferAt(xStop.name)) continue;
+      const arrival = leg1.day.start + xMinutes * 60;
+      if (deadline !== null && arrival > deadline) break;
+      const result = await secondLeg(xStop, arrival, leg1.day, destinationIds, originIdSet, state, deadline === null ? undefined : arrivalLimit);
+      if (data !== source || fullLoadFailed || !isCurrent()) return [];
+      if (!result || result.leg2.index === leg1.index) continue;
+      const key = `${xStop.name}|${result.leg2.head}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      found.push({
+        originName,
+        dep1: leg1.dep, route1: leg1.route, head1: leg1.head,
+        index1: leg1.index, index2: result.leg2.index,
+        transferName: xStop.name, transferIds: stopsByName.get(xStop.name) ?? [xStop.id],
+        arrTransfer: arrival,
+        transferPfFrom: xStop.pf ?? "",
+        transferPfTo: stopsById.get(result.leg2.stopId)?.pf ?? "",
+        dep2: result.leg2.dep, route2: result.leg2.route, head2: result.leg2.head,
+        wait: result.leg2.wait, destArrival: result.destArrival, arrStopName: result.arrStopName,
+        transferWalkMinutes: result.transferWalkMinutes,
+      });
+      break;
+    }
+  }
+  return found;
+}
+
+// 時刻の探し方は2択チップで選ぶ。状態は「着きたい時間で探す」チップの
+// aria-pressed が持ち、時刻入力の見出しも選んだ方に合わせて切り替える。
+// 既定は「出発する時間で探す」（いまから乗れる便を探す）。
+function arriveBySelected() {
+  return $("time-mode-arrive").getAttribute("aria-pressed") === "true";
+}
+
+function setTimeMode(arrive) {
+  $("time-mode-depart").setAttribute("aria-pressed", String(!arrive));
+  $("time-mode-arrive").setAttribute("aria-pressed", String(arrive));
+  const label = arrive ? "着きたい時間" : "出発する時間";
+  $("time-label").textContent = label;
+  $("arrive-by-time").setAttribute("aria-label", label);
+  renderRouteResults();
+}
+
+// 到着時刻の逆算（行き先から探す用）。時刻表ベースで計算し、遅れは
+// 反映されない。締切は今日の指定時刻とし、すでに過ぎていたら翌日の
+// 同じ時刻として扱う（例：夜に「8時までに着く」と指定したら翌朝）。
+function arriveByDeadline(now) {
+  if (!arriveBySelected()) return null;
+  const value = $("arrive-by-time").value;
+  if (!value) return null;
+  const [hours, minutes] = value.split(":").map(Number);
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  let deadline = midnight + hours * 3600 + minutes * 60;
+  if (deadline <= now) deadline += daySeconds;
+  return deadline;
+}
+
+// 「出発する時間」の入力を、その日の絶対時刻（秒）に直す。未入力・
+// 書式が不正・すでに過ぎている場合は null（＝いまから探す）。
+// 出発モードではこの時刻より前に出る便は候補にしない。
+function departStartAt(now, value) {
+  if (!value) return null;
+  const [hours, minutes] = value.split(":").map(Number);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const at = midnight + hours * 3600 + minutes * 60;
+  return at > now ? at : null;
+}
+
+// 締切までに目的地側の停留所へ着く直通便を、到着が締切に近い順
+// （＝最も遅く出られる順）に最大3件返す。対象は締切当日の
+// サービスデーと前日分（深夜便が締切当日の未明に着くことがある）。
+// 徒歩（乗るバス停まで／降りてから行き先まで）は件数を絞る前に
+// 考慮する。バス停への到着だけで先に3件へ絞ると、徒歩を足すと
+// 締切を過ぎる便ばかりが残り、徒歩込みでは間に合う便が落ちて
+// いた（レビュー第5弾・中3）。walk.earliest は徒歩込みで乗れる
+// 最早の発車（秒）、walk.destWalkSeconds は降りるバス停の名前から
+// 目的地までの徒歩（秒）を返す関数。
+function arriveByOptions(originName, destinationIds, deadline, now, walk = {}) {
+  const originIds = stopsByName.get(originName) ?? [];
+  if (!originIds.length || !destinationIds.size) return [];
+  const deadlineMidnight = Math.floor((deadline + jst) / daySeconds) * daySeconds - jst;
+  const days = [serviceDay(deadlineMidnight - daySeconds), serviceDay(deadlineMidnight)];
+  const found = [];
+  const seen = new Set();
+  for (const id of originIds) {
+    for (const [group, rows] of Object.entries(data.times[id] ?? {})) {
+      const runningDays = days.filter(day => runsOn(data.groups[group], day));
+      if (!runningDays.length) continue;
+      for (const [minutes, route, head, index] of rows) {
+        const calls = data.trips[index];
+        if (!calls) continue;
+        const position = calls.findIndex(([stopIndex, time]) =>
+          data.stops[stopIndex].id === id && time === minutes);
+        if (position < 0) continue;
+        const rest = calls.slice(position + 1);
+        const destOffset = rest.findIndex(([stopIndex]) => destinationIds.has(data.stops[stopIndex].id));
+        if (destOffset < 0) continue;
+        for (const day of runningDays) {
+          const dep = day.start + minutes * 60;
+          const arr = day.start + rest[destOffset][1] * 60;
+          if (dep < now || arr > deadline) continue;
+          const arrStopName = data.stops[rest[destOffset][0]].name;
+          // 徒歩込みで間に合う便だけを候補にする（件数の絞り込み前）。
+          if (walk.earliest != null && dep < walk.earliest) continue;
+          if (arr + (walk.destWalkSeconds?.(arrStopName) ?? 0) > deadline) continue;
+          const key = `${index}|${day.key}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          found.push({ originName, dep, arr, route, head, index, arrStopName });
+        }
+      }
+    }
+  }
+  found.sort((a, b) => b.arr - a.arr || b.dep - a.dep);
+  return found.slice(0, 3);
+}
+
+// いまから乗れる直通便を、目的地側の停留所への到着時刻つきで返す
+// （行き先から探すの旅程カード用）。時刻表ベースで、遅れは反映されない。
+// 前日のサービス分（未明に走る深夜便）から翌日分までを対象にし、
+// 到着が早い順に最大8件返す。
+function directOptions(originName, destinationIds, now) {
+  const originIds = stopsByName.get(originName) ?? [];
+  if (!originIds.length || !destinationIds.size) return [];
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const days = [-1, 0, 1].map(offset => serviceDay(midnight + offset * daySeconds));
+  const found = [];
+  const seen = new Set();
+  for (const id of originIds) {
+    for (const [group, rows] of Object.entries(data.times[id] ?? {})) {
+      const runningDays = days.filter(day => runsOn(data.groups[group], day));
+      if (!runningDays.length) continue;
+      for (const [minutes, route, head, index] of rows) {
+        const calls = data.trips[index];
+        if (!calls) continue;
+        const position = calls.findIndex(([stopIndex, time]) =>
+          data.stops[stopIndex].id === id && time === minutes);
+        if (position < 0) continue;
+        const rest = calls.slice(position + 1);
+        const destOffset = rest.findIndex(([stopIndex]) => destinationIds.has(data.stops[stopIndex].id));
+        if (destOffset < 0) continue;
+        for (const day of runningDays) {
+          const dep = day.start + minutes * 60;
+          if (dep < now) continue;
+          const key = `${index}|${dep}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          found.push({
+            originName, dep, arr: day.start + rest[destOffset][1] * 60, route, head, index,
+            arrStopName: data.stops[rest[destOffset][0]].name,
+          });
+        }
+      }
+    }
+  }
+  found.sort((a, b) => a.arr - b.arr || a.dep - b.dep);
+  return found.slice(0, 8);
+}
+
+// 時刻が「今日」より後なら「翌日 」を付ける（旅程カードの時刻表示用）。
+function dayPrefixOf(seconds, now) {
+  return Math.floor((seconds + jst) / daySeconds) > Math.floor((now + jst) / daySeconds) ? "翌日 " : "";
+}
+
+function routeBadge(bus) {
+  const text = `${data.routes[bus.route]} ${data.heads[bus.head]}`;
+  if (text.includes("特急")) return "特急";
+  if (text.includes("空港")) return "空港";
+  if (text.includes("高速")) return "高速";
+  return null;
+}
+
+// 読み上げ：画面に出ている先頭2本を音声で案内する。目が離せない時や
+// 高齢の利用者向け。もう一度押すと止まる。読み上げる内容は
+// renderDepartures が表示中の便から speechBuses に控えておく。
+function speechTimeText(seconds) {
+  const [hour, minute] = timeText(seconds).split(":").map(Number);
+  return `${hour}時${minute}分`;
+}
+
+// 読み上げ専用の残り時間の言い方。画面表示の countdownText は標準語の
+// ままにし、音声だけ熊本弁で柔らかく言う（数字はそのままはっきり読む）。
+function speechCountdownText(predicted, now) {
+  const minutes = Math.ceil((predicted - now) / 60);
+  if (minutes < 1) return "__SPEECH_SOON__";
+  if (minutes < 60) return `あと${minutes}分__SPEECH_COUNTDOWN_SUFFIX__`;
+  return `あと${Math.floor(minutes / 60)}時間${minutes % 60 ? `${minutes % 60}分` : ""}__SPEECH_COUNTDOWN_SUFFIX__`;
+}
+
+// 読み上げ専用の遅れ・早着の言い方（画面表示の delayText とは別）。
+function speechDelayText(seconds) {
+  const length = Math.abs(seconds);
+  const duration = length < 60 ? `${length}秒` : `${Math.round(length / 60)}分`;
+  return seconds > 0 ? `${duration}__SPEECH_DELAY_SUFFIX__。` : `${duration}__SPEECH_EARLY_SUFFIX__。`;
+}
+
+function buildSpeechText() {
+  if (!speechBuses.length) return "__SPEECH_NO_BUSES__";
+  const now = Date.now() / 1000;
+  const sentence = (bus, lead) => {
+    const main = `${lead}、${bus.head}行き、${bus.nextDay ? "翌日の" : ""}${speechTimeText(bus.predicted)}発、${speechCountdownText(bus.predicted, now)}。`;
+    return bus.delay ? main + speechDelayText(bus.delay) : main;
+  };
+  const parts = [sentence(speechBuses[0], "次のバスは")];
+  if (speechBuses[1]) parts.push(sentence(speechBuses[1], "2本目は"));
+  return parts.join("");
+}
+
+function stopSpeech() {
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  speechSpeaking = false;
+}
+
+function toggleSpeech() {
+  if (speechSpeaking) {
+    stopSpeech();
+    renderDepartures();
+    return;
+  }
+  const utterance = new SpeechSynthesisUtterance(buildSpeechText());
+  utterance.lang = "ja-JP";
+  speechSpeaking = true;
+  utterance.onend = utterance.onerror = () => {
+    if (!speechSpeaking) return;
+    speechSpeaking = false;
+    renderDepartures();
+  };
+  // iOS Safari では、止まっている時の cancel() 直後の speak() が
+  // 無音になることがある。喋っていない時は cancel() を挟まず、
+  // 挟んだ時も少し間を置いてから喋らせる。
+  const synth = window.speechSynthesis;
+  if (synth.speaking || synth.pending) {
+    synth.cancel();
+    setTimeout(() => synth.speak(utterance), 60);
+  } else {
+    synth.speak(utterance);
+  }
+  renderDepartures();
+}
+
+// 絞り込みチップの表示分を選ぶ。大きなバス停では行き先・のりばが
+// 何十件もあり、全部並べると発車一覧に届くまでが長いので、既定は
+// 先頭 FILTER_CHIP_LIMIT 件までとし、「すべて見る」で広げる。
+// 選択中のキーは折りたたみ時でも見えるよう、常に先頭に出す。
+const FILTER_CHIP_LIMIT = 8;
+function visibleFilterKeys(keys, selected, expanded) {
+  const ordered = selected !== null && selected !== undefined && keys.includes(selected)
+    ? [selected, ...keys.filter(key => key !== selected)]
+    : keys;
+  return expanded ? ordered : ordered.slice(0, FILTER_CHIP_LIMIT);
+}
+
+let departureRenderGeneration = 0;
+// 行き先の絞り込み：終点がその行き先の便だけでなく、途中でその
+// バス停に停まる便も残す。終点は桜町バスターミナルでも、水道町に
+// 停まる便は水道町まで乗れるため（利用者の指摘で追加）。
+function busMatchesHeadFilter(bus) {
+  if (headFilter === null) return true;
+  if (String(bus.head) === headFilter) return true;
+  const targetName = data.heads[headFilter];
+  if (!targetName || !data.trips) return false;
+  const calls = data.trips[bus.trip];
+  if (!calls) return false;
+  const boardIndex = calls.findIndex(([stopIdx]) => data.stops[stopIdx] && data.stops[stopIdx].id === bus.stopId);
+  if (boardIndex < 0) return false;
+  return calls.slice(boardIndex + 1).some(([stopIdx]) => data.stops[stopIdx] && data.stops[stopIdx].name === targetName);
+}
+
+// 「本日は○○ダイヤです」の注記。運行日グループ（路線情報）が
+// 要るので、起動時と路線情報の到着時の両方から呼ぶ。
+function paintServiceType() {
+  const now = Date.now() / 1000;
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const typeLabel = serviceTypeLabel(serviceDay(midnight));
+  if (typeLabel) {
+    $("service-type").textContent = `本日は${typeLabel}です。`;
+    $("service-type").hidden = false;
+  }
+}
+
+// 発車カード共通の部品：路線表記の分解（路線名／経由／経由が
+// 矢印つなぎだけの表記か）。通常の発車一覧と本日の全便で同じ規則。
+function routeParts(bus) {
+  const rawRoute = String(data.routes[bus.route]);
+  const [routeName, ...viaParts] = rawRoute.split("：");
+  const via = viaParts.join("：");
+  return { rawRoute, routeName, via, chainOnly: !via && rawRoute.includes("→") };
+}
+
+// 発車カード共通の部品：終バス・始発・種別バッジを時刻の行に足す。
+// 通常の発車一覧と本日の全便で同じ並び・同じ条件。
+function appendServiceBadges(row, bus, last, first) {
+  if (isLastDeparture(bus, last)) {
+    row.append(element("span", "終バス", "last"));
+  }
+  if (isFirstDeparture(bus, first) && startsAtStop(bus)) {
+    row.append(element("span", "始発", "first"));
+  }
+  const badge = routeBadge(bus);
+  if (badge) row.append(element("span", badge, "badge"));
+}
+
+function renderDepartures() {
+  if (!selection) return;
+  kickTripMap();
+  const generation = ++departureRenderGeneration;
+  const stop = stopsById.get(selection.stopId);
+  const origin = stop ? { stopId: stop.id } : { stopName: selection.stopName };
+  const actions = $("stop-actions");
+  const list = $("buses");
+  $("departures").hidden = false;
+  $("stop-title").textContent = stop ? stopLabel(stop) : selection.stopName;
+  const titleRomaji = romajiNode(stop ?? stopsById.get(stopsByName.get(selection.stopName)?.[0]));
+  if (titleRomaji) $("stop-title").append(titleRomaji);
+  actions.replaceChildren();
+  const headIcons = $("stop-head-icons");
+  headIcons.replaceChildren();
+  if (!selection.ids) {
+    headIcons.append(favoriteIconButton(origin));
+    const shareBtn = button("共有", shareStop);
+    shareBtn.classList.add("icon-btn", "share-icon");
+    shareBtn.textContent = "";
+    shareBtn.setAttribute("aria-label", "共有");
+    shareBtn.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M7 8l5-4 5 4"/><path d="M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6"/></svg>';
+    headIcons.append(shareBtn);
+  }
+  const target = selection;
+  const targetIds = targetStopIds(target) ?? [];
+  // 全便モードは全便の停車順がそろってから描く。それ以外は次の
+  // 数便分を先に読み（ensureStopDeparturesFirst）、残りは後追いで
+  // 読み終えたら描き直す。
+  const pending = fullLoaded && !fullLoadFailed && (fulldayMode
+    ? ensureStopDepartures(targetIds, true)
+    : ensureStopDeparturesFirst(targetIds, true));
+  if (fullLoaded && !fullLoadFailed && !fulldayMode) {
+    // 後追いは先行分が終わってから始める（帯域を先行分に譲り、
+    // 初回表示までの転送を絞るため）。
+    const beginRest = () => {
+      const rest = ensureStopDepartures(targetIds, true);
+      if (rest) rest.then(() => {
+        if (selection === target && generation === departureRenderGeneration) {
+          renderDepartures();
+          void refreshRealtime();
+        }
+      });
+    };
+    if (pending) pending.then(beginRest, beginRest);
+    else beginRest();
+  }
+  renderPushAction(actions, fullLoaded && !fullLoadFailed && !pending);
+  if (selection.route !== undefined || selection.head !== undefined) {
+    actions.append(button("すべての路線", () => selectStop({ ...origin, destinations: selection.destinations })));
+  }
+  if (selection.destinations) {
+    actions.append(element("span", "行き先付近に停まる直通バス", "muted"),
+      button("直通の絞り込みを解除", () => selectStop(origin)));
+  }
+  paintRtStatus(true);
+  list.replaceChildren();
+  if (!fullLoaded || fullLoadFailed || pending) {
+    if (!fullLoadFailed) list.append(skeletonCard(), skeletonCard(), skeletonCard());
+    if (pending) pending.then(() => {
+      if (selection === target && generation === departureRenderGeneration) {
+        renderDepartures();
+        void refreshRealtime();
+      }
+    });
+    $("bus-status").textContent = fullLoadFailed
+      ? "発車時刻のデータを読み込めませんでした。ページを再読み込みしてください。"
+      : "発車時刻のデータを読み込んでいます…";
+    speechBuses = [];
+    return;
+  }
+  const now = Date.now() / 1000;
+  const { matches, midnight } = matchingBuses(selection, now);
+  // 「本日の全便」との切替。全便モードでも行き先チップと
+  // 高速・特急・空港の絞り込みはそのまま効かせる。
+  const fullday = fulldayMode ? fulldayBuses(selection, now) : null;
+  // 副次ボタン（全便表示・読み上げ）は操作ボタンの行と分け、小さめの
+  // 別行にまとめる。絞り込みはさらに下の、見出し付きの行に置く。
+  const subActions = element("div", undefined, "row sub-actions");
+  const modeToggle = button(fulldayMode ? "これからの便に戻る" : "本日の全便を見る", () => {
+    fulldayMode = !fulldayMode;
+    renderDepartures();
+    if (fulldayMode) $("buses").querySelector(".fd-next")?.scrollIntoView({ block: "center" });
+  });
+  modeToggle.setAttribute("aria-pressed", String(fulldayMode));
+  subActions.append(modeToggle);
+  actions.append(subActions);
+  const filters = element("div", undefined, "filters");
+  const pool = fullday ? fullday.buses : matches;
+  if (pool.some(bus => routeBadge(bus))) {
+    const toggle = button("高速・特急・空港のみ", () => { expressOnly = !expressOnly; renderDepartures(); });
+    toggle.setAttribute("aria-pressed", String(expressOnly));
+    toggle.classList.add("chip", "small");
+    const row = element("div", undefined, "row");
+    row.append(toggle);
+    filters.append(row);
+  }
+  const last = lastDepartures(pool);
+  const first = firstDepartures(pool);
+  const upcomingAll = matches.filter(bus => bus.predicted >= now)
+    .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
+  // 行き先チップ：このバス停から出る行き先が2つ以上ある時に並べる。
+  // 全便モードでは過ぎた便も含めた今日の全便を行き先の母数にする
+  // （もう出た行き先でも絞れるように）。
+  const chipSource = fullday
+    ? [...fullday.buses].sort((a, b) => a.scheduled - b.scheduled)
+    : upcomingAll;
+  const headKeys = [...new Set(chipSource.map(bus => String(bus.head)))];
+  if (headFilter !== null && !headKeys.includes(headFilter)) headFilter = null;
+  if (headKeys.length >= 2) {
+    const row = element("div", undefined, "row");
+    row.append(element("span", "行き先で絞る", "filter-label"));
+    for (const key of visibleFilterKeys(headKeys, headFilter, headChipsExpanded)) {
+      const chip = button(`${data.heads[key]}行き`, () => {
+        headFilter = headFilter === key ? null : key;
+        renderDepartures();
+      });
+      chip.classList.add("chip", "small");
+      chip.setAttribute("aria-pressed", String(headFilter === key));
+      row.append(chip);
+    }
+    if (headKeys.length > FILTER_CHIP_LIMIT) {
+      const toggle = button(headChipsExpanded ? "少なく表示" : `すべて見る（全${headKeys.length}件）`, () => {
+        headChipsExpanded = !headChipsExpanded;
+        renderDepartures();
+      });
+      toggle.classList.add("chip", "small");
+      toggle.setAttribute("aria-expanded", String(headChipsExpanded));
+      row.append(toggle);
+    }
+    filters.append(row);
+  }
+  // のりばチップ：同名バス停に複数ののりば（pf）があり、それぞれから
+  // 発車がある時にだけ並べる。pf を持つ発車が1種類だけのバス停や、
+  // pf が無いバス停では出さない。
+  const pfOf = bus => stopsById.get(bus.stopId)?.pf ?? "";
+  const pfKeys = [...new Set(upcomingAll.map(pfOf).filter(pf => pf !== ""))]
+    .sort((a, b) => a.localeCompare(b, "ja", { numeric: true }));
+  if (platformFilter !== null && !pfKeys.includes(platformFilter)) platformFilter = null;
+  if (pfKeys.length >= 2) {
+    const row = element("div", undefined, "row");
+    row.append(element("span", "のりばで絞る", "filter-label"));
+    for (const key of visibleFilterKeys(pfKeys, platformFilter, platformChipsExpanded)) {
+      const chip = button(`${key}のりば`, () => {
+        platformFilter = platformFilter === key ? null : key;
+        renderDepartures();
+      });
+      chip.classList.add("chip", "small");
+      chip.setAttribute("aria-pressed", String(platformFilter === key));
+      row.append(chip);
+    }
+    if (pfKeys.length > FILTER_CHIP_LIMIT) {
+      const toggle = button(platformChipsExpanded ? "少なく表示" : `すべて見る（全${pfKeys.length}件）`, () => {
+        platformChipsExpanded = !platformChipsExpanded;
+        renderDepartures();
+      });
+      toggle.classList.add("chip", "small");
+      toggle.setAttribute("aria-expanded", String(platformChipsExpanded));
+      row.append(toggle);
+    }
+    filters.append(row);
+  }
+  if (filters.childElementCount) actions.append(filters);
+  const upcoming = upcomingAll.filter(bus =>
+    (!expressOnly || routeBadge(bus)) && busMatchesHeadFilter(bus) &&
+    (platformFilter === null || pfOf(bus) === platformFilter));
+  // 読み上げ用に、画面に出ている先頭2本を控える。あと何分は押した
+  // 時点で数え直すので、予測時刻と遅れだけを持っておく。
+  speechBuses = upcoming.slice(0, 2).map(bus => ({
+    head: data.heads[bus.head],
+    predicted: bus.predicted,
+    delay: bus.live ? bus.delay : 0,
+    nextDay: bus.scheduled >= midnight + daySeconds,
+  }));
+  if ("speechSynthesis" in window) {
+    subActions.append(button(speechSpeaking ? "読み上げを止める" : "読み上げ", toggleSpeech));
+  }
+  if (fullday) {
+    renderFullday(fullday, last, first, now);
+    return;
+  }
+  const today = upcoming.filter(bus => bus.scheduled < midnight + daySeconds);
+  if (!upcoming.length && (expressOnly || headFilter !== null || platformFilter !== null)) {
+    list.append(element("p", headFilter !== null
+      ? "この行き先の便は、この先の時刻表にありません。"
+      : platformFilter !== null
+        ? "こののりばの便は、この先の時刻表にありません。"
+        : "高速・特急・空港の便は、この先の時刻表にありません。"));
+    list.append(element("p", "上の絞り込みを外すと、他の便が表示されます。", "muted"));
+  } else {
+    if (!today.length) {
+      const hadService = matches.some(bus => bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds);
+      list.append(element("p", hadService ? "本日の終バスは出発済みです。" : "本日の残りの便はありません。"));
+      // 本日分が終わった時は、今日の全便（時刻表）を確認できる導線を
+      // ここにも出す。翌日分がある場合は「翌日の始発」の見出しが下に
+      // 続くので、そちらとは役割を分ける。
+      const fulldayButton = button("本日の全便を見る", () => {
+        fulldayMode = true;
+        renderDepartures();
+        $("buses").querySelector(".fd-next")?.scrollIntoView({ block: "center" });
+      });
+      fulldayButton.classList.add("chip", "small");
+      list.append(fulldayButton);
+    }
+    if (!upcoming.length) list.append(element("p", "翌日までの時刻表に出発便がありません。"));
+  }
+  // 始発前（今日の便がまだ1本も出ていない）かどうか。終バス後の
+  // 翌日分と同じ見出しで、始発のまとまりだと分かるようにする。
+  const todaysPool = matches.filter(bus => bus.scheduled < midnight + daySeconds);
+  const dayNotStarted = todaysPool.length > 0 && todaysPool.every(bus => bus.predicted >= now);
+  let dayHeadingShown = false;
+  for (const bus of upcoming.slice(0, 16)) {
+    if (!dayHeadingShown) {
+      if (bus.scheduled >= midnight + daySeconds) {
+        list.append(element("h3", "翌日の始発", "day-heading"));
+        dayHeadingShown = true;
+      } else if (dayNotStarted) {
+        list.append(element("h3", "本日の始発", "day-heading"));
+        dayHeadingShown = true;
+      }
+    }
+    const card = element("article", undefined, "bus");
+    const row = element("div", undefined, "row");
+    const line = { stopId: bus.stopId, route: String(bus.route), head: String(bus.head) };
+    const countdown = countdownText(bus.predicted, now);
+    row.append(element("time", nextDayPrefix(bus, midnight) + timeText(bus.predicted)),
+      element("span", countdown, "cd"));
+    if (bus.live) row.append(element("small", `予測（定刻 ${timeText(bus.scheduled)}・${delayText(bus.delay)}）`,
+      (bus.delay ?? 0) >= 300 ? "delay-late" : undefined));
+    appendServiceBadges(row, bus, last, first);
+    row.append(favoriteIconButton(line));
+    const { rawRoute, routeName, via, chainOnly } = routeParts(bus);
+    card.append(row, element("p", chainOnly
+      ? `${data.heads[bus.head]}行き`
+      : `${routeName} ／ ${data.heads[bus.head]}行き`, "line"));
+    const sub = via || (chainOnly ? rawRoute : "");
+    if (sub) card.append(element("small", `経由：${sub}`, "muted"));
+    if (fares.flat?.[bus.route]) card.append(element("small", `運賃 ${fares.flat[bus.route]}円（全区間均一）`, "muted"));
+    const trend = trendNote(bus);
+    if (trend) card.append(element("small", trend, "muted"));
+    if (cardStopDiffers(bus)) {
+      const cardStop = stopsById.get(bus.stopId);
+      const label = stopLabel(cardStop);
+      const distance = selection.distances?.[bus.stopId];
+      const labelNode = element("p", distance === undefined ? label : `${label}（約${distance}m）`, "muted");
+      const cardRomaji = romajiNode(cardStop);
+      if (cardRomaji) labelNode.append(cardRomaji);
+      card.append(labelNode);
+    }
+    const buttons = element("div", undefined, "row");
+    buttons.append(element("span", "経由を見る ›", "go"));
+    card.append(buttons);
+    if (activeBus && activeBus.index === bus.index && activeBus.day.key === bus.day.key &&
+      activeBus.stopId === bus.stopId && activeBus.scheduled === bus.scheduled) {
+      card.classList.add("selected");
+    }
+    clickableCard(card, () => showBus(bus),
+      `${timeText(bus.predicted)}発 ${data.heads[bus.head]}行きの経由を見る`);
+    list.append(card);
+  }
+}
+
+// 今日の全便一覧（紙の時刻表のイメージ）。定刻順に全発車を並べ、
+// 過ぎた便は薄くし、いまの時刻の直後の便を「次のバス」として
+// 目立たせる。並びは時刻表らしく定刻基準で、過ぎた／次の判定は
+// 予測時刻（遅れ込み）で行う。行は通常の発車カードと同じく
+// タップで経由表示に進める。
+function renderFullday(fullday, last, first, now) {
+  const list = $("buses");
+  const stop = stopsById.get(selection.stopId);
+  const rows = fullday.buses
+    .filter(bus => (!expressOnly || routeBadge(bus)) &&
+      busMatchesHeadFilter(bus) &&
+      (platformFilter === null || (stopsById.get(bus.stopId)?.pf ?? "") === platformFilter))
+    .sort((a, b) => a.scheduled - b.scheduled || a.predicted - b.predicted);
+  list.append(element("p", rows.length
+    ? `本日の全便（${rows.length}本・定刻順）`
+    : "本日の便はありません。", "muted"));
+  const nextIndex = rows.findIndex(bus => bus.predicted >= now);
+  rows.forEach((bus, i) => {
+    const card = element("article", undefined, "bus");
+    const row = element("div", undefined, "row");
+    row.append(element("time", timeText(bus.scheduled)));
+    const { routeName, via, chainOnly } = routeParts(bus);
+    row.append(element("span", chainOnly
+      ? `${data.heads[bus.head]}行き`
+      : `${routeName} ／ ${data.heads[bus.head]}行き`, "dest"));
+    appendServiceBadges(row, bus, last, first);
+    if (i === nextIndex) {
+      row.append(element("span", `次のバス（${countdownText(bus.predicted, now)}）`, "fd-next-tag"));
+      card.classList.add("fd-next");
+    }
+    card.append(row);
+    if (via) card.append(element("small", `経由：${via}`, "muted"));
+    if (bus.predicted < now) card.classList.add("fd-passed");
+    if (cardStopDiffers(bus)) {
+      const cardStop = stopsById.get(bus.stopId);
+      if (cardStop) card.append(element("p", stopLabel(cardStop), "muted"));
+    }
+    clickableCard(card, () => showBus(bus),
+      `${timeText(bus.scheduled)}発 ${data.heads[bus.head]}行きの経由を見る`);
+    list.append(card);
+  });
+}
+
+
+// カードに出す乗車バス停名が見出しと重複するか。見出しはバス停を
+// 選んだ時点で出ているので、同じ名前ならカード側は出さない。
+// 現在地付近など複数バス停が混ざる一覧では、名前が違うカードにだけ出す。
+function cardStopDiffers(bus) {
+  const cardStop = stopsById.get(bus.stopId);
+  if (!cardStop) return false;
+  const title = selection?.stopId
+    ? stopsById.get(selection.stopId)?.name
+    : selection?.stopName;
+  return title !== undefined && cardStop.name !== title;
+}
+
+function delayText(seconds) {
+  if (!seconds) return "定刻";
+  const length = Math.abs(seconds);
+  const duration = length < 60 ? `${length}秒` : `${Math.round(length / 60)}分`;
+  return `${duration}${seconds > 0 ? "遅れ" : "早い"}`;
+}
+
+// 降車アラームの対象にできる停留所か。アラームの「発火」には現在位置が
+// 要るが、「設定」自体は時刻表だけでできるので、運行情報の有無（live が
+// 取れているか）には依存させない。ただし現在位置が分かっている時
+// （at >= 0）は、通過済み・到着済みの停留所にはボタンを出さない。
+function alightSettable(bus, position, at) {
+  return position > bus.position && (at < 0 || position > at);
+}
+
+// この便に対して設定済みの降車予定の位置。未設定・別の便の設定なら -1。
+function alightTargetOf(bus) {
+  return alightAlarm && alightAlarm.key === busKey(bus) ? alightAlarm.target : -1;
+}
+
+// 詳細画面の小さなバス帯（試作）：窓に動物のシルエットが住む。

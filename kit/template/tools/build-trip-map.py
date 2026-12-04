@@ -50,7 +50,7 @@ def main(directory):
     for index, name in enumerate(data["routes"]):
         name_to_indices[name].append(index)
     route_ids = defaultdict(set)
-    for slug in ("kumabus", "toshibus", "sankobus", "dentetsu"):
+    for slug in (__GTFS_SLUGS__):
         with ZipFile(directory / (slug + ".zip")) as archive:
             routes = {r["route_id"]: r["route_long_name"] or r["route_short_name"]
                       for r in read(archive, "routes")}
@@ -66,6 +66,15 @@ def main(directory):
                 key = calendar_key(slug, "".join(row[day] for day in WEEK), row["start_date"],
                                    row["end_date"], *exceptions[row["service_id"]])
                 groups[row["service_id"]] = group_indices.get(key)
+            # calendar.txt に無く calendar_dates の追加日だけに載る
+            # service（臨時便）も、export-data.py と同じ形のグループで
+            # 引けるようにする（レビュー第4弾・中7）。
+            for service_id, (add, rem) in exceptions.items():
+                if service_id in groups or not add:
+                    continue
+                dates = sorted(add + rem)
+                key = calendar_key(slug, "0000000", dates[0], dates[-1], add, rem)
+                groups[service_id] = group_indices.get(key)
             calls = defaultdict(list)
             for row in read(archive, "stop_times"):
                 stop = stop_indices.get(slug + ":" + row["stop_id"])
@@ -75,22 +84,35 @@ def main(directory):
             for trip in read(archive, "trips"):
                 trip_id = trip["trip_id"]
                 ordered = sorted(calls[trip_id])
-                pattern = tuple((stop, minute) for _, stop, minute in ordered)
+                # export-data.py と同じ規則で、同じ停留所・同じ時刻が
+                # 連続する行を1件にまとめてから突き合わせる。停車順の
+                # 対応リストも、残した行のものだけを並べる（中6）。
+                kept = []
+                for seq, stop, minute in ordered:
+                    if kept and kept[-1][1] == stop and kept[-1][2] == minute:
+                        continue
+                    kept.append((seq, stop, minute))
+                pattern = tuple((stop, minute) for _, stop, minute in kept)
                 group = groups.get(trip["service_id"])
                 signature = (group, routes[trip["route_id"]], trip["trip_headsign"])
                 for index in by_pattern.get(pattern, ()):
                     if signatures[index] == signature:
-                        sequences = [seq for seq, _, _ in ordered]
+                        sequences = [seq for seq, _, _ in kept]
                         entry = [slug + ":" + trip_id]
-                        if sequences != list(range(1, len(ordered) + 1)):
+                        if sequences != list(range(1, len(kept) + 1)):
                             entry.append(sequences)
                         matches[index].append(entry)
+    # 対応表は時刻表の配列番号で引くため、ダイヤ改正で並びが変わると
+    # 旧版の表が別の便・路線を指してしまう。時刻表の版番号を一緒に
+    # 入れ、画面側は版が一致する表だけを使う。
     output = [matches.get(i) or None for i in range(len(data["trips"]))]
     print(f"{len(matches)}/{len(output)} trips matched")
-    (ROOT / "public/trip-map.json").write_text(json.dumps(output, separators=(",", ":")) + "\n")
+    (ROOT / "public/trip-map.json").write_text(
+        json.dumps({"version": data["version"], "entries": output}, separators=(",", ":")) + "\n")
     route_output = [sorted(route_ids.get(i) or ()) or None for i in range(len(data["routes"]))]
     print(f"{len(route_ids)}/{len(route_output)} routes matched")
-    (ROOT / "public/route-map.json").write_text(json.dumps(route_output, separators=(",", ":")) + "\n")
+    (ROOT / "public/route-map.json").write_text(
+        json.dumps({"version": data["version"], "entries": route_output}, separators=(",", ":")) + "\n")
 
 
 if __name__ == "__main__":

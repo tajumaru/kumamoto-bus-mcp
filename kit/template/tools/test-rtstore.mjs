@@ -1,0 +1,414 @@
+// RtStore のテスト。
+// - 通常時：フィードを取り込んで 200 で返し、初回は永続化する
+// - 永続化は最大5分に1回（2回目の refresh では put が増えない）
+// - 保存が失敗しても（Durable Objects 無料枠の書き込み上限を模擬）
+//   メモリから応答し続け、失敗は /api/diag の lastError に残る
+// - 読み取りが失敗しても落ちずに取り込み直して応答する
+// - DO 再起動直後（メモリ空）でも diag は保存済みの実態を返す
+// - 保存は128件ずつに分けて書く（DO の put／delete は1回128キーが上限）
+// - diag は保存済みが古ければ /api/rt と同じく取り込み直してから答える
+import assert from "node:assert/strict";
+import { RtStore } from "../src/worker.js";
+
+// --- 最小の protobuf エンコーダー（test-decode.mjs と同じ組み立て） ---
+const encoder = new TextEncoder();
+function varint(value) {
+  let v = BigInt(value) & ((1n << 64n) - 1n);
+  const bytes = [];
+  do {
+    let b = Number(v & 127n);
+    v >>= 7n;
+    if (v) b |= 128;
+    bytes.push(b);
+  } while (v);
+  return bytes;
+}
+const tag = (field, wire) => varint((field << 3) | wire);
+const fieldVarint = (field, value) => [...tag(field, 0), ...varint(value)];
+const fieldBytes = (field, payload) => [...tag(field, 2), ...varint(payload.length), ...payload];
+const fieldString = (field, text) => fieldBytes(field, [...encoder.encode(text)]);
+const msg = (...parts) => parts.flat();
+
+const nowSec = Math.floor(Date.now() / 1000);
+const header = msg(fieldString(1, "2.0"), fieldVarint(3, nowSec));
+const tripDescriptor = msg(fieldString(1, "TEST_TRIP_1"), fieldString(5, "TEST_ROUTE"));
+const stopEvent = (delay, time) => msg(fieldVarint(1, delay), fieldVarint(2, time));
+const tripsFeed = msg(
+  fieldBytes(1, header),
+  fieldBytes(2, fieldBytes(3, msg(
+    fieldBytes(1, tripDescriptor),
+    fieldBytes(2, msg(fieldVarint(1, 1), fieldBytes(3, stopEvent(60, nowSec + 600)), fieldString(4, "STOP_A"))),
+  ))),
+);
+const emptyFeed = msg(fieldBytes(1, header));
+
+const realFetch = globalThis.fetch;
+globalThis.fetch = async url => {
+  const body = String(url).includes("trip_update") ? tripsFeed : emptyFeed;
+  return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array(body).buffer };
+};
+
+// --- インメモリの疑似 DO ストレージ ---
+class FakeStorage {
+  constructor() {
+    this.map = new Map();
+    this.putCalls = 0;
+    this.putRows = 0;
+    this.failWrites = false;
+    this.failReads = false;
+    // 本物の DO ストレージの上限（put／delete は1回に最大128キー）を
+    // 再現するかどうか。旧実装の一括書き込みはここで必ず失敗する。
+    this.enforceLimit = false;
+  }
+  async get(key) {
+    if (this.failReads) throw new Error("read failed");
+    return this.map.get(key);
+  }
+  async put(entries) {
+    this.putCalls++;
+    if (this.failWrites) throw new Error("Exceeded allowed rows written in Durable Objects free tier.");
+    if (this.enforceLimit && Object.keys(entries).length > 128) {
+      throw new Error("Too many key-value pairs to put at once.");
+    }
+    for (const [k, v] of Object.entries(entries)) { this.map.set(k, v); this.putRows++; }
+  }
+  async delete(keys) {
+    if (this.enforceLimit && keys.length > 128) {
+      throw new Error("Too many keys to delete at once.");
+    }
+    for (const k of keys) this.map.delete(k);
+  }
+  async list({ prefix }) {
+    if (this.failReads) throw new Error("read failed");
+    return new Map([...this.map].filter(([k]) => k.startsWith(prefix)));
+  }
+}
+
+const newStore = storage => new RtStore({ storage }, {});
+const rtRequest = () => new Request("https://rt.internal/api/rt");
+const diagRequest = () => new Request("https://rt.internal/api/diag");
+
+try {
+  // 1) 通常時：取り込んで返し、初回は永続化する
+  const storage1 = new FakeStorage();
+  const store1 = newStore(storage1);
+  const res1 = await store1.fetch(rtRequest());
+  assert.equal(res1.status, 200, "通常時は 200");
+  const body1 = await res1.json();
+  assert.ok(Object.keys(body1.trips).length >= 1, "便が返る");
+  assert.ok(storage1.putCalls >= 1, "初回は永続化する");
+
+  // 2) 5分以内の再取り込みでは保存しない
+  const putsBefore = storage1.putCalls;
+  await store1.refresh();
+  assert.equal(storage1.putCalls, putsBefore, "永続化は最大5分に1回");
+
+  // 3) 書き込み上限に達してもメモリから応答し、diag に失敗が残る
+  const storage2 = new FakeStorage();
+  storage2.failWrites = true;
+  const store2 = newStore(storage2);
+  const res2 = await store2.fetch(rtRequest());
+  assert.equal(res2.status, 200, "書き込み失敗でも 200");
+  const body2 = await res2.json();
+  assert.ok(Object.keys(body2.trips).length >= 1, "書き込み失敗でも便が返る");
+  const diag2 = await (await store2.fetch(diagRequest())).json();
+  assert.ok(diag2.lastError?.includes("Exceeded allowed rows"), "diag に書き込み失敗が残る");
+  assert.ok(diag2.lastSuccessAt, "diag に最終成功が残る");
+
+  // 4) 読み取りが失敗しても落ちずに取り込み直す
+  const storage3 = new FakeStorage();
+  storage3.failReads = true;
+  const store3 = newStore(storage3);
+  const res3 = await store3.fetch(rtRequest());
+  assert.equal(res3.status, 200, "読み取り失敗でも 200");
+  const body3 = await res3.json();
+  assert.ok(Object.keys(body3.trips).length >= 1, "読み取り失敗でも便が返る");
+
+  // 5) DO 再起動直後（新しいインスタンス＝メモリ空）でも、diag は
+  //    保存済みのスナップショットを読み込んで実態を返す
+  const store1b = newStore(storage1);
+  assert.equal(store1b.data, null, "新しいインスタンスのメモリは空");
+  const diag1b = await (await store1b.fetch(diagRequest())).json();
+  assert.equal(diag1b.generatedAt, body1.generatedAt, "再起動直後でも diag に保存済みの generatedAt が返る");
+  assert.equal(diag1b.trips, Object.keys(body1.trips).length, "再起動直後でも diag に保存済みの便数が返る");
+
+  // 6) ETag / 304：応答に ETag が付き、If-None-Match が一致すれば
+  //    本文なしの 304 が返る。絞り条件が違えば ETag も変わり 304 に
+  //    ならない。不一致の ETag では通常どおり 200 で返す。
+  const resNow = await store1.fetch(rtRequest());
+  assert.equal(resNow.status, 200, "ETag 確認用の取得は 200");
+  const etagNow = resNow.headers.get("ETag");
+  assert.ok(etagNow, "応答に ETag が付く");
+  const res304 = await store1.fetch(new Request("https://rt.internal/api/rt",
+    { headers: { "If-None-Match": etagNow } }));
+  assert.equal(res304.status, 304, "ETag 一致で 304");
+  assert.equal(await res304.text(), "", "304 に本文はない");
+  assert.equal(res304.headers.get("ETag"), etagNow, "304 にも同じ ETag が付く");
+  const resAlerts = await store1.fetch(new Request("https://rt.internal/api/rt?alerts=1",
+    { headers: { "If-None-Match": etagNow } }));
+  assert.equal(resAlerts.status, 200, "絞り条件が違えば 304 にならない");
+  assert.notEqual(resAlerts.headers.get("ETag"), etagNow, "絞り条件が違えば ETag も変わる");
+  const resWrong = await store1.fetch(new Request("https://rt.internal/api/rt",
+    { headers: { "If-None-Match": '"deadbeefdeadbeef"' } }));
+  assert.equal(resWrong.status, 200, "ETag 不一致では 200");
+
+  // 7) フィード自体の鮮度：ヘッダー時刻が新しいフィードでは stale は
+  //    付かず、feedAt にヘッダー時刻が返る。全フィードのヘッダー時刻が
+  //    120秒より古いと、取り込みが成功しても X-RT-Stale が付き、
+  //    feedAt は古い時刻のままになる（generatedAt は組み立て時刻として
+  //    進むので、鮮度の正は feedAt の方）。
+  const resFresh = await store1.fetch(rtRequest());
+  assert.equal(resFresh.status, 200, "新鮮なフィードでは 200");
+  assert.equal(resFresh.headers.get("X-RT-Stale"), null, "新鮮なフィードでは X-RT-Stale が付かない");
+  const bodyFresh = await resFresh.json();
+  assert.equal(bodyFresh.feedAt, nowSec, "feedAt はフィードのヘッダー時刻");
+
+  const oldSec = nowSec - 600;
+  const oldHeader = msg(fieldString(1, "2.0"), fieldVarint(3, oldSec));
+  const oldTripsFeed = msg(
+    fieldBytes(1, oldHeader),
+    fieldBytes(2, fieldBytes(3, msg(
+      fieldBytes(1, tripDescriptor),
+      fieldBytes(2, msg(fieldVarint(1, 1), fieldBytes(3, stopEvent(60, oldSec + 600)), fieldString(4, "STOP_A"))),
+    ))),
+  );
+  const oldEmptyFeed = msg(fieldBytes(1, oldHeader));
+  globalThis.fetch = async url => {
+    const body = String(url).includes("trip_update") ? oldTripsFeed : oldEmptyFeed;
+    return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array(body).buffer };
+  };
+  const storage4 = new FakeStorage();
+  const store4 = newStore(storage4);
+  const res4 = await store4.fetch(rtRequest());
+  assert.equal(res4.status, 200, "古いフィードでも 200 で返す");
+  assert.equal(res4.headers.get("X-RT-Stale"), "1", "全フィードが古ければ X-RT-Stale が付く");
+  const body4 = await res4.json();
+  assert.equal(body4.feedAt, oldSec, "feedAt は古いヘッダー時刻のまま");
+  assert.ok(body4.generatedAt > oldSec, "generatedAt は組み立て時刻として進む");
+  const diag4 = await (await store4.fetch(diagRequest())).json();
+  assert.equal(diag4.feedAt, oldSec, "diag にも feedAt が返る");
+  const res4b = await store4.fetch(new Request("https://rt.internal/api/rt",
+    { headers: { "If-None-Match": res4.headers.get("ETag") } }));
+  assert.equal(res4b.status, 304, "古いフィードでも ETag が一致すれば 304");
+  assert.equal(res4b.headers.get("X-RT-Stale"), "1", "304 でも stale が伝わる");
+
+  // 8) 利用量（usage）：/api/rt の応答回数を数え、persist() が書いた
+  //    行数（put したキー数）を累計し、diag に上限と併記で返す。
+  //    保存は meta への相乗りなので、利用量のためだけの put は増えない。
+  const todayUtc = new Date().toISOString().slice(0, 10);
+  const storage5 = new FakeStorage();
+  const store5 = newStore(storage5);
+  const res5 = await store5.fetch(rtRequest());
+  assert.equal(res5.status, 200, "利用量テストの初回取得は 200");
+  assert.equal(storage5.putCalls, 1, "初回の保存は1回だけ（利用量の相乗りで増えない）");
+  const diag5 = await (await store5.fetch(diagRequest())).json();
+  assert.equal(diag5.usage.date, todayUtc, "usage の日付は今日（UTC）");
+  assert.equal(diag5.usage.rtRequests, 1, "/api/rt の応答を数える（diag 自体は数えない）");
+  assert.equal(diag5.usage.rowsWritten, storage5.putRows, "rowsWritten は実際に put したキー数の累計");
+  assert.ok(diag5.usage.rowsWritten > 0, "rowsWritten が貯まる");
+  assert.equal(diag5.usage.requestsLimit, 100000, "リクエスト上限を併記");
+  assert.equal(diag5.usage.rowsWrittenLimit, 100000, "書き込み行数上限を併記");
+
+  // 2回目の /api/rt は保存を伴わないので rowsWritten は増えず、
+  // rtRequests だけが増える。
+  await store5.fetch(rtRequest());
+  const diag5b = await (await store5.fetch(diagRequest())).json();
+  assert.equal(diag5b.usage.rtRequests, 2, "応答のたびに rtRequests が増える");
+  assert.equal(diag5b.usage.rowsWritten, storage5.putRows, "保存がなければ rowsWritten は増えない");
+
+  // DO 再起動直後（新しいインスタンス）でも、利用量は meta の相乗り
+  // 保存から戻る（値は最後の persist 時点のもの）。
+  const store5c = newStore(storage5);
+  const diag5c = await (await store5c.fetch(diagRequest())).json();
+  assert.equal(diag5c.usage.date, todayUtc, "再起動直後でも usage の日付が返る");
+  assert.equal(diag5c.usage.rtRequests, 1, "再起動直後でも usage が保存時点の値で戻る");
+
+  // 日付が変わったらカウンタは 0 から数え直す。
+  store5.usageBase = { date: "1999-01-01", rtRequests: 50, rowsWritten: 60 };
+  store5.usagePending = 0;
+  await store5.fetch(rtRequest());
+  const diag5d = await (await store5.fetch(diagRequest())).json();
+  assert.equal(diag5d.usage.date, todayUtc, "日付が変われば今日の日付になる");
+  assert.equal(diag5d.usage.rtRequests, 1, "日付が変われば rtRequests は 0 から");
+  assert.equal(diag5d.usage.rowsWritten, 0, "日付が変われば rowsWritten は 0 から");
+
+  // 利用量が数えられなくても（usageToday が例外）、/api/rt は応答し、
+  // diag は usage だけ null にして既存項目を従来どおり返す。
+  const store6 = newStore(new FakeStorage());
+  store6.usageToday = () => { throw new Error("usage boom"); };
+  const res6 = await store6.fetch(rtRequest());
+  assert.equal(res6.status, 200, "利用量が数えられなくても /api/rt は 200");
+  const diag6 = await (await store6.fetch(diagRequest())).json();
+  assert.equal(diag6.usage, null, "利用量が壊れても diag の usage だけ null");
+  assert.ok("generatedAt" in diag6 && "trips" in diag6, "diag の既存項目は従来どおり返る");
+
+  // 9) 利用量は実体の入れ替わり（eviction）をまたいで積み上がる。
+  //    入れ替わり直後の実体では /api/rt の数え（load() より前）が
+  //    走るが、その増分が load() の確定値で上書きされて消えては
+  //    いけない（旧実装はここで消え、36回叩いても 2 しか増え
+  //    なかった）。増分が次の persist で確定し、もう一度実体を
+  //    作り直しても合計が戻ること。
+  const storage9 = new FakeStorage();
+  const store9a = newStore(storage9);
+  await store9a.fetch(rtRequest());
+  const diag9a = await (await store9a.fetch(diagRequest())).json();
+  assert.equal(diag9a.usage.rtRequests, 1, "最初の実体で1回数える");
+  assert.equal(diag9a.usage.rowsWritten, storage9.putRows, "rowsWritten は put したキー数の累計");
+
+  const store9b = newStore(storage9); // 実体の入れ替わりを模す
+  await store9b.fetch(rtRequest());
+  const diag9b = await (await store9b.fetch(diagRequest())).json();
+  assert.equal(diag9b.usage.rtRequests, 2, "入れ替わり直後の1回も消えずに積み上がる");
+
+  // 増分を persist で確定させる（間引きを外して refresh する）。
+  store9b.lastPersistAt = 0;
+  await store9b.refresh();
+  const store9c = newStore(storage9); // もう一度入れ替わりを模す
+  const diag9c = await (await store9c.fetch(diagRequest())).json();
+  assert.equal(diag9c.usage.rtRequests, 2, "確定した利用量は再起動後も戻る");
+  assert.equal(diag9c.usage.rowsWritten, storage9.putRows, "rowsWritten は再起動後も put したキー数の累計と一致する");
+
+  // 10) 鮮度は便ごとに、その予測を出したフィードのヘッダー時刻が
+  //     trip.feedAt として付く。全体の feedAt は予測を持つフィード
+  //     （便・車両）だけで測り、お知らせの新しさでは進まない。
+  //     一部のフィードの取得が失敗しても、取得できた会社の情報で
+  //     更新し続け、失敗したフィードは前回成功分が期限内なら
+  //     差し戻す（レビュー第4弾・高2）。
+  const headerAt = ts => msg(fieldString(1, "2.0"), fieldVarint(3, ts));
+  const tripsFeedAt = ts => msg(
+    fieldBytes(1, headerAt(ts)),
+    fieldBytes(2, fieldBytes(3, msg(
+      fieldBytes(1, tripDescriptor),
+      fieldBytes(2, msg(fieldVarint(1, 1), fieldBytes(3, stopEvent(60, ts + 600)), fieldString(4, "STOP_A"))),
+    ))),
+  );
+  const emptyFeedAt = ts => msg(fieldBytes(1, headerAt(ts)));
+  const feedResponse = body => ({ ok: true, status: 200, arrayBuffer: async () => new Uint8Array(body).buffer });
+
+  // 一社の便フィードだけ10分前のまま、他は今の時刻。
+  globalThis.fetch = async url => {
+    const u = String(url);
+    const ts = u.includes("kumabus") && u.includes("trip_update") ? nowSec - 600 : nowSec;
+    return feedResponse(u.includes("trip_update") ? tripsFeedAt(ts) : emptyFeedAt(ts));
+  };
+  const storeA = newStore(new FakeStorage());
+  const bodyA = await (await storeA.fetch(rtRequest())).json();
+  assert.equal(bodyA.trips["kumabus:TEST_TRIP_1"].feedAt, nowSec - 600,
+    "古い便にはそのフィードのヘッダー時刻が付く");
+  assert.equal(bodyA.trips["toshibus:TEST_TRIP_1"].feedAt, nowSec,
+    "新しい便には新しいヘッダー時刻が付く");
+  assert.equal(bodyA.feedAt, nowSec, "全体の feedAt は予測フィードの最新で測る");
+
+  // 予測フィードが全て古く、お知らせだけが新しい場合、全体の
+  // feedAt は進まず stale が付く（お知らせで延命されない）。
+  globalThis.fetch = async url => {
+    const u = String(url);
+    const ts = u.includes("alrt_update") ? nowSec : nowSec - 600;
+    return feedResponse(u.includes("trip_update") ? tripsFeedAt(ts) : emptyFeedAt(ts));
+  };
+  const storeA2 = newStore(new FakeStorage());
+  const resA2 = await storeA2.fetch(rtRequest());
+  const bodyA2 = await resA2.json();
+  assert.equal(bodyA2.feedAt, nowSec - 600, "お知らせだけ新しくても全体の feedAt は進まない");
+  assert.equal(resA2.headers.get("X-RT-Stale"), "1", "予測が全て古ければ stale が付く");
+
+  // 一社の便フィードの取得が失敗しても、全体は止まらない。
+  let kumabusDown = true;
+  globalThis.fetch = async url => {
+    const u = String(url);
+    if (kumabusDown && u.includes("kumabus") && u.includes("trip_update")) {
+      return { ok: false, status: 500, arrayBuffer: async () => new ArrayBuffer(0) };
+    }
+    return feedResponse(u.includes("trip_update") ? tripsFeedAt(nowSec) : emptyFeedAt(nowSec));
+  };
+  const storeB = newStore(new FakeStorage());
+  const bodyB1 = await (await storeB.fetch(rtRequest())).json();
+  assert.ok(bodyB1.trips["toshibus:TEST_TRIP_1"], "一社の取得が失敗しても他社は更新される");
+  assert.ok(!("kumabus:TEST_TRIP_1" in bodyB1.trips), "失敗した会社は前回分が無ければ混ざらない");
+
+  kumabusDown = false;
+  await storeB.refresh();
+  assert.ok(storeB.data.trips["kumabus:TEST_TRIP_1"], "復旧すれば取り込まれる");
+
+  kumabusDown = true;
+  await storeB.refresh();
+  assert.ok(storeB.data.trips["kumabus:TEST_TRIP_1"], "再び失敗しても期限内なら前回分が差し戻される");
+
+  // 期限を過ぎたら差し戻されず、引き継ぎの範囲も外れて消える。
+  storeB.feedCache.get("kumabus:trips").at -= 200000;
+  for (const trip of Object.values(storeB.data.trips)) trip.lastSeen -= 200;
+  await storeB.refresh();
+  assert.ok(!("kumabus:TEST_TRIP_1" in storeB.data.trips), "期限切れの失敗フィードは混ざらない");
+  assert.ok(storeB.data.trips["toshibus:TEST_TRIP_1"], "他社は更新され続ける");
+
+  // 11) 保存の128キー上限：DO のストレージは put／delete とも
+  //     1回に最大128キーまで。便（数百）＋傾向を一括で書く旧実装は
+  //     必ず失敗し、保存が 2026-12-03 18:16 で凍ったままメモリだけが
+  //     進む障害になった。上限を再現する疑似ストレージで、240便でも
+  //     保存が成功して実体を作り直しても残ること、便が減った時の
+  //     消去（200件）も上限に当たらないこと。
+  const tripsFeedMany = (count, ts) => {
+    const parts = [fieldBytes(1, headerAt(ts))];
+    for (let i = 1; i <= count; i++) {
+      const descriptor = msg(fieldString(1, `BULK_TRIP_${i}`), fieldString(5, "TEST_ROUTE"));
+      parts.push(fieldBytes(2, fieldBytes(3, msg(
+        fieldBytes(1, descriptor),
+        fieldBytes(2, msg(fieldVarint(1, 1), fieldBytes(3, stopEvent(60, ts + 600)), fieldString(4, "STOP_A"))),
+      ))));
+    }
+    return msg(...parts);
+  };
+  const storage11 = new FakeStorage();
+  storage11.enforceLimit = true;
+  globalThis.fetch = async url => {
+    const u = String(url);
+    return feedResponse(u.includes("trip_update") ? tripsFeedMany(60, nowSec) : emptyFeedAt(nowSec));
+  };
+  const store11 = newStore(storage11);
+  const body11 = await (await store11.fetch(rtRequest())).json();
+  assert.equal(Object.keys(body11.trips).length, 240, "240便が返る");
+  const diag11 = await (await store11.fetch(diagRequest())).json();
+  assert.equal(diag11.lastError, null, "128件を超える保存でも失敗しない");
+  assert.equal(storage11.map.get("meta")?.generatedAt, body11.generatedAt,
+    "保存済み meta が最新の generatedAt になる（保存が凍らない）");
+  assert.equal([...storage11.map.keys()].filter(k => k.startsWith("t:")).length, 240,
+    "便が全部保存される");
+
+  // 便が減ったら、消去も128件ずつに分けて行う。
+  globalThis.fetch = async url => {
+    const u = String(url);
+    return feedResponse(u.includes("trip_update") ? tripsFeedMany(10, nowSec) : emptyFeedAt(nowSec));
+  };
+  for (const trip of Object.values(store11.data.trips)) trip.lastSeen -= 10000;
+  store11.lastPersistAt = 0;
+  await store11.refresh();
+  assert.equal(Object.keys(store11.data.trips).length, 40, "減便後は40便になる");
+  const diag11b = await (await store11.fetch(diagRequest())).json();
+  assert.equal(diag11b.lastError, null, "200件の消去でも失敗しない");
+  assert.equal([...storage11.map.keys()].filter(k => k.startsWith("t:")).length, 40,
+    "消えた便は保存からも消える");
+
+  // 12) diag は保存済みが古ければ取り込み直してから答える。保存が
+  //     止まっていた時期、diag だけが保存時点の generatedAt を
+  //     返し続け、/api/rt の新しさと食い違って見えた。rt と同じ
+  //     鮮度判定（20秒）で揃え、再起動直後の実体でも diag が
+  //     古い保存済みではなく今の実態を返すこと。
+  const storage12 = new FakeStorage();
+  globalThis.fetch = async url => {
+    const u = String(url);
+    return feedResponse(u.includes("trip_update") ? tripsFeedAt(nowSec) : emptyFeedAt(nowSec));
+  };
+  const store12a = newStore(storage12);
+  await store12a.fetch(rtRequest());
+  storage12.map.get("meta").generatedAt = nowSec - 3600; // 保存済みを1時間前の姿にしておく
+  const store12b = newStore(storage12); // 再起動直後の実体
+  const diag12 = await (await store12b.fetch(diagRequest())).json();
+  assert.ok(diag12.generatedAt > nowSec - 3600,
+    "diag は古い保存済みではなく取り込み直した実態を返す");
+  assert.ok(diag12.generatedAt >= nowSec - 60, "diag の generatedAt は新しい");
+  assert.ok(diag12.lastSuccessAt, "diag の取り込み直しで lastSuccessAt が付く");
+
+  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage、実体の入れ替わりをまたぐ利用量の累計、便ごとの feedAt と一部フィード失敗時の継続、保存の128件分割、diag の取り込み直し）");
+} finally {
+  globalThis.fetch = realFetch;
+}
