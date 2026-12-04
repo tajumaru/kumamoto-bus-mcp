@@ -331,7 +331,10 @@
   li.boarding .tl-dot { background: var(--primary); }
   li.boarding .tl-name { font-weight: 800; }
   li.passed { opacity: .5; }
-  .tl-name { flex: 1 1 auto; min-width: 0; }
+  /* 停名とチップのまとまり。チップが多い行ではチップが停名の下の行に
+     回り込むようにし、停名が1文字ずつ縦に潰れるのを防ぐ。 */
+  .tl-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; flex-wrap: wrap; gap: .15rem .6rem; }
+  .tl-name { flex: 1 1 auto; min-width: 7em; }
   button.tl-name { background: transparent; border: 0; border-radius: 0; padding: 0; color: inherit; text-align: left; text-decoration: underline dotted; text-decoration-color: var(--accent); text-underline-offset: .22em; }
   button.tl-name:hover { background: transparent; color: var(--primary); }
   .tl-chip { flex: none; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: .08rem .55rem; background: var(--primary); color: var(--primary-ink); margin-top: .18rem; }
@@ -3257,29 +3260,33 @@ function updateDetails() {
     const stopName = data.stops[index].name;
     const stopButton = stopNameButton(data.stops[index], stopName, () => selectStop({ stopName }));
     stopButton.classList.add("tl-name");
+    // 停名とチップは .tl-main にまとめ、チップが多い行ではチップが
+    // 停名の下に回り込むようにする（停名だけが潰れないように）。
+    const main = element("span", undefined, "tl-main");
+    main.append(stopButton);
     item.append(element("time", timeText(call.predicted)), element("span", undefined, "tl-dot"),
-      stopButton);
-    if (position === at) item.append(element("span", "今ここ", "tl-chip now"));
+      main);
+    if (position === at) main.append(element("span", "今ここ", "tl-chip now"));
     if (boarding) {
-      item.append(element("span", "ここから乗車", "tl-chip"));
+      main.append(element("span", "ここから乗車", "tl-chip"));
       const wait = Math.round((call.predicted - Date.now() / 1000) / 60);
-      item.append(element("span", wait < 0 ? "発車済み" : wait === 0 ? "まもなく" : `あと${wait}分`, "tl-chip"));
-      if ((call.delay ?? 0) >= 300) item.append(element("span", delayText(call.delay), "tl-chip delay-late"));
+      main.append(element("span", wait < 0 ? "発車済み" : wait === 0 ? "まもなく" : `あと${wait}分`, "tl-chip"));
+      if ((call.delay ?? 0) >= 300) main.append(element("span", delayText(call.delay), "tl-chip delay-late"));
     }
-    if (terminus) item.append(element("span", "終点", "tl-chip end"));
+    if (terminus) main.append(element("span", "終点", "tl-chip end"));
     if (position > activeBus.position && !fares.flat?.[activeBus.route]) {
       const price = fareTo(activeBus.route, calls[activeBus.position][0], index);
-      if (price) item.append(element("span", `${price}円`, "tl-chip fare"));
+      if (price) main.append(element("span", `${price}円`, "tl-chip fare"));
     }
     if (position > activeBus.position && live.trip) {
       if (alightAlarm && alightAlarm.key === busKey(activeBus) && alightAlarm.target === position) {
         item.classList.add("alight-target");
-        item.append(element("span", "降車予定", "tl-chip alight"));
+        main.append(element("span", "降車予定", "tl-chip alight"));
       } else {
         const alightButton = element("button", "ここで降りる", "tl-alight");
         alightButton.type = "button";
         alightButton.addEventListener("click", () => setAlightAlarm(position));
-        item.append(alightButton);
+        main.append(alightButton);
       }
     }
     list.append(item);
