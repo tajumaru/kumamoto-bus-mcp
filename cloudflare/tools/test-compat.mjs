@@ -17,6 +17,8 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+// 段階2でスタイルは public/style.css へ分離した。CSS の検査はそちらを見る。
+const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
 
 function sliceFunction(name) {
   const start = html.indexOf(`function ${name}`);
@@ -65,11 +67,11 @@ await sleep(50);
 assert.equal(timedCombined.aborted, true);
 
 // --- CSS のフォールバック（dvh は Safari 15.4+） ---
-const vhBox = html.indexOf("max-height: 94vh;");
-const dvhBox = html.indexOf("max-height: 94dvh;");
+const vhBox = css.indexOf("max-height: 94vh;");
+const dvhBox = css.indexOf("max-height: 94dvh;");
 assert.ok(vhBox >= 0 && dvhBox > vhBox, "地図モーダルの max-height に vh フォールバックが無い");
-const vhMap = html.indexOf("min(68vh, 34rem)");
-const dvhMap = html.indexOf("min(68dvh, 34rem)");
+const vhMap = css.indexOf("min(68vh, 34rem)");
+const dvhMap = css.indexOf("min(68dvh, 34rem)");
 assert.ok(vhMap >= 0 && dvhMap > vhMap, "地図の高さに vh フォールバックが無い");
 
 console.log("test-compat: ok");

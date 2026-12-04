@@ -10,7 +10,7 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v91";
+const CACHE_NAME = "busdoko-v92";
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
@@ -29,6 +29,13 @@ self.addEventListener("install", event => {
     try {
       const cache = await caches.open(DATA_CACHE_NAME);
       await cache.add(new Request("/stops-lite.json", { cache: "reload" }));
+    } catch { /* オフライン等では諦める（fetch ハンドラ側で拾える） */ }
+    // 画面スタイル（style.css）は段階2で index.html から分離した。
+    // オフラインでも従来どおり表示できるよう、画面側キャッシュへ
+    // install の時点で入れておく（失敗しても有効化は止めない）。
+    try {
+      const appCache = await caches.open(CACHE_NAME);
+      await appCache.add(new Request("/style.css", { cache: "reload" }));
     } catch { /* オフライン等では諦める（fetch ハンドラ側で拾える） */ }
   })());
 });

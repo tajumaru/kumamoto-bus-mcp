@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+// 段階2でスタイルは public/style.css へ分離した。CSS の検査はそちらを見る。
+const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
 
 function sliceFunction(name) {
   const start = html.indexOf(`function ${name}`);
@@ -80,11 +82,11 @@ function makeEnv(data) {
 
 // --- CSS：.first が縮まず、行が折り返せる ---
 {
-  const shrinkRule = html.split("\n").find(line => line.includes(".bus .row .last"));
+  const shrinkRule = css.split("\n").find(line => line.includes(".bus .row .last"));
   assert.ok(shrinkRule, ".bus .row .last の行が無い");
   assert.ok(shrinkRule.includes(".bus .row .first"), ".first が flex:none + nowrap の対象に入っている");
   assert.ok(shrinkRule.includes(".bus .row .badge"), ".badge も従来どおり対象");
-  assert.match(html, /\.bus \.row \{ flex-wrap: wrap; \}/, ".bus .row は折り返しを許す");
+  assert.match(css, /\.bus \.row \{ flex-wrap: wrap; \}/, ".bus .row は折り返しを許す");
 }
 
 // --- 実データ：大津駅（南口）の特急に付かず、熊本駅前の真の始発に付く ---
