@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="116">
+<meta name="busdoko-app-version" content="117">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -47,14 +47,15 @@
 </div>
 <header>
   <div class="led">
-    <svg class="led-art" width="190" height="86" viewBox="0 0 320 120" aria-hidden="true">
+    <svg class="led-art" width="172" height="65" viewBox="0 0 320 120" aria-hidden="true">
       <g id="bear-moon">
-        <!-- アイコンと同じ、くま耳の満月。城の後ろに置く。 -->
-        <circle cx="55" cy="33" r="30" fill="#dfa92c"/>
-        <circle cx="165" cy="33" r="30" fill="#dfa92c"/>
-        <circle cx="110" cy="88" r="86" fill="#dfa92c"/>
+        <!-- アイコンと同じ、くま耳の満月。城とほぼ同じ幅で、城の後ろに収める。
+             月がタイトル側へはみ出さないよう、円は城の幅に合わせ、右寄りに置く。 -->
+        <circle cx="108" cy="30" r="20" fill="#dfa92c"/>
+        <circle cx="188" cy="30" r="20" fill="#dfa92c"/>
+        <circle cx="148" cy="84" r="60" fill="#dfa92c"/>
       </g>
-      <g id="kumamoto-castle">
+      <g id="kumamoto-castle" transform="translate(68.8,33.6) scale(0.72)">
         <!-- 大天守と小天守の反った軒、裾が広がる武者返しの石垣。
              アイコンと同じく、黒いシルエットにクリーム色の窓明かり。 -->
         <path fill="#201d13" d="
@@ -81,7 +82,7 @@
           <circle cx="1.5" cy="1.5" r="0.95" fill="#0a0a0a" fill-opacity="0.55"/>
         </pattern>
       </defs>
-      <g id="sanko-bus">
+      <g id="sanko-bus" transform="translate(8,10)">
         <rect x="204" y="32" width="100" height="70" rx="11" fill="#0a8cc9"/>
         <path d="M204 50 L204 43 A11 11 0 0 1 215 32 L293 32 A11 11 0 0 1 304 43 L304 50 Z" fill="#f7f6f2"/>
         <rect x="212" y="36" width="5" height="4" rx="1" fill="#ffb03a"/>

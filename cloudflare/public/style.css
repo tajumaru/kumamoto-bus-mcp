@@ -18,7 +18,11 @@
   .led-sub { font-family: "Courier New", monospace; color: #c9a227; font-size: .8rem; letter-spacing: .34em; margin-top: .3rem; }
   /* 絵は少し小さくして下端に座らせ、上端（端末の状態表示の領域）に
      城の屋根やバスが届かないようにする。 */
-  .led-art { position: absolute; right: max(.4rem, calc((100% - 52rem) / 2)); bottom: 0; z-index: 0; width: 198px; height: auto; }
+  .led-art { position: absolute; right: max(.4rem, calc((100% - 52rem) / 2)); bottom: 0; z-index: 0; width: 172px; height: auto; }
+  /* 文字を大きくした時はタイトルも伸びるので、絵を少し縮めて文字に被せない。 */
+  :root[data-font="large"] .led-art { width: 148px; }
+  /* 狭い画面ではタイトルとの間隔が詰まるので、絵を一段縮めて月に被せない。 */
+  @media (max-width: 400px) { .led-art { width: 150px; } }
   .startup-splash { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 2000; display: grid; place-items: center;
     overflow: hidden; pointer-events: none; background: linear-gradient(180deg, #171713, #0b0b0d);
     animation: startup-timeout 2s ease forwards; }
