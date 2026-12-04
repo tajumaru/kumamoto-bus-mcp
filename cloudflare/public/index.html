@@ -374,9 +374,11 @@
   #details #tomarimasu-slot { margin: .95rem 0 .4rem; }
   #details .now-summary { margin: .9rem 0 .3rem; }
   /* 詳細画面の小さなバス帯（試作）：窓に動物のシルエットが住む。
-     ヘッダーの熊本城シルエットと同じ濃色シルエットに揃え、色つきの
-     イラストや顔の描き込みはしない。状態の切り替えは #detail-bus の
-     data-state だけで行い、見た目は全部ここで決める。 */
+     動物は丸い頭＋小さな体＋足のある全身のちびシルエットで、窓は
+     足まで見えるよう縦に広げてある。ヘッダーの熊本城シルエットと
+     同じ濃色シルエットに揃え、色つきのイラストや顔の描き込みは
+     しない。状態の切り替えは #detail-bus の data-state だけで行い、
+     見た目は全部ここで決める。 */
   .detail-bus { margin: .8rem 0 .1rem; }
   .detail-bus svg { display: block; width: 100%; max-width: 26rem; height: auto; }
   #db-animal-wrap, #db-animal-out { visibility: hidden; }
@@ -389,8 +391,8 @@
   @keyframes db-alight {
     0% { transform: translate(0, -2px); opacity: 0; }
     18% { opacity: 1; }
-    72% { transform: translate(6px, 15px); opacity: 1; }
-    100% { transform: translate(9px, 18px); opacity: 0; }
+    72% { transform: translate(6px, 10px); opacity: 1; }
+    100% { transform: translate(10px, 13px); opacity: 0; }
   }
   @media (prefers-reduced-motion: reduce) {
     .db-wave-arm, .detail-bus[data-state="arrive"] #db-animal-out { animation: none !important; }
@@ -698,22 +700,36 @@
     <div id="detail-bus" class="detail-bus" data-state="wait" hidden>
       <svg viewBox="0 0 320 96" aria-hidden="true">
         <defs>
-          <clipPath id="db-win-clip"><rect x="110" y="40" width="36" height="24" rx="3"/></clipPath>
+          <clipPath id="db-win-clip"><rect x="110" y="38" width="36" height="30" rx="3"/></clipPath>
+          <!-- 動物は30×30の全身シルエット：丸い頭＋耳＋小さな体＋両足。
+               体と足は3種共通で、頭（耳）としっぽだけ種別に変える。 -->
           <g id="animal-bear" fill="#2a2822">
-            <circle cx="11.5" cy="6.5" r="3.2"/><circle cx="24.5" cy="6.5" r="3.2"/>
-            <circle cx="18" cy="12" r="7"/>
-            <path d="M5 28 C5 21.5 10.5 18.5 18 18.5 C25.5 18.5 31 21.5 31 28 Z"/>
+            <circle cx="8.2" cy="5.2" r="3.3"/><circle cx="21.8" cy="5.2" r="3.3"/>
+            <circle cx="15" cy="11" r="8.3"/>
+            <ellipse cx="15" cy="22.6" rx="6.6" ry="5.6"/>
+            <ellipse cx="8.3" cy="21.5" rx="1.8" ry="3.4" transform="rotate(14 8.3 21.5)"/>
+            <ellipse cx="21.7" cy="21.5" rx="1.8" ry="3.4" transform="rotate(-14 21.7 21.5)"/>
+            <circle cx="22.3" cy="26.8" r="2.2"/>
+            <ellipse cx="9.6" cy="28.2" rx="3.4" ry="1.8"/><ellipse cx="20.4" cy="28.2" rx="3.4" ry="1.8"/>
           </g>
           <g id="animal-cat" fill="#2a2822">
-            <path d="M11.8 8.2 L12.8 1.8 L16.8 6.2 Z"/><path d="M24.2 8.2 L23.2 1.8 L19.2 6.2 Z"/>
-            <circle cx="18" cy="12" r="7"/>
-            <path d="M5 28 C5 21.5 10.5 18.5 18 18.5 C25.5 18.5 31 21.5 31 28 Z"/>
+            <path d="M8.6 7.4 L10 0.8 L14.2 5.6 Z"/><path d="M21.4 7.4 L20 0.8 L15.8 5.6 Z"/>
+            <circle cx="15" cy="11" r="8.3"/>
+            <path d="M21.5 25.5 C27.5 25 28.8 18.5 26.8 12.5" fill="none" stroke="#2a2822" stroke-width="3.4" stroke-linecap="round"/>
+            <ellipse cx="15" cy="22.6" rx="6.6" ry="5.6"/>
+            <ellipse cx="8.3" cy="21.5" rx="1.8" ry="3.4" transform="rotate(14 8.3 21.5)"/>
+            <ellipse cx="21.7" cy="21.5" rx="1.8" ry="3.4" transform="rotate(-14 21.7 21.5)"/>
+            <ellipse cx="9.6" cy="28.2" rx="3.4" ry="1.8"/><ellipse cx="20.4" cy="28.2" rx="3.4" ry="1.8"/>
           </g>
           <g id="animal-rabbit" fill="#2a2822">
-            <ellipse cx="14" cy="4.6" rx="2.1" ry="4.8" transform="rotate(-7 14 4.6)"/>
-            <ellipse cx="22" cy="4.6" rx="2.1" ry="4.8" transform="rotate(7 22 4.6)"/>
-            <circle cx="18" cy="13.5" r="6.5"/>
-            <path d="M5 28 C5 21.5 10.5 18.5 18 18.5 C25.5 18.5 31 21.5 31 28 Z"/>
+            <ellipse cx="11.3" cy="4.4" rx="2.1" ry="4.2" transform="rotate(-8 11.3 4.4)"/>
+            <ellipse cx="18.7" cy="4.4" rx="2.1" ry="4.2" transform="rotate(8 18.7 4.4)"/>
+            <circle cx="15" cy="12.4" r="7.9"/>
+            <ellipse cx="15" cy="22.6" rx="6.6" ry="5.6"/>
+            <ellipse cx="8.3" cy="21.5" rx="1.8" ry="3.4" transform="rotate(14 8.3 21.5)"/>
+            <ellipse cx="21.7" cy="21.5" rx="1.8" ry="3.4" transform="rotate(-14 21.7 21.5)"/>
+            <circle cx="22.6" cy="26.5" r="2.5"/>
+            <ellipse cx="9.6" cy="28.2" rx="3.4" ry="1.8"/><ellipse cx="20.4" cy="28.2" rx="3.4" ry="1.8"/>
           </g>
         </defs>
         <rect x="8" y="87" width="304" height="2.5" fill="#d8d2bd"/>
@@ -722,28 +738,28 @@
         <rect x="228" y="23" width="52" height="13" rx="2" fill="#0a0a0a"/>
         <text x="254" y="32.8" text-anchor="middle" font-family="'Courier New', monospace" font-size="8.5" font-weight="bold" fill="#ff9a1f">バスどこ？</text>
         <g fill="#c4e2ef">
-          <rect x="66" y="40" width="36" height="24" rx="3"/>
-          <rect x="110" y="40" width="36" height="24" rx="3"/>
-          <rect x="154" y="40" width="36" height="24" rx="3"/>
-          <rect x="198" y="40" width="36" height="24" rx="3"/>
+          <rect x="66" y="38" width="36" height="30" rx="3"/>
+          <rect x="110" y="38" width="36" height="30" rx="3"/>
+          <rect x="154" y="38" width="36" height="30" rx="3"/>
+          <rect x="198" y="38" width="36" height="30" rx="3"/>
         </g>
         <g id="db-animal-wrap" clip-path="url(#db-win-clip)">
-          <g transform="translate(110,40)"><use data-animal href="#animal-bear"/></g>
-          <g transform="translate(136,60)"><g class="db-wave-arm">
+          <g transform="translate(113,38)"><use data-animal href="#animal-bear"/></g>
+          <g transform="translate(134,57.5)"><g class="db-wave-arm">
             <path d="M0 0 L6 -12" stroke="#2a2822" stroke-width="4.5" stroke-linecap="round" fill="none"/>
             <circle cx="6.5" cy="-13.5" r="3.2" fill="#2a2822"/>
           </g></g>
         </g>
         <g fill="none" stroke="#0a6ea8" stroke-width="1.5">
-          <rect x="66" y="40" width="36" height="24" rx="3"/>
-          <rect x="110" y="40" width="36" height="24" rx="3"/>
-          <rect x="154" y="40" width="36" height="24" rx="3"/>
-          <rect x="198" y="40" width="36" height="24" rx="3"/>
+          <rect x="66" y="38" width="36" height="30" rx="3"/>
+          <rect x="110" y="38" width="36" height="30" rx="3"/>
+          <rect x="154" y="38" width="36" height="30" rx="3"/>
+          <rect x="198" y="38" width="36" height="30" rx="3"/>
         </g>
         <rect x="252" y="40" width="28" height="38" fill="#a8d4ea" stroke="#0a6ea8" stroke-width="1.5"/>
-        <g transform="translate(248,46)"><g id="db-animal-out"><use data-animal href="#animal-bear"/></g></g>
-        <rect x="64" y="66" width="11" height="11" rx="2" fill="#004b93"/>
-        <text x="69.5" y="74.8" text-anchor="middle" font-size="8" fill="#ffffff">♿</text>
+        <g transform="translate(250,44)"><g id="db-animal-out"><use data-animal href="#animal-bear"/></g></g>
+        <rect x="65" y="68.5" width="9" height="9" rx="2" fill="#004b93"/>
+        <text x="69.5" y="75.2" text-anchor="middle" font-size="6.8" fill="#ffffff">♿</text>
         <circle cx="287" cy="70" r="4" fill="#ffe98a"/>
         <circle cx="94" cy="78" r="9" fill="#33322e"/><circle cx="94" cy="78" r="4" fill="#d8d2bd"/>
         <circle cx="240" cy="78" r="9" fill="#33322e"/><circle cx="240" cy="78" r="4" fill="#d8d2bd"/>
