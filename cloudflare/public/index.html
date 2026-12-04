@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
-<meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、リアルタイムで分かります。">
+<meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Kumamoto BusDoko">
 <meta property="og:title" content="Kumamoto BusDoko（くまもとバスどこ？）">
-<meta property="og:description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、リアルタイムで分かります。">
+<meta property="og:description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
 <meta property="og:url" content="https://kumamoto-bus.tajumaru.workers.dev/">
 <meta property="og:image" content="https://kumamoto-bus.tajumaru.workers.dev/og.png">
 <meta property="og:image:width" content="1200">
@@ -323,8 +323,8 @@
      下に押し出されないようにする。 */
   .place-map-title { font-weight: 800; font-size: 1.05rem; margin: 0; flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   #place-map { height: min(68dvh, 34rem); min-height: 18rem; border-radius: .65rem; }
-  /* 目的地：黒地＋金の縁のしずくピン（先端が場所の座標）の上に、
-     同じ配色の「目的地」バッジを重ねる。バッジの文字は長い施設名でも
+  /* 行き先：黒地＋金の縁のしずくピン（先端が場所の座標）の上に、
+     同じ配色の「行き先」バッジを重ねる。バッジの文字は長い施設名でも
      1行で省略する（名前折り返しの統一ルール）。 */
   .place-pin-wrap { position: relative; width: 40px; height: 54px; }
   .place-pin { position: absolute; top: 0; left: 50%; transform: translateX(-50%); display: inline-block; background: #26251f; color: var(--primary-ink); font-weight: 800; font-size: .8rem; border: 1.5px solid var(--accent); border-radius: 999px; padding: .18rem .6rem; box-shadow: 0 1px 6px rgba(38, 36, 31, .45); white-space: nowrap; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; }
@@ -539,7 +539,7 @@
     <h2>バス停を探す</h2>
     <form id="simple-form">
       <input id="simple-query" type="search" aria-label="バス停名" placeholder="例：桜町バスターミナル">
-      <button type="submit" class="simple-search-btn">探す</button>
+      <button type="submit" class="simple-search-btn">検索</button>
     </form>
     <div id="simple-results"></div>
   </section>
@@ -595,7 +595,7 @@
       <div class="bar">
         <svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
         <input id="place-query" type="search" aria-label="行き先の地名や施設名" placeholder="例：熊本城" disabled required>
-        <button class="bar-go">地名検索</button>
+        <button class="bar-go">検索</button>
       </div>
     </form>
     <div class="row poi-cats" role="group" aria-label="近くの施設から探す">
@@ -640,7 +640,7 @@
         <div class="bar">
           <svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
           <input id="route-origin-query" type="search" aria-label="出発するバス停名" placeholder="例：熊本駅前">
-          <button class="bar-go">探す</button>
+          <button class="bar-go">検索</button>
         </div>
       </form>
       <ul class="results" id="route-origin-results"></ul>
@@ -2444,7 +2444,7 @@ function renderFavorites() {
     const suffix = [filterLabel(favorite.route, data.routes), filterLabel(favorite.head, data.heads)]
       .filter(Boolean).join(" / ");
     listItem(list, button(label + (suffix ? " / " + suffix : ""), () => selectStop(favorite)),
-      button("削除", () => toggleFavorite(favorite)));
+      button("消す", () => toggleFavorite(favorite)));
   }
   if (!list.children.length) listItem(list, element("span", "バス停の画面の ☆ や、発車カードの ☆ を押すと、ここに表示されます。", "muted"));
 }
@@ -4683,12 +4683,12 @@ function openPlaceMap() {
   placeMapLayer?.remove();
   const group = L.layerGroup();
   const bounds = [[lat, lon]];
-  // 行き先：しずくピンの先端を場所の座標に合わせ、上に「目的地」
+  // 行き先：しずくピンの先端を場所の座標に合わせ、上に「行き先」
   // バッジを重ねる（どちらも熊本城ブラック＋金）。
   L.marker([lat, lon], {
     icon: L.divIcon({
       className: "",
-      html: '<div class="place-pin-wrap"><span class="place-pin">目的地</span><span class="place-pin-mark"></span></div>',
+      html: '<div class="place-pin-wrap"><span class="place-pin">行き先</span><span class="place-pin-mark"></span></div>',
       iconSize: [40, 54],
       iconAnchor: [20, 54],
     }),
@@ -4868,7 +4868,7 @@ function directCard(candidate, now) {
   card.append(bottom);
   if (candidate.walkDestMinutes) {
     card.append(element("p",
-      `${candidate.arrStopName}から目的地まで徒歩 約${candidate.walkDestMinutes}分です。`, "itin-walk"));
+      `${candidate.arrStopName}から行き先まで徒歩 約${candidate.walkDestMinutes}分です。`, "itin-walk"));
   }
   return clickableCard(card,
     // この便を見つけた探索で使った到着側のバス停群で発車一覧を絞る。
@@ -4918,7 +4918,7 @@ function transferCard(t, now) {
   card.append(bottom);
   if (t.walkDestMinutes) {
     card.append(element("p",
-      `${t.arrStopName}から目的地まで徒歩 約${t.walkDestMinutes}分です。`, "itin-walk"));
+      `${t.arrStopName}から行き先まで徒歩 約${t.walkDestMinutes}分です。`, "itin-walk"));
   }
   return clickableCard(card,
     () => selectStop({ stopName: t.originName, destinations: new Set(t.transferIds) }),
@@ -4962,7 +4962,7 @@ function walkTransferCard(t, walk, now) {
     element("span", "降りて歩く", "itin-tag"));
   card.append(top,
     element("p", routeLineLabel(t.route1, t.head1), "line"),
-    element("p", `↓ ${t.transferName}で降りて、目的地まで徒歩 約${walk.walkMinutes}分（約${Math.round(walk.distance)}m）`, "itin-change"));
+    element("p", `↓ ${t.transferName}で降りて、行き先まで徒歩 約${walk.walkMinutes}分（約${Math.round(walk.distance)}m）`, "itin-change"));
   if (t.walkOriginMinutes) {
     card.append(element("p",
       `出発の${t.originName}は、現在地から徒歩 約${t.walkOriginMinutes}分です。`, "itin-walk"));
@@ -4970,7 +4970,7 @@ function walkTransferCard(t, walk, now) {
   const bottom = element("div", undefined, "itin-row");
   bottom.append(
     element("time", `${dayPrefixOf(walk.total, now)}${timeText(walk.total)}`),
-    element("span", "目的地 着", "itin-stop"),
+    element("span", "行き先 着", "itin-stop"),
     element("span", `所要 約${Math.max(1, Math.round((walk.total - t.dep1) / 60))}分`, "itin-total"));
   card.append(bottom);
   return clickableCard(card,
@@ -5168,7 +5168,7 @@ async function renderRouteResults() {
   if (hasWide) {
     attempts.push({
       originName, destinationIds: wideIds, marks: { walkDest: true },
-      note: "選んだバス停では見つからなかったため、目的地の徒歩圏内にあるバス停で探しました。",
+      note: "選んだバス停では見つからなかったため、行き先の徒歩圏内にあるバス停で探しました。",
     });
   }
   for (const alt of routeOrigin.alternates ?? []) {
