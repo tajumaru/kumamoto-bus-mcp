@@ -21,7 +21,6 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="BusDoko">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <script>try { document.documentElement.dataset.font = localStorage.getItem("kumamoto-bus-font") || "normal"; document.documentElement.dataset.romaji = localStorage.getItem("kumamoto-bus-romaji") || "off"; document.documentElement.dataset.simple = localStorage.getItem("kumamoto-bus-simple") === "on" ? "on" : "off"; } catch (e) { document.documentElement.dataset.font = "normal"; document.documentElement.dataset.romaji = "off"; document.documentElement.dataset.simple = "off"; }</script>
 <style>
   :root { color-scheme: light; font-family: system-ui, sans-serif;
@@ -466,7 +465,6 @@
   .simple-alight-btn:hover { background: var(--primary-dark); }
   [hidden] { display: none !important; }
 </style>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
 </head>
 <body>
 <div class="startup-splash" aria-hidden="true">
@@ -4515,8 +4513,41 @@ function showMyLocation(request) {
 
 const mapTileKey = "kumamoto-bus-map-tile";
 
+// 地図ライブラリ（Leaflet）は起動時には読まず、「地図を見る」を開いた
+// 時だけ自前ホストのものを読み込む（外部CDNへの依存もなくなる）。
+// 読み込みは一度だけ行い、結果（成功・失敗とも）を共有する。
+let leafletPromise;
+function ensureLeaflet() {
+  if (window.L) return Promise.resolve(true);
+  if (!leafletPromise) {
+    leafletPromise = new Promise(resolve => {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = "/vendor/leaflet/leaflet.css";
+      document.head.append(link);
+      const script = document.createElement("script");
+      script.src = "/vendor/leaflet/leaflet.js";
+      script.onload = () => {
+        // 既定マーカー画像の参照先を自前ホストに固定する
+        // （通常は divIcon しか使わないが、保険として）。
+        if (window.L) {
+          L.Icon.Default.mergeOptions({
+            iconUrl: "/vendor/leaflet/images/marker-icon.png",
+            iconRetinaUrl: "/vendor/leaflet/images/marker-icon-2x.png",
+            shadowUrl: "/vendor/leaflet/images/marker-shadow.png",
+          });
+        }
+        resolve(!!window.L);
+      };
+      script.onerror = () => resolve(false);
+      document.head.append(script);
+    });
+  }
+  return leafletPromise;
+}
+
 async function loadMap(bus, request) {
-  if (!window.L) {
+  if (!await ensureLeaflet()) {
     $("detail-status").hidden = false;
     $("detail-status").textContent = "地図を読み込めませんでした。";
     return false;
@@ -4797,7 +4828,7 @@ function placeMapTileLayers() {
   };
 }
 
-function openPlaceMap() {
+async function openPlaceMap() {
   const destination = routeDestination;
   if (!destination) return;
   const place = destination.place;
@@ -4810,11 +4841,13 @@ function openPlaceMap() {
   status.textContent = "";
   $("place-map-modal").hidden = false;
   document.body.style.overflow = "hidden";
-  if (!window.L) {
+  if (!await ensureLeaflet()) {
     status.hidden = false;
     status.textContent = "地図を読み込めませんでした。";
     return;
   }
+  // 読み込み中に閉じられていたら、隠れた要素で地図を作らない。
+  if ($("place-map-modal").hidden) return;
   if (!placeMap) {
     placeMap = L.map("place-map");
     const tileLayers = placeMapTileLayers();
