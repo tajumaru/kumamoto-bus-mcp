@@ -256,6 +256,11 @@
   .filters .row { gap: .35rem; }
   .filters .row + .row { margin-top: .45rem; }
   .filter-label { font-size: .82rem; font-weight: 700; color: var(--muted); }
+  /* 試作B（横スクロール）: チップの行は折り返さず1行で横に流す。
+     スクロールバーは出さず、端はフェードで「まだある」ことを示す。 */
+  .filters .row.chip-scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: .15rem; }
+  .filters .row.chip-scroll::-webkit-scrollbar { display: none; }
+  .filters .row.chip-scroll > * { flex: 0 0 auto; }
   /* 絞り込みチップ内の行き先名・のりば名は1行で省略する。長い名前で
      チップが縦に伸びたり、行からはみ出したりしないようにする。 */
   .chip.small { padding: .26rem .6rem; font-size: .82rem; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

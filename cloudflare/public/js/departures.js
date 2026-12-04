@@ -895,7 +895,8 @@ function renderDepartures() {
   const headKeys = [...new Set(chipSource.map(bus => String(bus.head)))];
   if (headFilter !== null && !headKeys.includes(headFilter)) headFilter = null;
   if (headKeys.length >= 2) {
-    const row = element("div", undefined, "row");
+    // 試作B（横スクロール）: 行き先チップは横スクロール1行に収める。
+    const row = element("div", undefined, "row chip-scroll");
     row.append(element("span", "行き先で絞る", "filter-label"));
     for (const key of visibleFilterKeys(headKeys, headFilter, headChipsExpanded)) {
       const chip = button(`${data.heads[key]}行き`, () => {
@@ -925,7 +926,8 @@ function renderDepartures() {
     .sort((a, b) => a.localeCompare(b, "ja", { numeric: true }));
   if (platformFilter !== null && !pfKeys.includes(platformFilter)) platformFilter = null;
   if (pfKeys.length >= 2) {
-    const row = element("div", undefined, "row");
+    // 試作B（横スクロール）: のりばチップも横スクロール1行に収める。
+    const row = element("div", undefined, "row chip-scroll");
     row.append(element("span", "のりばで絞る", "filter-label"));
     for (const key of visibleFilterKeys(pfKeys, platformFilter, platformChipsExpanded)) {
       const chip = button(`${key}のりば`, () => {
