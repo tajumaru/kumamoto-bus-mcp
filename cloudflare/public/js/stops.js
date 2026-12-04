@@ -268,6 +268,13 @@ if (VoiceRecognition) {
     recognition.addEventListener("error", event => {
       // 自分で止めた時（もう一度押した時）はエラー扱いしない。
       if (event.error === "aborted") return;
+      // 許可が無い時は「聞き取れなかった」とは言わず、許可か文字
+      // 入力へ案内する（行き先の音声検索と同じ。監査第6弾・B2）。
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        voiceStatus.textContent = "音声入力の許可が必要です。端末の設定でマイクを許可するか、文字で入力してください。";
+        voiceStatus.hidden = false;
+        return;
+      }
       voiceStatus.textContent = "聞き取れませんでした。もう一度お試しください。";
       voiceStatus.hidden = false;
     });

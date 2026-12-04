@@ -230,10 +230,14 @@ function renderPushAction(actions, timetableReady) {
   pushNote = element("span", "", "muted");
   const bell = button("", () => {
     if (subscribed) void togglePush(bell, stop);
+    // 未登録でパネルが開いている時の再タップは、開閉ボタンとして
+    // 閉じる動きにする（押しても反応がない状態にしない。監査第6弾・B3）。
+    else if (optionsOpen) { pushOptionsFor = null; renderDepartures(); }
     else { pushOptionsFor = stop; renderDepartures(); }
   }, subscribed);
   bell.classList.add("icon-btn", "push-icon");
   bell.setAttribute("aria-label", subscribed ? "通知をやめる" : "近づいたら知らせる");
+  bell.setAttribute("aria-expanded", String(optionsOpen));
   bell.innerHTML = `<svg width="21" height="21" viewBox="0 0 24 24" fill="${subscribed ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`;
   if (!pushRegistration) {
     bell.disabled = true;

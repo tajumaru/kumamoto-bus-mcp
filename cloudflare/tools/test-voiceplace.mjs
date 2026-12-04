@@ -30,7 +30,10 @@ const cases = [
   ["桜町バスターミナルに行きたいです", "桜町バスターミナル"],
   ["熊本城まで行きたい", "熊本城"],
   ["熊本城まで行きたいです", "熊本城"],
-  ["熊本駅まで", "熊本駅"],
+  // 言い回しが無い入力では、末尾の助詞らしき文字を落とさない
+  // （施設名自体の末尾まで削らない。監査第6弾・A9）。
+  ["熊本駅まで", "熊本駅まで"],
+  ["しんまちに", "しんまちに"],
   ["水道町へ行きたい", "水道町"],
   ["イオン熊本にいきたい", "イオン熊本"],
   ["桜町に行きたい。", "桜町"],
@@ -60,5 +63,9 @@ assert.ok(html.includes('$("place-form").dispatchEvent(new Event("submit"'),
 // 対応環境でのみボタンを出す（バス停検索の音声と同じ判定）。
 assert.ok(html.includes("window.SpeechRecognition || window.webkitSpeechRecognition"),
   "音声認識の対応判定がない");
+// 許可拒否の時は「聞き取れませんでした」ではなく許可の案内にする
+// （行き先・バス停の両方の音声入力。監査第6弾・B2）。
+assert.ok(html.includes("音声入力の許可が必要です"), "許可拒否時の案内文がない");
+assert.ok(html.includes('event.error === "not-allowed"'), "許可拒否（not-allowed）の分岐がない");
 
 console.log(`test-voiceplace: OK（言い回し除去 ${cases.length} パターン＋配線）`);

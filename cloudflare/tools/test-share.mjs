@@ -138,4 +138,15 @@ check(
   "路線名なしでも文章が成立する",
 );
 
+// --- 共有シートの起動失敗時の扱い（監査第6弾・A5） ---
+// キャンセル（AbortError）以外の失敗は握りつぶさず、コピーの手段へ
+// 進むこと。shareBusStatus の中での並びで確認する。
+{
+  const shareSource = sliceFunction("shareBusStatus");
+  const abortAt = shareSource.indexOf('error?.name === "AbortError"');
+  assert.ok(abortAt >= 0, "共有の失敗でキャンセルとそれ以外を分けていない");
+  const copyAt = shareSource.indexOf("navigator.clipboard.writeText", abortAt);
+  assert.ok(copyAt > abortAt, "キャンセル以外の失敗の後にコピーへ進む流れがない");
+}
+
 console.log("test-share: OK（共有文章 9 パターン）");

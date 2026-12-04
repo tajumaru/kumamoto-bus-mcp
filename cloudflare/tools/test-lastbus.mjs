@@ -101,4 +101,29 @@ function makeEnv(tripList, timeMap) {
     "窓の終わりちょうどの便は拾わない");
 }
 
+// --- cardsStartTomorrow（カードが翌日分だけなら今日の便は終わり） ---
+{
+  const judgeFactory = new Function(
+    "jst", "daySeconds",
+    `${sliceFunction("cardsStartTomorrow")}\nreturn { cardsStartTomorrow };`,
+  );
+  const { cardsStartTomorrow } = judgeFactory(9 * 3600, daySeconds);
+  const start = 1767193200; // 2026-01-01 00:00 JST
+  const now = start + 22 * 3600; // 当日 22:00
+  assert.equal(cardsStartTomorrow([], now), false, "カードが無ければ対象外");
+  assert.equal(cardsStartTomorrow(
+    [{ dep: start + 23 * 3600, dayStart: start }], now), false,
+    "今日のサービス日の便が残っていれば出さない");
+  assert.equal(cardsStartTomorrow(
+    [{ dep: start + 3600, dayStart: start - daySeconds }], start + 1800), false,
+    "前日サービス分の深夜便（今日01:00発）は、未明でも今日まだ乗れる便として扱う");
+  assert.equal(cardsStartTomorrow(
+    [{ dep: start + daySeconds + 8 * 3600, dayStart: start + daySeconds }], now), true,
+    "最も早い便でも明日のサービス日なら、今日の便は終わっている");
+  assert.equal(cardsStartTomorrow(
+    [{ dep: start + daySeconds + 9 * 3600, dayStart: start + daySeconds },
+     { dep: start + 23 * 3600 + 1800, dayStart: start }], now), false,
+    "今日の便が1件でもあれば、明日の便が混ざっていても出さない");
+}
+
 console.log("test-lastbus: ok");

@@ -47,6 +47,8 @@ function sliceFunction(name) {
     "data", "tripMap",
     "let selection = { stopName: \"テスト駅前\" };\n" +
     "let activeBus = null;\nlet expressOnly = false;\nlet simpleMode = false;\n" +
+    // 行き方案内の「今ここ」定期更新（監査第6弾・A3）の依存スタブ。
+    "let itineraryLiveTripIndex = null;\nconst $ = () => ({ hidden: true });\n" +
     "const ensureStopDepartures = () => false;\n" +
     "const ensureStopDeparturesFirst = () => false;\n" +
     "const targetStopIds = () => [];\n" +

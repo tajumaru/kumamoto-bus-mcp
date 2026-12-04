@@ -247,7 +247,14 @@ function itineraryLegBus(leg) {
     for (const [group, rows] of Object.entries(data.times[stopId] ?? {})) {
       for (const [minutes, route, head, index] of rows) {
         if (index !== leg.index || route !== leg.route || head !== leg.head) continue;
-        const day = serviceDay(leg.boardTime - minutes * 60);
+        // 選んだ発車そのものを指す行だけを採る。発車時刻（絶対秒）から
+        // minutes を引いたものがサービス日の開始（JST 0時）ちょうどに
+        // ならない行は別の発車（同じ便が同じバス停を2度通る場合の
+        // もう一方の停車など）なので採らない。時刻を照合しないと、
+        // 先に見つかった停車位置へずれてしまう（監査第6弾・A2）。
+        const dayStart = leg.boardTime - minutes * 60;
+        if ((dayStart + jst) % daySeconds !== 0) continue;
+        const day = serviceDay(dayStart);
         if (!runsOn(data.groups[group], day)) continue;
         const position = calls.findIndex(([stopIndex, time]) =>
           data.stops[stopIndex].id === stopId && time === minutes);
@@ -268,8 +275,9 @@ function itineraryLegBus(leg) {
 // 文言と情報は、旅程カードが既に持っているものだけから作る。
 function itineraryGuideSteps(kind, item, walk, now) {
   const steps = [];
-  const board = (time, name, route, head, leg) => steps.push({
-    time, head: `${name} 発`, sub: `${routeLineLabel(route, head)} に乗ります`, leg,
+  const board = (time, name, route, head, leg, pf = "") => steps.push({
+    time, head: `${name} 発${pf ? `（${pf}のりば）` : ""}`,
+    sub: `${routeLineLabel(route, head)} に乗ります`, leg,
     stop: true, divider: null, link: "bus",
   });
   const alight = (time, name, sub = "ここで降ります", link = null) =>
@@ -301,7 +309,8 @@ function itineraryGuideSteps(kind, item, walk, now) {
     steps.push({ time: null, head: `${item.transferName}で乗り換え`, sub: `${waitText}${walkText}`,
       leg: null, stop: false, divider: "break", link: null });
     board(item.dep2, item.transferName, item.route2, item.head2,
-      { index: item.index2, boardName: item.transferName, boardTime: item.dep2, route: item.route2, head: item.head2 });
+      { index: item.index2, boardName: item.transferName, boardTime: item.dep2, route: item.route2, head: item.head2 },
+      item.transferPfTo);
     alight(item.destArrival, item.arrStopName, "ここで降ります", item.walkDestMinutes ? "walk" : null);
   }
   if (item.walkDestMinutes) {
@@ -359,6 +368,12 @@ function updateItineraryFare() {
 // 実際に詳細が開いた時だけ itineraryReturn に残る。
 let itineraryReturn = null;
 let pendingItineraryReturn = null;
+
+// 表示中の案内の最初のバスの「今ここ」の表示先（span）と、その区間。
+// 運行情報の更新（renderRealtime）から refreshItineraryLive が書き換え、
+// currentRtKeys が取得対象に残すために便番号も持つ（監査第6弾・A3）。
+let itineraryLive = null;
+let itineraryLiveTripIndex = null;
 
 function takeItineraryReturn() {
   const back = pendingItineraryReturn;
@@ -434,11 +449,19 @@ function showItinerary(kind, item, walk = null) {
     }
     if (step.leg) {
       const bus = itineraryLegBus(step.leg);
+      if (!legSeen) {
+        // 最初のバスの「今ここ」。開いた時点の表示で固定せず、span を
+        // 常に置いて運行情報の更新に合わせて書き換える（A3）。根拠が
+        // 無い間は隠す（空の行で余白だけ残さない）。
+        const liveEl = element("span", "", "guide-live");
+        const posText = bus ? simplePositionText(bus) : null;
+        liveEl.textContent = posText ?? "";
+        liveEl.hidden = !posText;
+        main.append(liveEl);
+        itineraryLive = { leg: step.leg, el: liveEl };
+        itineraryLiveTripIndex = step.leg.index;
+      }
       if (bus) {
-        if (!legSeen) {
-          const posText = simplePositionText(bus);
-          if (posText) main.append(element("span", posText, "guide-live"));
-        }
         pendingFareBus = bus;
         // 区間の行そのものをタップで詳細へ（独立ボタンは線の流れを
         // 切るので置かない）。キーボードでも開けるようにする。
@@ -495,6 +518,17 @@ async function openItineraryLeg(bus) {
   $("details").scrollIntoView({ block: "start" });
 }
 
+// 案内を開いている間、最初のバスの「今ここ」を運行情報の更新に
+// 合わせて最新化する（renderRealtime から呼ばれる）。案内が閉じて
+// いれば何もしない。根拠（運行情報）が無くなれば隠し、届けば出す。
+function refreshItineraryLive() {
+  if (!itineraryLive || $("itinerary").hidden) return;
+  const bus = itineraryLegBus(itineraryLive.leg);
+  const text = bus ? simplePositionText(bus) ?? "" : "";
+  itineraryLive.el.textContent = text;
+  itineraryLive.el.hidden = !text;
+}
+
 // 1つの出発地×到着側バス停群の組み合わせで、直通と乗り換えを
 // 1つの一覧に混ぜた旅程カードを作る。到着時刻の逆算が有効な時は、
 // 締切までに着く便だけを締切に近い順にする。marks は代替の組み合わせで
@@ -534,7 +568,7 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
       { earliest, destWalkSeconds })) {
       candidate.destIds = destinationIds;
       directs.push(candidate);
-      cards.push({ arr: candidate.arr, arrStopName: candidate.arrStopName, node: directCard(mark(candidate), now) });
+      cards.push({ arr: candidate.arr, dep: candidate.dep, dayStart: candidate.dayStart, arrStopName: candidate.arrStopName, node: directCard(mark(candidate), now) });
     }
     const arrivalLimit = stopName => deadline - destWalkSeconds(stopName);
     // 直通のどれか1本でも「同じか遅く出発して、同じか早く目的地に
@@ -550,11 +584,11 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
       const walk = transferWalkOption(t);
       if (walk && walk.total < total) {
         if (dominatedByDirect(t.dep1, walk.total)) continue;
-        cards.push({ arr: walk.total, arrStopName: "", node: walkTransferCard(mark(t), walk, now) });
+        cards.push({ arr: walk.total, dep: t.dep1, dayStart: t.dayStart, arrStopName: "", node: walkTransferCard(mark(t), walk, now) });
         continue;
       }
       if (dominatedByDirect(t.dep1, total)) continue;
-      cards.push({ arr: t.destArrival, arrStopName: t.arrStopName, node: transferCard(mark(t), now) });
+      cards.push({ arr: t.destArrival, dep: t.dep1, dayStart: t.dayStart, arrStopName: t.arrStopName, node: transferCard(mark(t), now) });
     }
     cards.sort((a, b) => b.arr - a.arr);
   } else {
@@ -563,7 +597,7 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
       if (earliest !== null && candidate.dep < earliest) continue;
       candidate.destIds = destinationIds;
       directs.push(candidate);
-      cards.push({ arr: candidate.arr, arrStopName: candidate.arrStopName, node: directCard(mark(candidate), now) });
+      cards.push({ arr: candidate.arr, dep: candidate.dep, dayStart: candidate.dayStart, arrStopName: candidate.arrStopName, node: directCard(mark(candidate), now) });
     }
     // 直通で最も早く目的地に着ける時刻（バス停から目的地までの徒歩
     // 込み）。それより遅く着く乗り換えは直通に劣るので出さない。
@@ -582,11 +616,11 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
       const walk = transferWalkOption(t);
       if (walk && walk.total < total) {
         if (walk.total > bestDirectTotal) continue;
-        cards.push({ arr: walk.total, arrStopName: "", node: walkTransferCard(mark(t), walk, now) });
+        cards.push({ arr: walk.total, dep: t.dep1, dayStart: t.dayStart, arrStopName: "", node: walkTransferCard(mark(t), walk, now) });
         continue;
       }
       if (total > bestDirectTotal) continue;
-      cards.push({ arr: t.destArrival, arrStopName: t.arrStopName, node: transferCard(mark(t), now) });
+      cards.push({ arr: t.destArrival, dep: t.dep1, dayStart: t.dayStart, arrStopName: t.arrStopName, node: transferCard(mark(t), now) });
     }
     cards.sort((a, b) => a.arr - b.arr);
   }
@@ -753,6 +787,19 @@ async function lastBusPanel(attempts, destination, isCurrent) {
   return panel;
 }
 
+// カードが1件以上あり、最も早い便でもサービス日が今日より後なら、
+// 今日の便は実質終わっている。通常検索では翌朝の直通がカードに出る
+// ため、カードが0件の時しか出なかった終バス次善策パネルをこの場合
+// にも出すための判定（監査第6弾・A4）。深夜便（前日サービス分）は
+// サービス日が前日になるので、今日まだ乗れる便として扱う。
+function cardsStartTomorrow(cards, now) {
+  if (!cards.length) return false;
+  const todayStart = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  let earliest = cards[0];
+  for (const card of cards) if (card.dep < earliest.dep) earliest = card;
+  return earliest.dayStart > todayStart;
+}
+
 // 直通と乗り換えを1つの一覧に混ぜ、到着が早い順に最大5件出す。
 // 最初に選ばれた組み合わせで見つかれば従来どおり。見つからない時だけ、
 // (1) 到着側を目的地の徒歩圏内（500m以内）のバス停まで広げる、
@@ -857,7 +904,16 @@ async function renderRouteResults() {
     box.append(element("p", "出発時刻や行き先を変えると、見つかることがあります。", "muted"));
     return;
   }
-  const walk = walkCard(now, cards);
+  // カードが翌日分だけの時も、今日の便が終わった案内として次善策
+  // パネルを出す（A4）。パネルには徒歩の目安も入っているので、
+  // 徒歩カードは重ねない。
+  let lastBus = null;
+  if (deadline === null && searchFrom <= now && cardsStartTomorrow(cards, now)) {
+    lastBus = await lastBusPanel(attempts, destination, isCurrent);
+    if (!isCurrent()) return;
+  }
+  if (lastBus) box.append(lastBus);
+  const walk = lastBus ? null : walkCard(now, cards);
   if (walk) box.append(walk);
   if (usedNote) box.append(element("p", usedNote, "muted"));
   for (const { node } of cards.slice(0, 5)) box.append(node);
@@ -1028,9 +1084,13 @@ $("place-form").addEventListener("submit", async event => {
 // 聞き取れなかった扱いにする。
 function voicePlaceQuery(text) {
   let query = String(text ?? "").trim().replace(/[、。！!？?\s]+$/, "");
-  query = query.replace(/(行きたい|いきたい)(です|なぁ|な|ね|よ)?$/, "").trim();
-  query = query.replace(/[、。！!？?\s]+$/, "");
-  query = query.replace(/(に|へ|まで)$/, "").trim();
+  // 末尾の「に／へ／まで」を落とすのは、「〜に行きたい」の言い回しが
+  // あった時だけ。名前だけを話した場合、その末尾が助詞と同じ表記の
+  // 施設名（例：しんまちに）まで削って別の検索語にしない（監査第6弾・A9）。
+  const withoutPhrase = query.replace(/(行きたい|いきたい)(です|なぁ|な|ね|よ)?$/, "");
+  const hadPhrase = withoutPhrase !== query;
+  query = withoutPhrase.trim().replace(/[、。！!？?\s]+$/, "");
+  if (hadPhrase) query = query.replace(/(に|へ|まで)$/, "").trim();
   return query;
 }
 
@@ -1081,6 +1141,13 @@ if (PlaceVoiceRecognition && $("place-voice-button") && $("place-voice-status"))
     recognition.addEventListener("error", event => {
       // 自分で止めた時（もう一度押した時）はエラー扱いしない。
       if (event.error === "aborted") return;
+      // 許可が無い時は、言い方を変えても解決しない。「聞き取れな
+      // かった」とは言わず、許可か文字入力へ案内する（監査第6弾・B2）。
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        placeVoiceStatus.textContent = "音声入力の許可が必要です。端末の設定でマイクを許可するか、文字で入力してください。";
+        placeVoiceStatus.hidden = false;
+        return;
+      }
       placeVoiceFail();
     });
     recognition.addEventListener("end", placeVoiceReset);

@@ -126,8 +126,13 @@ async function shareBusStatus() {
   if (navigator.share) {
     try {
       await navigator.share({ title: "Kumamoto BusDoko", text });
-    } catch { /* 共有をやめた時はそのまま */ }
-    return;
+      return;
+    } catch (error) {
+      // 利用者が自分で閉じた（キャンセル）時だけ静かに終わる。それ
+      // 以外の失敗（端末側の拒否など）で黙って無反応にならないよう、
+      // コピーの手段へ進む（監査第6弾・A5）。
+      if (error?.name === "AbortError") return;
+    }
   }
   try {
     await navigator.clipboard.writeText(text);

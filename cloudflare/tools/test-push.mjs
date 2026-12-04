@@ -121,4 +121,14 @@ res = await worker.fetch(new Request("https://x/api/push/key"), { ASSETS: assets
 json = await res.json();
 assert.deepEqual(json, { enabled: true, publicKey: env.VAPID_PUBLIC_KEY }, "鍵設定時は公開鍵を返す");
 
+// --- 画面側：未登録ベルの再タップで設定パネルを閉じられる（監査第6弾・B3） ---
+{
+  const { readFile } = await import("node:fs/promises");
+  const pushSource = await readFile(new URL("../public/js/push.js", import.meta.url), "utf8");
+  assert.ok(pushSource.includes("else if (optionsOpen) { pushOptionsFor = null; renderDepartures(); }"),
+    "パネルが開いている時のベルの再タップで閉じる分岐がない");
+  assert.ok(pushSource.includes('setAttribute("aria-expanded", String(optionsOpen))'),
+    "ベルの開閉状態（aria-expanded）が出ていない");
+}
+
 console.log("test-push: OK（暗号の往復、VAPID署名、PushStore登録/解除、leadMinutes保存、/api/push/key）");
