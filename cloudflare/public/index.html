@@ -2973,17 +2973,39 @@ function currentTrip(bus) {
 // 遅れの傾向：Worker が日々の実績を蓄積し、条件（観測5日以上・平均
 // 3分以上の遅れ）を満たした便にだけ /api/rt の trends が付いてくる。
 // データが貯まるまでは trends 自体が無い＝何も出ないのが正しい挙動。
-function trendNote(bus) {
+// 記録の単位は便（毎日同じ時刻に走る便）で、trends の値は
+// { days: 観測日数, avg: 平均遅れ（秒） }。
+function trendOf(bus) {
   for (const [id] of tripMap[bus.index] ?? []) {
     const trend = realtime.trends?.[id];
-    if (trend) return `いつも${Math.round(trend.avg / 60)}分ほど遅れがち`;
+    if (trend && Number.isFinite(trend.avg)) return trend;
   }
   return null;
 }
 
+// 発車カードには短く出す（根拠の日数は詳細画面で見せる）。
+function trendNote(bus) {
+  const trend = trendOf(bus);
+  if (!trend) return null;
+  const minutes = Math.round(trend.avg / 60);
+  if (minutes < 1) return null;
+  return `いつも${minutes}分ほど遅れがち`;
+}
+
+// 詳細画面では根拠（何日分の記録か）まで添えて出す。日数が読めない
+// 形で届いた時は、壊れた文字列を出さないよう根拠の部分だけ落とす。
+function trendDetailNote(bus) {
+  const trend = trendOf(bus);
+  if (!trend) return null;
+  const minutes = Math.round(trend.avg / 60);
+  if (minutes < 1) return null;
+  const basis = Number.isInteger(trend.days) && trend.days > 0 ? `（${trend.days}日分の記録から）` : "";
+  return `この便は平均${minutes}分ほど遅れがちです${basis}`;
+}
+
 // 蓄積途中（観測1〜4日）の便は、詳細画面にだけ小さく「記録中」と出す。
 // 発車カードには出さない（うるさくしないため）。条件を満たした便は
-// trendNote 側に出るので、ここでは扱わない。記録が無い便は何も出ない。
+// 傾向として出るので、ここでは扱わない。記録が無い便は何も出ない。
 function trendProgressNote(bus) {
   for (const [id] of tripMap[bus.index] ?? []) {
     const progress = realtime.trendProgress?.[id];
@@ -2994,7 +3016,7 @@ function trendProgressNote(bus) {
 
 function renderDetailTrend(bus) {
   const detailTrend = $("detail-trend");
-  const note = trendProgressNote(bus);
+  const note = trendDetailNote(bus) ?? trendProgressNote(bus);
   detailTrend.hidden = !note;
   if (note) detailTrend.textContent = note;
 }
