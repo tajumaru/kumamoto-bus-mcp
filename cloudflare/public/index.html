@@ -2659,9 +2659,11 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
   const originIds = stopsByName.get(originName) ?? [];
   if (!originIds.length || !destinationIds.size) return [];
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
-  // 到着指定では、深夜の前日分も含めて締切まで探す。
-  // 出発指定の3時間・60便は従来どおり。
-  const days = (deadline === null ? [0, 1] : [-1, 0, 1])
+  // 前日サービス分の深夜便（実発車は今日の0時台）は、出発指定でも
+  // 乗り換えの1本目になりうるので、到着指定と同じく前日分も読む。
+  // 実際に発車する日時が範囲内（dep >= now）の便だけが残るため、
+  // 前日の日中便が混ざることはない。3時間・60便の上限は従来どおり。
+  const days = [-1, 0, 1]
     .map(offset => serviceDay(midnight + offset * daySeconds));
   const latest = deadline ?? now + 3 * 3600;
   const originIdSet = new Set(originIds);
