@@ -28,14 +28,11 @@
 </head>
 <body>
 <div class="startup-splash" aria-hidden="true">
-  <svg class="startup-castle" viewBox="20 0 180 124" aria-hidden="true">
-    <!-- アイコンと同じ、くま耳の満月＋熊本城。月はヘッダー側の絵とは別に
-         ここで持つ（ヘッダーの #kumamoto-castle だけを借りる）。 -->
-    <g fill="#dfa92c">
-      <circle cx="55" cy="33" r="30"/>
-      <circle cx="165" cy="33" r="30"/>
-      <circle cx="110" cy="88" r="86"/>
-    </g>
+  <svg class="startup-castle" viewBox="83 5 130 144" aria-hidden="true">
+    <!-- アイコンと同じ、くま耳の満月＋熊本城。月と城はヘッダー側の共有部品を
+         両方とも借りる（自前の月を持つと、城の置き直しで位置関係がずれる）。
+         viewBox は月と城の外接範囲（x 88〜208、y 10〜144）に余白を足したもの。 -->
+    <use href="#bear-moon"/>
     <use href="#kumamoto-castle"/>
   </svg>
   <div class="startup-inner">
