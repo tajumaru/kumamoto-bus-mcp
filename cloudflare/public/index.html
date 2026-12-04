@@ -2434,13 +2434,18 @@ function matchingBuses(target, now) {
   const days = [-1, 0, 1].map(offset => serviceDay(midnight + offset * daySeconds));
   const ids = targetStopIds(target);
   const all = ids.flatMap(id => busesAtStop(id, target, days));
-  // 今日の便（深夜帯の前日サービス分を含む day.start <= midnight）が
-  // 1本でも残っている間は、翌日分（day.start > midnight）を混ぜない。
-  // 翌日分は今日の便が全部終わった（終バス通過後）時だけ出す。
-  // 発車リスト・現在地・いつものバス停はすべてこの収集を通るので、
-  // ここで揃えれば表示ごとに結果がずれない。
-  const hasTodayLeft = all.some(bus => bus.day.start <= midnight && bus.predicted >= now);
-  const matches = hasTodayLeft ? all.filter(bus => bus.day.start <= midnight) : all;
+  // 「今日の便」はサービス日ではなく、実際に発車する日付で分ける
+  // （下の「本日の全便」と同じ基準）。前日サービス分の深夜便（実発車
+  // は今日）は今日の便に、当日サービス分の25時台（実発車は明日）は
+  // 明日の便に入る。運行曜日の判定（runsOn）はサービス日のままで、
+  // ここで分けるのは表示上の「本日／翌日」だけ。
+  // 今日の便が1本でも残っている間は翌日分を混ぜず、翌日分は今日の
+  // 便が全部終わった（終バス通過後）時だけ出す。発車リスト・現在地・
+  // いつものバス停はすべてこの収集を通るので、ここで揃えれば表示
+  // ごとに結果がずれない。
+  const departsToday = bus => bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds;
+  const hasTodayLeft = all.some(bus => departsToday(bus) && bus.predicted >= now);
+  const matches = hasTodayLeft ? all.filter(bus => bus.scheduled < midnight + daySeconds) : all;
   return { matches, midnight };
 }
 
@@ -3101,7 +3106,7 @@ function renderDepartures() {
     head: data.heads[bus.head],
     predicted: bus.predicted,
     delay: bus.live ? bus.delay : 0,
-    nextDay: bus.day.start > midnight,
+    nextDay: bus.scheduled >= midnight + daySeconds,
   }));
   if ("speechSynthesis" in window) {
     subActions.append(button(speechSpeaking ? "読み上げを止める" : "読み上げ", toggleSpeech));
@@ -3110,7 +3115,7 @@ function renderDepartures() {
     renderFullday(fullday, last, first, now);
     return;
   }
-  const today = upcoming.filter(bus => bus.day.start <= midnight);
+  const today = upcoming.filter(bus => bus.scheduled < midnight + daySeconds);
   if (!upcoming.length && (expressOnly || headFilter !== null || platformFilter !== null)) {
     list.append(element("p", headFilter !== null
       ? "この行き先の便は、この先の時刻表にありません。"
@@ -3120,7 +3125,7 @@ function renderDepartures() {
     list.append(element("p", "上の絞り込みを外すと、他の便が表示されます。", "muted"));
   } else {
     if (!today.length) {
-      const hadService = matches.some(bus => bus.day.start === midnight);
+      const hadService = matches.some(bus => bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds);
       list.append(element("p", hadService ? "本日の終バスは出発済みです。" : "本日の残りの便はありません。"));
       // 本日分が終わった時は、今日の全便（時刻表）を確認できる導線を
       // ここにも出す。翌日分がある場合は「翌日の始発」の見出しが下に
@@ -3137,12 +3142,12 @@ function renderDepartures() {
   }
   // 始発前（今日の便がまだ1本も出ていない）かどうか。終バス後の
   // 翌日分と同じ見出しで、始発のまとまりだと分かるようにする。
-  const todaysPool = matches.filter(bus => bus.day.start <= midnight);
+  const todaysPool = matches.filter(bus => bus.scheduled < midnight + daySeconds);
   const dayNotStarted = todaysPool.length > 0 && todaysPool.every(bus => bus.predicted >= now);
   let dayHeadingShown = false;
   for (const bus of upcoming.slice(0, 16)) {
     if (!dayHeadingShown) {
-      if (bus.day.start > midnight) {
+      if (bus.scheduled >= midnight + daySeconds) {
         list.append(element("h3", "翌日の始発", "day-heading"));
         dayHeadingShown = true;
       } else if (dayNotStarted) {
@@ -3154,7 +3159,7 @@ function renderDepartures() {
     const row = element("div", undefined, "row");
     const line = { stopId: bus.stopId, route: String(bus.route), head: String(bus.head) };
     const countdown = countdownText(bus.predicted, now);
-    row.append(element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
+    row.append(element("time", (bus.scheduled >= midnight + daySeconds ? "翌日 " : "") + timeText(bus.predicted)),
       element("span", countdown, "cd"));
     if (bus.live) row.append(element("small", `予測（定刻 ${timeText(bus.scheduled)}・${delayText(bus.delay)}）`,
       (bus.delay ?? 0) >= 300 ? "delay-late" : undefined));
