@@ -897,18 +897,24 @@ function smoothRealtime(fresh, keys) {
 // 時点（realtime.feedAt、無ければ generatedAt）から文面を組み立てる。
 // 時刻表だけの表示に落ちている時は、その旨を正直に出す。
 let rtState = "loading";
-// 予測を使い続ける上限（秒）。運行情報自体の時点（feedAt、無ければ
-// generatedAt）からこの秒数を過ぎたら、古い予測は捨てて時刻表の時刻で
-// 表示する（古い遅れ予測を頼りにバスを逃さないため）。定期更新は
-// 30秒周期なので、180秒は約6回分の更新にあたる。
+// 予測を使い続ける上限（秒）。予測の時点からこの秒数を過ぎたら、
+// 古い予測は捨てて時刻表の時刻で表示する（古い遅れ予測を頼りに
+// バスを逃さないため）。定期更新は30秒周期なので、180秒は約6回分の
+// 更新にあたる。
 // 受信した時刻では測らない。配信元が止まってサーバーが同じ古い情報を
 // 返し続けた場合、受信のたびに期限が延びて古い予測が生き続け、
 // 発車表示・現在位置・降車アラームが古い遅れで判定し続けてしまう。
-// 発車表示・現在位置・降車アラームはすべてこの判定を通るので、
-// 鮮度の物差しはここに一本化する。
+// 鮮度は便ごとに、その予測自体の更新時刻（trip.feedAt、配信側が
+// 予測を出したフィードのヘッダー時刻を便に付けたもの）で判断する。
+// 全体の feedAt は他社やお知らせの新しさで進むため、それで全便を
+// 判定すると一社の古い予測が延命されてしまう（レビュー第4弾・高2）。
+// trip を渡さない呼び出し（状態表示用）は全体の時点で判定する。
+// 発車表示・現在位置・降車アラームはすべて currentTrip の判定を
+// 通るので、便ごとの鮮度の物差しはここに一本化する。
 const RT_PREDICTION_TTL = 180;
-function predictionsLive() {
-  const at = realtime.feedAt ?? realtime.generatedAt;
+function predictionsLive(trip) {
+  const at = trip ? trip.feedAt ?? realtime.feedAt ?? realtime.generatedAt
+    : realtime.feedAt ?? realtime.generatedAt;
   return at > 0 && Date.now() / 1000 - at <= RT_PREDICTION_TTL;
 }
 function ageText(at) {
@@ -2794,12 +2800,15 @@ function serviceTypeLabel(day) {
 }
 
 function currentTrip(bus) {
-  // 取得に失敗し続けて予測が古くなっていたら、予測自体を返さない
-  // （estimate は時刻表の時刻で計算するようになる）。
-  if (!predictionsLive()) return {};
   for (const [id, sequences] of tripMap[bus.index] ?? []) {
     const trip = Object.hasOwn(realtime.trips, id) ? realtime.trips[id] : undefined;
-    if (trip && (!trip.date || trip.date === bus.day.key)) return { trip, sequences };
+    if (trip && (!trip.date || trip.date === bus.day.key)) {
+      // その便の予測自体が古くなっていたら、予測は返さない
+      // （estimate は時刻表の時刻で計算するようになる）。全体の
+      // 鮮度ではなく、その便の予測の更新時刻で判断する。
+      if (!predictionsLive(trip)) return {};
+      return { trip, sequences };
+    }
   }
   return {};
 }

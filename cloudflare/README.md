@@ -43,7 +43,7 @@ npx wrangler deploy
 - `public/data.json` は既存の時刻表のコピーです。`public/trip-map.json` は時刻表内の便の番号と運行情報の便IDを対応付けます。
 - `public/stops-lite.json` は `data.json` からバス停索引・路線名・行き先・運行日グループだけを抜き出した軽量版です。画面は起動時に lite を先に読んで検索を使えるようにし、`data.json` は裏で読み込みます。`node tools/build-lite.mjs` で生成します。
 
-時刻表を入れ替えるときは、元の GTFS ZIP も同じ版を用意してください。4社分を `kumabus.zip`、`toshibus.zip`、`sankobus.zip`、`dentetsu.zip` として同じフォルダーに置き、`python3 tools/build-trip-map.py ZIPのフォルダー` を実行して対応表を作り直します。あわせて `node tools/build-lite.mjs` を実行し、`stops-lite.json` も作り直してください（作り直し忘れは自動テストが検出します）。運賃表示用の `public/fares.json` も同じ ZIP から `python3 tools/build-fares.py ZIPのフォルダー` で作り直します。運賃は原則区間制のため、fares.json は「全区間均一が運賃表で確認できた路線（flat）」と「乗車ゾーン→降車ゾーンの区間運賃（base/over）」の2部構成です。区間運賃は、便が実際に提供する乗降ペアについて運賃表で金額が1つに確定するものだけを収録し、確定しないペアは表示しません。
+時刻表を入れ替えるときは、元の GTFS ZIP も同じ版を用意してください。4社分を `kumabus.zip`、`toshibus.zip`、`sankobus.zip`、`dentetsu.zip` として同じフォルダーに置き、まず `node tools/build-lite.mjs` を実行して時刻表の版番号を確定させ、`stops-lite.json` も作り直してください（作り直し忘れは自動テストが検出します）。そのあと `python3 tools/build-trip-map.py ZIPのフォルダー` を実行して対応表を作り直します（対応表は版番号が必須なので、build-lite.mjs より先には実行できません）。運賃表示用の `public/fares.json` も同じ ZIP から `python3 tools/build-fares.py ZIPのフォルダー` で作り直します。運賃は原則区間制のため、fares.json は「全区間均一が運賃表で確認できた路線（flat）」と「乗車ゾーン→降車ゾーンの区間運賃（base/over）」の2部構成です。区間運賃は、便が実際に提供する乗降ペアについて運賃表で金額が1つに確定するものだけを収録し、確定しないペアは表示しません。
 
 公開設定と配信ファイルの確認には `npx wrangler deploy --dry-run` を使えます。設定の詳細は [Cloudflare の静的ファイル配信の説明](https://developers.cloudflare.com/workers/static-assets/binding/) を参照してください。
 

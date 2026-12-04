@@ -125,7 +125,14 @@ def verified_flat_fares(feeds):
 
 def main(directory):
     data = json.loads((ROOT / "public/data.json").read_text())
-    route_map = json.loads((ROOT / "public/route-map.json").read_text())
+    # route-map.json は {"version": ..., "entries": [...]} の形。
+    # 一覧は entries から取り出し、版が時刻表と一致する時だけ使う
+    # （版の違う対応表で作ると、並び順のずれで別路線の運賃になる）。
+    route_map_file = json.loads((ROOT / "public/route-map.json").read_text())
+    if route_map_file.get("version") != data.get("version"):
+        raise SystemExit("route-map.json の版が data.json と一致しません"
+                         "（build-trip-map.py を先に実行してください）")
+    route_map = route_map_file["entries"]
     feeds = {slug: feed_tables(directory, slug) for slug in SLUGS}
 
     # ゾーン通し番号（slug:zone_id のソート順で固定する）
@@ -145,7 +152,7 @@ def main(directory):
     route_pairs = {}   # route index -> {(oz, dz): price or None}
     for index, route_ids in enumerate(route_map):
         offered = set()
-        for route_id in route_ids:
+        for route_id in route_ids or ():
             slug, _, base_id = route_id.partition(":")
             for origin, destination in feeds[slug][1].get(base_id, ()):
                 offered.add((zone_index[slug + ":" + origin], zone_index[slug + ":" + destination]))

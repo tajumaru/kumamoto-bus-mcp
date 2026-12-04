@@ -222,6 +222,11 @@ export async function loadFeed(slug, type, fetcher = fetch) {
 // 上流が古いスナップショットを返し続ける場合に generatedAt だけを
 // 見ると「更新（0秒前）」と新しく見えてしまうため、feedAt を分けて
 // 持ち、データの古さはこちらで判定する（isFeedStale）。
+// feedAt は予測を持つフィード（便・車両）だけで測る。お知らせは
+// 予測ではないので、その新しさで全体の時点を進めない。さらに便
+// ごとに、その予測を出したフィードのヘッダー時刻を trip.feedAt
+// として持つ。画面の鮮度判定は便ごとの時刻で行い、一社の古い
+// 予測が他社の新着情報で延命されることはない（レビュー第4弾・高2）。
 export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000)) {
   const trips = Object.create(null);
   const alerts = [];
@@ -229,7 +234,7 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
   let feedAt = null;
   for (const { slug, type, entries } of results) {
     const ts = entries?.timestamp;
-    if (Number.isFinite(ts) && ts > 0 && (feedAt === null || ts > feedAt)) feedAt = ts;
+    if (type !== "alerts" && Number.isFinite(ts) && ts > 0 && (feedAt === null || ts > feedAt)) feedAt = ts;
     if (type === "alerts") {
       for (const entry of entries) {
         const key = `${(entry.header ?? "").trim()}\n${(entry.description ?? "").trim()}`;
@@ -261,8 +266,12 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
         trip.delay = entry.delay;
         trip.stops = entry.stops;
         if (Object.keys(entry.sequence).length) trip.sequence = entry.sequence;
+        // 予測の更新時刻は、その予測を出したフィードのヘッダー時刻。
+        if (Number.isFinite(ts) && ts > 0) trip.feedAt = ts;
       } else if (Number.isFinite(entry.vehicle.lat) && Number.isFinite(entry.vehicle.lon)) {
         trip.vehicle = entry.vehicle;
+        // 車両だけが届く便は、車両フィードの時刻を予測の時刻とする。
+        if (Number.isFinite(ts) && ts > 0) trip.feedAt ??= ts;
       }
     }
   }
@@ -277,6 +286,12 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
 // with when the feed last actually reported them (lastSeen), and only
 // while that stamp is under 150 seconds old — a bus that really ended
 // its run ages out instead of lingering.
+// 1フィードの取得に失敗したとき、前回成功した取り込みをそのまま
+// 使える上限（ミリ秒）。mergeWithPrevious の引き継ぎ上限（150秒）と
+// 揃える。これを超えた失敗フィードの情報は新しい取り込みに混ぜず、
+// 取得できたフィードの情報だけで組み立て直す。
+const FEED_CARRY_MS = 150000;
+
 export function mergeWithPrevious(fresh, previous) {
   if (!previous?.trips) return fresh;
   let trips = null;
@@ -416,6 +431,11 @@ export class RtStore {
     // だけの書き込みは作らない。
     this.usageBase = null;
     this.usagePending = 0;
+    // フィードごとの前回成功した取り込み（"slug:type" -> {entries, at}）。
+    // 一部の取得が失敗したとき、期限内のものだけ差し戻して使う。
+    // メモリ上だけに持ち、保存はしない（再起動直後は空でよい:
+    // 保存済みスナップショットと mergeWithPrevious がつなぐ）。
+    this.feedCache = new Map();
   }
 
   // 今日（UTC＝無料枠のリセット境界）の利用量。確定値と増分の
@@ -563,8 +583,33 @@ export class RtStore {
 
   async refresh() {
     const previous = await this.load();
-    const results = await Promise.all(operators.flatMap(slug =>
-      Object.keys(feeds).map(async type => ({ slug, type, entries: await loadFeed(slug, type) }))));
+    // フィード単位で取り込む。1つの取得失敗で全体を止めない:
+    // 失敗したフィードは、前回成功した取り込みが期限内
+    // （FEED_CARRY_MS）ならそれを差し戻し、取得できた会社の
+    // 情報は更新する。期限切れの失敗フィードは今回の組み立て
+    // から外れ、その便は mergeWithPrevious の引き継ぎ（150秒）
+    // の範囲でだけ残る。全部のフィードが（差し戻しも含め）使え
+    // なければ、従来どおり失敗として呼び出し側に返す。
+    const results = [];
+    const failures = [];
+    await Promise.all(operators.flatMap(slug =>
+      Object.keys(feeds).map(async type => {
+        const key = `${slug}:${type}`;
+        try {
+          const entries = await loadFeed(slug, type);
+          this.feedCache.set(key, { entries, at: Date.now() });
+          results.push({ slug, type, entries });
+        } catch (error) {
+          const cached = this.feedCache.get(key);
+          if (cached && Date.now() - cached.at <= FEED_CARRY_MS) {
+            results.push({ slug, type, entries: cached.entries });
+          } else {
+            failures.push(error);
+            this.noteError(error);
+          }
+        }
+      })));
+    if (!results.length && failures.length) throw failures[0];
     const fresh = combineFeeds(results);
     for (const trip of Object.values(fresh.trips)) trip.lastSeen = fresh.generatedAt;
     const data = mergeWithPrevious(fresh, previous);
