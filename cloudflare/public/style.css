@@ -146,14 +146,20 @@
   /* 徒歩の目安カード：歩いた方が早い時だけ、旅程の一番上に控えめに出す。 */
   .walk-card { border: 1.5px dashed var(--muted); border-radius: 1rem; padding: .6rem .9rem; margin-top: .6rem; color: var(--muted); font-weight: 650; }
   .itin-total { flex: none; margin-left: auto; white-space: nowrap; color: var(--accent); font-weight: 700; }
-  /* 旅程の案内画面：選んだ旅程の手順を、番号つきで上から順に読める形にする。 */
-  .guide-steps { list-style: none; padding: 0; margin: .8rem 0; }
-  .guide-steps li { display: flex; gap: .7rem; margin: 0; padding: .6rem 0; }
-  .guide-steps li + li { border-top: 1px solid var(--line); }
   .guide-num { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--primary); color: var(--primary-ink); font-size: .9rem; font-weight: 800; margin-top: .15rem; }
-  .guide-body { flex: 1 1 auto; min-width: 0; }
-  .guide-head { font-weight: 700; font-size: 1.05rem; }
-  .guide-head time { font-weight: 750; font-variant-numeric: tabular-nums; margin-right: .45rem; }
+  /* 旅程の案内画面：詳細画面の経由タイムライン（.route-list）と同じ部品で、
+     乗るバス停から降りるバス停までを点と縦線でつないで見せる。
+     乗り換えの行では線を切り、徒歩の区間は点線にする。 */
+  #itinerary-steps { margin: .8rem 0; }
+  #itinerary-steps .tl-name { font-weight: 700; font-size: 1.05rem; }
+  #itinerary-steps .guide-sub, #itinerary-steps .guide-live { flex: 1 1 100%; }
+  #itinerary-steps li.itin-divider .tl-dot { visibility: hidden; }
+  #itinerary-steps li.itin-break::before { display: none; }
+  #itinerary-steps li.itin-walk::before { background: repeating-linear-gradient(180deg, var(--line) 0, var(--line) 5px, transparent 5px, transparent 10px); }
+  #itinerary-steps li.line-end::before { bottom: 55%; }
+  #itinerary-steps li.line-start::before { top: 55%; }
+  #itinerary-steps li.seg-walk-out::before { background-color: transparent; background-image: repeating-linear-gradient(180deg, var(--line) 0, var(--line) 5px, transparent 5px, transparent 10px), linear-gradient(var(--line), var(--line)); background-size: 100% 50%, 100% 50%; background-position: 0 100%, 0 0; background-repeat: no-repeat; }
+  #itinerary-steps li.seg-walk-in::before { background-color: transparent; background-image: repeating-linear-gradient(180deg, var(--line) 0, var(--line) 5px, transparent 5px, transparent 10px), linear-gradient(var(--line), var(--line)); background-size: 100% 50%, 100% 50%; background-position: 0 0, 0 100%; background-repeat: no-repeat; }
   .guide-sub { color: var(--muted); font-weight: 650; margin-top: .15rem; }
   .guide-live { color: var(--primary); font-weight: 700; margin-top: .15rem; }
   .guide-leg { margin-top: .45rem; }
@@ -341,12 +347,12 @@
   .place-pin { position: absolute; top: 0; left: 50%; transform: translateX(-50%); display: inline-block; background: #26251f; color: var(--primary-ink); font-weight: 800; font-size: .8rem; border: 1.5px solid var(--accent); border-radius: 999px; padding: .18rem .6rem; box-shadow: 0 1px 6px rgba(38, 36, 31, .45); white-space: nowrap; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; }
   .place-pin-mark { position: absolute; bottom: 0; left: 50%; width: 26px; height: 26px; transform: translateX(-50%) rotate(-45deg); background: #26251f; border: 2.5px solid var(--accent); border-radius: 50% 50% 50% 0; box-shadow: 0 1px 5px rgba(38, 36, 31, .45); box-sizing: border-box; }
   .place-pin-mark::after { content: ""; position: absolute; top: 6px; right: 6px; bottom: 6px; left: 6px; inset: 6px; border-radius: 50%; background: var(--accent); }
-  #route-list { list-style: none; padding: 0; margin: 0; }
-  #route-list li { display: flex; align-items: flex-start; gap: .6rem; padding: .38rem 0; position: relative; }
-  #route-list li::before { content: ""; position: absolute; left: calc(4.4rem - 1.5px); top: 0; bottom: 0; width: 3px; background: var(--line); }
-  #route-list li:first-child::before { top: 55%; }
-  #route-list li:last-child::before { bottom: 55%; }
-  #route-list time { font-variant-numeric: tabular-nums; width: 3.4rem; flex: none; font-weight: 650; }
+  .route-list { list-style: none; padding: 0; margin: 0; }
+  .route-list li { display: flex; align-items: flex-start; gap: .6rem; padding: .38rem 0; position: relative; }
+  .route-list li::before { content: ""; position: absolute; left: calc(4.4rem - 1.5px); top: 0; bottom: 0; width: 3px; background: var(--line); }
+  .route-list li:first-child::before { top: 55%; }
+  .route-list li:last-child::before { bottom: 55%; }
+  .route-list time { font-variant-numeric: tabular-nums; width: 3.4rem; flex: none; font-weight: 650; }
   .tl-dot { flex: none; width: .8rem; height: .8rem; border-radius: 50%; border: 3px solid var(--primary); background: var(--surface); margin-top: .28rem; position: relative; z-index: 1; }
   li.boarding .tl-dot { background: var(--primary); }
   li.boarding .tl-name { font-weight: 800; }

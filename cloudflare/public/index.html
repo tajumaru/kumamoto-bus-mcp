@@ -329,12 +329,12 @@
       </svg>
     </div>
     <p id="now-summary" class="now-summary" hidden></p>
-    <ol id="route-list"></ol>
+    <ol id="route-list" class="route-list"></ol>
   </section>
   <section id="itinerary" hidden>
     <h2 id="itinerary-title" tabindex="-1">選んだ行き方</h2>
     <p id="itinerary-sub" class="muted"></p>
-    <ol id="itinerary-steps" class="guide-steps"></ol>
+    <ol id="itinerary-steps" class="route-list"></ol>
     <div class="row"><button type="button" id="itinerary-back">行き方の一覧に戻る</button></div>
   </section>
 </main>
@@ -4997,51 +4997,62 @@ function itineraryLegBus(leg) {
 }
 
 // 選んだ旅程を「手順」の並びに組み立てる。各 step は
-// { time（絶対秒・無ければ null）, head, sub, leg（バス区間・無ければ null） }。
+// { time（絶対秒・無ければ null）, head, sub, leg（バス区間・無ければ null）,
+//   stop（タイムラインの点を打つ行か）, divider（点の無い行の種類:
+//   "walk" = 徒歩・"break" = 乗り換え、無ければ null）,
+//   link（この step から次の step への区間の種類: "bus" / "walk" / "break"） }。
 // 文言と情報は、旅程カードが既に持っているものだけから作る。
 function itineraryGuideSteps(kind, item, walk, now) {
   const steps = [];
   const board = (time, name, route, head, leg) => steps.push({
     time, head: `${name} 発`, sub: `${routeLineLabel(route, head)} に乗ります`, leg,
+    stop: true, divider: null, link: "bus",
   });
-  const alight = (time, name, sub = "ここで降ります") =>
-    steps.push({ time, head: `${name} 着`, sub, leg: null });
+  const alight = (time, name, sub = "ここで降ります", link = null) =>
+    steps.push({ time, head: `${name} 着`, sub, leg: null, stop: true, divider: null, link });
   if (item.walkOriginMinutes) {
     steps.push({ time: null, head: `${item.originName}まで歩く`,
-      sub: `現在地から徒歩 約${item.walkOriginMinutes}分`, leg: null });
+      sub: `現在地から徒歩 約${item.walkOriginMinutes}分`, leg: null,
+      stop: false, divider: "walk", link: "walk" });
   }
   if (kind === "direct") {
     board(item.dep, item.originName, item.route, item.head,
       { index: item.index, boardName: item.originName, boardTime: item.dep, route: item.route, head: item.head });
-    alight(item.arr, item.arrStopName);
+    alight(item.arr, item.arrStopName, "ここで降ります", item.walkDestMinutes ? "walk" : null);
   } else {
     board(item.dep1, item.originName, item.route1, item.head1,
       { index: item.index1, boardName: item.originName, boardTime: item.dep1, route: item.route1, head: item.head1 });
     if (kind === "walk") {
       steps.push({ time: walk.arr1, head: `${item.transferName}で降りる`,
-        sub: `行き先まで徒歩 約${walk.walkMinutes}分（約${Math.round(walk.distance)}m）`, leg: null });
-      steps.push({ time: walk.total, head: "行き先 着", sub: "到着です", leg: null });
+        sub: `行き先まで徒歩 約${walk.walkMinutes}分（約${Math.round(walk.distance)}m）`, leg: null,
+        stop: true, divider: null, link: "walk" });
+      steps.push({ time: walk.total, head: "行き先 着", sub: "到着です", leg: null,
+        stop: true, divider: null, link: null });
       return steps;
     }
     alight(item.arrTransfer, item.transferName,
-      item.transferPfFrom ? `${item.transferPfFrom}のりばに着きます。ここで降ります` : "ここで降ります");
+      item.transferPfFrom ? `${item.transferPfFrom}のりばに着きます。ここで降ります` : "ここで降ります", "break");
     const waitText = item.wait < 60 ? "待ちなし" : `待ち約${Math.round(item.wait / 60)}分`;
     const walkText = item.transferWalkMinutes ? `・のりば間 徒歩 約${item.transferWalkMinutes}分` : "";
-    steps.push({ time: null, head: `${item.transferName}で乗り換え`, sub: `${waitText}${walkText}`, leg: null });
+    steps.push({ time: null, head: `${item.transferName}で乗り換え`, sub: `${waitText}${walkText}`,
+      leg: null, stop: false, divider: "break", link: null });
     board(item.dep2, item.transferName, item.route2, item.head2,
       { index: item.index2, boardName: item.transferName, boardTime: item.dep2, route: item.route2, head: item.head2 });
-    alight(item.destArrival, item.arrStopName);
+    alight(item.destArrival, item.arrStopName, "ここで降ります", item.walkDestMinutes ? "walk" : null);
   }
   if (item.walkDestMinutes) {
     steps.push({ time: null, head: "行き先まで歩く",
-      sub: `${item.arrStopName}から徒歩 約${item.walkDestMinutes}分`, leg: null });
+      sub: `${item.arrStopName}から徒歩 約${item.walkDestMinutes}分`, leg: null,
+      stop: false, divider: "walk", link: null });
   }
   return steps;
 }
 
-// 旅程カードを選んだ時に開く案内画面。選んだ旅程そのものを手順で示し、
-// 各バスの区間からは既存の詳細画面へ進める。最初のバスは、今の運行
-// 状況（今ここ）が分かればその場に添える。
+// 旅程カードを選んだ時に開く案内画面。選んだ旅程そのものを、詳細画面の
+// 経由タイムラインと同じ見た目（時刻・点・縦線）で示し、各バスの区間
+// からは既存の詳細画面へ進める。最初のバスは、今の運行状況（今ここ）が
+// 分かればその場に添える。乗り換えの行では縦線を切り、徒歩の区間は
+// 点線にする（区間の種類は step.link が持つ）。
 function showItinerary(kind, item, walk = null) {
   const now = Date.now() / 1000;
   const steps = itineraryGuideSteps(kind, item, walk, now);
@@ -5054,32 +5065,50 @@ function showItinerary(kind, item, walk = null) {
   const list = $("itinerary-steps");
   list.replaceChildren();
   let legSeen = false;
-  for (const [i, step] of steps.entries()) {
+  let prevLi = null;
+  let prevStep = null;
+  let lineStartPending = false;
+  for (const step of steps) {
     const li = element("li");
-    li.append(element("span", String(i + 1), "guide-num"));
-    const body = element("div", undefined, "guide-body");
-    const head = element("div", undefined, "guide-head");
-    if (step.time !== null) {
-      head.append(element("time", `${dayPrefixOf(step.time, now)}${timeText(step.time)}`));
+    if (step.leg) li.classList.add("boarding");
+    if (!step.stop) {
+      li.classList.add("itin-divider", step.divider === "walk" ? "itin-walk" : "itin-break");
     }
-    head.append(element("span", step.head));
-    body.append(head);
-    if (step.sub) body.append(element("div", step.sub, "guide-sub"));
+    if (lineStartPending && step.stop) {
+      li.classList.add("line-start");
+      lineStartPending = false;
+    }
+    if (prevStep?.link === "walk") {
+      prevLi.classList.add("seg-walk-out");
+      if (step.divider !== "walk") li.classList.add("seg-walk-in");
+    }
+    if (prevStep?.link === "break") {
+      prevLi.classList.add("line-end");
+      lineStartPending = true;
+    }
+    const prefix = step.time !== null ? dayPrefixOf(step.time, now) : "";
+    li.append(element("time", step.time !== null ? timeText(step.time) : ""));
+    li.append(element("span", undefined, "tl-dot"));
+    const main = element("span", undefined, "tl-main");
+    main.append(element("span", `${prefix}${step.head}`, "tl-name"));
+    if (step.sub) main.append(element("span", step.sub, "guide-sub"));
     if (step.leg) {
       const bus = itineraryLegBus(step.leg);
       if (bus) {
         if (!legSeen) {
           const posText = simplePositionText(bus);
-          if (posText) body.append(element("div", posText, "guide-live"));
+          if (posText) main.append(element("span", posText, "guide-live"));
         }
         const detailButton = button("このバスの詳細を見る", () => void openItineraryLeg(bus));
         detailButton.classList.add("guide-leg");
-        body.append(detailButton);
+        main.append(detailButton);
       }
       legSeen = true;
     }
-    li.append(body);
+    li.append(main);
     list.append(li);
+    prevLi = li;
+    prevStep = step;
   }
   const section = $("itinerary");
   section.hidden = false;
@@ -5336,7 +5365,7 @@ async function renderRouteResults() {
   if (usedNote) box.append(element("p", usedNote, "muted"));
   for (const { node } of cards.slice(0, 5)) box.append(node);
   box.append(element("p",
-    "時刻は時刻表ベースの目安です。バスの遅れは反映されません。カードを押すと、出発バス停の発車一覧が開きます。", "muted"));
+    "時刻は時刻表ベースの目安です。バスの遅れは反映されません。カードを押すと、選んだ行き方の案内が開きます。", "muted"));
 }
 
 // 時刻入力の初期値は現在時刻（JST）。type=time は値が空だと iOS Safari で

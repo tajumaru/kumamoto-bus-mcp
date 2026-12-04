@@ -52,6 +52,14 @@ function assertClean(steps) {
   assert.equal(steps[1].leg, null);
   assert.equal(steps[2].head, "行き先まで歩く");
   assert.match(steps[2].sub, /水道町から徒歩 約4分/);
+  // タイムライン表示の材料：乗降は点のある行、最後の徒歩は点の無い行で、
+  // 降りる行から徒歩の行への区間は "walk"。
+  assert.equal(steps[0].stop, true);
+  assert.equal(steps[0].link, "bus");
+  assert.equal(steps[1].stop, true);
+  assert.equal(steps[1].link, "walk");
+  assert.equal(steps[2].stop, false);
+  assert.equal(steps[2].divider, "walk");
   assertClean(steps);
 }
 
@@ -78,6 +86,13 @@ function assertClean(steps) {
     { index: 9, boardName: "日赤病院前", boardTime: 1560, route: 1, head: 0 });
   assert.equal(steps[4].head, "鶴田病院・鶴翔苑 着");
   assert.equal(steps[4].time, 2100);
+  // 乗り換えでは、降りる行から乗り換え行への区間が "break"（線を切る）で、
+  // 乗り換え行自体は点の無い "break" 行。
+  assert.equal(steps[1].link, "break");
+  assert.equal(steps[2].stop, false);
+  assert.equal(steps[2].divider, "break");
+  assert.equal(steps[3].stop, true);
+  assert.equal(steps[4].link, null);
   assertClean(steps);
 }
 
@@ -95,6 +110,10 @@ function assertClean(steps) {
   assert.match(steps[1].sub, /徒歩 約10分（約783m）/);
   assert.equal(steps[2].head, "行き先 着");
   assert.equal(steps[2].time, 2300);
+  // 降りる行から行き先の行への区間は徒歩なので "walk"（点線になる）。
+  assert.equal(steps[1].stop, true);
+  assert.equal(steps[1].link, "walk");
+  assert.equal(steps[2].stop, true);
   assertClean(steps);
 }
 
@@ -109,6 +128,10 @@ function assertClean(steps) {
   assert.equal(steps[0].head, "上保田窪まで歩く");
   assert.match(steps[0].sub, /徒歩 約6分/);
   assert.equal(steps[1].leg.index, 5);
+  // 先頭の徒歩は点の無い "walk" 行で、乗る行への区間も "walk"。
+  assert.equal(steps[0].stop, false);
+  assert.equal(steps[0].divider, "walk");
+  assert.equal(steps[0].link, "walk");
   assertClean(steps);
 }
 
