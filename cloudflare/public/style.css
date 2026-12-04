@@ -258,6 +258,9 @@
   /* 接近通知のベル：登録済みは金色になり、ベルの塗り（SVG の fill）と
      合わせて入っていることが見て分かるようにする。 */
   .push-icon[aria-pressed="true"] { color: var(--accent); background: transparent; border: 0; }
+  /* 読み上げ：読み上げ中はベルと同じく金色にして、スピーカーの塗りと
+     合わせて状態が見て分かるようにする。 */
+  .speech-icon[aria-pressed="true"] { color: var(--accent); background: transparent; border: 0; }
   .sub-actions button { border: 0; background: transparent; color: var(--muted); }
   .sub-actions button[aria-pressed="true"] { background: transparent; color: var(--ink); }
   .filters { flex-basis: 100%; }
