@@ -10,7 +10,7 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v94";
+const CACHE_NAME = "busdoko-v95";
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
@@ -30,12 +30,16 @@ self.addEventListener("install", event => {
       const cache = await caches.open(DATA_CACHE_NAME);
       await cache.add(new Request("/stops-lite.json", { cache: "reload" }));
     } catch { /* オフライン等では諦める（fetch ハンドラ側で拾える） */ }
-    // 画面スタイル（style.css）は段階2で index.html から分離した。
-    // オフラインでも従来どおり表示できるよう、画面側キャッシュへ
-    // install の時点で入れておく（失敗しても有効化は止めない）。
+    // 画面スタイル（style.css）は段階2で、本体スクリプト（public/js/）は
+    // 段階3で index.html から分離した。オフラインでも従来どおり表示・
+    // 動作できるよう、画面側キャッシュへ install の時点で入れておく
+    // （失敗しても有効化は止めない）。
     try {
       const appCache = await caches.open(CACHE_NAME);
       await appCache.add(new Request("/style.css", { cache: "reload" }));
+      for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js", "/js/stops.js", "/js/departures.js", "/js/detail.js", "/js/map.js", "/js/places.js", "/js/route.js", "/js/poi.js", "/js/realtime.js", "/js/data.js", "/js/startup.js"]) {
+        await appCache.add(new Request(path, { cache: "reload" }));
+      }
     } catch { /* オフライン等では諦める（fetch ハンドラ側で拾える） */ }
   })());
 });

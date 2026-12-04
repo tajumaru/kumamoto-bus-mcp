@@ -4,6 +4,9 @@
 /style.css
   Cache-Control: no-cache
 
+/js/*
+  Cache-Control: no-cache
+
 /data.json
   Cache-Control: public, max-age=86400
 
