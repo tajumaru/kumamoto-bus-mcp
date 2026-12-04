@@ -42,8 +42,10 @@ jobs:
         run: |
           python3 cloudflare/tools/export-data.py "$RUNNER_TEMP/gtfs" cloudflare/public/data.json
           python3 cloudflare/tools/add-yomi.py cloudflare/public/data.json
-          python3 cloudflare/tools/build-trip-map.py "$RUNNER_TEMP/gtfs"
+          # 版番号は build-lite.mjs が確定させる。対応表
+          # （build-trip-map.py）は版番号が必須なので、必ずこの後で作る。
           node cloudflare/tools/build-lite.mjs
+          python3 cloudflare/tools/build-trip-map.py "$RUNNER_TEMP/gtfs"
       - name: fares.json（運賃表）を再生成する
         run: python3 cloudflare/tools/build-fares.py "$RUNNER_TEMP/gtfs"
       - name: poi.json（施設データ）を再生成する

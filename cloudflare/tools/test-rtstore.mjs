@@ -257,7 +257,80 @@ try {
   assert.equal(diag9c.usage.rtRequests, 2, "確定した利用量は再起動後も戻る");
   assert.equal(diag9c.usage.rowsWritten, storage9.putRows, "rowsWritten は再起動後も put したキー数の累計と一致する");
 
-  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage、実体の入れ替わりをまたぐ利用量の累計）");
+  // 10) 鮮度は便ごとに、その予測を出したフィードのヘッダー時刻が
+  //     trip.feedAt として付く。全体の feedAt は予測を持つフィード
+  //     （便・車両）だけで測り、お知らせの新しさでは進まない。
+  //     一部のフィードの取得が失敗しても、取得できた会社の情報で
+  //     更新し続け、失敗したフィードは前回成功分が期限内なら
+  //     差し戻す（レビュー第4弾・高2）。
+  const headerAt = ts => msg(fieldString(1, "2.0"), fieldVarint(3, ts));
+  const tripsFeedAt = ts => msg(
+    fieldBytes(1, headerAt(ts)),
+    fieldBytes(2, fieldBytes(3, msg(
+      fieldBytes(1, tripDescriptor),
+      fieldBytes(2, msg(fieldVarint(1, 1), fieldBytes(3, stopEvent(60, ts + 600)), fieldString(4, "STOP_A"))),
+    ))),
+  );
+  const emptyFeedAt = ts => msg(fieldBytes(1, headerAt(ts)));
+  const feedResponse = body => ({ ok: true, status: 200, arrayBuffer: async () => new Uint8Array(body).buffer });
+
+  // 一社の便フィードだけ10分前のまま、他は今の時刻。
+  globalThis.fetch = async url => {
+    const u = String(url);
+    const ts = u.includes("kumabus") && u.includes("trip_update") ? nowSec - 600 : nowSec;
+    return feedResponse(u.includes("trip_update") ? tripsFeedAt(ts) : emptyFeedAt(ts));
+  };
+  const storeA = newStore(new FakeStorage());
+  const bodyA = await (await storeA.fetch(rtRequest())).json();
+  assert.equal(bodyA.trips["kumabus:TEST_TRIP_1"].feedAt, nowSec - 600,
+    "古い便にはそのフィードのヘッダー時刻が付く");
+  assert.equal(bodyA.trips["toshibus:TEST_TRIP_1"].feedAt, nowSec,
+    "新しい便には新しいヘッダー時刻が付く");
+  assert.equal(bodyA.feedAt, nowSec, "全体の feedAt は予測フィードの最新で測る");
+
+  // 予測フィードが全て古く、お知らせだけが新しい場合、全体の
+  // feedAt は進まず stale が付く（お知らせで延命されない）。
+  globalThis.fetch = async url => {
+    const u = String(url);
+    const ts = u.includes("alrt_update") ? nowSec : nowSec - 600;
+    return feedResponse(u.includes("trip_update") ? tripsFeedAt(ts) : emptyFeedAt(ts));
+  };
+  const storeA2 = newStore(new FakeStorage());
+  const resA2 = await storeA2.fetch(rtRequest());
+  const bodyA2 = await resA2.json();
+  assert.equal(bodyA2.feedAt, nowSec - 600, "お知らせだけ新しくても全体の feedAt は進まない");
+  assert.equal(resA2.headers.get("X-RT-Stale"), "1", "予測が全て古ければ stale が付く");
+
+  // 一社の便フィードの取得が失敗しても、全体は止まらない。
+  let kumabusDown = true;
+  globalThis.fetch = async url => {
+    const u = String(url);
+    if (kumabusDown && u.includes("kumabus") && u.includes("trip_update")) {
+      return { ok: false, status: 500, arrayBuffer: async () => new ArrayBuffer(0) };
+    }
+    return feedResponse(u.includes("trip_update") ? tripsFeedAt(nowSec) : emptyFeedAt(nowSec));
+  };
+  const storeB = newStore(new FakeStorage());
+  const bodyB1 = await (await storeB.fetch(rtRequest())).json();
+  assert.ok(bodyB1.trips["toshibus:TEST_TRIP_1"], "一社の取得が失敗しても他社は更新される");
+  assert.ok(!("kumabus:TEST_TRIP_1" in bodyB1.trips), "失敗した会社は前回分が無ければ混ざらない");
+
+  kumabusDown = false;
+  await storeB.refresh();
+  assert.ok(storeB.data.trips["kumabus:TEST_TRIP_1"], "復旧すれば取り込まれる");
+
+  kumabusDown = true;
+  await storeB.refresh();
+  assert.ok(storeB.data.trips["kumabus:TEST_TRIP_1"], "再び失敗しても期限内なら前回分が差し戻される");
+
+  // 期限を過ぎたら差し戻されず、引き継ぎの範囲も外れて消える。
+  storeB.feedCache.get("kumabus:trips").at -= 200000;
+  for (const trip of Object.values(storeB.data.trips)) trip.lastSeen -= 200;
+  await storeB.refresh();
+  assert.ok(!("kumabus:TEST_TRIP_1" in storeB.data.trips), "期限切れの失敗フィードは混ざらない");
+  assert.ok(storeB.data.trips["toshibus:TEST_TRIP_1"], "他社は更新され続ける");
+
+  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage、実体の入れ替わりをまたぐ利用量の累計、便ごとの feedAt と一部フィード失敗時の継続）");
 } finally {
   globalThis.fetch = realFetch;
 }

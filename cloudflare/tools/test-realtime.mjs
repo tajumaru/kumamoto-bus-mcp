@@ -165,4 +165,28 @@ const bus4 = { index: 0, day: { start: nowSec - 1500, key: "20261204" } };
 assert.equal(env4.eventPosition(bus4, env4.currentTrip(bus4)), 1,
   "便全体の遅れだけでも現在位置を数えられる");
 
+// --- 鮮度は便ごとに、その予測の更新時刻（trip.feedAt）で判断する ---
+// 全体の feedAt が新しくても（他社の新着情報で進んでも）、その便の
+// 予測が10分前のままなら使わない。逆に全体が古くても、その便の
+// 予測が新しければ使う（レビュー第4弾・高2の回帰確認）。
+const realtime5 = {
+  trips: { "rt-trip-1": { delay: 600, feedAt: nowSec - 600 } },
+  generatedAt: nowSec, feedAt: nowSec, alerts: [],
+};
+const env5 = factory(data, tripMap, realtime5, seconds => `T${seconds}`);
+assert.equal(env5.predictionsLive(), true, "引数なしの全体判定は従来どおり全体の時点で測る");
+assert.deepEqual(env5.currentTrip(bus), {},
+  "その便の予測が古ければ、全体が新しくても使わない");
+{
+  const est = env5.estimate(bus, 0);
+  assert.equal(est.live, false);
+  assert.equal(est.predicted, scheduled, "古い予測の便は時刻表で表示する");
+}
+realtime5.trips["rt-trip-1"].feedAt = nowSec;
+assert.ok(env5.currentTrip(bus).trip, "その便の予測が新しければ使う");
+realtime5.feedAt = nowSec - 3600;
+realtime5.generatedAt = nowSec - 3600;
+assert.equal(env5.predictionsLive(), false, "全体は古い");
+assert.ok(env5.currentTrip(bus).trip, "全体が古くても、その便の予測が新しければ使う");
+
 console.log("test-realtime OK");
