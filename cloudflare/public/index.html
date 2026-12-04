@@ -183,9 +183,11 @@
       <div class="bar">
         <svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
         <input id="place-query" type="search" aria-label="行き先の地名や施設名" placeholder="例：熊本城" disabled required>
+        <button type="button" id="place-voice-button" aria-pressed="false" disabled hidden>音声で検索</button>
         <button class="bar-go">検索</button>
       </div>
     </form>
+    <p id="place-voice-status" class="muted" role="status" hidden></p>
     <div class="row poi-cats" role="group" aria-label="近くの施設から探す">
       <button type="button" class="chip poi-chip" data-poi="hospital">病院</button>
       <button type="button" class="chip poi-chip" data-poi="supermarket">スーパー</button>

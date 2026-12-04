@@ -1,0 +1,64 @@
+// 声で行き先検索のテスト。音声認識そのものは自動テストできないため、
+// 認識結果の整形（voicePlaceQuery: 言い回しを落として地名・施設名だけを
+// 残す）と、画面・配線の存在を検証する。認識結果は整形して検索欄に入り、
+// 通常の検索（フォーム送信）にそのまま流れる設計。
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+// 本体スクリプトは public/js/ へ分割済み。検査対象は index.html と、
+// <script src> の読み込み順に連結した JS 全文とする（他のテストと同方式）。
+const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+const scriptParts = [];
+for (const match of pageHtml.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/script>/g)) {
+  scriptParts.push(await readFile(new URL(`../public/js/${match[1]}.js`, import.meta.url), "utf8"));
+}
+assert.ok(scriptParts.length > 0, "分割した JS が index.html から参照されていない");
+const html = pageHtml + "\n" + scriptParts.join("\n");
+
+function sliceFunction(name) {
+  const start = html.indexOf(`function ${name}`);
+  assert.ok(start >= 0, `${name} が無い`);
+  return html.slice(start, html.indexOf("\n}\n", start) + 3);
+}
+
+const factory = new Function(sliceFunction("voicePlaceQuery") + "\nreturn { voicePlaceQuery };");
+const { voicePlaceQuery } = factory();
+
+// --- 言い回しの除去 ---
+const cases = [
+  ["桜町に行きたい", "桜町"],
+  ["桜町バスターミナルに行きたいです", "桜町バスターミナル"],
+  ["熊本城まで行きたい", "熊本城"],
+  ["熊本城まで行きたいです", "熊本城"],
+  ["熊本駅まで", "熊本駅"],
+  ["水道町へ行きたい", "水道町"],
+  ["イオン熊本にいきたい", "イオン熊本"],
+  ["桜町に行きたい。", "桜町"],
+  ["熊本城に行きたいな", "熊本城"],
+  ["熊本城", "熊本城"],
+  ["桜町バスターミナル", "桜町バスターミナル"],
+  ["行きたい", ""],
+  ["", ""],
+];
+for (const [input, expected] of cases) {
+  assert.equal(voicePlaceQuery(input), expected, `voicePlaceQuery(${JSON.stringify(input)})`);
+}
+
+// --- 画面と配線の存在 ---
+assert.ok(pageHtml.includes('id="place-voice-button"'), "行き先検索のマイクボタンが index.html にない");
+assert.ok(pageHtml.includes('id="place-voice-status"'), "行き先検索の音声状態表示が index.html にない");
+// マイクボタンは行き先フォーム（place-form）の中にあること。
+const formStart = pageHtml.indexOf('id="place-form"');
+const formEnd = pageHtml.indexOf("</form>", formStart);
+const buttonAt = pageHtml.indexOf('id="place-voice-button"');
+assert.ok(formStart >= 0 && buttonAt > formStart && buttonAt < formEnd,
+  "マイクボタンが行き先フォームの外にある");
+// 認識結果は整形して検索欄に入れ、通常の検索（フォーム送信）を発火させる。
+assert.ok(html.includes('input.value = query;'), "認識結果を検索欄に入れていない");
+assert.ok(html.includes('$("place-form").dispatchEvent(new Event("submit"'),
+  "通常の検索（フォーム送信）に接続していない");
+// 対応環境でのみボタンを出す（バス停検索の音声と同じ判定）。
+assert.ok(html.includes("window.SpeechRecognition || window.webkitSpeechRecognition"),
+  "音声認識の対応判定がない");
+
+console.log(`test-voiceplace: OK（言い回し除去 ${cases.length} パターン＋配線）`);
