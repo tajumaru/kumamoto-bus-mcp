@@ -68,7 +68,7 @@ async function finishStartupSplash() {
   setTimeout(() => {
     // CSS と同じ時計を使い、上限直前は CSS のフェードに任せる。
     if (timeout.currentTime < 1800) splash.classList.add("is-ready");
-  }, Math.max(0, 600 - timeout.currentTime));
+  }, Math.max(0, 1200 - timeout.currentTime));
 }
 
 // どの取得先からも時刻表が取れなかった時の表示。再読み込み任せに
