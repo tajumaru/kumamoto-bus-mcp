@@ -48,18 +48,23 @@ async function searchPoiPlaces(query) {
         const key = `${name}:${lat}:${lon}`;
         if (seen.has(key)) continue;
         const label = branch ? `${name} ${branch}` : name;
-        const displayLabel = poiLabel(name, branch, lat, lon);
         const normalized = normalize(label);
         if (!normalized.includes(needle)) continue;
         seen.add(key);
         const rank = normalized === needle ? 0 : normalized.startsWith(needle) ? 1 : 2;
-        matches.push({ name, lat, lon, display_name: displayLabel, rank });
+        matches.push({ name, lat, lon, branch, rank });
       }
     }
     const exact = matches.some(match => match.rank === 0);
     if (!matches.length || (matches.length > 10 && !exact)) continue;
     matches.sort((a, b) => a.rank - b.rank);
-    return matches.slice(0, 10).map(({ rank, ...place }) => place);
+    // 表示名（最寄りバス停の補足）は poiLabel が全バス停を走査して
+    // 作るため、返す最大10件に絞ってから作る。全エントリ分を作ると
+    // 検索のたびに数秒固まる（実測: 約3,200件×全バス停走査）。
+    return matches.slice(0, 10).map(({ rank, branch, ...place }) => ({
+      ...place,
+      display_name: poiLabel(place.name, branch, place.lat, place.lon),
+    }));
   }
   return [];
 }
@@ -311,14 +316,21 @@ async function searchPoiCategory(key) {
     if (request.signal.aborted) return;
     const sorted = (poiData[key] ?? [])
       .map(([name, lat, lon, branch]) => ({
-        name, lat, lon, display_name: poiLabel(name, branch, lat, lon), distance: distanceMeters(center.lat, center.lon, { lat, lon }),
+        name, lat, lon, branch, distance: distanceMeters(center.lat, center.lon, { lat, lon }),
       }))
       .filter(poi => poi.distance <= 10000)
       .sort((a, b) => a.distance - b.distance);
     // 同一判定は dedupePoiResults（同名＋近接座標）。データ側でも
     // tools/build-poi.py の dedupe が同名・近接を寄せているので、
     // ここは残った場合の保険。
-    const results = dedupePoiResults(sorted);
+    // 表示名（最寄りバス停の補足）は poiLabel が全バス停を走査して
+    // 作るため、最終候補（最大10件）に絞ってから作る。カテゴリ全件
+    // （学校は約2,000件）に作ると開くたびに数秒固まる。
+    const results = dedupePoiResults(sorted)
+      .map(({ branch, ...poi }) => ({
+        ...poi,
+        display_name: poiLabel(poi.name, branch, poi.lat, poi.lon),
+      }));
     if (!results.length) {
       status.textContent = `${centerNote}の半径10km以内に${category.label}が見つかりませんでした。施設名が分かれば、上の入力欄からも探せます。`;
       return;
