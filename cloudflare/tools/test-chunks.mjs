@@ -46,4 +46,23 @@ assert.equal(recoveries, 0);
 assert.equal(loader.data.trips, full.trips, "分割取得の失敗時は本体を共有する");
 assert.equal(loader.data.trips[64], undefined, "版が違うデータは混ぜない");
 assert.equal(loader.ensureTripsFor([0]), null);
+
+// --- 欠けた分割ファイルは「読み込み済み」にせず本体へ切り替える ---
+// 版・形は正しくても、必要な便が入っていない trips 分割ファイルや
+// 中身が空の times 分割ファイルは、そのまま使うと発車一覧が止まる。
+const full2 = { version: "v", stops: [{ id: "a" }, { id: "b" }], times: {}, trips: [[[0, 600]]] };
+const loader2 = makeLoader(url => {
+  if (url.endsWith("trips-31.json")) return Promise.resolve({ version: "v", trips: { 63: [[0, 500]] } });
+  if (url.endsWith("data.json")) return Promise.resolve(full2);
+  return Promise.reject(new Error("offline"));
+}, async () => null);
+assert.equal(await loader2.ensureTripsFor([64]), true);
+assert.equal(loader2.data.trips, full2.trips, "便が欠けた trips 分割ファイルは本体に切り替える");
+const loader3 = makeLoader(url => {
+  if (url.endsWith("times-0.json")) return Promise.resolve({ version: "v", times: {} });
+  if (url.endsWith("data.json")) return Promise.resolve(full2);
+  return Promise.reject(new Error("offline"));
+}, async () => null);
+assert.equal(await loader3.ensureTimesForStops(["a"]), true);
+assert.equal(loader3.data.trips, full2.trips, "中身が空の times 分割ファイルは本体に切り替える");
 console.log("test-chunks: OK");

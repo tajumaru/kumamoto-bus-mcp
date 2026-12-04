@@ -2568,6 +2568,7 @@ function busesAtStop(stopId, target, days) {
       if (routeFilter !== undefined && routeFilter !== String(route) && routeFilter !== data.routes[route]) continue;
       if (headFilterValue !== undefined && headFilterValue !== String(head) && headFilterValue !== data.heads[head]) continue;
       const calls = data.trips[index];
+      if (!calls) continue; // 便の停車順がまだ無い行は対象にしない（読み込み漏れで止めない）
       const position = calls.findIndex(([stopIndex, time], i) => data.stops[stopIndex].id === stopId &&
         time === minutes && (!target.destinations || calls.slice(i + 1).some(([downstream]) =>
           target.destinations.has(data.stops[downstream].id))));
@@ -2629,6 +2630,7 @@ async function secondLeg(xStop, arrival, day0, destinationIds, originIds, state,
   for (const leg2 of departures) {
     if (state.budget-- <= 0) break;
     const calls = data.trips[leg2.index];
+    if (!calls) continue;
     const position = calls.findIndex(([stopIndex, time]) =>
       data.stops[stopIndex].id === leg2.stopId && time === leg2.minutes);
     if (position < 0) continue;
@@ -2692,6 +2694,7 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
   for (const leg1 of candidates) {
     if (found.length >= 3 || state.budget <= 0) break;
     const calls = data.trips[leg1.index];
+    if (!calls) continue;
     const position = calls.findIndex(([stopIndex, time]) =>
       data.stops[stopIndex].id === leg1.stopId && time === leg1.minutes);
     if (position < 0) continue;
@@ -2785,6 +2788,7 @@ function arriveByOptions(originName, destinationIds, deadline, now) {
       if (!runningDays.length) continue;
       for (const [minutes, route, head, index] of rows) {
         const calls = data.trips[index];
+        if (!calls) continue;
         const position = calls.findIndex(([stopIndex, time]) =>
           data.stops[stopIndex].id === id && time === minutes);
         if (position < 0) continue;
@@ -2827,6 +2831,7 @@ function directOptions(originName, destinationIds, now) {
       if (!runningDays.length) continue;
       for (const [minutes, route, head, index] of rows) {
         const calls = data.trips[index];
+        if (!calls) continue;
         const position = calls.findIndex(([stopIndex, time]) =>
           data.stops[stopIndex].id === id && time === minutes);
         if (position < 0) continue;
@@ -5351,10 +5356,15 @@ function ensureTimetableBuckets(kind, indices, total) {
     return loadFullTimetable().then(ok => ok && data === source);
   }
   const cache = timetableChunks[kind];
-  const buckets = new Set(Array.from(indices, index => timetableBucket(index, total, count)));
-  buckets.delete(undefined);
+  const byBucket = new Map();
+  for (const index of indices) {
+    const bucket = timetableBucket(index, total, count);
+    if (bucket === undefined) continue;
+    if (!byBucket.has(bucket)) byBucket.set(bucket, []);
+    byBucket.get(bucket).push(index);
+  }
   const pending = [];
-  for (const bucket of buckets) {
+  for (const [bucket, bucketIndices] of byBucket) {
     if (!cache.has(bucket)) {
       const request = getJson(`./${kind}-chunks/${kind}-${bucket}.json`).then(chunk => {
         const entries = chunk[kind];
@@ -5362,6 +5372,18 @@ function ensureTimetableBuckets(kind, indices, total) {
           throw new Error("timetable chunk mismatch");
         }
         if (data === source && timetableChunks) Object.assign(source[kind], entries);
+        // 版・形が正しくても中身が欠けた分割ファイルがありうる。
+        // times は中身が空なら壊れているとみなす（その範囲のバス停に
+        // 発車が無いことと見分けがつかないため）。trips は、今回必要
+        // な便の停車順がそろっていることを確かめる。不足なら本体を
+        // 取り直す（catch 側の経路）。
+        if (kind === "times" && !Object.keys(entries).length) {
+          throw new Error("timetable chunk incomplete");
+        }
+        if (kind === "trips" && data === source && bucketIndices.some(index =>
+          !Array.isArray(source.trips[index]) || !source.trips[index].length)) {
+          throw new Error("timetable chunk incomplete");
+        }
         cache.set(bucket, null);
         return data === source;
       }).catch(() => loadFullTimetable().then(ok => ok && data === source));
