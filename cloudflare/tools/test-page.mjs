@@ -16,6 +16,7 @@ const requiredIds = [
   "settings-share", "settings-share-status",
   "data-update", "data-update-text", "data-update-close",
   "install-guide", "install-ios", "install-android", "install-guide-close",
+  "guide-card", "guide-close", "guide-open",
   "stop-form", "stop-query", "stop-results", "geo-button", "geo-status",
   "voice-button", "voice-status",
   "place-form", "place-query", "place-status", "places", "nearby", "route-reset",
