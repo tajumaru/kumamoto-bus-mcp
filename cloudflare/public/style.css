@@ -261,7 +261,7 @@
   .filters .row { gap: .35rem; }
   .filters .row + .row { margin-top: .45rem; }
   .filter-label { font-size: .82rem; font-weight: 700; color: var(--muted); }
-  /* 試作A（折りたたみ）: 現在の絞り込み条件の表示。 */
+  /* 折りたたみ式の絞り込み（A案・採用）: 現在の絞り込み条件の表示。 */
   .filter-current { font-size: .82rem; font-weight: 700; color: var(--ink); }
   /* 絞り込みチップ内の行き先名・のりば名は1行で省略する。長い名前で
      チップが縦に伸びたり、行からはみ出したりしないようにする。 */

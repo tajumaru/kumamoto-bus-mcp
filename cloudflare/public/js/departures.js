@@ -894,7 +894,7 @@ function renderDepartures() {
     : upcomingAll;
   const headKeys = [...new Set(chipSource.map(bus => String(bus.head)))];
   if (headFilter !== null && !headKeys.includes(headFilter)) headFilter = null;
-  // 試作A（折りたたみ）: チップの行は chipRows に集め、最後に
+  // 折りたたみ式の絞り込み（A案・採用）: チップの行は chipRows に集め、最後に
   // 「絞り込み」1行の後ろへ開いた時だけ差し込む。
   const chipRows = element("div", undefined, "chip-rows");
   if (headKeys.length >= 2) {
@@ -903,7 +903,7 @@ function renderDepartures() {
     for (const key of visibleFilterKeys(headKeys, headFilter, headChipsExpanded)) {
       const chip = button(`${data.heads[key]}行き`, () => {
         headFilter = headFilter === key ? null : key;
-        // 試作A: 選んだら畳む（条件は上の1行に残る）。
+        // 絞り込み: 選んだら畳む（条件は上の1行に残る）。
         filtersOpen = false;
         renderDepartures();
       });
@@ -935,7 +935,7 @@ function renderDepartures() {
     for (const key of visibleFilterKeys(pfKeys, platformFilter, platformChipsExpanded)) {
       const chip = button(`${key}のりば`, () => {
         platformFilter = platformFilter === key ? null : key;
-        // 試作A: 選んだら畳む（条件は上の1行に残る）。
+        // 絞り込み: 選んだら畳む（条件は上の1行に残る）。
         filtersOpen = false;
         renderDepartures();
       });
@@ -954,7 +954,7 @@ function renderDepartures() {
     }
     chipRows.append(row);
   }
-  // 試作A: チップ群がある時は、まず「絞り込み＋現在の条件」の1行だけを
+  // 絞り込み: チップ群がある時は、まず「絞り込み＋現在の条件」の1行だけを
   // 出す。タップで開き、条件を選ぶと畳む（もう一度タップすれば開ける）。
   if (chipRows.childElementCount) {
     const summary = element("div", undefined, "row filter-summary-row");
