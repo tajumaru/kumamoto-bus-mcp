@@ -145,6 +145,13 @@
   .itin-walk { margin: .3rem 0 0; color: var(--muted); font-size: .9rem; font-weight: 650; }
   /* 徒歩の目安カード：歩いた方が早い時だけ、旅程の一番上に控えめに出す。 */
   .walk-card { border: 1.5px dashed var(--muted); border-radius: 1rem; padding: .6rem .9rem; margin-top: .6rem; color: var(--muted); font-weight: 650; }
+  /* 終バスの次善策パネル：今日の便がもう無い時だけ、行き方リストの
+     所に出す（明日の始発・徒歩・タクシーの目安と呼べる電話番号）。 */
+  .lastbus-title { font-size: 1.1rem; font-weight: 800; margin: 0 0 .5rem; }
+  .lastbus-line { margin: .3rem 0; font-weight: 650; }
+  .lastbus-taxi-title { margin: .8rem 0 .2rem; font-weight: 700; }
+  .taxi-phones { display: flex; flex-direction: column; }
+  .taxi-phone { display: block; padding: .55rem .2rem; min-height: 44px; box-sizing: border-box; border-top: 1px solid var(--line); color: var(--accent); font-weight: 700; text-decoration: none; }
   .itin-total { flex: none; margin-left: auto; white-space: nowrap; color: var(--accent); font-weight: 700; }
   .guide-num { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--primary); color: var(--primary-ink); font-size: .9rem; font-weight: 800; margin-top: .15rem; }
   /* 旅程の案内画面：詳細画面の経由タイムライン（.route-list）と同じ部品で、
