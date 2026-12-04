@@ -41,7 +41,8 @@ def main(directory):
                 signatures[index] = (int(group), data["routes"][route], data["heads"][head])
     by_pattern = defaultdict(list)
     for index, calls in enumerate(data["trips"]):
-        by_pattern[tuple(map(tuple, calls))].append(index)
+        # 停車の3番目の要素（降車可否）は突き合わせに使わない。
+        by_pattern[tuple((call[0], call[1]) for call in calls)].append(index)
     matches = defaultdict(list)
     # data.routes（GTFS の route_long_name）の index ごとに、対応する
     # GTFS route_id（末尾の日付を落とし slug を前置した形）を集める。

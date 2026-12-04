@@ -371,6 +371,7 @@
   .tl-chip { flex: none; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: .08rem .55rem; background: var(--primary); color: var(--primary-ink); margin-top: .18rem; }
   .tl-chip.end { background: transparent; color: var(--muted); border: 1.5px solid var(--muted); }
   .tl-chip.fare { background: transparent; color: var(--muted); border: 1.5px solid var(--muted); }
+  .tl-chip.nodrop { background: transparent; color: var(--muted); border: 1.5px solid var(--muted); }
   li.now .tl-dot { background: #b7481d; border-color: #b7481d; }
   li.now .tl-name { font-weight: 800; }
   .tl-chip.now { background: #b7481d; }
@@ -484,6 +485,7 @@
   .simple-route-list .st-time { display: inline-block; font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums; margin-right: .7rem; }
   .simple-route-list .st-name { font-size: 1.35rem; font-weight: 700; }
   .simple-set { display: inline-block; font-weight: 800; color: var(--alert); font-size: 1.2rem; margin-top: .3rem; }
+  .simple-nodrop { display: inline-block; font-weight: 700; color: var(--muted); font-size: 1.1rem; margin-top: .3rem; }
   .simple-alight-btn { display: block; font-size: 1.15rem; font-weight: 800; padding: .7rem 1.2rem; margin-top: .45rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
   .simple-alight-btn:hover { background: var(--primary-dark); }
   /* かんたん詳細の「家族に送る」：降車ボタンと並んでも押せる大きなボタンにする。 */

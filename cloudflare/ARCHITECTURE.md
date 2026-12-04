@@ -99,7 +99,7 @@ GTFS-RT の復号は手書きの protobuf リーダー（`Reader` / `decodeFeed`
 
 | ファイル | 形 | 生成元 |
 |---|---|---|
-| data.json（約19MB） | 時刻表本体。`stops[6621]`（`{id:"slug:stop_id", name, lat, lon, agency, pf, yomi}`）/ `routes[1073]`（路線名の文字列）/ `heads[211]`（行き先名）/ `groups[25]`（運行日グループ `{slug, mask, start, end, add, rem}`）/ `trips[17025]`（**便そのものが経由の配列** `[[stopIdx, 分], …]`）/ `times{stopId: {groupIdx: [[発車分, routeIdx, headIdx, tripIdx], …]}}`（乗車できる発車だけ） | `tools/export-data.py`（GTFS 4フィードから）＋ `tools/add-yomi.py`（読み付与） |
+| data.json（約19MB） | 時刻表本体。`stops[6621]`（`{id:"slug:stop_id", name, lat, lon, agency, pf, yomi}`）/ `routes[1073]`（路線名の文字列）/ `heads[211]`（行き先名）/ `groups[25]`（運行日グループ `{slug, mask, start, end, add, rem}`）/ `trips[17025]`（**便そのものが経由の配列** `[[stopIdx, 分], …]`。降車できない停車（GTFS の drop_off_type=1、乗車専用区間）は `[stopIdx, 分, 1]` と3番目の要素が付く）/ `times{stopId: {groupIdx: [[発車分, routeIdx, headIdx, tripIdx], …]}}`（乗車できる発車だけ） | `tools/export-data.py`（GTFS 4フィードから）＋ `tools/add-yomi.py`（読み付与） |
 | stops-lite.json | 起動時に先読みする検索コア。`{version, tripCount, chunkCount:32, tripChunkCount:256, stops[6621]{id, name, agency, yomi, pf（のりば番号、ある場合のみ）}}` | `tools/build-lite.mjs`（data.json から分割一式を生成し、版番号を確定させる） |
 | stops-routes.json | 路線情報。`{version, stopRoutes[6621], routes, heads, groups}`。lite の後に裏で読み、版照合して本体に合流 | 同上 |
 | stops-geo.json | 緯度経度。`{version, geo[6621]}`（stops と同じ並びの `[lat, lon]`） | 同上 |

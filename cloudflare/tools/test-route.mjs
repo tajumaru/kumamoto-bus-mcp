@@ -30,7 +30,7 @@ const routeSource = html.slice(reachStart, html.indexOf("\n}\n", transferStart) 
 const factory = new Function(
   "data", "stopsByName", "stopsById", "runsOn", "serviceDay", "jst", "daySeconds",
   `const ensureTimesForStops = () => null, ensureTripsFor = () => null, routesAtStops = () => null, fullLoadFailed = false;
-${sliceFunction("distanceMeters")}\n${routeSource}\n${sliceFunction("departStartAt")}\n` +
+${sliceFunction("distanceMeters")}\n${sliceFunction("callAllowsDrop")}\n${routeSource}\n${sliceFunction("departStartAt")}\n` +
   "return { transferWalkMinutes, secondLeg, transferOptions, departStartAt };",
 );
 
@@ -278,7 +278,7 @@ const routeFactory = new Function(
   "data", "stopsByName", "stopsById", "runsOn", "serviceDay", "jst", "daySeconds",
   "routeDestination", "directCard", "transferCard", "walkTransferCard",
   `const ensureTimesForStops = () => null, ensureTripsFor = () => null, routesAtStops = () => null, fullLoadFailed = false;
-${sliceFunction("distanceMeters")}\n${routeSource}\n` +
+${sliceFunction("distanceMeters")}\n${sliceFunction("callAllowsDrop")}\n${routeSource}\n` +
   `${sliceFunction("arriveByOptions")}\n${sliceFunction("directOptions")}\n` +
   `${sliceFunction("transferWalkOption")}\nasync ${sliceFunction("collectRouteCards")}\n` +
   "const ensureStopDepartures = () => null;" +

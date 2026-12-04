@@ -31,6 +31,7 @@ for slug in ${JSON.stringify(slugs)}:
             "stop_id,stop_name,stop_lat,stop_lon,zone_id,platform_code\\n"
             f"S1,{slug}始発,32.80,130.70,Z1,\\n"
             f"S2,{slug}終点,32.81,130.71,Z2,\\n"
+            f"S3,{slug}中間,32.805,130.705,Z3,\\n"
         ),
         "routes.txt": (
             "route_id,route_short_name,route_long_name\\n"
@@ -50,18 +51,21 @@ for slug in ${JSON.stringify(slugs)}:
             f"R1,SVC2,T2,{slug}終点\\n"
         ),
         "stop_times.txt": (
-            "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type\\n"
-            "T1,08:00:00,08:00:00,S1,1,\\n"
-            "T1,08:00:00,08:00:00,S1,2,\\n"
-            "T1,08:10:00,08:10:00,S2,3,\\n"
-            "T2,09:00:00,09:00:00,S1,1,\\n"
-            "T2,09:10:00,09:10:00,S2,2,\\n"
+            "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type\\n"
+            "T1,08:00:00,08:00:00,S1,1,,1\\n"
+            "T1,08:00:00,08:00:00,S1,2,,1\\n"
+            "T1,08:05:00,08:05:00,S3,3,,1\\n"
+            "T1,08:10:00,08:10:00,S2,4,,\\n"
+            "T2,09:00:00,09:00:00,S1,1,,1\\n"
+            "T2,09:10:00,09:10:00,S2,2,,\\n"
         ),
         "fare_attributes.txt": "fare_id,price\\nF1,200\\n",
         "fare_rules.txt": (
             "fare_id,route_id,origin_id,destination_id\\n"
             "F1,R1,Z1,Z2\\n"
             "F1,R1,Z2,Z1\\n"
+            "F1,R1,Z1,Z3\\n"
+            "F1,R1,Z3,Z2\\n"
         ),
     }
     with ZipFile(out / (slug + ".zip"), "w") as archive:
@@ -124,6 +128,18 @@ try {
         "停車順に同じ停留所・同じ時刻は連続しない（中6）");
     }
   }
+  // 降車不可（drop_off_type=1）の停車には3番目の要素 1 が付き、
+  // 降車できる停車には付かない。先頭 slug（dentetsu）の T1 / T2 で確かめる。
+  const idxOf = id => data.stops.findIndex(stop => stop.id === id);
+  assert.deepEqual(data.trips[0], [
+    [idxOf("dentetsu:S1"), 480, 1],
+    [idxOf("dentetsu:S3"), 485, 1],
+    [idxOf("dentetsu:S2"), 490],
+  ], "T1: 始発と途中の乗車専用停車にフラグが付き、終点には付かない");
+  assert.deepEqual(data.trips[1], [
+    [idxOf("dentetsu:S1"), 540, 1],
+    [idxOf("dentetsu:S2"), 550],
+  ], "T2（臨時便）も同じ形になる");
   for (const byGroup of Object.values(data.times)) {
     for (const rows of Object.values(byGroup)) {
       const keys = rows.map(row => JSON.stringify(row));
