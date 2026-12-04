@@ -218,8 +218,8 @@
      見出し付きの別行に小さめのチップで並べる。 */
   .sub-actions { flex-basis: 100%; margin-top: .15rem; }
   .sub-actions button { font-size: .88rem; padding: .38rem .8rem; box-shadow: none; }
-  /* バス停パネルの見出し行：右上に星と共有のアイコンだけを置き、
-     操作は「知らせる」を主役に、副次は文字型に落として静かにする。 */
+  /* バス停パネルの見出し行：右上に星・共有・接近通知ベルのアイコンを
+     置き、副次操作は文字型に落として静かにする。 */
   .stop-head { display: flex; align-items: flex-start; gap: .4rem; }
   .stop-head h2 { flex: 1; margin: 0; min-width: 0; }
   .stop-head .romaji { overflow-wrap: anywhere; }
@@ -227,6 +227,9 @@
   .icon-btn { border: 0; background: transparent; box-shadow: none; color: var(--muted); min-width: 44px; min-height: 44px; padding: .35rem; display: inline-flex; align-items: center; justify-content: center; }
   .fav-icon { font-size: 1.5rem; line-height: 1; }
   .fav-icon[aria-pressed="true"] { color: var(--accent); background: transparent; border: 0; }
+  /* 接近通知のベル：登録済みは金色になり、ベルの塗り（SVG の fill）と
+     合わせて入っていることが見て分かるようにする。 */
+  .push-icon[aria-pressed="true"] { color: var(--accent); background: transparent; border: 0; }
   .sub-actions button { border: 0; background: transparent; color: var(--muted); }
   .sub-actions button[aria-pressed="true"] { background: transparent; color: var(--ink); }
   .filters { flex-basis: 100%; }
