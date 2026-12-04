@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build-lite": "node tools/build-lite.mjs",
-    "test": "node tools/test-decode.mjs && node tools/test-data.mjs && node tools/test-chunks.mjs && node tools/test-page.mjs && node tools/test-search.mjs && node tools/test-route.mjs && node tools/test-realtime.mjs && node tools/test-recovery.mjs && node tools/test-push.mjs && node tools/test-push-send.mjs && node tools/test-sw.mjs && node tools/test-rtstore.mjs && node tools/test-trend.mjs && node tools/test-stopview.mjs && node tools/test-firstbadge.mjs && node tools/test-alight.mjs"
+    "test": "node tools/test-decode.mjs && node tools/test-data.mjs && node tools/test-chunks.mjs && node tools/test-page.mjs && node tools/test-search.mjs && node tools/test-route.mjs && node tools/test-realtime.mjs && node tools/test-recovery.mjs && node tools/test-push.mjs && node tools/test-push-send.mjs && node tools/test-sw.mjs && node tools/test-rtstore.mjs && node tools/test-trend.mjs && node tools/test-stopview.mjs && node tools/test-firstbadge.mjs && node tools/test-alight.mjs && node tools/test-review3-mid.mjs"
   },
   "type": "module"
 }
