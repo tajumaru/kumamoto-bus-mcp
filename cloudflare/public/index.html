@@ -733,7 +733,9 @@
         </defs>
         <rect x="8" y="87" width="304" height="2.5" fill="#d8d2bd"/>
         <rect x="56" y="20" width="236" height="58" rx="10" fill="#0a8cc9"/>
-        <path d="M56 30 A10 10 0 0 1 66 20 H282 A10 10 0 0 1 292 30 V34 H56 Z" fill="#f7f6f2"/>
+        <!-- 天井は白のままだとカードのクリーム色（--surface）に同化して消えるため、
+             少し灰色寄りの面＋細い輪郭線で屋根の形が読めるようにする。 -->
+        <path d="M56 30 A10 10 0 0 1 66 20 H282 A10 10 0 0 1 292 30 V34 H56 Z" fill="#eae8e0" stroke="#8f8a7c" stroke-width="1.4"/>
         <rect x="228" y="23" width="52" height="13" rx="2" fill="#0a0a0a"/>
         <text x="254" y="32.8" text-anchor="middle" font-family="'Courier New', monospace" font-size="8.5" font-weight="bold" fill="#ff9a1f">バスどこ？</text>
         <g fill="#c4e2ef">
