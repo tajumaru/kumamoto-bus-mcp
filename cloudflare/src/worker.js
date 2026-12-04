@@ -328,7 +328,8 @@ export function mergeWithPrevious(fresh, previous) {
 // 含まず、同じダイヤの便は毎日同じ ID で現れる（クライアント側も
 // trip.date と分けて照合している）ので、日々繰り返し現れる単位になる。
 // 記録はキー d:<便ID> に { days: { "YYYYMMDD": { sum, n } } } を持ち、
-// 保持は直近 TREND_KEEP_DAYS 日分だけ、キー総数は trendmeta の
+// 保持は直近 TREND_KEEP_DAYS 暦日だけ（記録時・集計時の両方で
+// 窓を適用する）、キー総数は trendmeta の
 // カウンタで TREND_MAX_KEYS 件までに抑える（肥大化防止）。
 // 表示条件（観測 TREND_MIN_DAYS 日以上・平均遅れ TREND_MIN_DELAY_SEC
 // 以上）を満たした便だけを /api/rt の応答に trends として混ぜる。
@@ -358,22 +359,50 @@ export function trendDateKey(epochSec) {
   return new Date((epochSec + 9 * 3600) * 1000).toISOString().slice(0, 10).replaceAll("-", "");
 }
 
-// 記録に1日分のサンプルを足し、保持日数を超えた古い日を落とす。
+// 日付キー（"YYYYMMDD"）の days 日前のキーを返す。
+export function trendDateKeyBefore(dateKey, days) {
+  const base = Date.UTC(
+    Number(dateKey.slice(0, 4)), Number(dateKey.slice(4, 6)) - 1, Number(dateKey.slice(6, 8)));
+  const d = new Date(base - days * 86400000);
+  const pad = value => String(value).padStart(2, "0");
+  return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}`;
+}
+
+// 保持・集計の窓の開始キー: 基準日を含めて直近 TREND_KEEP_DAYS 暦日。
+export function trendWindowStart(todayKey) {
+  return trendDateKeyBefore(todayKey, TREND_KEEP_DAYS - 1);
+}
+
+// 記録に1日分のサンプルを足し、保持の窓から外れた古い日を落とす。
+// 保持は「サンプルが取れた日数」ではなく暦日で切る（監査ラウンド6・
+// A8）。運行しなくなった便は新しいサンプルが来ないため、件数ベースの
+// 打ち切りでは古い観測がいつまでも残り、「遅れがち」として表示され
+// 続けてしまう。今回のサンプルの日を基準に、窓より前の日を落とす。
 export function recordDelay(record, dateKey, sampleSec) {
   const days = { ...(record?.days ?? {}) };
   const bucket = days[dateKey] ?? { sum: 0, n: 0 };
   days[dateKey] = { sum: bucket.sum + sampleSec, n: bucket.n + 1 };
+  if (/^\d{8}$/.test(dateKey)) {
+    const start = trendWindowStart(dateKey);
+    for (const key of Object.keys(days)) if (key < start) delete days[key];
+  }
   const keys = Object.keys(days).sort();
   while (keys.length > TREND_KEEP_DAYS) delete days[keys.shift()];
   return { days };
 }
 
 // 記録の要約: 観測日数と、全日通算の平均遅れ（秒）。
-export function summarizeTrend(record) {
+// todayKey を渡すと、直近 TREND_KEEP_DAYS 暦日より前の日は数えない
+// （運行しなくなった便の古い観測が表示条件を通らないようにする）。
+// 記録側の掃除（recordDelay）は新しいサンプルが来た時にしか走らない
+// ため、集計側でも窓を適用するのが期限切れの本体。
+export function summarizeTrend(record, todayKey) {
+  const start = todayKey && /^\d{8}$/.test(todayKey) ? trendWindowStart(todayKey) : null;
   let sum = 0;
   let n = 0;
   let days = 0;
-  for (const bucket of Object.values(record?.days ?? {})) {
+  for (const [key, bucket] of Object.entries(record?.days ?? {})) {
+    if (start && key < start) continue;
     if (!bucket?.n) continue;
     days++;
     sum += bucket.sum;
@@ -384,8 +413,8 @@ export function summarizeTrend(record) {
 }
 
 // 表示してよい傾向だけを返す（条件未満は null）。
-export function trendForDisplay(record) {
-  const summary = summarizeTrend(record);
+export function trendForDisplay(record, todayKey) {
+  const summary = summarizeTrend(record, todayKey);
   if (!summary || summary.days < TREND_MIN_DAYS || summary.avg < TREND_MIN_DELAY_SEC) return null;
   return summary;
 }
@@ -541,14 +570,17 @@ export class RtStore {
     if (!wanted) return body;
     const trends = {};
     const trendProgress = {};
+    // 傾向の期限は、返すスナップショットの日付を「今日」として測る
+    // （運行しなくなった便の古い観測を期限切れにするため）。
+    const todayKey = trendDateKey(data.generatedAt ?? Math.floor(Date.now() / 1000));
     for (const id of wanted.split(",").filter(Boolean).slice(0, 300)) {
       const record = await this.trendRecord(id);
-      const display = trendForDisplay(record);
+      const display = trendForDisplay(record, todayKey);
       if (display) {
         trends[id] = display;
         continue;
       }
-      const summary = summarizeTrend(record);
+      const summary = summarizeTrend(record, todayKey);
       if (summary && summary.days < TREND_MIN_DAYS) {
         trendProgress[id] = { days: summary.days };
       }
@@ -579,6 +611,14 @@ export class RtStore {
       const trips = {};
       const persisted = new Map();
       for (const [key, trip] of entries) {
+        // 確定印（meta の generatedAt）より新しい lastSeen の便は、
+        // 確定できなかった保存が途中まで書いたもの（監査ラウンド6・
+        // A7）。確定済みスナップショットの一部ではないので復元せず、
+        // 前回の確定分だけを正とする。確定済みの便は lastSeen が
+        // generatedAt 以下である（取り込み時に lastSeen = その
+        // スナップショットの generatedAt、引き継いだ便はそれ以前）。
+        if (Number.isFinite(trip?.lastSeen) && Number.isFinite(meta.generatedAt)
+          && trip.lastSeen > meta.generatedAt) continue;
         trips[key.slice(2)] = trip;
         persisted.set(key.slice(2), JSON.stringify(trip));
       }
@@ -657,7 +697,7 @@ export class RtStore {
         alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null,
         usage: null,
       };
-      const puts = { meta };
+      const puts = {};
       const next = new Map();
       for (const [id, trip] of Object.entries(data.trips)) {
         const json = JSON.stringify(trip);
@@ -669,6 +709,13 @@ export class RtStore {
         if (record) puts[`d:${id}`] = record;
       }
       if (this.trendMetaDirty && this.trendCount != null) puts.trendmeta = { count: this.trendCount };
+      // meta は確定印として最後に置く（監査ラウンド6・A7）。128件ずつ
+      // のバッチ分割では meta が最終バッチに入るため、途中のバッチが
+      // 失敗したら meta は前回のまま残り、保存は「確定しなかった」
+      // ことになる。meta が先頭にあった旧実装では、2バッチ目の失敗
+      // でも新しい generatedAt だけが先に確定し、一部の便が欠けた
+      // 状態を新しいスナップショットとして復元してしまった。
+      puts.meta = meta;
       const committed = {
         date: totals.date,
         rtRequests: totals.rtRequests,

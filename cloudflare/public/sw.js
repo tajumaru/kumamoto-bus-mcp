@@ -10,7 +10,7 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v100";
+const CACHE_NAME = "busdoko-v101";
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
@@ -20,27 +20,39 @@ const DATA_CACHE_NAME = "busdoko-data";
 const DATA_PATHS = new Set(["/data.json", "/stops-lite.json", "/stops-routes.json", "/stops-geo.json", "/poi.json", "/fares.json", "/trip-map.json", "/route-map.json"]);
 
 self.addEventListener("install", event => {
-  // 新しい SW を待機させず、すぐ有効化する。
-  self.skipWaiting();
-  // 検索用の軽量データは install の時点でキャッシュに入れておき、
-  // 次回起動でネットワークを待たずに検索を使えるようにする。
-  // 失敗しても SW の有効化は止めない。
   event.waitUntil((async () => {
+    // 検索用の軽量データは install の時点でキャッシュに入れておき、
+    // 次回起動でネットワークを待たずに検索を使えるようにする。
+    // データ側キャッシュは版をまたいで共有するので、こちらの失敗は
+    // SW の有効化を止めない（fetch ハンドラ側でも拾える）。
     try {
       const cache = await caches.open(DATA_CACHE_NAME);
       await cache.add(new Request("/stops-lite.json", { cache: "reload" }));
     } catch { /* オフライン等では諦める（fetch ハンドラ側で拾える） */ }
     // 画面スタイル（style.css）は段階2で、本体スクリプト（public/js/）は
     // 段階3で index.html から分離した。オフラインでも従来どおり表示・
-    // 動作できるよう、画面側キャッシュへ install の時点で入れておく
-    // （失敗しても有効化は止めない）。
+    // 動作できるよう、画面側キャッシュへ install の時点で入れておく。
+    // 画面側の先読みは「全部そろって初めて新版を有効にする」
+    // （監査ラウンド6・A6）。途中で1本でも失敗したら、半端な新
+    // キャッシュを消して install 自体を失敗させる。すると新しい SW
+    // は有効にならず activate（旧キャッシュの削除）も走らないため、
+    // 端末は前の版のまま動き続け、次の更新機会に再挑戦できる。
+    // 旧実装は失敗を握りつぶして有効化していたため、回線が不安定な
+    // 更新直後は旧キャッシュだけが消え、次のオフライン起動で
+    // 起動用 JS が無くアプリが開けなくなる恐れがあった。
+    const appCache = await caches.open(CACHE_NAME);
     try {
-      const appCache = await caches.open(CACHE_NAME);
       await appCache.add(new Request("/style.css", { cache: "reload" }));
       for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js", "/js/stops.js", "/js/departures.js", "/js/detail.js", "/js/map.js", "/js/places.js", "/js/route.js", "/js/poi.js", "/js/realtime.js", "/js/data.js", "/js/startup.js"]) {
         await appCache.add(new Request(path, { cache: "reload" }));
       }
-    } catch { /* オフライン等では諦める（fetch ハンドラ側で拾える） */ }
+    } catch (error) {
+      await caches.delete(CACHE_NAME);
+      throw error;
+    }
+    // 新しい SW を待機させず、すぐ有効化する（先読みが全部そろった
+    // 場合だけここに来る）。
+    self.skipWaiting();
   })());
 });
 

@@ -56,6 +56,8 @@ class FakeStorage {
     this.putRows = 0;
     this.failWrites = false;
     this.failReads = false;
+    // 指定した通算回数目（1始まり）の put だけを失敗させる。
+    this.failPutCalls = null;
     // 本物の DO ストレージの上限（put／delete は1回に最大128キー）を
     // 再現するかどうか。旧実装の一括書き込みはここで必ず失敗する。
     this.enforceLimit = false;
@@ -66,6 +68,7 @@ class FakeStorage {
   }
   async put(entries) {
     this.putCalls++;
+    if (this.failPutCalls?.has(this.putCalls)) throw new Error("put batch failed (injected)");
     if (this.failWrites) throw new Error("Exceeded allowed rows written in Durable Objects free tier.");
     if (this.enforceLimit && Object.keys(entries).length > 128) {
       throw new Error("Too many key-value pairs to put at once.");
@@ -426,7 +429,50 @@ try {
   assert.equal(storage13.map.get("meta").generatedAt, body13.generatedAt,
     "古い保存済みを読んだ実体は最初の取り込みで保存し直す（間引きに阻まれない）");
 
-  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage、実体の入れ替わりをまたぐ利用量の累計、便ごとの feedAt と一部フィード失敗時の継続、保存の128件分割、diag の取り込み直し、保存の間引き時計）");
+  // 14) 保存の確定は全バッチ成功時のみ（監査ラウンド6・A7）。
+  //     meta は確定印として最後のバッチに置くため、途中のバッチが
+  //     失敗したら meta は前回のまま残る。さらに load() は、確定印
+  //     より新しい lastSeen の便（未確定の途中書き込み）を復元
+  //     しない。旧実装では meta が先頭バッチにあり、2バッチ目の
+  //     失敗でも新しい generatedAt だけが先に確定して、一部の便が
+  //     欠けた状態を新しいスナップショットとして復元してしまった。
+  const storage14 = new FakeStorage();
+  storage14.enforceLimit = true;
+  globalThis.fetch = async url => {
+    const u = String(url);
+    return feedResponse(u.includes("trip_update") ? tripsFeedMany(1, nowSec) : emptyFeedAt(nowSec));
+  };
+  const store14a = newStore(storage14);
+  await store14a.fetch(rtRequest());
+  assert.equal([...storage14.map.keys()].filter(k => k.startsWith("t:")).length, 4,
+    "前提：4便が保存される");
+  // 保存済みを1時間前の確定スナップショットの姿にする
+  // （generatedAt と lastSeen をそろえて巻き戻す）。
+  const oldGen = nowSec - 3600;
+  storage14.map.get("meta").generatedAt = oldGen;
+  for (const [key, trip] of storage14.map) if (key.startsWith("t:")) trip.lastSeen = oldGen;
+  // 240便の保存で、2バッチ目の put を失敗させる。
+  storage14.failPutCalls = new Set([storage14.putCalls + 2]);
+  globalThis.fetch = async url => {
+    const u = String(url);
+    return feedResponse(u.includes("trip_update") ? tripsFeedMany(60, nowSec) : emptyFeedAt(nowSec));
+  };
+  const store14b = newStore(storage14);
+  await store14b.load();
+  store14b.lastPersistAt = 0;
+  await store14b.refresh();
+  assert.equal(storage14.map.get("meta").generatedAt, oldGen,
+    "途中のバッチが失敗したら meta（確定印）は前回のまま");
+  // 新しい実体が復元するのは、前回の確定スナップショットだけ。
+  const store14c = newStore(storage14);
+  const loaded14 = await store14c.load();
+  assert.equal(loaded14.generatedAt, oldGen, "復元されるのは前回の確定分");
+  assert.ok(Object.keys(loaded14.trips).length <= 4, "未確定の途中書き込みは復元されない");
+  assert.ok(Object.values(loaded14.trips)
+    .every(trip => !Number.isFinite(trip.lastSeen) || trip.lastSeen <= oldGen),
+    "復元される便はすべて確定印以前のもの");
+
+  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage、実体の入れ替わりをまたぐ利用量の累計、便ごとの feedAt と一部フィード失敗時の継続、保存の128件分割、diag の取り込み直し、保存の間引き時計、保存の確定は全バッチ成功時のみ）");
 } finally {
   globalThis.fetch = realFetch;
 }
