@@ -20,6 +20,7 @@ const requiredIds = [
   "stop-form", "stop-query", "stop-results", "geo-button", "geo-status",
   "voice-button", "voice-status",
   "place-form", "place-query", "place-status", "places", "nearby", "route-reset",
+  "place-voice-button", "place-voice-status",
   "place-favs", "place-fav-row", "place-fav-toggle",
   "time-mode-depart", "time-mode-arrive", "time-label", "arrive-by-time",
   "favorite-results",

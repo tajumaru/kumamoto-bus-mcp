@@ -913,3 +913,76 @@ $("place-form").addEventListener("submit", async event => {
   }
 });
 
+// 声で話した文から検索語を取り出す。「桜町に行きたい」「熊本城まで
+// 行きたいです」のような言い回しの部分を落とし、地名・施設名だけを
+// 残す（既存の検索が部分一致や施設データで拾える形にする）。言い回し
+// だけが残って地名が無くなった場合は空文字を返し、呼び出し側で
+// 聞き取れなかった扱いにする。
+function voicePlaceQuery(text) {
+  let query = String(text ?? "").trim().replace(/[、。！!？?\s]+$/, "");
+  query = query.replace(/(行きたい|いきたい)(です|なぁ|な|ね|よ)?$/, "").trim();
+  query = query.replace(/[、。！!？?\s]+$/, "");
+  query = query.replace(/(に|へ|まで)$/, "").trim();
+  return query;
+}
+
+// 声で行き先検索：対応環境でのみマイクボタンを出す。認識結果は
+// 言い回しを落として検索欄に入れ、通常の検索（フォーム送信）を
+// そのまま発火させるので、候補の表示・選択は従来の流れと全く同じ。
+const PlaceVoiceRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (PlaceVoiceRecognition) {
+  const placeVoiceButton = $("place-voice-button");
+  const placeVoiceStatus = $("place-voice-status");
+  placeVoiceButton.hidden = false;
+  let placeVoiceRecognition = null;
+  const placeVoiceReset = () => {
+    placeVoiceRecognition = null;
+    placeVoiceButton.classList.remove("listening");
+    placeVoiceButton.setAttribute("aria-pressed", "false");
+    placeVoiceButton.textContent = "音声で検索";
+  };
+  const placeVoiceFail = () => {
+    placeVoiceStatus.textContent = "聞き取れませんでした。もう一度お試しください。";
+    placeVoiceStatus.hidden = false;
+  };
+  placeVoiceButton.addEventListener("click", () => {
+    if (placeVoiceRecognition) {
+      placeVoiceRecognition.stop();
+      return;
+    }
+    placeVoiceStatus.hidden = true;
+    const recognition = new PlaceVoiceRecognition();
+    placeVoiceRecognition = recognition;
+    recognition.lang = "ja-JP";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.addEventListener("result", event => {
+      const text = event.results[0]?.[0]?.transcript?.trim();
+      const query = text ? voicePlaceQuery(text) : "";
+      if (!query) {
+        placeVoiceFail();
+        return;
+      }
+      const input = $("place-query");
+      input.value = query;
+      input.dispatchEvent(new Event("input"));
+      $("place-form").dispatchEvent(new Event("submit", { cancelable: true }));
+    });
+    recognition.addEventListener("error", event => {
+      // 自分で止めた時（もう一度押した時）はエラー扱いしない。
+      if (event.error === "aborted") return;
+      placeVoiceFail();
+    });
+    recognition.addEventListener("end", placeVoiceReset);
+    placeVoiceButton.classList.add("listening");
+    placeVoiceButton.setAttribute("aria-pressed", "true");
+    placeVoiceButton.textContent = "聞き取り中…";
+    try {
+      recognition.start();
+    } catch {
+      placeVoiceReset();
+      placeVoiceFail();
+    }
+  });
+}
+

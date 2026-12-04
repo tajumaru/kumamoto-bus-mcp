@@ -126,6 +126,7 @@ async function start() {
   $("stop-query").disabled = false;
   $("voice-button").disabled = false;
   $("place-query").disabled = false;
+  $("place-voice-button").disabled = false;
   $("geo-button").disabled = false;
   renderRecentStops();
   showDataPeriod();
