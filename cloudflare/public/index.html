@@ -1057,13 +1057,17 @@ function paintRtStatus(force = false) {
   if (!el) return;
   // 予測の鮮度が切れた（または戻った）ら、状態文だけでなく発車表示も
   // その場で描き直す（文面と時刻表示が食い違わないように）。
+  // 鮮度フラグは描き直しより先に更新する。renderDepartures は末尾で
+  // paintRtStatus を呼び戻すため、フラグが古いままだと切り替わりを
+  // 再検知し続けて相互再帰（RangeError）になる。
   const fresh = predictionsLive();
-  if (rtFreshPainted !== null && fresh !== rtFreshPainted && fullLoaded) {
+  const flipped = rtFreshPainted !== null && fresh !== rtFreshPainted;
+  rtFreshPainted = fresh;
+  if (flipped && fullLoaded) {
     renderDepartures();
     updateDetails();
     renderUsual();
   }
-  rtFreshPainted = fresh;
   // 共有リンクのコピー完了など、別の文面が表示されている間は触らない。
   if (!force && rtPainted && el.textContent !== rtPainted) return;
   rtPainted = rtStatusText();
