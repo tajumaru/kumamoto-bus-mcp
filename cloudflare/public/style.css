@@ -24,13 +24,18 @@
   .led.is-stuck .led-title { font-size: 1.12rem; }
   .led.is-stuck .led-sub { display: none; }
   .led.is-stuck .led-art { width: 92px; }
+  .led.is-stuck .led-castle-img { height: 32px; }
+  .led.is-stuck .led-bus { height: 25px; }
   .header-note, .themes { margin-left: max(1rem, calc((100% - 52rem) / 2)); margin-right: max(1rem, calc((100% - 52rem) / 2)); }
   .led-text { position: relative; z-index: 1; }
   .led-title { font-weight: 900; font-size: clamp(1.55rem, 6vw, 2.1rem); letter-spacing: .05em; color: #f3ead2; transition: font-size .18s ease; }
   .led-sub { font-family: "Courier New", monospace; color: #c9a227; font-size: .8rem; letter-spacing: .34em; margin-top: .3rem; }
   /* 絵は少し小さくして下端に座らせ、上端（端末の状態表示の領域）に
      城の屋根やバスが届かないようにする。 */
-  .led-art { position: absolute; right: max(.4rem, calc((100% - 52rem) / 2)); bottom: 0; z-index: 0; width: 172px; height: auto; transition: width .18s ease; }
+  .led-art { position: absolute; right: max(.4rem, calc((100% - 52rem) / 2)); bottom: 0; z-index: 0; width: 172px; display: flex; align-items: flex-end; justify-content: flex-end; gap: 3px; transition: width .18s ease; }
+  /* 月＋城は採用アイコンから切り出した画像。バスだけ SVG で横に置く。 */
+  .led-castle-img { display: block; height: 60px; width: auto; transition: height .18s ease; }
+  .led-bus { display: block; height: 44px; width: auto; transition: height .18s ease; }
   /* 文字を大きくした時はタイトルも伸びるので、絵を少し縮めて文字に被せない。 */
   :root[data-font="large"] .led-art { width: 148px; }
   /* 狭い画面ではタイトルとの間隔が詰まるので、絵を一段縮めて月に被せない。 */
@@ -40,7 +45,7 @@
     animation: startup-timeout 2s ease forwards; }
   .startup-splash.is-ready { animation: startup-fade .18s ease forwards; }
   .startup-castle { position: absolute; bottom: 1.1rem; left: 50%; transform: translateX(-50%);
-    width: min(52vw, 12rem, 30vh); }
+    width: min(62vw, 14.5rem, 36vh); }
   .startup-inner { position: relative; display: flex; flex-direction: column; align-items: center;
     padding: 0 1.4rem; text-align: center; }
   .startup-title { color: #f3ead2; font-size: 1.5rem; font-weight: 900; letter-spacing: .05em;
@@ -56,7 +61,7 @@
   @keyframes startup-timeout { 0%, 91% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
   @media (prefers-reduced-motion: reduce) {
     .startup-bar::before { animation: none; }
-    .led, .led-title, .led-art { transition: none; }
+    .led, .led-title, .led-art, .led-castle-img, .led-bus { transition: none; }
   }
   /* 上余白だけを指定する。margin の一括指定だと、全面背景化で付けた
      左右余白（.header-note の margin-left/right）まで 0 に戻ってしまい、
