@@ -6377,6 +6377,19 @@ function ensureTimetableBuckets(kind, indices, total) {
   }
   const pending = [];
   for (const [bucket, bucketIndices] of byBucket) {
+    // 今回必要な項目がそろっているか。trips は便の停車順そのもの、
+    // times はバス停の項目の有無で確かめる（発車のないバス停も空の
+    // 項目として収録されるので、項目が無い＝欠けと判定できる。
+    // レビュー第5弾・中2）。
+    const missing = () => {
+      if (data !== source) return false;
+      if (kind === "trips") {
+        return bucketIndices.some(index =>
+          !Array.isArray(source.trips[index]) || !source.trips[index].length);
+      }
+      return bucketIndices.some(index =>
+        !Object.hasOwn(source.times, source.stops[index]?.id));
+    };
     if (!cache.has(bucket)) {
       const request = getJson(`./${kind}-chunks/${kind}-${bucket}.json`).then(chunk => {
         const entries = chunk[kind];
@@ -6386,14 +6399,13 @@ function ensureTimetableBuckets(kind, indices, total) {
         if (data === source && timetableChunks) Object.assign(source[kind], entries);
         // 版・形が正しくても中身が欠けた分割ファイルがありうる。
         // times は中身が空なら壊れているとみなす（その範囲のバス停に
-        // 発車が無いことと見分けがつかないため）。trips は、今回必要
-        // な便の停車順がそろっていることを確かめる。不足なら本体を
-        // 取り直す（catch 側の経路）。
+        // 発車が無いことと見分けがつかないため）。さらに、今回必要な
+        // 項目がそろっていることを確かめる。不足なら本体を取り直す
+        // （catch 側の経路）。
         if (kind === "times" && !Object.keys(entries).length) {
           throw new Error("timetable chunk incomplete");
         }
-        if (kind === "trips" && data === source && bucketIndices.some(index =>
-          !Array.isArray(source.trips[index]) || !source.trips[index].length)) {
+        if (missing()) {
           throw new Error("timetable chunk incomplete");
         }
         cache.set(bucket, null);
@@ -6404,21 +6416,20 @@ function ensureTimetableBuckets(kind, indices, total) {
       }).catch(() => loadFullTimetable().then(ok => ok && data === source));
       cache.set(bucket, request);
     }
-    // 今回必要になった便の停車順がそろっているかは、読み込み済みの
+    // 今回必要になった項目がそろっているかは、読み込み済みの
     // 分割ファイルでも確かめる。最初の読み込み時の確認は、その時に
-    // 必要だった便しか見ていないため、同じファイルの別の便が欠けて
-    // いても「読み込み済み」のまま素通りし、その便が一覧から落ちて
-    // いた（レビュー第4弾・中5）。欠けていれば時刻表本体へ切り替える。
-    // 取得中のものは、完了した時点でもう一度確かめる。
-    const tripsMissing = () => kind === "trips" && data === source && bucketIndices.some(index =>
-      !Array.isArray(source.trips[index]) || !source.trips[index].length);
+    // 必要だった項目しか見ていないため、同じファイルの別の項目が
+    // 欠けていても「読み込み済み」のまま素通りし、その便やバス停が
+    // 一覧から落ちていた（レビュー第4弾・中5、第5弾・中2）。欠けて
+    // いれば時刻表本体へ切り替える。取得中のものは、完了した時点
+    // でもう一度確かめる。
     const request = cache.get(bucket);
     if (request) {
-      pending.push(kind === "trips" ? request.then(ok => {
-        if (!ok || data !== source || !tripsMissing()) return ok;
+      pending.push(request.then(ok => {
+        if (!ok || data !== source || !missing()) return ok;
         return loadFullTimetable().then(fullOk => fullOk && data === source);
-      }) : request);
-    } else if (tripsMissing()) {
+      }));
+    } else if (missing()) {
       pending.push(loadFullTimetable().then(ok => ok && data === source));
     }
   }
