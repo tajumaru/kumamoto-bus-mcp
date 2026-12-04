@@ -66,10 +66,16 @@ function makeEnv(data) {
     "停車の無い便は始発ではない");
 }
 
-// --- 描画側の条件：通常リストと全便表示の両方で AND になっている ---
+// --- 描画側の条件：共通部品の中で AND になっていて、通常リストと
+// 全便表示の両方がその共通部品を呼んでいる ---
 {
   const combined = html.split("isFirstDeparture(bus, first) && startsAtStop(bus)").length - 1;
-  assert.equal(combined, 2, "始発バッジの条件は描画2か所とも startsAtStop との AND");
+  assert.equal(combined, 1, "始発バッジの条件は共通部品の中で1回だけ startsAtStop との AND");
+  const helper = sliceFunction("appendServiceBadges");
+  assert.ok(helper.includes("isFirstDeparture(bus, first) && startsAtStop(bus)"),
+    "appendServiceBadges が始発バッジの AND 条件を持つ");
+  const callers = html.split("appendServiceBadges(row, bus, last, first);").length - 1;
+  assert.equal(callers, 2, "通常リストと全便表示の両方が appendServiceBadges を呼ぶ");
 }
 
 // --- CSS：.first が縮まず、行が折り返せる ---
