@@ -39,9 +39,16 @@
 <header>
   <div class="led">
     <svg class="led-art" width="190" height="86" viewBox="0 0 320 120" aria-hidden="true">
+      <g id="bear-moon">
+        <!-- アイコンと同じ、くま耳の満月。城の後ろに置く。 -->
+        <circle cx="55" cy="33" r="30" fill="#dfa92c"/>
+        <circle cx="165" cy="33" r="30" fill="#dfa92c"/>
+        <circle cx="110" cy="88" r="86" fill="#dfa92c"/>
+      </g>
       <g id="kumamoto-castle">
-        <!-- 大天守と小天守の反った軒、裾が広がる武者返しの石垣。 -->
-        <path fill="#2a2822" d="
+        <!-- 大天守と小天守の反った軒、裾が広がる武者返しの石垣。
+             アイコンと同じく、黒いシルエットにクリーム色の窓明かり。 -->
+        <path fill="#201d13" d="
           M45 89 Q62 83 68 70 L68 66 Q61 66 56 62 Q73 61 80 46
           L80 42 Q73 41 69 37 Q85 36 94 23 Q103 36 119 37
           Q115 41 108 42 L108 46 Q115 61 132 62 Q127 66 120 66
@@ -50,12 +57,15 @@
           M117 91 Q132 86 137 71 L137 67 Q131 67 127 63
           Q144 63 152 49 Q160 63 177 63 Q173 67 167 67 L167 71
           Q172 86 187 91 Q180 94 172 93 V98 H132 V93 Q124 94 117 91 Z"/>
-        <path fill="#2a2822" d="M62 95 H172 C173 106 179 113 192 120 H28
+        <path fill="#201d13" d="M62 95 H172 C173 106 179 113 192 120 H28
           C50 113 60 106 62 95 Z"/>
         <path fill="none" stroke="#191813" stroke-width="1.5"
           d="M62 95 H172 M80 42 Q94 45 108 42 M68 66 Q94 70 120 66 M137 67 Q152 70 167 67"/>
-        <path fill="#c9a227" d="M92 49 h4 v6 h-4 z M81 74 h4 v6 h-4 z
-          M103 74 h4 v6 h-4 z M150 74 h4 v6 h-4 z"/>
+        <path fill="#f6eed9" d="M83 40 h3 v5 h-3 z M89 40 h3 v5 h-3 z
+          M95 40 h3 v5 h-3 z M101 40 h3 v5 h-3 z
+          M92 49 h4 v6 h-4 z M81 74 h4 v6 h-4 z
+          M103 74 h4 v6 h-4 z M140 74 h4 v6 h-4 z M150 74 h4 v6 h-4 z
+          M160 74 h4 v6 h-4 z"/>
       </g>
       <defs>
         <pattern id="leddots" width="3" height="3" patternUnits="userSpaceOnUse">
