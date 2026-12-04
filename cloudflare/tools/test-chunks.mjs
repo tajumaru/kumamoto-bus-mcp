@@ -65,4 +65,21 @@ const loader3 = makeLoader(url => {
 }, async () => null);
 assert.equal(await loader3.ensureTimesForStops(["a"]), true);
 assert.equal(loader3.data.trips, full2.trips, "中身が空の times 分割ファイルは本体に切り替える");
+
+// --- 後から必要になった便だけが欠けても本体へ切り替える（中5） ---
+// 同じ分割ファイル（便63・64は同じ塊）で、先に便63だけを確認して
+// 読み込み済みになった後、便64を求めた時に欠けへ気づけること。
+// 最初の確認はその時に必要だった便しか見ていないため、素通りすると
+// 便64が停車順なしとして一覧から落ちてしまう。
+const full4 = { version: "v", stops: [{ id: "a" }, { id: "b" }], times: {}, trips: [[[0, 600]]] };
+const loader4 = makeLoader(url => {
+  if (url.endsWith("trips-31.json")) return Promise.resolve({ version: "v", trips: { 63: [[0, 500]] } });
+  if (url.endsWith("data.json")) return Promise.resolve(full4);
+  return Promise.reject(new Error("offline"));
+}, async () => null);
+assert.equal(await loader4.ensureTripsFor([63]), true);
+assert.deepEqual(loader4.data.trips[63], [[0, 500]], "先に必要だった便は分割ファイルから読める");
+assert.equal(await loader4.ensureTripsFor([64]), true);
+assert.equal(loader4.data.trips, full4.trips,
+  "後から必要になった便が欠けていれば本体へ切り替える");
 console.log("test-chunks: OK");

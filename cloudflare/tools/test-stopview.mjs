@@ -153,4 +153,21 @@ function makeEnv(data) {
   assert.equal(env.busMatchesHeadFilter(otherBus), false, "桜町BTに停まらない便は外れる");
 }
 
+// --- レビュー第4弾・中6：同じ行が二重に入っていても発車は1件 ---
+{
+  const data = {
+    stops: [{ id: "s1", name: "テスト駅前", pf: "", agency: "a" }],
+    trips: [[[0, 600]], [[0, 700]]],
+    times: { s1: { 0: [[600, 0, 0, 0], [600, 0, 0, 0], [700, 0, 0, 1]] } },
+    routes: ["R0"],
+    heads: ["H0"],
+    groups: [everyday],
+  };
+  const env = makeEnv(data);
+  const day = { start, key: "20260101", weekday: 3 };
+  const buses = env.busesAtStop("s1", {}, [day]);
+  assert.equal(buses.length, 2, "同一の行（同じ便・同じ発車）は1件にまとめる");
+  assert.deepEqual(buses.map(bus => bus.scheduled), [start + 600 * 60, start + 700 * 60]);
+}
+
 console.log("test-stopview: OK（指摘 #1・#3・#9 の条件を確認）");

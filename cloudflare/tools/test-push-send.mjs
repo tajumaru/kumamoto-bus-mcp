@@ -45,6 +45,27 @@ const seqWatch = { ...rtWatch, rtSeq: 7 };
 const seqTrips = { "sankobus:t1": { delay: 0, stops: {}, sequence: { 7: { dep: (NOW + 3 * MIN) / 1000, stopId: "123" } } } };
 assert.equal(predictDepartureMs(seqWatch, seqTrips), NOW + 3 * MIN, "停車順のイベントも使う");
 
+// --- 古い予測は通知に使わない（レビュー第4弾・中4） ---
+// 配信が止まって最後の予測（20分遅れ）だけが残っても、通知は時刻表の
+// 予定で判定する。予測自体の更新時刻（feedAt）が画面と同じ物差し
+// （180秒）を過ぎていたら、その便の遅れ・実時刻は使わない。
+const staleTrips = { "sankobus:t1": { delay: 1200, stops: {}, feedAt: NOW / 1000 - 3600 } };
+assert.equal(predictDepartureMs(rtWatch, staleTrips, NOW), NOW + 15 * MIN,
+  "予測が古ければ遅れを使わず予定どおり");
+const soonWatch = { name: "x", departAt: NOW + 5 * MIN, rtTrip: "sankobus:t1", rtStopId: "123" };
+assert.equal(decideWatch(soonWatch, staleTrips, NOW), "send",
+  "古い20分遅れに引きずられず、予定の5分先で送る");
+const staleEventTrips = { "sankobus:t1": { delay: 0, feedAt: NOW / 1000 - 3600,
+  stops: { "123": { dep: (NOW + 30 * MIN) / 1000, delay: 1200 } } } };
+assert.equal(predictDepartureMs(rtWatch, staleEventTrips, NOW), NOW + 15 * MIN,
+  "古い予測の停留所実時刻も使わない");
+const freshTrips = { "sankobus:t1": { delay: 1200, stops: {}, feedAt: NOW / 1000 } };
+assert.equal(predictDepartureMs(rtWatch, freshTrips, NOW), NOW + 35 * MIN,
+  "新しい予測なら遅れを予定に足す");
+assert.equal(predictDailyMs(
+  { kind: "daily", departAt: NOW + 5 * MIN, upcoming: [NOW + 5 * MIN], rtTrip: "sankobus:t1", rtStopId: "123" },
+  staleTrips, NOW), NOW + 5 * MIN, "毎日購読でも古い予測は使わない");
+
 // --- 日付違いの RT を当てない（翌日の便に今日の予測を使わない） ---
 const DAY_MS = 24 * 3600 * 1000;
 const nextDayWatch = { name: "x", departAt: NOW + DAY_MS + 5 * MIN, rtTrip: "sankobus:t1", rtStopId: "123" };
@@ -242,6 +263,37 @@ try {
   result = await dailyStore.runNotifications(NOW + 3 * MIN);
   assert.equal(result.sent, 1, "毎日×5分設定は5分前に入ったら送る");
 
+  // --- 再登録で送信済みの印を引き継ぐ（レビュー第4弾・中3） ---
+  // 通知済みの当日の発車を先頭にしたまま、翌日以降の予定を補って
+  // 送り直しても、同じ発車の通知は二度届かない。先頭が別の発車に
+  // 変わる再登録では、印は引き継がない。
+  const carryStorage = new FakeStorage();
+  const carryStore = new PushStore({ storage: carryStorage }, env);
+  const postCarry = body => carryStore.fetch(new Request("https://x/api/push/subscribe", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }));
+  const carryWatch = () => [...carryStorage.map.values()][0]?.stops[0];
+  await postCarry({ subscription, silent: true, stop: {
+    name: "保田窪本町", id: "sankobus:123", kind: "daily",
+    upcoming: [NOW + 5 * MIN, NOW + DAY + 5 * MIN], label: "熊本駅前行き",
+  } });
+  result = await carryStore.runNotifications(NOW);
+  assert.equal(result.sent, 1, "引き継ぎ確認用：当日の発車を送る");
+  assert.equal(carryWatch().sentAt, NOW);
+  await postCarry({ subscription, silent: true, stop: {
+    name: "保田窪本町", id: "sankobus:123", kind: "daily",
+    upcoming: [NOW + 5 * MIN, NOW + DAY + 5 * MIN, NOW + 2 * DAY + 5 * MIN], label: "熊本駅前行き",
+  } });
+  assert.equal(carryWatch().sentAt, NOW, "先頭が同じ再登録では送信済みの印を引き継ぐ");
+  assert.equal(carryWatch().upcoming.length, 3, "補われた予定は取り込まれる");
+  result = await carryStore.runNotifications(NOW + MIN);
+  assert.equal(result.sent, 0, "引き継いだ発車は再送しない");
+  await postCarry({ subscription, silent: true, stop: {
+    name: "保田窪本町", id: "sankobus:123", kind: "daily",
+    upcoming: [NOW + DAY + 5 * MIN, NOW + 2 * DAY + 5 * MIN], label: "熊本駅前行き",
+  } });
+  assert.equal(carryWatch().sentAt, undefined, "先頭が変わる再登録では印を引き継がない");
+
   // 鍵未設定の環境ではスキップして落ちない。
   const bareStorage = new FakeStorage();
   const bare = new PushStore({ storage: bareStorage }, {});
@@ -266,4 +318,4 @@ const scheduledEnv = {
 await worker.scheduled({}, scheduledEnv);
 assert.equal(runPath, "/api/push/run", "Cron が PushStore の定期送信を呼ぶ");
 
-console.log("test-push-send: OK（送信判定、leadMinutes、RT推定、日付違いのRTを当てない、送信→再送なし→掃除、毎日購読の消費・休眠・再充填、毎日×タイミング、鍵未設定スキップ、Cron接続）");
+console.log("test-push-send: OK（送信判定、leadMinutes、RT推定、古い予測を使わない、日付違いのRTを当てない、送信→再送なし→掃除、毎日購読の消費・休眠・再充填、再登録での送信済み印の引き継ぎ、毎日×タイミング、鍵未設定スキップ、Cron接続）");

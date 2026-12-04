@@ -1310,7 +1310,7 @@ function renderSimpleDepartures() {
     const card = element("button", undefined, "simple-bus");
     card.type = "button";
     card.append(
-      element("span", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted), "simple-bus-time"),
+      element("span", nextDayPrefix(bus, midnight) + timeText(bus.predicted), "simple-bus-time"),
       element("span", countdownText(bus.predicted, now), "simple-bus-cd"),
       element("span", `${data.heads[bus.head]}行き`, "simple-bus-dest"),
     );
@@ -1908,7 +1908,7 @@ function appendStopCard(box, name, now, editing = false, move = null) {
   for (const bus of upcoming) {
     const row = element("div", undefined, "row");
     row.append(
-      element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
+      element("time", nextDayPrefix(bus, midnight) + timeText(bus.predicted)),
       element("span", `${data.heads[bus.head]}行き`, "dest"),
       element("span", countdownText(bus.predicted, now), "cd"),
     );
@@ -1955,7 +1955,7 @@ function appendLineCard(box, favorite, now, editing = false, move = null) {
   for (const bus of upcoming) {
     const row = element("div", undefined, "row");
     row.append(
-      element("time", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted)),
+      element("time", nextDayPrefix(bus, midnight) + timeText(bus.predicted)),
       element("span", `${data.heads[bus.head]}行き`, "dest"),
       element("span", countdownText(bus.predicted, now), "cd"),
     );
@@ -2930,6 +2930,16 @@ function targetStopIds(target) {
     : stopsByName.get(target.stopName));
 }
 
+// 「翌日」の印は、時刻表のサービス日ではなく実際の発車日（定刻）で
+// 決める。当日分の時刻表に載る24時以降の発車（実発車は翌日0時台）に
+// 付け、前日分の深夜便（実発車は当日）には付けない。かんたん表示と
+// 「いつものバス停」のカードがサービス日で判定していて、当日分の
+// 深夜便に印が付かなかった（レビュー第4弾・中9）。通常の発車一覧の
+// 基準に全部の表示を揃える。
+function nextDayPrefix(bus, midnight) {
+  return bus.scheduled >= midnight + daySeconds ? "翌日 " : "";
+}
+
 function matchingBuses(target, now) {
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
   const days = [-1, 0, 1].map(offset => serviceDay(midnight + offset * daySeconds));
@@ -3070,7 +3080,14 @@ function busesAtStop(stopId, target, days) {
   for (const [group, rows] of Object.entries(groups)) {
     const runningDays = days.filter(day => runsOn(data.groups[group], day));
     if (!runningDays.length) continue;
+    // 元データに同じ行が二重に入っていると、同じ便の同じ発車が
+    // 2件並んで枠を埋める（レビュー第4弾・中6）。生成側でも落とすが、
+    // 既存データでも起きないよう、同一の行は1件だけ通す。
+    const seenRows = new Set();
     for (const [minutes, route, head, index] of rows) {
+      const rowKey = `${minutes}|${route}|${head}|${index}`;
+      if (seenRows.has(rowKey)) continue;
+      seenRows.add(rowKey);
       if (routeFilter !== undefined && routeFilter !== String(route) && routeFilter !== data.routes[route]) continue;
       if (headFilterValue !== undefined && headFilterValue !== String(head) && headFilterValue !== data.heads[head]) continue;
       const calls = data.trips[index];
@@ -3660,7 +3677,7 @@ function renderDepartures() {
     const row = element("div", undefined, "row");
     const line = { stopId: bus.stopId, route: String(bus.route), head: String(bus.head) };
     const countdown = countdownText(bus.predicted, now);
-    row.append(element("time", (bus.scheduled >= midnight + daySeconds ? "翌日 " : "") + timeText(bus.predicted)),
+    row.append(element("time", nextDayPrefix(bus, midnight) + timeText(bus.predicted)),
       element("span", countdown, "cd"));
     if (bus.live) row.append(element("small", `予測（定刻 ${timeText(bus.scheduled)}・${delayText(bus.delay)}）`,
       (bus.delay ?? 0) >= 300 ? "delay-late" : undefined));
@@ -5715,7 +5732,10 @@ function currentRtKeys() {
   if (!selection || ensureStopDepartures(targetStopIds(selection) ?? [])) return [...keys].slice(0, 300);
   let upcoming = matchingBuses(selection, now).matches.filter(bus => bus.predicted >= now)
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
-  if (expressOnly) upcoming = upcoming.filter(bus => routeBadge(bus));
+  // かんたんモードの発車一覧はこの絞り込みを表示に使わない。画面に
+  // 出ている便の運行情報まで絞り込みで落とすと、一般路線の便の
+  // 現在位置や遅れがいつまでも届かない（レビュー第4弾・中8）。
+  if (expressOnly && !simpleMode) upcoming = upcoming.filter(bus => routeBadge(bus));
   for (const bus of upcoming.slice(0, 16)) {
     for (const [id] of tripMap[bus.index] ?? []) keys.add(id);
   }
@@ -5925,8 +5945,23 @@ function ensureTimetableBuckets(kind, indices, total) {
       }).catch(() => loadFullTimetable().then(ok => ok && data === source));
       cache.set(bucket, request);
     }
+    // 今回必要になった便の停車順がそろっているかは、読み込み済みの
+    // 分割ファイルでも確かめる。最初の読み込み時の確認は、その時に
+    // 必要だった便しか見ていないため、同じファイルの別の便が欠けて
+    // いても「読み込み済み」のまま素通りし、その便が一覧から落ちて
+    // いた（レビュー第4弾・中5）。欠けていれば時刻表本体へ切り替える。
+    // 取得中のものは、完了した時点でもう一度確かめる。
+    const tripsMissing = () => kind === "trips" && data === source && bucketIndices.some(index =>
+      !Array.isArray(source.trips[index]) || !source.trips[index].length);
     const request = cache.get(bucket);
-    if (request) pending.push(request);
+    if (request) {
+      pending.push(kind === "trips" ? request.then(ok => {
+        if (!ok || data !== source || !tripsMissing()) return ok;
+        return loadFullTimetable().then(fullOk => fullOk && data === source);
+      }) : request);
+    } else if (tripsMissing()) {
+      pending.push(loadFullTimetable().then(ok => ok && data === source));
+    }
   }
   return pending.length ? Promise.all(pending).then(results => results.every(Boolean)) : null;
 }
