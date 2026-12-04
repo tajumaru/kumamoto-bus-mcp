@@ -51,9 +51,16 @@ const searchPoiStart = html.indexOf("async function searchPoiPlaces");
 assert.ok(searchPoiStart >= 0, "searchPoiPlaces が無い");
 const searchPoiSource = html.slice(searchPoiStart, html.indexOf("\n}\n", searchPoiStart) + 3);
 
+// 照合用索引の保持変数（poiIndexFor が使う）も一緒に切り出す。
+const indexDeclStart = html.indexOf("let poiSearchIndex");
+assert.ok(indexDeclStart >= 0, "poiSearchIndex の宣言が無い");
+const indexDecl = html.slice(indexDeclStart, html.indexOf(";", indexDeclStart) + 1);
+
 const factory = new Function(
   "loadPoiData", "normalize", "data", "distanceMeters",
-  `${sliceFunction("nearestStopName")}\n${sliceFunction("poiLabel")}\n${searchPoiSource}\n` +
+  `${indexDecl}\n${sliceFunction("nearestStopName")}\n${sliceFunction("nearestStopNameWide")}\n` +
+  `${sliceFunction("poiMatchKey")}\n${sliceFunction("poiEntryKeys")}\n${sliceFunction("poiIndexFor")}\n` +
+  `${sliceFunction("poiRankFor")}\n${sliceFunction("applyPoiPlaceHints")}\n${sliceFunction("poiLabel")}\n${searchPoiSource}\n` +
   "return { searchPoiPlaces };",
 );
 const { searchPoiPlaces } = factory(

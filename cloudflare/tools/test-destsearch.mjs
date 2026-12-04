@@ -55,13 +55,33 @@ const searchStopPlaces = new Function("stopSearch", "normalize", "ensureGeo",
 
 // 施設検索と統合検索も実データで組み立てる（表示名は照合・並びに
 // 影響しないため、poiLabel は枝番つきの形だけを再現するスタブ）。
+// 照合の補助関数（緩いキー・索引・段付け・地名ヒント）と索引の保持
+// 変数も一緒に切り出す。
+function sliceFn(name, prefix = "function ") {
+  const start = html.indexOf(prefix + name);
+  assert.ok(start >= 0, `${name} が無い`);
+  return html.slice(start, html.indexOf("\n}\n", start) + 3);
+}
 const poiFnStart = html.indexOf("async function searchPoiPlaces");
 assert.ok(poiFnStart >= 0, "searchPoiPlaces が無い");
 const poiFnSource = html.slice(poiFnStart, html.indexOf("\n}\n", poiFnStart) + 3);
 const poiData = JSON.parse(await readFile(new URL("../public/poi.json", import.meta.url), "utf8"));
-const searchPoiPlaces = new Function("loadPoiData", "normalize", "poiLabel",
-  `${poiFnSource}\nreturn searchPoiPlaces;`,
-)(async () => poiData, normalize, (name, branch) => (branch ? `${name} ${branch}` : name));
+const indexDeclStart = html.indexOf("let poiSearchIndex");
+assert.ok(indexDeclStart >= 0, "poiSearchIndex の宣言が無い");
+const indexDecl = html.slice(indexDeclStart, html.indexOf(";", indexDeclStart) + 1);
+const poiHelpers = [
+  indexDecl,
+  sliceFn("distanceMeters"),
+  sliceFn("nearestStopNameWide"),
+  sliceFn("poiMatchKey"),
+  sliceFn("poiEntryKeys"),
+  sliceFn("poiIndexFor"),
+  sliceFn("poiRankFor"),
+  sliceFn("applyPoiPlaceHints"),
+].join("\n");
+const searchPoiPlaces = new Function("loadPoiData", "normalize", "poiLabel", "data",
+  `${poiHelpers}\n${poiFnSource}\nreturn searchPoiPlaces;`,
+)(async () => poiData, normalize, (name, branch) => (branch ? `${name} ${branch}` : name), { stops });
 const localFnStart = html.indexOf("async function searchLocalPlaces");
 assert.ok(localFnStart >= 0, "searchLocalPlaces が無い");
 const localFnSource = html.slice(localFnStart, html.indexOf("\n}\n", localFnStart) + 3);

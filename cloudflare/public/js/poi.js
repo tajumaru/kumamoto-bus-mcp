@@ -10,12 +10,23 @@ function placeShortLabel(place) {
   return { main, sub };
 }
 
-// 同梱の施設データ（poi.json）を名前で探す。バス停検索と同じ normalize
-// で照合するので、ひらがな・カタカナの揺れは吸収される。ヒットが多すぎる
-// 汎用語（「熊本」「病院」など）は施設探しではなく地名探しとみなし、
-// 名前がちょうど一致するものがある場合だけ返す。それ以外は空を返し、
-// 呼び出し側が従来の地名検索に進む。読み込み失敗時も空を返す。
-// 「地名 施設名」の形は、施設名だけでも探す（従来のフォールバックと同じ）。
+// 候補・選択後・お気に入りで共通に使う表示ラベル。同梱施設の候補は
+// 支店名や最寄りバス停の補足まで含む label を持つので、それを優先し、
+// 同名施設を見分けられる形で揃える。label が無い候補（地名検索の
+// 結果など）は従来どおり名前だけにする。
+function placeLabelOf(place) {
+  return place.label || placeShortLabel(place).main;
+}
+
+// 同梱の施設データ（poi.json）を名前で探す。照合は区切り文字を落とした
+// 緩いキー（poiMatchKey）で行い、表記ゆれ（ハイフンの有無など）や、
+// 生成時に付けた読み（漢字の名前をかなで探す）、駅の「〜駅」の形でも
+// 当たるようにする。ヒットが多すぎる汎用語（「熊本」「病院」など）は
+// 施設探しではなく地名探しとみなし、名前がちょうど一致するものがある
+// 場合だけ返す。それ以外は空を返し、呼び出し側が従来の地名検索に
+// 進む。読み込み失敗時も空を返す。
+// 「地名 施設名」の形は、施設名だけでも探し、地名に近い候補を前に
+// 出す（applyPoiPlaceHints）。
 function nearestStopName(lat, lon) {
   if (!data?.stops) return null;
   let best = null;
@@ -33,39 +44,138 @@ function poiLabel(name, branch, lat, lon) {
   return near ? `${name}（${near}近く）` : name;
 }
 
+// 区切り文字（ハイフン・中点・空白・長音など）の有無で照合が割れない
+// よう、それらを落とした緩いキーを作る。「セブンイレブン」と
+// 「セブン-イレブン」と「セブン−イレブン」を同じキーに寄せる。
+function poiMatchKey(value) {
+  return normalize(value).replace(/[\s\-‐‑‒–—―−・･ー]/g, "");
+}
+
+// 施設1件の照合キー群。表示名（名前＋店舗名）に加え、生成時に付けた
+// 読み（漢字の名前をかなで探せるように）と、駅カテゴリは「〜駅」の
+// 形（駅はデータ上「熊本」のように駅なしで収録されているため）。
+function poiEntryKeys(category, name, branch, yomi) {
+  const keys = [branch ? `${name} ${branch}` : name];
+  if (yomi) keys.push(yomi);
+  if (category === "station") keys.push(`${name}駅`);
+  return keys;
+}
+
+// 施設データの照合用索引。エントリごとの緩いキーは検索のたびに作ると
+// 全エントリ分の正規化が毎回走って無駄が大きいため、読み込んだデータ
+// に紐づけて1回だけ作る。同名・同座標で複数カテゴリに載る施設は
+// キーを寄せて1件にまとめる（どのカテゴリのキーでも当たるように）。
+let poiSearchIndex = null;
+
+function poiIndexFor(poiData) {
+  if (poiSearchIndex?.source === poiData) return poiSearchIndex.entries;
+  const byKey = new Map();
+  for (const [category, entries] of Object.entries(poiData)) {
+    if (!Array.isArray(entries)) continue;
+    for (const [name, lat, lon, branch, yomi] of entries) {
+      const key = `${name}:${lat}:${lon}`;
+      const looseKeys = poiEntryKeys(category, name, branch, yomi).map(poiMatchKey);
+      const existing = byKey.get(key);
+      if (existing) {
+        for (const loose of looseKeys) {
+          if (!existing.looseKeys.includes(loose)) existing.looseKeys.push(loose);
+        }
+        if (!existing.branch && branch) existing.branch = branch;
+      } else {
+        byKey.set(key, { name, lat, lon, branch: branch || undefined, looseKeys });
+      }
+    }
+  }
+  const indexEntries = [...byKey.values()];
+  poiSearchIndex = { source: poiData, entries: indexEntries };
+  return indexEntries;
+}
+
+// 照合の段付け。緩いキーで 完全(0)・前方(1)・部分(2) を判定し、
+// キー群のうち一番良い段を返す。当たらなければ null。段の意味は
+// バス停検索（stopMatchTier）と揃えてある。
+function poiRankFor(looseKeys, looseNeedle) {
+  let best = null;
+  for (const loose of looseKeys) {
+    const rank = loose === looseNeedle ? 0 : loose.startsWith(looseNeedle) ? 1
+      : loose.includes(looseNeedle) ? 2 : null;
+    if (rank !== null && (best === null || rank < best)) best = rank;
+  }
+  return best;
+}
+
+// 最寄りバス停の名前（距離の上限なし）。「地名 施設名」検索で、地名に
+// 近い候補を前に出すための材料にする。座標が無いバス停は読み飛ばす。
+function nearestStopNameWide(lat, lon) {
+  if (!data?.stops) return null;
+  let best = null;
+  let bestDistance = Infinity;
+  for (const stop of data.stops) {
+    if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) continue;
+    const d = distanceMeters(lat, lon, stop);
+    if (d < bestDistance) { bestDistance = d; best = stop; }
+  }
+  return best?.name ?? null;
+}
+
+// 「地名 施設名」の形で施設名だけが当たった時、地名の手がかりに合う
+// 候補を前に出す。まず店舗名で判定し（走査なし）、当たらなければ
+// 最寄りバス停名で判定する（全バス停走査なので先頭から最大30件
+// まで）。どちらにも合う候補が無ければ並びは変えない。
+function applyPoiPlaceHints(matches, hints) {
+  if (matches.length < 2) return;
+  const looseHints = hints.map(hint => poiMatchKey(hint)).filter(Boolean);
+  if (!looseHints.length) return;
+  let checked = 0;
+  for (const match of matches) {
+    const branchKey = match.branch ? poiMatchKey(match.branch) : "";
+    if (branchKey && looseHints.some(hint => branchKey.includes(hint))) {
+      match.hint = true;
+      continue;
+    }
+    if (checked >= 30) continue;
+    checked++;
+    const stopName = nearestStopNameWide(match.lat, match.lon);
+    if (stopName && looseHints.some(hint => poiMatchKey(stopName).includes(hint))) {
+      match.hint = true;
+    }
+  }
+  matches.sort((a, b) => (b.hint ? 1 : 0) - (a.hint ? 1 : 0) || a.rank - b.rank);
+  for (const match of matches) delete match.hint;
+}
+
 async function searchPoiPlaces(query) {
   let poiData;
   try { poiData = await loadPoiData(); } catch { return []; }
   const tokens = query.split(/\s+/).filter(Boolean);
   const terms = tokens.length > 1 ? [query, tokens[tokens.length - 1]] : [query];
   for (const term of terms) {
-    const needle = normalize(term);
-    if (!needle) continue;
+    const looseNeedle = poiMatchKey(term);
+    if (!looseNeedle) continue;
     const matches = [];
-    const seen = new Set();
-    for (const entries of Object.values(poiData)) {
-      for (const [name, lat, lon, branch] of entries) {
-        const key = `${name}:${lat}:${lon}`;
-        if (seen.has(key)) continue;
-        const label = branch ? `${name} ${branch}` : name;
-        const normalized = normalize(label);
-        if (!normalized.includes(needle)) continue;
-        seen.add(key);
-        const rank = normalized === needle ? 0 : normalized.startsWith(needle) ? 1 : 2;
-        matches.push({ name, lat, lon, branch, rank });
-      }
+    for (const entry of poiIndexFor(poiData)) {
+      const rank = poiRankFor(entry.looseKeys, looseNeedle);
+      if (rank === null) continue;
+      matches.push({
+        name: entry.name, lat: entry.lat, lon: entry.lon, branch: entry.branch, rank,
+      });
     }
     const exact = matches.some(match => match.rank === 0);
     if (!matches.length || (matches.length > 10 && !exact)) continue;
     matches.sort((a, b) => a.rank - b.rank);
+    // 「地名 施設名」の形（最後の語で当たった）なら、地名に近い候補を
+    // 前に出す。地名を捨てて別地域の店舗が先頭に来るのを防ぐ。
+    if (term !== query && tokens.length > 1) {
+      applyPoiPlaceHints(matches, tokens.slice(0, -1));
+    }
     // 表示名（最寄りバス停の補足）は poiLabel が全バス停を走査して
     // 作るため、返す最大10件に絞ってから作る。全エントリ分を作ると
     // 検索のたびに数秒固まる（実測: 約3,200件×全バス停走査）。
-    return matches.slice(0, 10).map(({ rank, branch, ...place }) => ({
-      ...place,
-      matchTier: rank,
-      display_name: poiLabel(place.name, branch, place.lat, place.lon),
-    }));
+    // label は候補・選択後で共通に使う表示名（支店名・補足つき）。
+    return matches.slice(0, 10).map(({ rank, ...place }) => {
+      const label = poiLabel(place.name, place.branch, place.lat, place.lon);
+      return { ...place, matchTier: rank, label, display_name: label };
+    });
   }
   return [];
 }
@@ -111,7 +221,8 @@ async function searchStopPlaces(query) {
     .sort((a, b) => a.tier - b.tier)
     .slice(0, 5)
     .map(({ stop, tier }) => ({
-      name: stop.name, display_name: stop.name, lat: stop.lat, lon: stop.lon, matchTier: tier,
+      name: stop.name, label: stop.name, display_name: stop.name,
+      lat: stop.lat, lon: stop.lon, matchTier: tier,
     }));
 }
 
@@ -143,9 +254,9 @@ async function searchLocalPlaces(query) {
 function dedupePlaces(places) {
   const kept = [];
   for (const place of places) {
-    const main = placeShortLabel(place).main;
+    const main = placeLabelOf(place);
     const duplicate = kept.some(other =>
-      placeShortLabel(other).main === main &&
+      placeLabelOf(other) === main &&
       distanceMeters(Number(place.lat), Number(place.lon),
         { lat: Number(other.lat), lon: Number(other.lon) }) < 100);
     if (!duplicate) kept.push(place);
@@ -160,7 +271,7 @@ function dedupePlaces(places) {
 function placeSupplements(places) {
   const groups = new Map();
   for (const place of places) {
-    const main = placeShortLabel(place).main;
+    const main = placeLabelOf(place);
     if (!groups.has(main)) groups.set(main, []);
     groups.get(main).push(place);
   }
@@ -395,10 +506,10 @@ async function searchPoiCategory(key) {
     // 作るため、最終候補（最大10件）に絞ってから作る。カテゴリ全件
     // （学校は約2,000件）に作ると開くたびに数秒固まる。
     const results = dedupePoiResults(sorted)
-      .map(({ branch, ...poi }) => ({
-        ...poi,
-        display_name: poiLabel(poi.name, branch, poi.lat, poi.lon),
-      }));
+      .map(({ branch, ...poi }) => {
+        const label = poiLabel(poi.name, branch, poi.lat, poi.lon);
+        return { ...poi, label, display_name: label };
+      });
     if (!results.length) {
       status.textContent = `${centerNote}の半径10km以内に${category.label}が見つかりませんでした。施設名が分かれば、上の入力欄からも探せます。`;
       return;

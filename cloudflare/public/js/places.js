@@ -27,7 +27,7 @@ function placeFavoriteEntry(place) {
   const lat = Number(place.lat);
   const lon = Number(place.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  return { name: placeShortLabel(place).main, lat, lon };
+  return { name: placeLabelOf(place), lat, lon };
 }
 
 // 同じ場所の判定：名前が同じで、座標が 100m 以内なら同一とみなす
@@ -83,7 +83,7 @@ function updatePlaceFavoriteToggle() {
     return;
   }
   box.hidden = false;
-  $("place-actions-name").textContent = placeShortLabel(place).main;
+  $("place-actions-name").textContent = placeLabelOf(place);
   const saved = isPlaceFavorite(place);
   const toggle = $("place-fav-toggle");
   toggle.textContent = saved ? "★" : "☆";
@@ -131,7 +131,7 @@ function showNearby(place) {
   const list = $("nearby");
   list.replaceChildren();
   $("place-status").hidden = false;
-  $("place-status").textContent = `${placeShortLabel(place).main} 周辺のバス停。距離と徒歩時間は直線距離からの目安です。`;
+  $("place-status").textContent = `${placeLabelOf(place)} 周辺のバス停。距離と徒歩時間は直線距離からの目安です。`;
   $("nearby-heading").hidden = false;
   destinations.forEach(({ stop, distance }, index) => {
     const item = button(`${stop.name} — 約${Math.round(distance)}m・徒歩 約${Math.max(1, Math.ceil(distance / 80))}分`,
@@ -200,7 +200,7 @@ async function openPlaceMap() {
   const lat = Number(place.lat);
   const lon = Number(place.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
-  $("place-map-title").textContent = `${placeShortLabel(place).main} の地図`;
+  $("place-map-title").textContent = `${placeLabelOf(place)} の地図`;
   const status = $("place-map-status");
   status.hidden = true;
   status.textContent = "";
@@ -243,7 +243,7 @@ async function openPlaceMap() {
       iconSize: [40, 54],
       iconAnchor: [20, 54],
     }),
-  }).addTo(group).bindTooltip(element("span", placeShortLabel(place).main),
+  }).addTo(group).bindTooltip(element("span", placeLabelOf(place)),
     { permanent: true, direction: "bottom", offset: [0, 8], className: "stop-label" });
   // 一覧に出ている最寄りバス停（詳細画面の地図と同じピン＋名前）。
   for (const { stop } of destination.stops ?? []) {

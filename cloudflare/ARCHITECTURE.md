@@ -108,7 +108,7 @@ GTFS-RT の復号は手書きの protobuf リーダー（`Reader` / `decodeFeed`
 | trip-map.json | 時刻表の便 index → RT 便ID の対応。`{version, entries[17025]}`、各要素は `[rtTripId]` の配列（照合は便IDのみ） | `tools/build-trip-map.py`（**版番号が必須なので build-lite の後**） |
 | route-map.json | 時刻表の路線 index → RT 路線ID。`{version, entries[1073]}` | 同上 |
 | fares.json（約3.4MB） | 運賃。`{dataVersion, flat{路線index: 金額}, base/over（ゾーン間の区間運賃）, zones[6621]}`。金額が1つに確定する乗降ペアだけを収録 | `tools/build-fares.py`（GTFS の fare 情報から） |
-| poi.json | 施設データ。カテゴリ別（hospital / supermarket / convenience / pharmacy / station / school / mall、計3,378件）の `[name, lat, lon, branch?]` 配列。端末内で検索が完結する | `tools/build-poi.py`（OSM / Overpass から。生成時に同名・近接の重複を統合） |
+| poi.json | 施設データ。カテゴリ別（hospital / supermarket / convenience / pharmacy / station / school / mall、計3,378件）の `[name, lat, lon, branch?, yomi?]` 配列（yomi は漢字名の読み。branch が無く yomi だけ付く時は branch 位置を空文字で埋める）。端末内で検索が完結する | `tools/build-poi.py`（OSM / Overpass から。生成時に同名・近接の重複を統合し、読みを付ける） |
 
 時刻表の読み込み経路（端末側）: lite で検索を有効化 → 路線情報を裏で合流 → バス停を開く時に times 分割、便の詳細で trips 分割を段階読み込み。本体 data.json は分割が欠けた時のフォールバックと復旧用。
 

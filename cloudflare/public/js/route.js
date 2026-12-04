@@ -1083,8 +1083,8 @@ $("place-form").addEventListener("submit", async event => {
     status.textContent = display.length ? "行き先を選んでください。" : "周辺に該当する地名が見つかりませんでした。地名や施設名を変えて試してみてください。";
     const supplements = placeSupplements(display);
     for (const place of display) {
-      const { main, sub } = placeShortLabel(place);
-      const item = button(main, () => {
+      const { sub } = placeShortLabel(place);
+      const item = button(placeLabelOf(place), () => {
         showNearby(place);
         markSelectedPlace(item);
       });
