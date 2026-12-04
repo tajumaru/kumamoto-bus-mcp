@@ -403,7 +403,13 @@
   .simple-entry-btn { display: block; width: 100%; font-size: 1.3rem; font-weight: 800; padding: 1rem; border-radius: 1rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
   .simple-entry-btn:hover { background: var(--primary-dark); }
   .simple-exit-btn { display: block; width: 100%; font-size: 1.25rem; font-weight: 800; padding: 1rem; border-radius: 1rem; }
-  .simple-stop-btn { display: block; width: 100%; text-align: left; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; }
+  .simple-stop-btn { display: block; width: 100%; text-align: left; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .simple-hint { font-size: .95rem; color: var(--muted); margin: 0 0 .2rem; }
+  .simple-del-confirm { background: white; border: 2px solid var(--alert); border-radius: 1rem; padding: 1rem 1.2rem; margin: .5rem 0; }
+  .simple-del-q { font-size: 1.3rem; font-weight: 800; margin: 0 0 .8rem; }
+  .simple-del-row { display: flex; gap: .6rem; }
+  .simple-del-yes, .simple-del-no { flex: 1 1 0; min-height: 3.4rem; font-size: 1.25rem; font-weight: 800; border-radius: .8rem; }
+  .simple-del-yes { background: var(--alert); color: white; border-color: var(--alert); }
   #simple-form { display: flex; gap: .5rem; }
   #simple-query { font-size: 1.3rem; padding: .9rem 1rem; }
   .simple-search-btn { flex: none; font-size: 1.3rem; font-weight: 800; padding: .9rem 1.4rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
@@ -523,6 +529,7 @@
   </section>
   <section class="simple-view" id="simple-home" hidden>
     <h2>いつものバス停</h2>
+    <p class="simple-hint" hidden>長押しで消せます</p>
     <div id="simple-usual"></div>
     <h2>バス停を探す</h2>
     <form id="simple-form">
@@ -1089,6 +1096,9 @@ function renderSimpleViews() {
   else if (simpleView === "details") renderSimpleDetails();
 }
 
+// かんたんホームで削除確認を出しているバス停名（再描画をまたいで保持する）。
+let simpleDeleteConfirm = null;
+
 // かんたんホーム：いつものバス停（お気に入り＋自動学習、usualNames と
 // 同じ顔ぶれ）を大きなボタンで出す。検索欄と候補はここでは触らない
 // （入力中の文字を定期更新で消さないため）。
@@ -1096,18 +1106,95 @@ function renderSimpleHome() {
   const box = $("simple-usual");
   if (!box) return;
   box.replaceChildren();
-  if (!data) return;
+  const hint = $("simple-home")?.querySelector(".simple-hint");
+  if (!data) {
+    if (hint) hint.hidden = true;
+    return;
+  }
   const names = usualNames();
+  if (hint) hint.hidden = !names.length;
+  if (simpleDeleteConfirm && !names.includes(simpleDeleteConfirm)) simpleDeleteConfirm = null;
   if (!names.length) {
     box.append(element("p", "バス停を開くと、よく使うバス停が自動でここに表示されます。", "muted"));
     return;
   }
   for (const name of names) {
+    if (name === simpleDeleteConfirm) {
+      box.append(simpleDeleteConfirmBox(name));
+      continue;
+    }
     const btn = element("button", name, "simple-stop-btn");
     btn.type = "button";
-    btn.addEventListener("click", () => simpleOpenStop(name));
+    attachSimpleStopPress(btn, name);
     box.append(btn);
   }
+}
+
+// バス停ボタンの押下：短いタップはバス停を開き、約500msの長押しは
+// その場に削除確認を出す。判定は指を離した時点で行い、長押しだった
+// 場合は続く click（タップ扱い）を飲み込む。スクロール（指の移動）や
+// pointercancel では長押しにしない。確認の表示は click の発火後に
+// ずらし、指の下に「はい」が現れて誤って押される事故を防ぐ。
+function attachSimpleStopPress(btn, name) {
+  let downAt = 0;
+  let startX = 0;
+  let startY = 0;
+  let moved = false;
+  let longPressed = false;
+  btn.addEventListener("pointerdown", (event) => {
+    downAt = Date.now();
+    startX = event.clientX;
+    startY = event.clientY;
+    moved = false;
+    longPressed = false;
+  });
+  btn.addEventListener("pointermove", (event) => {
+    if (Math.abs(event.clientX - startX) > 10 || Math.abs(event.clientY - startY) > 10) moved = true;
+  });
+  btn.addEventListener("pointercancel", () => { downAt = 0; });
+  btn.addEventListener("pointerup", () => {
+    if (downAt && !moved && Date.now() - downAt >= 500) {
+      longPressed = true;
+      setTimeout(() => {
+        simpleDeleteConfirm = name;
+        renderSimpleHome();
+      }, 50);
+    }
+    downAt = 0;
+  });
+  btn.addEventListener("contextmenu", (event) => event.preventDefault());
+  btn.addEventListener("click", () => {
+    if (longPressed) {
+      longPressed = false;
+      return;
+    }
+    simpleDeleteConfirm = null;
+    simpleOpenStop(name);
+  });
+}
+
+// 削除確認その場版：「はい」で通常モードの「消す」と同じ removeUsual を
+// 操作し（保存データは共通）、一覧を即時に描き直す。
+function simpleDeleteConfirmBox(name) {
+  const wrap = element("div", undefined, "simple-del-confirm");
+  wrap.append(element("p", `${name}を消しますか？`, "simple-del-q"));
+  const row = element("div", undefined, "simple-del-row");
+  const yes = element("button", "はい", "simple-del-yes");
+  yes.type = "button";
+  yes.addEventListener("click", () => {
+    simpleDeleteConfirm = null;
+    removeUsual(name);
+    renderSimpleViews();
+  });
+  const no = element("button", "やめる", "simple-del-no");
+  no.type = "button";
+  no.addEventListener("click", () => {
+    simpleDeleteConfirm = null;
+    renderSimpleHome();
+  });
+  row.append(yes, no);
+  wrap.append(row);
+  return wrap;
 }
 
 // バス停名・読みの検索。通常の検索（renderStopResults）の名前照合と
