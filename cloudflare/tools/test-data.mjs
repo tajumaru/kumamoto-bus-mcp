@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 const dataText = await readFile(new URL("../public/data.json", import.meta.url), "utf8");
 const data = JSON.parse(dataText);
 const tripMap = JSON.parse(await readFile(new URL("../public/trip-map.json", import.meta.url), "utf8"));
+const routeMap = JSON.parse(await readFile(new URL("../public/route-map.json", import.meta.url), "utf8"));
 const liteText = await readFile(new URL("../public/stops-lite.json", import.meta.url), "utf8");
 const lite = JSON.parse(liteText);
 
@@ -80,10 +81,14 @@ for (const [stopId, byGroup] of Object.entries(times)) {
   }
 }
 
-// --- trip-map: trips と同じ並びで、便 ID を引けること ---
-assert.ok(Array.isArray(tripMap), "trip-map は配列");
-assert.equal(tripMap.length, trips.length, "trip-map の件数は trips と一致する");
-tripMap.forEach((entries, index) => {
+// --- trip-map: 版番号つきで、trips と同じ並びで便 ID を引けること ---
+// 対応表は時刻表の配列番号で引くため、版がずれた表は別の便を指す。
+// 時刻表本体と版が一致していることをここでも確かめる。
+assert.equal(tripMap.version, data.version, "trip-map の版は時刻表と一致する");
+assert.ok(Array.isArray(tripMap.entries), "trip-map の entries は配列");
+const tripMapEntries = tripMap.entries;
+assert.equal(tripMapEntries.length, trips.length, "trip-map の件数は trips と一致する");
+tripMapEntries.forEach((entries, index) => {
   assert.ok(Array.isArray(entries), `trip-map[${index}] は配列`);
   for (const entry of entries) {
     assert.ok(Array.isArray(entry) && typeof entry[0] === "string" && entry[0].length > 0,
@@ -94,6 +99,11 @@ tripMap.forEach((entries, index) => {
     }
   }
 });
+
+// --- route-map: 版番号つきで、routes と同じ並びであること ---
+assert.equal(routeMap.version, data.version, "route-map の版は時刻表と一致する");
+assert.ok(Array.isArray(routeMap.entries), "route-map の entries は配列");
+assert.equal(routeMap.entries.length, routes.length, "route-map の件数は routes と一致する");
 
 // --- stops-lite.json: 起動時に先読みする軽量版が data.json と一致すること ---
 // lite は版と共通の索引だけを持ち、trips / times を含まない。

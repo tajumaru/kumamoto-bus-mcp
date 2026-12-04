@@ -85,12 +85,17 @@ def main(directory):
                         if sequences != list(range(1, len(ordered) + 1)):
                             entry.append(sequences)
                         matches[index].append(entry)
+    # 対応表は時刻表の配列番号で引くため、ダイヤ改正で並びが変わると
+    # 旧版の表が別の便・路線を指してしまう。時刻表の版番号を一緒に
+    # 入れ、画面側は版が一致する表だけを使う。
     output = [matches.get(i) or None for i in range(len(data["trips"]))]
     print(f"{len(matches)}/{len(output)} trips matched")
-    (ROOT / "public/trip-map.json").write_text(json.dumps(output, separators=(",", ":")) + "\n")
+    (ROOT / "public/trip-map.json").write_text(
+        json.dumps({"version": data["version"], "entries": output}, separators=(",", ":")) + "\n")
     route_output = [sorted(route_ids.get(i) or ()) or None for i in range(len(data["routes"]))]
     print(f"{len(route_ids)}/{len(route_output)} routes matched")
-    (ROOT / "public/route-map.json").write_text(json.dumps(route_output, separators=(",", ":")) + "\n")
+    (ROOT / "public/route-map.json").write_text(
+        json.dumps({"version": data["version"], "entries": route_output}, separators=(",", ":")) + "\n")
 
 
 if __name__ == "__main__":

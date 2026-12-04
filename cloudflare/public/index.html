@@ -5437,6 +5437,14 @@ function loadFullTimetable() {
       buildStopIndexes();
       buildRouteCodeIndex();
       buildTripIndexes();
+      // 時刻表の版が変わったら、旧版の対応表（便・路線）は別の便を
+      // 指しかねないので外し、新しい版を取り直す。
+      tripMap = [];
+      routeMap = [];
+      tripMapPromise = null;
+      routeMapPromise = null;
+      void ensureTripMap();
+      void ensureRouteMap();
       showDataPeriod();
       checkDataUpdate();
       activeBus = null;
@@ -5461,23 +5469,60 @@ function loadFullTimetable() {
 // trip-map.json（便と RT の照合表）は発車案内の実データ表示に使う。
 // lite が届くまでは読み始めず、初回の帯域を lite に
 // 譲る。失敗しても時刻表ベースの表示は続く（照合できないだけ）。
+// 対応表は時刻表の配列番号で引くため、ダイヤ改正で並びが変わった
+// 旧版の表は別の便を指してしまう。版番号つきの表は時刻表と版が
+// 一致する時だけ採用し、合わなければ少し待って一度だけ取り直す
+// （SW の裏側更新で新しい表が保存されるのを待つ）。版番号の無い
+// 旧形式は、件数が時刻表と一致する時だけ従来どおり使う。
+function adoptTripMap(results) {
+  if (!results || !data) return false;
+  if (Array.isArray(results)) {
+    if (results.length !== (data.tripCount ?? data.trips?.length)) return false;
+    tripMap = results;
+    return true;
+  }
+  if (results.version !== data.version || !Array.isArray(results.entries)) return false;
+  tripMap = results.entries;
+  return true;
+}
+
 function ensureTripMap() {
   if (!tripMapPromise) {
-    tripMapPromise = getJson("./trip-map.json", { signal: AbortSignal.timeout(12000) }).then(results => {
-      if (results) tripMap = results;
-      return results;
-    }).catch(() => null);
+    tripMapPromise = (async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const results = await getJson("./trip-map.json", { signal: AbortSignal.timeout(12000) }).catch(() => null);
+        if (adoptTripMap(results)) return results;
+        if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 3000));
+      }
+      return null;
+    })();
   }
   return tripMapPromise;
 }
 
 // route-map.json（アラートと路線の対応づけ）も trip-map と同じ扱い。
+function adoptRouteMap(results) {
+  if (!results || !data) return false;
+  if (Array.isArray(results)) {
+    if (results.length !== data.routes?.length) return false;
+    routeMap = results;
+    return true;
+  }
+  if (results.version !== data.version || !Array.isArray(results.entries)) return false;
+  routeMap = results.entries;
+  return true;
+}
+
 function ensureRouteMap() {
   if (!routeMapPromise) {
-    routeMapPromise = getJson("./route-map.json", { signal: AbortSignal.timeout(12000) }).then(results => {
-      if (results) routeMap = results;
-      return results;
-    }).catch(() => null);
+    routeMapPromise = (async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const results = await getJson("./route-map.json", { signal: AbortSignal.timeout(12000) }).catch(() => null);
+        if (adoptRouteMap(results)) return results;
+        if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 3000));
+      }
+      return null;
+    })();
   }
   return routeMapPromise;
 }
