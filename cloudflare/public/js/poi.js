@@ -69,6 +69,49 @@ async function searchPoiPlaces(query) {
   return [];
 }
 
+// 行き先検索のバス停候補。同梱のバス停データを名前・読みで探し、
+// 場所候補と同じ形 {name, lat, lon, display_name} で返す。地名検索
+// （Nominatim / Overpass）は熊本周辺に範囲を絞っているため、博多・
+// 大分・延岡など県外のバス停はそちらでは拾えない（範囲の外にある）。
+// バス停検索と同じ索引（stopSearch）と段付け（stopMatchTier）を使い、
+// 末尾の「駅」を落とした形でも探す（「博多駅」→「博多バスターミナル
+// （高速）」のように、駅名とバス停名が少しずれる入力のため。駅は
+// 漢字のまま照合されるので、落とす判定は漢字・かなの両方で行う）。
+// 強い一致（完全・前方）が1件も無い時は空を返し、従来の地名検索に
+// 進ませる。施設の種類の言葉（病院・駅など、カテゴリチップの文言）も
+// 対象にしない（種類で探す時はチップと地名検索に任せる）。
+async function searchStopPlaces(query) {
+  if (!stopSearch?.length) return [];
+  const raw = query.trim();
+  if (Object.values(poiCategories).some(category => category.label === raw)) return [];
+  const bases = [normalize(raw)];
+  if (raw.endsWith("駅") && raw.length > 1) bases.push(normalize(raw.slice(0, -1)));
+  if (bases[0].endsWith("えき") && bases[0].length > 2) bases.push(bases[0].slice(0, -2));
+  const variants = [...new Set(bases.filter(Boolean))];
+  if (!variants.length) return [];
+  const byName = new Map();
+  for (const variant of variants) {
+    for (const entry of stopSearch) {
+      if (!entry.search.includes(variant)) continue;
+      const tier = stopMatchTier(entry, variant);
+      const name = entry.stop.name;
+      if (!byName.has(name) || tier < byName.get(name).tier) {
+        byName.set(name, { stop: entry.stop, tier });
+      }
+    }
+  }
+  const matches = [...byName.values()];
+  if (!matches.some(match => match.tier <= 1)) return [];
+  // 座標は別ファイル（stops-geo.json）から後付けされる。行き先候補は
+  // 座標が要るので、ここで読み込みを待つ（取れなければ候補なし）。
+  await ensureGeo();
+  return matches
+    .filter(match => Number.isFinite(match.stop.lat) && Number.isFinite(match.stop.lon))
+    .sort((a, b) => a.tier - b.tier)
+    .slice(0, 5)
+    .map(({ stop }) => ({ name: stop.name, display_name: stop.name, lat: stop.lat, lon: stop.lon }));
+}
+
 // 同じ名前で座標がごく近い（100m以内）候補は、同じ施設の重複として
 // 1つにまとめる（建物の way と入口の node が別々に返るケースなど）。
 function dedupePlaces(places) {
