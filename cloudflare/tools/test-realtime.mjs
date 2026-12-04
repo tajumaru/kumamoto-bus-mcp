@@ -1,8 +1,11 @@
 // public/index.html の運行情報の鮮度（予測の有効期限）の単体テスト。
 // ブラウザ向けのインライン script から対象関数だけを切り出し、
-// 取得に失敗し続けて最後の成功から一定時間を過ぎたら古い遅れ予測を
-// 捨てて時刻表の時刻で表示することと、状態表示の文面がそれと矛盾
-// しないことを検証する（Codex 再レビュー指摘 #7 への対応）。
+// 運行情報自体の時点（feedAt、無ければ generatedAt）から一定時間を
+// 過ぎたら古い遅れ予測を捨てて時刻表の時刻で表示することと、
+// 状態表示の文面がそれと矛盾しないことを検証する。
+// 鮮度は受信時刻では測らない：配信元が止まってサーバーが同じ古い
+// 情報を返し続けても、受信のたびに期限が延びないことの確認を含む
+// （Codex レビュー第3弾・高2への対応）。
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -22,7 +25,7 @@ function sliceLine(marker) {
 
 const factory = new Function(
   "data", "tripMap", "realtime", "timeText",
-  `${sliceLine("let rtLastSuccessAt")}${sliceLine("const RT_PREDICTION_TTL")}` +
+  `${sliceLine("const RT_PREDICTION_TTL")}` +
   `${sliceFunction("predictionsLive")}\n${sliceFunction("currentTrip")}\n` +
   `${sliceFunction("eventPosition")}\n${sliceFunction("estimate")}\n` +
   `${sliceFunction("ageText")}\nlet rtState = "live";\n${sliceFunction("rtStatusText")}\n` +
@@ -37,7 +40,6 @@ const factory = new Function(
   "const routeBadge = () => null;\n" +
   `${sliceFunction("currentRtKeys")}\n` +
   "return { currentTrip, estimate, predictionsLive, rtStatusText, currentRtKeys, " +
-  "setLastSuccess: value => { rtLastSuccessAt = value; }, " +
   "setActiveBus: value => { activeBus = value; }, " +
   "setState: value => { rtState = value; } };",
 );
@@ -50,17 +52,16 @@ const stops = [
 const data = { stops, trips: [[[0, 600], [1, 630]]] };
 const tripMap = { 0: [["rt-trip-1", [1, 2]]] };
 const nowSec = Math.floor(Date.now() / 1000);
-// 1時間前のスナップショット：10分遅れの予測が残っている。
+// 10分遅れの予測を持つスナップショット。鮮度は feedAt で決まる。
 const realtime = {
   trips: { "rt-trip-1": { delay: 600 } },
-  generatedAt: nowSec - 3600, feedAt: nowSec - 3600, alerts: [],
+  generatedAt: nowSec, feedAt: nowSec, alerts: [],
 };
 const env = factory(data, tripMap, realtime, seconds => `T${seconds}`);
 const bus = { index: 0, day: { start, key: "20260101" } };
 const scheduled = start + 600 * 60;
 
-// 最後の成功が直近なら、予測（10分遅れ）が使われる。
-env.setLastSuccess(nowSec);
+// フィードが新しい間は、予測（10分遅れ）が使われる。
 assert.equal(env.predictionsLive(), true);
 {
   const est = env.estimate(bus, 0);
@@ -68,9 +69,13 @@ assert.equal(env.predictionsLive(), true);
   assert.equal(est.predicted, scheduled + 600, "新しい予測は遅れを反映する");
 }
 
-// 最後の成功から期限を過ぎたら、古い予測は捨てて時刻表の時刻に戻る。
-env.setLastSuccess(nowSec - 3600);
-assert.equal(env.predictionsLive(), false);
+// フィード自体が古くなったら、古い予測は捨てて時刻表の時刻に戻る。
+// サーバーが同じ古い情報を返し続けても（受信自体は成功しても）、
+// feedAt が進まない限り予測は生き返らない（高2の回帰確認）。
+realtime.feedAt = nowSec - 3600;
+realtime.generatedAt = nowSec - 3600;
+assert.equal(env.predictionsLive(), false,
+  "古いフィードを受け取り直しても予測は生き返らない");
 assert.deepEqual(env.currentTrip(bus), {}, "古い予測は返さない");
 {
   const est = env.estimate(bus, 0);
@@ -78,24 +83,35 @@ assert.deepEqual(env.currentTrip(bus), {}, "古い予測は返さない");
   assert.equal(est.predicted, scheduled, "時刻表の時刻で表示する");
 }
 
-// 一度も成功していなければ時刻表のまま。
-env.setLastSuccess(0);
+// feedAt が無い応答では generatedAt で測る。
+realtime.feedAt = null;
+realtime.generatedAt = nowSec;
+assert.equal(env.predictionsLive(), true, "feedAt が無ければ generatedAt で測る");
+realtime.generatedAt = nowSec - 3600;
+assert.equal(env.predictionsLive(), false, "generatedAt が古ければ予測は切れる");
+
+// 一度も運行情報が来ていなければ時刻表のまま。
+realtime.feedAt = undefined;
+realtime.generatedAt = undefined;
 assert.equal(env.predictionsLive(), false);
 assert.equal(env.estimate(bus, 0).predicted, scheduled);
 
 // 状態文：予測が切れている間は「時点の情報を表示」と言わず、
 // 時刻表で表示している旨を出す（文面と表示の矛盾を作らない）。
 env.setState("offline");
-env.setLastSuccess(nowSec - 3600);
+realtime.feedAt = nowSec - 3600;
+realtime.generatedAt = nowSec - 3600;
 assert.ok(env.rtStatusText().includes("時刻表で表示しています"),
   "接続不可かつ予測切れでは時刻表表示と言う");
-env.setLastSuccess(nowSec);
+realtime.feedAt = nowSec;
 assert.ok(env.rtStatusText().includes("時点の情報を表示しています"),
   "予測が生きている間は従来の文面");
 env.setState("stale");
-env.setLastSuccess(nowSec - 3600);
+realtime.feedAt = nowSec - 3600;
 assert.ok(env.rtStatusText().includes("時刻表で表示しています"),
   "更新不可かつ予測切れでも時刻表表示と言う");
+realtime.feedAt = nowSec;
+realtime.generatedAt = nowSec;
 
 // --- 取得対象：詳細を開いている便は発車後も対象に残る ---
 // 通常の収集では何も集まらない状況（matchingBuses スタブは空）でも、

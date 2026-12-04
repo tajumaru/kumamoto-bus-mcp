@@ -812,15 +812,19 @@ function smoothRealtime(fresh, keys) {
 // 時点（realtime.feedAt、無ければ generatedAt）から文面を組み立てる。
 // 時刻表だけの表示に落ちている時は、その旨を正直に出す。
 let rtState = "loading";
-// 最後に /api/rt の取得に成功した時刻（epoch 秒）。予測の鮮度判定に使う。
-let rtLastSuccessAt = 0;
-// 予測を使い続ける上限（秒）。取得に失敗し続けて最後の成功からこの
-// 秒数を過ぎたら、古い予測は捨てて時刻表の時刻で表示する（古い遅れ
-// 予測を頼りにバスを逃さないため）。定期更新は30秒周期なので、
-// 180秒は約6回分の失敗にあたる。
+// 予測を使い続ける上限（秒）。運行情報自体の時点（feedAt、無ければ
+// generatedAt）からこの秒数を過ぎたら、古い予測は捨てて時刻表の時刻で
+// 表示する（古い遅れ予測を頼りにバスを逃さないため）。定期更新は
+// 30秒周期なので、180秒は約6回分の更新にあたる。
+// 受信した時刻では測らない。配信元が止まってサーバーが同じ古い情報を
+// 返し続けた場合、受信のたびに期限が延びて古い予測が生き続け、
+// 発車表示・現在位置・降車アラームが古い遅れで判定し続けてしまう。
+// 発車表示・現在位置・降車アラームはすべてこの判定を通るので、
+// 鮮度の物差しはここに一本化する。
 const RT_PREDICTION_TTL = 180;
 function predictionsLive() {
-  return rtLastSuccessAt > 0 && Date.now() / 1000 - rtLastSuccessAt <= RT_PREDICTION_TTL;
+  const at = realtime.feedAt ?? realtime.generatedAt;
+  return at > 0 && Date.now() / 1000 - at <= RT_PREDICTION_TTL;
 }
 function ageText(at) {
   const age = Math.max(0, Math.floor(Date.now() / 1000) - at);
@@ -5259,7 +5263,6 @@ async function refreshRealtime() {
       rtEtag = response.headers.get("ETag");
       rtState = response.headers.has("X-RT-Stale") ? "stale" : "live";
     }
-    rtLastSuccessAt = Math.floor(Date.now() / 1000);
     rtRetryArmed = true;
   } catch {
     if (generation !== rtGeneration) return;
