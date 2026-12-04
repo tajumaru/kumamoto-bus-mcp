@@ -178,4 +178,12 @@ function makeEnv(data) {
   assert.deepEqual(buses.map(bus => bus.scheduled), [start + 600 * 60, start + 700 * 60]);
 }
 
+// --- 読み上げは見出し右上のアイコン列に同格で置く（アイコン統一） ---
+assert.ok(html.includes('speechBtn.classList.add("icon-btn", "speech-icon")'),
+  "読み上げが .icon-btn（speech-icon）になっていない");
+assert.ok(html.includes("headIcons.append(speechBtn)"),
+  "読み上げアイコンが見出しのアイコン列に入っていない");
+assert.ok(!html.includes('subActions.append(button(speechSpeaking'),
+  "読み上げの文字ボタンが操作行に残っている");
+
 console.log("test-stopview: OK（指摘 #1・#3・#9 の条件を確認）");
