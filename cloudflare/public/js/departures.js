@@ -867,8 +867,9 @@ function renderDepartures() {
   // 「本日の全便」との切替。全便モードでも行き先チップと
   // 高速・特急・空港の絞り込みはそのまま効かせる。
   const fullday = fulldayMode ? fulldayBuses(selection, now) : null;
-  // 副次ボタン（全便表示・読み上げ）は操作ボタンの行と分け、小さめの
-  // 別行にまとめる。絞り込みはさらに下の、見出し付きの行に置く。
+  // 全便表示の切替は操作ボタンの行と分け、小さめの別行に置く
+  // （読み上げは見出し右上のアイコン列へ移した）。絞り込みはさらに
+  // 下の、見出し付きの行に置く。
   const subActions = element("div", undefined, "row sub-actions");
   const modeToggle = button(fulldayMode ? "これからの便に戻る" : "本日の全便を見る", () => {
     fulldayMode = !fulldayMode;
@@ -991,7 +992,14 @@ function renderDepartures() {
     nextDay: bus.scheduled >= midnight + daySeconds,
   }));
   if ("speechSynthesis" in window) {
-    subActions.append(button(speechSpeaking ? "読み上げを止める" : "読み上げ", toggleSpeech));
+    // 読み上げも副次操作として、見出し右上のアイコン列（★・共有・ベル）
+    // に同格で置く。読み上げ中はベルの登録済みと同じく金色＋塗りで
+    // 状態が見て分かるようにする。
+    const speechBtn = button("", toggleSpeech, speechSpeaking);
+    speechBtn.classList.add("icon-btn", "speech-icon");
+    speechBtn.setAttribute("aria-label", speechSpeaking ? "読み上げを止める" : "読み上げ");
+    speechBtn.innerHTML = `<svg width="21" height="21" viewBox="0 0 24 24" fill="${speechSpeaking ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
+    headIcons.append(speechBtn);
   }
   if (fullday) {
     renderFullday(fullday, last, first, now);
