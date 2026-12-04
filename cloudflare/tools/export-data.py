@@ -253,10 +253,12 @@ def main(directory, output):
 
 
 def write_chunks(output, data, version):
-    count = 32
-    for kind, keys, values in (
-        ("times", [stop["id"] for stop in data["stops"]], data["times"]),
-        ("trips", list(range(len(data["trips"]))), data["trips"]),
+    # 分割数は種類ごとに持つ。trips は1バス停分でも複数ファイルに
+    # 散らばり、初回表示の転送を押し上げていたため細かくする
+    # （画面側は lite の chunkCount / tripChunkCount と対応させる）。
+    for kind, keys, values, count in (
+        ("times", [stop["id"] for stop in data["stops"]], data["times"], 32),
+        ("trips", list(range(len(data["trips"]))), data["trips"], 256),
     ):
         directory = output.parent / f"{kind}-chunks"
         directory.mkdir(exist_ok=True)

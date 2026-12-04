@@ -1386,7 +1386,20 @@ function renderSimpleDepartures() {
   const list = $("simple-buses");
   list.replaceChildren();
   const target = selection;
-  const pending = fullLoaded && !fullLoadFailed && ensureStopDepartures(targetStopIds(target) ?? [], true);
+  const pending = fullLoaded && !fullLoadFailed && ensureStopDeparturesFirst(targetStopIds(target) ?? [], true);
+  if (fullLoaded && !fullLoadFailed) {
+    const beginRest = () => {
+      const rest = ensureStopDepartures(targetStopIds(target) ?? [], true);
+      if (rest) rest.then(() => {
+        if (selection === target && simpleMode) {
+          renderSimpleDepartures();
+          void refreshRealtime();
+        }
+      });
+    };
+    if (pending) pending.then(beginRest, beginRest);
+    else beginRest();
+  }
   if (!fullLoaded || fullLoadFailed || pending) {
     status.textContent = fullLoadFailed
       ? "発車時刻のデータを読み込めませんでした。ページを再読み込みしてください。"
@@ -3636,7 +3649,28 @@ function renderDepartures() {
     headIcons.append(shareBtn);
   }
   const target = selection;
-  const pending = fullLoaded && !fullLoadFailed && ensureStopDepartures(targetStopIds(target) ?? [], true);
+  const targetIds = targetStopIds(target) ?? [];
+  // 全便モードは全便の停車順がそろってから描く。それ以外は次の
+  // 数便分を先に読み（ensureStopDeparturesFirst）、残りは後追いで
+  // 読み終えたら描き直す。
+  const pending = fullLoaded && !fullLoadFailed && (fulldayMode
+    ? ensureStopDepartures(targetIds, true)
+    : ensureStopDeparturesFirst(targetIds, true));
+  if (fullLoaded && !fullLoadFailed && !fulldayMode) {
+    // 後追いは先行分が終わってから始める（帯域を先行分に譲り、
+    // 初回表示までの転送を絞るため）。
+    const beginRest = () => {
+      const rest = ensureStopDepartures(targetIds, true);
+      if (rest) rest.then(() => {
+        if (selection === target && generation === departureRenderGeneration) {
+          renderDepartures();
+          void refreshRealtime();
+        }
+      });
+    };
+    if (pending) pending.then(beginRest, beginRest);
+    else beginRest();
+  }
   renderPushAction(actions, fullLoaded && !fullLoadFailed && !pending);
   if (selection.route !== undefined || selection.head !== undefined) {
     actions.append(button("すべての路線", () => selectStop({ ...origin, destinations: selection.destinations })));
@@ -5940,7 +5974,7 @@ function currentRtKeys() {
   // トップの「いつものバス停」のカウントダウンにも実データを渡す。
   if (data) for (const name of usualNames()) collect({ stopName: name }, 4);
   if (data) for (const favorite of lineFavorites()) collect(favorite, 4);
-  if (!selection || ensureStopDepartures(targetStopIds(selection) ?? [])) return [...keys].slice(0, 300);
+  if (!selection || ensureStopDeparturesFirst(targetStopIds(selection) ?? [])) return [...keys].slice(0, 300);
   let upcoming = matchingBuses(selection, now).matches.filter(bus => bus.predicted >= now)
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
   // かんたんモードの発車一覧はこの絞り込みを表示に使わない。画面に
@@ -6141,7 +6175,8 @@ function ensureTimetableBuckets(kind, indices, total) {
   if (!timetableChunks) return null;
   const source = data;
   if (fullTimetableRequest) return fullTimetableRequest.then(ok => ok && data === source);
-  const { chunkCount: count, version } = source;
+  const { version } = source;
+  const count = kind === "trips" ? (source.tripChunkCount ?? source.chunkCount) : source.chunkCount;
   if (!Number.isInteger(count) || count <= 0 || !Number.isInteger(total) || total < 0 || !version) {
     return loadFullTimetable().then(ok => ok && data === source);
   }
@@ -6232,6 +6267,66 @@ function ensureStopDepartures(stopIds, includeSameName = false) {
   const routes = ensureRouteInfo();
   if (!routes) return timetable;
   return timetable ? timetable.then(ok => routes.then(() => ok)) : routes.then(() => true);
+}
+
+// 発車表示の先行読み込みの対象（速度改善5）。バス停の全便分の
+// 停車順を取り終えるまで待つと初回表示までの転送が大きくなるため、
+// まずは「走行中かもしれない直近の発車（2時間前まで）と、これから
+// の10本と、その日の最後の2本」だけを先に読む。停車順がまだ無い
+// 便は busesAtStop が対象から外すので、先行分だけでも一覧は正しい
+// （残りは後追いが終わった時点で描き直す）。
+function soonTripIndices(stopIds) {
+  const now = Date.now() / 1000;
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const nowMinutes = (now - midnight) / 60;
+  const rows = [];
+  for (const id of stopIds) {
+    for (const byGroup of Object.values(data.times[id] ?? {})) {
+      for (const [minutes, , , trip] of byGroup) rows.push([minutes, trip]);
+    }
+  }
+  if (!rows.length) return [];
+  rows.sort((a, b) => a[0] - b[0]);
+  const picked = new Set();
+  let start = rows.findIndex(([minutes]) => minutes >= nowMinutes - 120);
+  if (start < 0) start = 0;
+  let upcoming = 0;
+  for (let i = start; i < rows.length && picked.size < 48; i++) {
+    const [minutes, trip] = rows[i];
+    if (!picked.has(trip)) {
+      picked.add(trip);
+      if (minutes >= nowMinutes) upcoming++;
+    }
+    if (upcoming >= 10) break;
+  }
+  // その日の最後の便（終バスの印に使う）も先に含める。
+  for (let i = Math.max(0, rows.length - 2); i < rows.length; i++) picked.add(rows[i][1]);
+  // その日の残りが少ない時は、先頭（翌日の最初の便）も拾う。
+  if (upcoming < 10) {
+    for (let i = 0; i < rows.length && upcoming < 10; i++) {
+      if (!picked.has(rows[i][1])) {
+        picked.add(rows[i][1]);
+        upcoming++;
+      }
+    }
+  }
+  return [...picked];
+}
+
+// 先行分（発車時刻＋次の数便の停車順＋路線情報）の読み込み。
+// ensureStopDepartures（全便分）と同じ「null = 済み、Promise =
+// 読み込み中」の約束で返す。
+function ensureStopDeparturesFirst(stopIds, includeSameName = false) {
+  const ids = includeSameName
+    ? [...new Set(stopIds.flatMap(id => stopsByName.get(stopsById.get(id)?.name) ?? [id]))]
+    : stopIds;
+  const times = ensureTimesForStops(ids);
+  const loadFirst = () => ensureTripsFor(soonTripIndices(stopIds));
+  const first = times ? times.then(ok => ok && (loadFirst() ?? true)) : loadFirst();
+  if (routeInfoReady) return first;
+  const routes = ensureRouteInfo();
+  if (!routes) return first;
+  return first ? first.then(ok => routes.then(() => ok)) : routes.then(() => true);
 }
 
 function loadFullTimetable() {

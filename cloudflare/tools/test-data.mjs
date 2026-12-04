@@ -112,7 +112,7 @@ assert.equal(routeMap.entries.length, routes.length, "route-map の件数は rou
 // stops は空の pf を省き、緯度経度を除いた形で入っているので、
 // 比較時は data 側も揃える。路線情報は stops-routes.json、緯度経度は
 // stops-geo.json に分かれており、版は3ファイルとも本体と一致する。
-assert.deepEqual(Object.keys(lite).sort(), ["chunkCount", "stops", "tripCount", "version"]);
+assert.deepEqual(Object.keys(lite).sort(), ["chunkCount", "stops", "tripChunkCount", "tripCount", "version"]);
 assert.match(dataText, /^\{"version":"[a-f0-9]{64}",/);
 const content = dataText.replace(/^\{"version":"[a-f0-9]{64}",/, "{");
 assert.equal(data.version, createHash("sha256").update(content).digest("hex"), "本体の版は内容と一致する");
@@ -138,12 +138,13 @@ assert.ok(Buffer.byteLength(liteText) < 1200 * 1024,
 // --- 分割ファイルの版・範囲・重複・欠落を確認する ---
 assert.equal(lite.tripCount, trips.length);
 assert.equal(lite.chunkCount, 32);
-for (const [kind, expected, indices, total] of [
-  ["times", times, key => stopIndexById.get(key), stops.length],
-  ["trips", Object.assign({}, trips), Number, trips.length],
+assert.equal(lite.tripChunkCount, 256);
+for (const [kind, expected, indices, total, chunkCount] of [
+  ["times", times, key => stopIndexById.get(key), stops.length, lite.chunkCount],
+  ["trips", Object.assign({}, trips), Number, trips.length, lite.tripChunkCount],
 ]) {
   const merged = {};
-  for (let bucket = 0; bucket < lite.chunkCount; bucket++) {
+  for (let bucket = 0; bucket < chunkCount; bucket++) {
     const file = new URL(`../public/${kind}-chunks/${kind}-${bucket}.json`, import.meta.url);
     const chunk = JSON.parse(await readFile(file, "utf8"));
     assert.equal(chunk.version, data.version);
@@ -151,7 +152,7 @@ for (const [kind, expected, indices, total] of [
     for (const [key, value] of Object.entries(chunk[kind])) {
       const index = indices(key);
       assert.ok(Number.isInteger(index) && index >= 0 && index < total);
-      assert.equal(Math.floor(index * lite.chunkCount / total), bucket);
+      assert.equal(Math.floor(index * chunkCount / total), bucket);
       assert.ok(!Object.hasOwn(merged, key), `${kind}: ${key} が複数のファイルに存在する`);
       merged[key] = value;
     }
