@@ -528,6 +528,124 @@ function walkCard(now, cards) {
     `歩いた方が早そうです（徒歩 約${walkMinutes}分・約${Math.round(distance)}m）`, "walk-card");
 }
 
+// 熊本市内の主なタクシー会社の配車電話番号（各社の公式サイトで確認）。
+// 予約システムとの連携ではなく、タップで電話がかけられる一覧として出す。
+const TAXI_COMPANIES = [
+  ["熊本タクシー", "096-379-2255"],
+  ["第一交通グループ（熊本市）", "096-354-2222"],
+  ["タクシーコール熊本（肥後交通グループ）", "096-368-3131"],
+  ["熊本交通", "096-369-6868"],
+];
+
+// 熊本交通圏の普通車タクシー運賃（九州運輸局認可の上限運賃）から
+// 目安を出す。初乗りは最初の1.3kmまで700円、以降は347mごとに100円。
+// アプリ内の距離は直線距離なので、道なりの走行距離として1.3倍して
+// 計算する（あくまで目安）。
+function taxiFareEstimate(straightMeters) {
+  const roadMeters = straightMeters * 1.3;
+  if (roadMeters <= 1300) return 700;
+  return 700 + Math.ceil((roadMeters - 1300) / 347) * 100;
+}
+
+// [from, until) の間に発車する直通便で最も早いものを返す（終バス
+// パネルの「明日の始発」用）。data.trips は呼び出し側で読み込み済み。
+function firstDirectDeparture(originName, destinationIds, from, until) {
+  const originIds = stopsByName.get(originName) ?? [];
+  if (!originIds.length || !destinationIds.size) return null;
+  const days = [serviceDay(from - daySeconds), serviceDay(from)];
+  let best = null;
+  for (const id of originIds) {
+    for (const [group, rows] of Object.entries(data.times[id] ?? {})) {
+      const runningDays = days.filter(day => runsOn(data.groups[group], day));
+      if (!runningDays.length) continue;
+      for (const [minutes, route, head, index] of rows) {
+        const calls = data.trips[index];
+        if (!calls) continue;
+        const position = calls.findIndex(([stopIndex, time]) =>
+          data.stops[stopIndex].id === id && time === minutes);
+        if (position < 0) continue;
+        if (!calls.slice(position + 1)
+          .some(([stopIndex]) => destinationIds.has(data.stops[stopIndex].id))) continue;
+        for (const day of runningDays) {
+          const dep = day.start + minutes * 60;
+          if (dep < from || dep >= until) continue;
+          if (!best || dep < best.dep) best = { dep, route, head };
+        }
+      }
+    }
+  }
+  return best;
+}
+
+// 明日の最初の便（直通・乗り換え）を探す。見つからなければ null。
+// 乗り換えは transferOptions の対象が「起点から3時間以内」の便だけ
+// なので、明日の始発がもっと遅い便でも拾えるよう、3時間ずつ窓を
+// ずらしながら探す（最初に見つかった窓の便が最も早い乗り換え）。
+async function firstBusTomorrow(originName, destinationIds, isCurrent) {
+  const now = Date.now() / 1000;
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const from = midnight + daySeconds;
+  const until = from + daySeconds;
+  const pending = ensureStopDepartures(stopsByName.get(originName) ?? []);
+  if (pending && !await pending) return null;
+  let best = firstDirectDeparture(originName, destinationIds, from, until);
+  for (let start = from; start < until && (!best || start < best.dep); start += 3 * 3600) {
+    const options = await transferOptions(originName, destinationIds, start, null, undefined, isCurrent);
+    if (!isCurrent()) return null;
+    for (const t of options) {
+      if (t.dep1 < from || t.dep1 >= until) continue;
+      if (!best || t.dep1 < best.dep) best = { dep: t.dep1, route: t.route1, head: t.head1 };
+    }
+    if (options.length) break;
+  }
+  return best;
+}
+
+// 終バスを逃した時の次善策パネル。今日の便がもう無い時だけ、行き方
+// リストの所に出す。明日の始発が見つからない行き方（運行のない
+// 組み合わせ）では出さない。徒歩・タクシーは出発地と行き先の座標が
+// 分かる時だけ添える（徒歩カードの「歩いた方が早い」表示とは別物で、
+// こちらは距離が長くても出す）。
+async function lastBusPanel(attempts, destination, isCurrent) {
+  let first = null;
+  for (const attempt of attempts) {
+    first = await firstBusTomorrow(attempt.originName, attempt.destinationIds, isCurrent);
+    if (!isCurrent()) return null;
+    if (first) { first.originName = attempt.originName; break; }
+  }
+  if (!first) return null;
+  const panel = element("article", undefined, "bus lastbus-card");
+  panel.append(element("p", "今日のバスは終わりました", "lastbus-title"));
+  panel.append(element("p",
+    `明日の始発：${timeText(first.dep)} ${first.originName} 発（${routeLineLabel(first.route, first.head)}）`,
+    "lastbus-line"));
+  const origin = routeOriginPoint();
+  const place = destination?.place;
+  const placeLat = Number(place?.lat);
+  const placeLon = Number(place?.lon);
+  if (origin && Number.isFinite(placeLat) && Number.isFinite(placeLon)) {
+    const distance = distanceMeters(origin.lat, origin.lon, { lat: placeLat, lon: placeLon });
+    const walkMinutes = Math.max(1, Math.ceil(distance / 80));
+    const distanceText = distance >= 1000
+      ? `約${(distance / 1000).toFixed(1)}km` : `約${Math.round(distance)}m`;
+    panel.append(element("p",
+      `歩く場合：${distanceText}・徒歩 約${walkMinutes}分`, "lastbus-line"));
+    panel.append(element("p",
+      `タクシーの場合：約${taxiFareEstimate(distance).toLocaleString("ja-JP")}円（目安）`, "lastbus-line"));
+    panel.append(element("p",
+      "運賃は距離からの目安です。実際の料金は、走る道や道路の状況で変わります。", "muted"));
+  }
+  panel.append(element("p", "タクシーを呼べる電話番号（熊本市内）", "lastbus-taxi-title"));
+  const phones = element("div", undefined, "taxi-phones");
+  for (const [name, number] of TAXI_COMPANIES) {
+    const link = element("a", `${name}　${number}`, "taxi-phone");
+    link.href = `tel:${number.replaceAll("-", "")}`;
+    phones.append(link);
+  }
+  panel.append(phones);
+  return panel;
+}
+
 // 直通と乗り換えを1つの一覧に混ぜ、到着が早い順に最大5件出す。
 // 最初に選ばれた組み合わせで見つかれば従来どおり。見つからない時だけ、
 // (1) 到着側を目的地の徒歩圏内（500m以内）のバス停まで広げる、
@@ -618,6 +736,14 @@ async function renderRouteResults() {
     return;
   }
   if (!cards.length) {
+    // いまから探す形（到着指定でなく、出発時刻の指定も今より後でない）
+    // で便が無い時は、今日の便が終わった可能性が高い。明日の始発が
+    // ある行き方なら、次善策パネル（始発・徒歩・タクシー）を出す。
+    if (deadline === null && searchFrom <= now) {
+      const panel = await lastBusPanel(attempts, destination, isCurrent);
+      if (!isCurrent()) return;
+      if (panel) { box.append(panel); return; }
+    }
     box.append(element("p", attempts.length > 1
       ? "近くのバス停も含めて探しましたが、この先、行き先へ行ける便が見つかりませんでした。"
       : "この先、行き先へ行ける便が見つかりませんでした。", "muted"));
