@@ -213,7 +213,8 @@ try {
   assert.equal(diag5c.usage.rtRequests, 1, "再起動直後でも usage が保存時点の値で戻る");
 
   // 日付が変わったらカウンタは 0 から数え直す。
-  store5.usage = { date: "1999-01-01", rtRequests: 50, rowsWritten: 60 };
+  store5.usageBase = { date: "1999-01-01", rtRequests: 50, rowsWritten: 60 };
+  store5.usagePending = 0;
   await store5.fetch(rtRequest());
   const diag5d = await (await store5.fetch(diagRequest())).json();
   assert.equal(diag5d.usage.date, todayUtc, "日付が変われば今日の日付になる");
@@ -230,7 +231,33 @@ try {
   assert.equal(diag6.usage, null, "利用量が壊れても diag の usage だけ null");
   assert.ok("generatedAt" in diag6 && "trips" in diag6, "diag の既存項目は従来どおり返る");
 
-  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage）");
+  // 9) 利用量は実体の入れ替わり（eviction）をまたいで積み上がる。
+  //    入れ替わり直後の実体では /api/rt の数え（load() より前）が
+  //    走るが、その増分が load() の確定値で上書きされて消えては
+  //    いけない（旧実装はここで消え、36回叩いても 2 しか増え
+  //    なかった）。増分が次の persist で確定し、もう一度実体を
+  //    作り直しても合計が戻ること。
+  const storage9 = new FakeStorage();
+  const store9a = newStore(storage9);
+  await store9a.fetch(rtRequest());
+  const diag9a = await (await store9a.fetch(diagRequest())).json();
+  assert.equal(diag9a.usage.rtRequests, 1, "最初の実体で1回数える");
+  assert.equal(diag9a.usage.rowsWritten, storage9.putRows, "rowsWritten は put したキー数の累計");
+
+  const store9b = newStore(storage9); // 実体の入れ替わりを模す
+  await store9b.fetch(rtRequest());
+  const diag9b = await (await store9b.fetch(diagRequest())).json();
+  assert.equal(diag9b.usage.rtRequests, 2, "入れ替わり直後の1回も消えずに積み上がる");
+
+  // 増分を persist で確定させる（間引きを外して refresh する）。
+  store9b.lastPersistAt = 0;
+  await store9b.refresh();
+  const store9c = newStore(storage9); // もう一度入れ替わりを模す
+  const diag9c = await (await store9c.fetch(diagRequest())).json();
+  assert.equal(diag9c.usage.rtRequests, 2, "確定した利用量は再起動後も戻る");
+  assert.equal(diag9c.usage.rowsWritten, storage9.putRows, "rowsWritten は再起動後も put したキー数の累計と一致する");
+
+  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage、実体の入れ替わりをまたぐ利用量の累計）");
 } finally {
   globalThis.fetch = realFetch;
 }

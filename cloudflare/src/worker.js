@@ -406,19 +406,38 @@ export class RtStore {
     this.trendDirty = new Set();
     this.trendMetaDirty = false;
     // 今日の利用量（/api/rt の応答回数と、persist() が書いた行数）。
-    // メモリ上で数え、保存は persist() の meta に相乗りさせる
-    // （利用量のためだけの書き込みは作らない）。load() で meta から戻す。
-    this.usage = null;
+    // 最後に保存できた確定値（usageBase）と、確定以降にメモリ上で
+    // 数えた応答回数の増分（usagePending）を分けて持つ。実体が
+    // 入れ替わっても確定値は meta から戻るので、日次の累計として
+    // 積み上がる。失われ得るのは最後の persist 以降に数えた増分
+    // だけで、誤差は最大でも persist 1区間（5分）分の応答回数に
+    // 収まる（rowsWritten は確定した put の分まで正確）。
+    // 保存は persist() の meta への相乗りだけで、利用量のため
+    // だけの書き込みは作らない。
+    this.usageBase = null;
+    this.usagePending = 0;
   }
 
-  // 今日（UTC＝無料枠のリセット境界）の利用量カウンタ。日付が
-  // 変わっていたら 0 から数え直す。
+  // 今日（UTC＝無料枠のリセット境界）の利用量。確定値と増分の
+  // 合計を返す。日付が変わっていたらどちらも 0 から数え直す。
   usageToday() {
     const date = new Date().toISOString().slice(0, 10);
-    if (!this.usage || this.usage.date !== date) {
-      this.usage = { date, rtRequests: 0, rowsWritten: 0 };
+    if (!this.usageBase || this.usageBase.date !== date) {
+      this.usageBase = { date, rtRequests: 0, rowsWritten: 0 };
+      this.usagePending = 0;
     }
-    return this.usage;
+    return {
+      date,
+      rtRequests: this.usageBase.rtRequests + this.usagePending,
+      rowsWritten: this.usageBase.rowsWritten,
+    };
+  }
+
+  // /api/rt の応答を1回分、増分として数える。確定は persist() が
+  // meta へ相乗り保存する時に行う（ここでは書き込みをしない）。
+  countRtRequest() {
+    this.usageToday();
+    this.usagePending++;
   }
 
   // /api/diag に載せる形（無料枠の上限を併記）。
@@ -512,13 +531,17 @@ export class RtStore {
     try {
       const meta = await this.state.storage.get("meta");
       if (!meta) return null;
-      // 利用量も meta から戻す（日付が古ければ usageToday() が数え直す）。
+      // 利用量は meta の確定値を usageBase として戻す。増分
+      // （usagePending）とは別に持つので、load() より前に数えた
+      // 増分が上書きで消えることはない（旧実装は this.usage を
+      // 丸ごと差し替えていたため、実体の入れ替わり直後の増分が
+      // 消えていた）。日付が今日でない確定値は引き継がず、今日の
+      // 0 を base にする（今日すでに数えた増分はそのまま残す）。
       if (meta.usage) {
-        this.usage = {
-          date: meta.usage.date,
-          rtRequests: meta.usage.rtRequests ?? 0,
-          rowsWritten: meta.usage.rowsWritten ?? 0,
-        };
+        const date = new Date().toISOString().slice(0, 10);
+        this.usageBase = meta.usage.date === date
+          ? { date, rtRequests: meta.usage.rtRequests ?? 0, rowsWritten: meta.usage.rowsWritten ?? 0 }
+          : { date, rtRequests: 0, rowsWritten: 0 };
       }
       const entries = await this.state.storage.list({ prefix: "t:" });
       const trips = {};
@@ -561,13 +584,17 @@ export class RtStore {
     if (this.persistedJson && now - this.lastPersistAt < 300000) return;
     try {
       // 利用量は meta に相乗りで保存する（専用の書き込みは作らない）。
-      // rowsWritten はこの put 自身の分を含めず、成功後に加算する
-      // （保存済みの値は最大で前回 persist 分まで遅れる）。
-      const usage = this.usageToday();
-      const puts = { meta: {
+      // 今回の put で書く行数（キー数、meta 自身を含む）も含めた値を
+      // 確定値として書き、成功したら usageBase をその値まで進めて
+      // 増分を差し引く。失敗時はここへ来ないので増分は残り、次回の
+      // 保存で改めて確定を試みる（書けなかった行数は数えない）。
+      const totals = this.usageToday();
+      const pending = this.usagePending;
+      const meta = {
         alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null,
-        usage: { date: usage.date, rtRequests: usage.rtRequests, rowsWritten: usage.rowsWritten },
-      } };
+        usage: null,
+      };
+      const puts = { meta };
       const next = new Map();
       for (const [id, trip] of Object.entries(data.trips)) {
         const json = JSON.stringify(trip);
@@ -579,10 +606,16 @@ export class RtStore {
         if (record) puts[`d:${id}`] = record;
       }
       if (this.trendMetaDirty && this.trendCount != null) puts.trendmeta = { count: this.trendCount };
+      const committed = {
+        date: totals.date,
+        rtRequests: totals.rtRequests,
+        rowsWritten: totals.rowsWritten + Object.keys(puts).length,
+      };
+      meta.usage = committed;
       await this.state.storage.put(puts);
-      // 実際に書けた行数（put したキー数）を数える。失敗時は put の
-      // 例外でここへ来ないので、書けなかった分は数えない。
-      usage.rowsWritten += Object.keys(puts).length;
+      this.usageBase = committed;
+      // 保存中に数えた増分は差し引かずに残す。
+      this.usagePending -= pending;
       if (this.persistedJson) {
         const gone = [...this.persistedJson.keys()].filter(id => !next.has(id)).map(id => `t:${id}`);
         if (gone.length) await this.state.storage.delete(gone);
@@ -635,7 +668,7 @@ export class RtStore {
     // /api/rt の応答回数を数える（利用量の可視化用）。数える処理の
     // 例外で応答自体を落とさない。保存は persist() の相乗り任せで、
     // ここではメモリ上のカウンタを進めるだけ（書き込みは増えない）。
-    try { this.usageToday().rtRequests++; } catch { /* 数えられなくても応答は返す */ }
+    try { this.countRtRequest(); } catch { /* 数えられなくても応答は返す */ }
     let data = await this.load();
     const fresh = data && Date.now() / 1000 - data.generatedAt < 20;
     if (!fresh) {
