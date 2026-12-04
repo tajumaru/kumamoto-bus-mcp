@@ -745,16 +745,51 @@ let departureRenderGeneration = 0;
 // 行き先の絞り込み：終点がその行き先の便だけでなく、途中でその
 // バス停に停まる便も残す。終点は桜町バスターミナルでも、水道町に
 // 停まる便は水道町まで乗れるため（利用者の指摘で追加）。
-function busMatchesHeadFilter(bus) {
-  if (headFilter === null) return true;
-  if (String(bus.head) === headFilter) return true;
-  const targetName = data.heads[headFilter];
+function busMatchesHead(bus, key) {
+  if (String(bus.head) === key) return true;
+  const targetName = data.heads[key];
   if (!targetName || !data.trips) return false;
   const calls = data.trips[bus.trip];
   if (!calls) return false;
   const boardIndex = calls.findIndex(([stopIdx]) => data.stops[stopIdx] && data.stops[stopIdx].id === bus.stopId);
   if (boardIndex < 0) return false;
   return calls.slice(boardIndex + 1).some(([stopIdx]) => data.stops[stopIdx] && data.stops[stopIdx].name === targetName);
+}
+
+function busMatchesHeadFilter(bus) {
+  if (headFilter === null) return true;
+  return busMatchesHead(bus, headFilter);
+}
+
+// 便の発車のりば（pf）。同名バス停でも便ごとにのりばが違うため、
+// バス停ではなく便から引く。
+function busPlatform(bus) {
+  return stopsById.get(bus.stopId)?.pf ?? "";
+}
+
+// 候補の絞り込み（行き先→のりば）：選んだ行き先の便（終点の便＋
+// 途中でそのバス停に停まる便）が発車するのりばの集合。これに無い
+// のりばは、行き先と組み合わせると0件になるので選べなくする。
+function platformsServedByHead(buses, key) {
+  const result = new Set();
+  for (const bus of buses) {
+    if (busMatchesHead(bus, key)) result.add(busPlatform(bus));
+  }
+  return result;
+}
+
+// 候補の絞り込み（のりば→行き先）：選んだのりばから出る便が届く
+// 行き先（終点＋途中で停まるバス停）の集合。判定は行き先の絞り込み
+// 本体（busMatchesHead）とそろえる。
+function headsServedByPlatform(buses, pf, keys) {
+  const result = new Set();
+  for (const bus of buses) {
+    if (busPlatform(bus) !== pf) continue;
+    for (const key of keys) {
+      if (!result.has(key) && busMatchesHead(bus, key)) result.add(key);
+    }
+  }
+  return result;
 }
 
 // 日本の祝日（2025・2026年分、振替休日・国民の休日を含む）。
@@ -933,13 +968,39 @@ function renderDepartures() {
     : upcomingAll;
   const headKeys = [...new Set(chipSource.map(bus => String(bus.head)))];
   if (headFilter !== null && !headKeys.includes(headFilter)) headFilter = null;
+  // のりばの候補は先に確定させる（行き先との相互絞り込みで使うため）。
+  const pfOf = busPlatform;
+  const pfKeys = [...new Set(upcomingAll.map(pfOf).filter(pf => pf !== ""))]
+    .sort((a, b) => a.localeCompare(b, "ja", { numeric: true }));
+  if (platformFilter !== null && !pfKeys.includes(platformFilter)) platformFilter = null;
+  // 候補の相互絞り込み：一方を選んだら、もう一方は実際に組み合わせが
+  // ある候補だけを選べるようにする（0件になる組み合わせを選ばせない）。
+  // 判定の母数は、画面で実際に絞り込みが効く便の集合にそろえる。
+  const filterPool = fullday ? fullday.buses : upcomingAll;
+  // 両方選ばれているのに組み合わせが無くなった状態（時刻の経過で便が
+  // 出発した等）は、のりば側を外して一貫させる。
+  if (headFilter !== null && platformFilter !== null &&
+      !platformsServedByHead(filterPool, headFilter).has(platformFilter)) {
+    platformFilter = null;
+  }
+  const validHeads = platformFilter !== null
+    ? headsServedByPlatform(filterPool, platformFilter, headKeys) : null;
+  const validPlatforms = headFilter !== null
+    ? platformsServedByHead(filterPool, headFilter) : null;
+  // 選べる候補を先に並べ、選べない候補は後ろで薄く出す。
+  const orderedHeadKeys = validHeads === null ? headKeys
+    : [...headKeys.filter(key => validHeads.has(key)),
+       ...headKeys.filter(key => !validHeads.has(key))];
+  const orderedPfKeys = validPlatforms === null ? pfKeys
+    : [...pfKeys.filter(key => validPlatforms.has(key)),
+       ...pfKeys.filter(key => !validPlatforms.has(key))];
   // 折りたたみ式の絞り込み（A案・採用）: チップの行は chipRows に集め、最後に
   // 「絞り込み」1行の後ろへ開いた時だけ差し込む。
   const chipRows = element("div", undefined, "chip-rows");
   if (headKeys.length >= 2) {
     const row = element("div", undefined, "row");
     row.append(element("span", "行き先で絞る", "filter-label"));
-    for (const key of visibleFilterKeys(headKeys, headFilter, headChipsExpanded)) {
+    for (const key of visibleFilterKeys(orderedHeadKeys, headFilter, headChipsExpanded)) {
       const chip = button(`${data.heads[key]}行き`, () => {
         headFilter = headFilter === key ? null : key;
         // 絞り込み: 選んだら畳む（条件は上の1行に残る）。
@@ -948,6 +1009,7 @@ function renderDepartures() {
       });
       chip.classList.add("chip", "small");
       chip.setAttribute("aria-pressed", String(headFilter === key));
+      if (validHeads !== null && !validHeads.has(key)) chip.disabled = true;
       row.append(chip);
     }
     if (headKeys.length > FILTER_CHIP_LIMIT) {
@@ -963,15 +1025,11 @@ function renderDepartures() {
   }
   // のりばチップ：同名バス停に複数ののりば（pf）があり、それぞれから
   // 発車がある時にだけ並べる。pf を持つ発車が1種類だけのバス停や、
-  // pf が無いバス停では出さない。
-  const pfOf = bus => stopsById.get(bus.stopId)?.pf ?? "";
-  const pfKeys = [...new Set(upcomingAll.map(pfOf).filter(pf => pf !== ""))]
-    .sort((a, b) => a.localeCompare(b, "ja", { numeric: true }));
-  if (platformFilter !== null && !pfKeys.includes(platformFilter)) platformFilter = null;
+  // pf が無いバス停では出さない（pfKeys は上の相互絞り込みで確定済み）。
   if (pfKeys.length >= 2) {
     const row = element("div", undefined, "row");
     row.append(element("span", "のりばで絞る", "filter-label"));
-    for (const key of visibleFilterKeys(pfKeys, platformFilter, platformChipsExpanded)) {
+    for (const key of visibleFilterKeys(orderedPfKeys, platformFilter, platformChipsExpanded)) {
       const chip = button(`${key}のりば`, () => {
         platformFilter = platformFilter === key ? null : key;
         // 絞り込み: 選んだら畳む（条件は上の1行に残る）。
@@ -980,6 +1038,7 @@ function renderDepartures() {
       });
       chip.classList.add("chip", "small");
       chip.setAttribute("aria-pressed", String(platformFilter === key));
+      if (validPlatforms !== null && !validPlatforms.has(key)) chip.disabled = true;
       row.append(chip);
     }
     if (pfKeys.length > FILTER_CHIP_LIMIT) {
