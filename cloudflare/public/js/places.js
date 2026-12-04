@@ -92,6 +92,14 @@ $("place-fav-toggle")?.addEventListener("click", () => {
 });
 
 function showNearby(place) {
+  // 場所が選び直されたら、前回の候補の選択中マークは落とす。候補ボタン
+  // から選んだ時は、呼び出し側が showNearby の後に自分のマークを付け
+  // 直すので、常に選択中は1つだけになる。お気に入りチップ等の別経路
+  // で場所が変わった時も、古い候補にマークが残らない。
+  for (const marked of $("places")?.querySelectorAll("button.is-selected") ?? []) {
+    marked.classList.remove("is-selected");
+    marked.setAttribute("aria-pressed", "false");
+  }
   const nearest = data.stops.filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
     .map(stop => ({ stop, distance: distanceMeters(Number(place.lat), Number(place.lon), stop) }))
     .sort((a, b) => a.distance - b.distance);
