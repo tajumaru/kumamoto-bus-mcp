@@ -6417,7 +6417,7 @@ function ensureTimetableBuckets(kind, indices, total) {
           !Array.isArray(source.trips[index]) || !source.trips[index].length);
       }
       return bucketIndices.some(index =>
-        !Object.hasOwn(source.times, source.stops[index]?.id));
+        !Object.prototype.hasOwnProperty.call(source.times, source.stops[index]?.id));
     };
     if (!cache.has(bucket)) {
       const request = getJson(`./${kind}-chunks/${kind}-${bucket}.json`).then(chunk => {
