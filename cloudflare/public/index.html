@@ -352,6 +352,7 @@
   li.now .tl-name { font-weight: 800; }
   .tl-chip.now { background: #b7481d; }
   .now-summary { font-weight: 800; color: #b7481d; margin: .3rem 0 .1rem; }
+  .now-summary.no-live { color: #6b675f; font-weight: 600; }
   .tl-chip.alight { background: #b7481d; }
   .tl-alight { flex: none; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: .15rem .55rem; margin-top: .1rem; }
   li.alight-target .tl-dot { border-color: #b7481d; }
@@ -3266,6 +3267,7 @@ function updateDetails() {
   const at = eventPosition(activeBus, live);
   const alightTarget = alightTargetOf(activeBus);
   const summary = $("now-summary");
+  summary.classList.remove("no-live");
   if (at >= 0 && at < activeBus.position) {
     const meters = remainingDistanceMeters(calls, at, activeBus.position);
     const distance = meters == null ? "" : `・${distanceText(meters)}`;
@@ -3276,6 +3278,12 @@ function updateDetails() {
     summary.hidden = false;
   } else if (at > activeBus.position) {
     summary.textContent = "バスは乗るバス停を通り過ぎました";
+    summary.hidden = false;
+  } else if (!live.trip) {
+    // この便の運行情報自体が届いていない。黙って時刻表表示にすると
+    // 不具合に見えるので、理由を明示する。
+    summary.textContent = "このバスの運行情報は届いていません。時刻表で表示しています。";
+    summary.classList.add("no-live");
     summary.hidden = false;
   } else {
     summary.hidden = true;
