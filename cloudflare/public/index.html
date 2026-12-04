@@ -940,10 +940,6 @@ function importSettingsFromHash() {
   if (incoming["kumamoto-bus-romaji"]) document.documentElement.dataset.romaji = incoming["kumamoto-bus-romaji"];
 }
 importSettingsFromHash();
-const agencies = {
-  kumabus: "熊本バス", toshibus: "熊本都市バス",
-  sankobus: "九州産交バス・産交バス", dentetsu: "熊本電鉄バス",
-};
 const jst = 9 * 3600;
 const daySeconds = 86400;
 // 濁点・半濁点の有無違い（はし/ばし、たさき/たざき）を吸収するため、
@@ -1629,16 +1625,8 @@ function toggleFavorite(target) {
   renderUsual();
 }
 
-function favoriteButton(target, kind) {
-  const saved = favorites.some(entry => sameFavorite(favoriteSelection(entry), target));
-  return button((saved ? "★ " : "☆ ") + kind, event => {
-    event.stopPropagation();
-    toggleFavorite(target);
-  }, saved);
-}
-
 // お気に入りのアイコン版：パネル右上に星だけを置く（利用者の案）。
-// 挙動は favoriteButton と同じで、登録済みは金色の★になる。
+// 登録済みは金色の★になる。
 function favoriteIconButton(target) {
   const saved = favorites.some(entry => sameFavorite(favoriteSelection(entry), target));
   const btn = button(saved ? "★" : "☆", event => {
@@ -3696,6 +3684,28 @@ function paintServiceType() {
   }
 }
 
+// 発車カード共通の部品：路線表記の分解（路線名／経由／経由が
+// 矢印つなぎだけの表記か）。通常の発車一覧と本日の全便で同じ規則。
+function routeParts(bus) {
+  const rawRoute = String(data.routes[bus.route]);
+  const [routeName, ...viaParts] = rawRoute.split("：");
+  const via = viaParts.join("：");
+  return { rawRoute, routeName, via, chainOnly: !via && rawRoute.includes("→") };
+}
+
+// 発車カード共通の部品：終バス・始発・種別バッジを時刻の行に足す。
+// 通常の発車一覧と本日の全便で同じ並び・同じ条件。
+function appendServiceBadges(row, bus, last, first) {
+  if (isLastDeparture(bus, last)) {
+    row.append(element("span", "終バス", "last"));
+  }
+  if (isFirstDeparture(bus, first) && startsAtStop(bus)) {
+    row.append(element("span", "始発", "first"));
+  }
+  const badge = routeBadge(bus);
+  if (badge) row.append(element("span", badge, "badge"));
+}
+
 function renderDepartures() {
   if (!selection) return;
   kickTripMap();
@@ -3925,19 +3935,9 @@ function renderDepartures() {
       element("span", countdown, "cd"));
     if (bus.live) row.append(element("small", `予測（定刻 ${timeText(bus.scheduled)}・${delayText(bus.delay)}）`,
       (bus.delay ?? 0) >= 300 ? "delay-late" : undefined));
-    if (isLastDeparture(bus, last)) {
-      row.append(element("span", "終バス", "last"));
-    }
-    if (isFirstDeparture(bus, first) && startsAtStop(bus)) {
-      row.append(element("span", "始発", "first"));
-    }
-    const badge = routeBadge(bus);
-    if (badge) row.append(element("span", badge, "badge"));
+    appendServiceBadges(row, bus, last, first);
     row.append(favoriteIconButton(line));
-    const rawRoute = String(data.routes[bus.route]);
-    const [routeName, ...viaParts] = rawRoute.split("：");
-    const via = viaParts.join("：");
-    const chainOnly = !via && rawRoute.includes("→");
+    const { rawRoute, routeName, via, chainOnly } = routeParts(bus);
     card.append(row, element("p", chainOnly
       ? `${data.heads[bus.head]}行き`
       : `${routeName} ／ ${data.heads[bus.head]}行き`, "line"));
@@ -3962,14 +3962,8 @@ function renderDepartures() {
       activeBus.stopId === bus.stopId && activeBus.scheduled === bus.scheduled) {
       card.classList.add("selected");
     }
-    card.classList.add("clickable");
-    card.setAttribute("role", "button");
-    card.setAttribute("tabindex", "0");
-    card.setAttribute("aria-label", `${timeText(bus.predicted)}発 ${data.heads[bus.head]}行きの経由を見る`);
-    card.addEventListener("click", () => showBus(bus));
-    card.addEventListener("keydown", event => {
-      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); showBus(bus); }
-    });
+    clickableCard(card, () => showBus(bus),
+      `${timeText(bus.predicted)}発 ${data.heads[bus.head]}行きの経由を見る`);
     list.append(card);
   }
 }
@@ -3995,21 +3989,11 @@ function renderFullday(fullday, last, first, now) {
     const card = element("article", undefined, "bus");
     const row = element("div", undefined, "row");
     row.append(element("time", timeText(bus.scheduled)));
-    const rawRoute = String(data.routes[bus.route]);
-    const [routeName, ...viaParts] = rawRoute.split("：");
-    const via = viaParts.join("：");
-    const chainOnly = !via && rawRoute.includes("→");
+    const { routeName, via, chainOnly } = routeParts(bus);
     row.append(element("span", chainOnly
       ? `${data.heads[bus.head]}行き`
       : `${routeName} ／ ${data.heads[bus.head]}行き`, "dest"));
-    if (isLastDeparture(bus, last)) {
-      row.append(element("span", "終バス", "last"));
-    }
-    if (isFirstDeparture(bus, first) && startsAtStop(bus)) {
-      row.append(element("span", "始発", "first"));
-    }
-    const badge = routeBadge(bus);
-    if (badge) row.append(element("span", badge, "badge"));
+    appendServiceBadges(row, bus, last, first);
     if (i === nextIndex) {
       row.append(element("span", `次のバス（${countdownText(bus.predicted, now)}）`, "fd-next-tag"));
       card.classList.add("fd-next");
@@ -4021,14 +4005,8 @@ function renderFullday(fullday, last, first, now) {
       const cardStop = stopsById.get(bus.stopId);
       if (cardStop) card.append(element("p", stopLabel(cardStop), "muted"));
     }
-    card.classList.add("clickable");
-    card.setAttribute("role", "button");
-    card.setAttribute("tabindex", "0");
-    card.setAttribute("aria-label", `${timeText(bus.scheduled)}発 ${data.heads[bus.head]}行きの経由を見る`);
-    card.addEventListener("click", () => showBus(bus));
-    card.addEventListener("keydown", event => {
-      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); showBus(bus); }
-    });
+    clickableCard(card, () => showBus(bus),
+      `${timeText(bus.scheduled)}発 ${data.heads[bus.head]}行きの経由を見る`);
     list.append(card);
   });
 }
