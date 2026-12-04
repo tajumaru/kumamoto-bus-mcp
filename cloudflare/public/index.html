@@ -22,7 +22,7 @@
 <meta name="apple-mobile-web-app-title" content="BusDoko">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-<script>try { document.documentElement.dataset.font = localStorage.getItem("kumamoto-bus-font") || "normal"; document.documentElement.dataset.romaji = localStorage.getItem("kumamoto-bus-romaji") || "off"; } catch (e) { document.documentElement.dataset.font = "normal"; document.documentElement.dataset.romaji = "off"; }</script>
+<script>try { document.documentElement.dataset.font = localStorage.getItem("kumamoto-bus-font") || "normal"; document.documentElement.dataset.romaji = localStorage.getItem("kumamoto-bus-romaji") || "off"; document.documentElement.dataset.simple = localStorage.getItem("kumamoto-bus-simple") === "on" ? "on" : "off"; } catch (e) { document.documentElement.dataset.font = "normal"; document.documentElement.dataset.romaji = "off"; document.documentElement.dataset.simple = "off"; }</script>
 <style>
   :root { color-scheme: light; font-family: system-ui, sans-serif;
     --ink: #26241f; --bg: #eceae4; --surface: #fbf9f3; --primary: #33322e; --primary-dark: #26251f;
@@ -384,6 +384,37 @@
   .clickable { cursor: pointer; }
   #to-top { position: fixed; right: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); z-index: 900; width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 50%; border: 1.5px solid var(--accent); background: var(--primary); color: var(--primary-ink); font-size: 1.15rem; line-height: 1; display: grid; place-items: center; opacity: .92; box-shadow: 0 2px 8px rgba(38, 36, 31, .3); }
   #to-top:hover { background: var(--primary-dark); }
+  /* かんたんモード（試作）：高齢者向けに情報量を絞り、文字とボタンを
+     大きくした専用画面。通常モードのセクションは丸ごと隠し、
+     .simple-view だけを出す。文字は :root の font-size を 125% に
+     して全体を底上げする（「文字：大」の 112.5% より後ろに置いて勝たせる）。 */
+  :root[data-simple="on"] { font-size: 125%; }
+  body.simple-mode main > section:not(.simple-view),
+  body.simple-mode main > aside { display: none !important; }
+  .simple-entry-btn { display: block; width: 100%; font-size: 1.3rem; font-weight: 800; padding: 1rem; border-radius: 1rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+  .simple-entry-btn:hover { background: var(--primary-dark); }
+  .simple-exit-btn { display: block; width: 100%; font-size: 1.25rem; font-weight: 800; padding: 1rem; border-radius: 1rem; }
+  .simple-stop-btn { display: block; width: 100%; text-align: left; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; }
+  #simple-form { display: flex; gap: .5rem; }
+  #simple-query { font-size: 1.3rem; padding: .9rem 1rem; }
+  .simple-search-btn { flex: none; font-size: 1.3rem; font-weight: 800; padding: .9rem 1.4rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+  .simple-search-btn:hover { background: var(--primary-dark); }
+  .simple-back { font-size: 1.2rem; font-weight: 800; padding: .8rem 1.3rem; margin-bottom: .8rem; }
+  .simple-bus { display: block; width: 100%; text-align: left; padding: 1rem 1.2rem; margin: .6rem 0; }
+  .simple-bus-time { display: inline-block; font-size: 2.4rem; font-weight: 900; line-height: 1.1; margin-right: .8rem; font-variant-numeric: tabular-nums; }
+  .simple-bus-cd { font-size: 1.3rem; font-weight: 800; }
+  .simple-bus-dest { display: block; font-size: 1.4rem; font-weight: 800; margin-top: .3rem; }
+  .simple-none { font-size: 1.25rem; font-weight: 700; }
+  .simple-now { font-size: 1.35rem; font-weight: 800; line-height: 1.5; }
+  .simple-alight-banner { background: var(--alert); color: #fff; font-weight: 800; font-size: 1.3rem; line-height: 1.5; border-radius: .8rem; padding: .9rem 1rem; }
+  .simple-route-list { list-style: none; padding: 0; margin: 0; }
+  .simple-route-list li { padding: .7rem 0; border-bottom: 1px solid var(--line); }
+  .simple-route-list li.passed { opacity: .45; }
+  .simple-route-list .st-time { display: inline-block; font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums; margin-right: .7rem; }
+  .simple-route-list .st-name { font-size: 1.35rem; font-weight: 700; }
+  .simple-set { display: inline-block; font-weight: 800; color: var(--alert); font-size: 1.2rem; margin-top: .3rem; }
+  .simple-alight-btn { display: block; font-size: 1.15rem; font-weight: 800; padding: .7rem 1.2rem; margin-top: .45rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+  .simple-alight-btn:hover { background: var(--primary-dark); }
   [hidden] { display: none !important; }
 </style>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
@@ -474,6 +505,36 @@
     <p id="install-android">Android の場合：右上のメニュー（点が縦に3つのボタン）を開いて、「ホーム画面に追加」または「アプリをインストール」を選んでください。</p>
     <button type="button" id="install-guide-close">閉じる</button>
   </aside>
+  <section id="simple-entry">
+    <button type="button" class="simple-entry-btn" id="simple-on">かんたんモード</button>
+    <p class="muted">文字が大きく、操作がかんたんな画面になります。</p>
+  </section>
+  <section class="simple-view" id="simple-exit" hidden>
+    <button type="button" class="simple-exit-btn" id="simple-off">通常モードに戻る</button>
+  </section>
+  <section class="simple-view" id="simple-home" hidden>
+    <h2>いつものバス停</h2>
+    <div id="simple-usual"></div>
+    <h2>バス停を探す</h2>
+    <form id="simple-form">
+      <input id="simple-query" type="search" aria-label="バス停名" placeholder="例：桜町バスターミナル">
+      <button type="submit" class="simple-search-btn">探す</button>
+    </form>
+    <div id="simple-results"></div>
+  </section>
+  <section class="simple-view" id="simple-departures" hidden>
+    <button type="button" class="simple-back" id="simple-dep-back">← もどる</button>
+    <h2 id="simple-stop-title" tabindex="-1"></h2>
+    <p id="simple-bus-status" class="muted" role="status"></p>
+    <div id="simple-buses"></div>
+  </section>
+  <section class="simple-view" id="simple-details" hidden>
+    <button type="button" class="simple-back" id="simple-det-back">← もどる</button>
+    <h2 id="simple-detail-title" tabindex="-1"></h2>
+    <p id="simple-now" class="simple-now" hidden></p>
+    <p id="simple-alight-banner" class="simple-alight-banner" hidden></p>
+    <ol id="simple-route-list" class="simple-route-list"></ol>
+  </section>
   <section id="usual-section" hidden>
     <div class="row">
       <h2>いつものバス停</h2>
@@ -975,6 +1036,269 @@ if (romajiToggle) {
   });
 }
 applyRomaji(document.documentElement.dataset.romaji === "on");
+
+// かんたんモード（試作）：高齢者向けに、情報量を極端に減らし文字と
+// ボタンを大きくした専用画面。通常モードの状態（selection / activeBus /
+// alightAlarm）と計算（matchingBuses / showBus / setAlightAlarm）は
+// そのまま流用し、表示だけを専用セクションに分ける。ON/OFF は
+// localStorage に保存し、次回も維持する。通常モードでは専用
+// セクションは hidden のままで、既存画面には一切影響しない。
+const simpleKey = "kumamoto-bus-simple";
+let simpleMode = false;
+let simpleView = "home"; // home | departures | details
+
+function applySimpleMode(on, save = true) {
+  simpleMode = on;
+  document.documentElement.dataset.simple = on ? "on" : "off";
+  document.body.classList.toggle("simple-mode", on);
+  if (save) {
+    try { localStorage.setItem(simpleKey, on ? "on" : "off"); } catch { /* 保存できない環境では切り替えだけ行う */ }
+  }
+  if (on) {
+    simpleView = "home";
+    renderSimpleViews();
+    window.scrollTo({ top: 0 });
+  } else {
+    for (const id of ["simple-exit", "simple-home", "simple-departures", "simple-details"]) {
+      $(id).hidden = true;
+    }
+    window.scrollTo({ top: 0 });
+  }
+}
+
+function renderSimpleViews() {
+  if (!simpleMode) return;
+  $("simple-exit").hidden = false;
+  $("simple-home").hidden = simpleView !== "home";
+  $("simple-departures").hidden = simpleView !== "departures";
+  $("simple-details").hidden = simpleView !== "details";
+  if (simpleView === "home") renderSimpleHome();
+  else if (simpleView === "departures") renderSimpleDepartures();
+  else if (simpleView === "details") renderSimpleDetails();
+}
+
+// かんたんホーム：いつものバス停（お気に入り＋自動学習、usualNames と
+// 同じ顔ぶれ）を大きなボタンで出す。検索欄と候補はここでは触らない
+// （入力中の文字を定期更新で消さないため）。
+function renderSimpleHome() {
+  const box = $("simple-usual");
+  if (!box) return;
+  box.replaceChildren();
+  if (!data) return;
+  const names = usualNames();
+  if (!names.length) {
+    box.append(element("p", "バス停を開くと、よく使うバス停が自動でここに表示されます。", "muted"));
+    return;
+  }
+  for (const name of names) {
+    const btn = element("button", name, "simple-stop-btn");
+    btn.type = "button";
+    btn.addEventListener("click", () => simpleOpenStop(name));
+    box.append(btn);
+  }
+}
+
+// バス停名・読みの検索。通常の検索（renderStopResults）の名前照合と
+// 同じ手順：ローマ字入力はかなに直し、完全一致→前方一致→部分一致の
+// 順に並べ、同段ではいつものバス停を先に出す。
+function simpleSearchStops(query) {
+  const kanaQuery = /^[a-z][a-z\s-]*$/.test(query) && query.replace(/[\s-]/g, "").length >= 2
+    ? romajiToKana(query) : null;
+  const nameQuery = kanaQuery ? normalize(kanaQuery) : query;
+  const priority = priorityStopNames();
+  const results = stopSearch.filter(({ search }) => search.includes(nameQuery))
+    .map(entry => ({ entry, tier: stopMatchTier(entry, nameQuery) }))
+    .sort((a, b) => (a.tier - b.tier) ||
+      (Number(priority.has(b.entry.stop.name)) - Number(priority.has(a.entry.stop.name))));
+  return [...new Map(results.map(({ entry }) => [entry.stop.name, entry.stop])).values()];
+}
+
+function renderSimpleResults() {
+  const box = $("simple-results");
+  box.replaceChildren();
+  if (!data) return;
+  const query = normalize($("simple-query").value);
+  if (!query) return;
+  const stops = simpleSearchStops(query).slice(0, 8);
+  if (!stops.length) {
+    box.append(element("p", "バス停が見つかりませんでした。バス停名の一部や、読み（ひらがな）でも探せます。", "muted"));
+    return;
+  }
+  for (const stop of stops) {
+    const btn = element("button", stop.name, "simple-stop-btn");
+    btn.type = "button";
+    btn.addEventListener("click", () => simpleOpenStop(stop.name));
+    box.append(btn);
+  }
+}
+
+// かんたんモードでバス停を開く。通常の selectStop と同じ状態遷移
+// （記録・絞り込みリセット・アラーム解除）を行い、表示先だけ
+// かんたん発車表示に振り替える。
+function simpleOpenStop(name) {
+  if (!stopsByName.has(name)) return;
+  stopSpeech();
+  recordUsual({ stopName: name });
+  recordRecent({ stopName: name });
+  headFilter = null;
+  fulldayMode = false;
+  platformFilter = null;
+  selection = { stopName: name };
+  activeBus = undefined;
+  clearAlightAlarm();
+  simpleView = "departures";
+  renderSimpleViews();
+  refreshRealtime();
+  $("simple-departures").scrollIntoView({ block: "start" });
+}
+
+// かんたん発車表示：次の3本だけを大きく出す。バッジや絞り込みは出さない。
+function renderSimpleDepartures() {
+  if (!selection) return;
+  const stop = stopsById.get(selection.stopId);
+  $("simple-stop-title").textContent = stop ? stopLabel(stop) : selection.stopName;
+  const status = $("simple-bus-status");
+  const list = $("simple-buses");
+  list.replaceChildren();
+  const target = selection;
+  const pending = fullLoaded && !fullLoadFailed && ensureStopDepartures(targetStopIds(target) ?? [], true);
+  if (!fullLoaded || fullLoadFailed || pending) {
+    status.textContent = fullLoadFailed
+      ? "発車時刻のデータを読み込めませんでした。ページを再読み込みしてください。"
+      : "発車時刻のデータを読み込んでいます…";
+    if (pending) pending.then(() => {
+      if (selection === target && simpleMode) {
+        renderSimpleDepartures();
+        void refreshRealtime();
+      }
+    });
+    return;
+  }
+  status.textContent = "";
+  const now = Date.now() / 1000;
+  const { matches, midnight } = matchingBuses(selection, now);
+  const upcoming = matches.filter(bus => bus.predicted >= now)
+    .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
+  if (!upcoming.length) {
+    list.append(element("p", "本日の残りの便はありません。", "simple-none"));
+    return;
+  }
+  for (const bus of upcoming) {
+    const card = element("button", undefined, "simple-bus");
+    card.type = "button";
+    card.append(
+      element("span", (bus.day.start > midnight ? "翌日 " : "") + timeText(bus.predicted), "simple-bus-time"),
+      element("span", countdownText(bus.predicted, now), "simple-bus-cd"),
+      element("span", `${data.heads[bus.head]}行き`, "simple-bus-dest"),
+    );
+    card.setAttribute("aria-label", `${timeText(bus.predicted)}発 ${data.heads[bus.head]}行きの詳細を見る`);
+    card.addEventListener("click", () => void simpleOpenBus(bus));
+    list.append(card);
+  }
+}
+
+async function simpleOpenBus(bus) {
+  await showBus(bus);
+  if (!simpleMode || !activeBus) return;
+  simpleView = "details";
+  renderSimpleViews();
+  $("simple-details").scrollIntoView({ block: "start" });
+}
+
+// かんたん簡易詳細：現在位置を大きく出し、経由バス停ごとに大きな
+// 「ここで降りる」ボタンを置く。設定は既存の setAlightAlarm を使う
+// （発火判定・通知は通常詳細側の renderAlightAlarm が担う）。
+function renderSimpleDetails() {
+  if (!activeBus) return;
+  const bus = activeBus;
+  const calls = data.trips[bus.index];
+  if (!calls) return;
+  const live = currentTrip(bus);
+  const at = eventPosition(bus, live);
+  const target = alightTargetOf(bus);
+  $("simple-detail-title").textContent = `${data.heads[bus.head]}行き`;
+  const nowSummary = $("simple-now");
+  if (at >= 0 && at < bus.position) {
+    nowSummary.textContent = `バスは今「${data.stops[calls[at][0]].name}」（ここまであと${bus.position - at}停留所）`;
+    nowSummary.hidden = false;
+  } else if (at === bus.position && at >= 0) {
+    nowSummary.textContent = "バスは今、乗るバス停にいます";
+    nowSummary.hidden = false;
+  } else if (at > bus.position) {
+    nowSummary.textContent = "バスは乗るバス停を通り過ぎました";
+    nowSummary.hidden = false;
+  } else {
+    nowSummary.hidden = true;
+  }
+  const banner = $("simple-alight-banner");
+  if (target >= 0) {
+    const targetName = data.stops[calls[target][0]].name;
+    const remaining = at >= 0 ? target - at : null;
+    banner.textContent = remaining !== null && remaining <= 0
+      ? `まもなく降りるバス停です（「${targetName}」）`
+      : remaining !== null && remaining <= 2
+        ? `まもなく「${targetName}」です（あと${remaining}停留所）`
+        : `「${targetName}」で降りる設定中です`;
+    banner.hidden = false;
+  } else {
+    banner.hidden = true;
+  }
+  const list = $("simple-route-list");
+  list.replaceChildren();
+  for (const [position, [index]] of calls.entries()) {
+    const call = estimate(bus, position, false, live);
+    const item = element("li");
+    if (position < bus.position) item.classList.add("passed");
+    const head = element("div");
+    head.append(
+      element("span", timeText(call.predicted), "st-time"),
+      element("span", data.stops[index].name, "st-name"),
+    );
+    item.append(head);
+    if (position === bus.position) {
+      item.append(element("span", "ここから乗車", "simple-set"));
+    }
+    if (position === target) {
+      item.append(element("span", "降車予定", "simple-set"));
+      const cancel = element("button", "解除する", "simple-alight-btn");
+      cancel.type = "button";
+      cancel.addEventListener("click", () => {
+        clearAlightAlarm();
+        updateDetails();
+        renderSimpleDetails();
+      });
+      item.append(cancel);
+    } else if (alightSettable(bus, position, at)) {
+      const btn = element("button", "ここで降りる", "simple-alight-btn");
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        setAlightAlarm(position);
+        renderSimpleDetails();
+      });
+      item.append(btn);
+    }
+    list.append(item);
+  }
+}
+
+$("simple-on").addEventListener("click", () => applySimpleMode(true));
+$("simple-off").addEventListener("click", () => applySimpleMode(false));
+$("simple-dep-back").addEventListener("click", () => {
+  simpleView = "home";
+  renderSimpleViews();
+  window.scrollTo({ top: 0 });
+});
+$("simple-det-back").addEventListener("click", () => {
+  simpleView = "departures";
+  renderSimpleViews();
+  $("simple-departures").scrollIntoView({ block: "start" });
+});
+$("simple-form").addEventListener("submit", event => {
+  event.preventDefault();
+  renderSimpleResults();
+});
+$("simple-query").addEventListener("input", renderSimpleResults);
+applySimpleMode(document.documentElement.dataset.simple === "on", false);
 
 function loadFavorites() {
   const result = [];
@@ -5362,6 +5686,7 @@ async function refreshRealtime() {
   renderDepartures();
   updateDetails();
   renderUsual();
+  renderSimpleViews();
 }
 
 async function getJson(url, options = {}) {
@@ -5874,6 +6199,7 @@ async function start() {
   checkDataUpdate();
   $("status").hidden = true;
   renderUsual();
+  renderSimpleViews();
   if (selection) renderDepartures();
   void initPush();
   const params = new URLSearchParams(location.search);
