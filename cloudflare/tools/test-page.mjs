@@ -32,6 +32,9 @@ for (const id of requiredIds) {
   assert.ok(html.includes(`id="${id}"`), `必須要素 id="${id}" が index.html にない`);
 }
 assert.match(html, /<title>[^<]+<\/title>/, "<title> がある");
+// 段階2: スタイルは style.css へ分離し、<head> の link で読み込む（インライン <style> は残さない）。
+assert.ok(html.includes('<link rel="stylesheet" href="/style.css">'), "style.css の <link> がない");
+assert.ok(!html.includes("<style"), "インライン <style> が残っている");
 
 // --- インライン script の構文チェック ---
 const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)]
