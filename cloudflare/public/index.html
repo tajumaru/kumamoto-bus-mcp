@@ -391,6 +391,15 @@
   :root[data-simple="on"] { font-size: 125%; }
   body.simple-mode main > section:not(.simple-view),
   body.simple-mode main > aside { display: none !important; }
+  /* かんたんモードでは、黒プレートの長いクレジット（.footer-full）を
+     出さず、1行の小さいクレジット（.footer-simple）だけにする。
+     帰属表示そのものは通常モードのフッターに残し、1行側にも
+     CC BY 4.0 と OSM の © へのリンクを入れる。 */
+  .footer-simple { display: none; }
+  body.simple-mode footer { background: none; color: var(--muted); border-top: 1px solid var(--line); border-radius: 0; font-size: .62rem; line-height: 1.6; padding: .7rem 1.1rem calc(.7rem + env(safe-area-inset-bottom)); }
+  body.simple-mode footer a { color: var(--muted); }
+  body.simple-mode .footer-full { display: none; }
+  body.simple-mode .footer-simple { display: block; margin: 0; }
   .simple-entry-btn { display: block; width: 100%; font-size: 1.3rem; font-weight: 800; padding: 1rem; border-radius: 1rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
   .simple-entry-btn:hover { background: var(--primary-dark); }
   .simple-exit-btn { display: block; width: 100%; font-size: 1.25rem; font-weight: 800; padding: 1rem; border-radius: 1rem; }
@@ -652,6 +661,7 @@
   </section>
 </main>
 <footer>
+  <div class="footer-full">
   <span id="data-period"></span>
   バスきたくまさん（熊本県バス協会）・各事業者のGTFSデータを使用。時刻表の表示用に加工しています。
   <a href="https://km.bus-vision.jp/gtfs/kumabus/gtfsFeed">熊本バス GTFS</a>
@@ -659,6 +669,8 @@
   地図・地名・施設検索 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>。
   経路 <a href="https://project-osrm.org/">OSRM</a>。
   <button type="button" id="guide-open" class="guide-link">使い方</button>
+  </div>
+  <p class="footer-simple">データ：バスきたくまさん（熊本県バス協会）・各事業者（熊本バス GTFS <a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）／地図 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></p>
 </footer>
 <button id="to-top" type="button" aria-label="トップへ戻る" hidden>↑</button>
 <div id="place-map-modal" class="place-map-modal" role="dialog" aria-modal="true" aria-label="行き先の地図" hidden>
