@@ -320,6 +320,7 @@ function renderAlightAlarm(live, at) {
   const banner = $("alight-banner");
   row.replaceChildren();
   banner.hidden = true;
+  $("alight-set-icon")?.remove();
   if (!activeBus) {
     row.hidden = true;
     hideTomarimasu();
@@ -332,11 +333,18 @@ function renderAlightAlarm(live, at) {
     row.hidden = false;
     // 設定は時刻表だけでできるので、運行情報が取れていない便でも
     // 設定ボタンは出す（知らせる判定は位置が分かった時にだけ行う）。
-    const setButton = element("button", "降りるバス停で知らせる（終点）");
+    // 設定の入口は見出し横の旗アイコン（☆・共有と同じアイコンの流儀。
+    // 発車画面の接近通知ベルとは別機能で、入口はここ1つだけ）。
+    // 押した時の動きは従来の文字ボタンと完全に同じ。
+    const setButton = element("button", "");
     setButton.type = "button";
+    setButton.id = "alight-set-icon";
+    setButton.classList.add("icon-btn", "alight-icon");
+    setButton.setAttribute("aria-label", "降りるバス停で知らせる（終点）");
+    setButton.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h13l-2.6 4L18 12H5"/></svg>';
     setButton.addEventListener("click", () => setAlightAlarm(calls.length - 1));
-    row.append(setButton,
-      element("span", "ほかのバス停で降りる時は、経由リストの「ここで降りる」を押してください。", "muted"));
+    $("detail-icons")?.append(setButton);
+    row.append(element("span", "旗のボタンで、終点で降りる知らせを設定できます。ほかのバス停で降りる時は、経由リストの「ここで降りる」を押してください。", "muted"));
     return;
   }
   const targetName = data.stops[calls[alarm.target][0]].name;

@@ -25,7 +25,7 @@ const requiredIds = [
   "time-mode-depart", "time-mode-arrive", "time-label", "arrive-by-time",
   "favorite-results",
   "departures", "stop-title", "stop-actions", "bus-status", "buses",
-  "details", "detail-title", "detail-back-row", "detail-back-itinerary", "detail-trend", "detail-status", "map-toggle", "map", "route-list", "detail-bus",
+  "details", "detail-title", "detail-icons", "detail-back-row", "detail-back-itinerary", "detail-trend", "detail-status", "map-toggle", "map", "route-list", "detail-bus",
   "itinerary", "itinerary-title", "itinerary-sub", "itinerary-fare", "itinerary-steps", "itinerary-back",
   "share-bus", "share-status", "simple-share-bus", "simple-share-status",
 ];
@@ -33,6 +33,11 @@ for (const id of requiredIds) {
   assert.ok(html.includes(`id="${id}"`), `必須要素 id="${id}" が index.html にない`);
 }
 assert.match(html, /<title>[^<]+<\/title>/, "<title> がある");
+// 詳細画面の「家族に送る」は見出し横のアイコンボタン（☆・共有と同じ流儀）。
+assert.match(html, /id="share-bus" class="icon-btn share-icon" aria-label="家族に送る"/,
+  "詳細画面の共有はアイコンボタンになっている");
+assert.ok(!html.includes("<button type=\"button\" id=\"share-bus\">家族に送る</button>"),
+  "詳細画面に大きな文字ボタン「家族に送る」が残っていない");
 // 段階2: スタイルは style.css へ分離し、<head> の link で読み込む（インライン <style> は残さない）。
 assert.ok(html.includes('<link rel="stylesheet" href="/style.css">'), "style.css の <link> がない");
 assert.ok(!html.includes("<style"), "インライン <style> が残っている");
