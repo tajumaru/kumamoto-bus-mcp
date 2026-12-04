@@ -1413,6 +1413,10 @@ function simpleOpenStop(name) {
   fulldayMode = false;
   platformFilter = null;
   selection = { stopName: name };
+  // 通常モードと同じく、URL も選んだバス停に合わせる。合わせないと
+  // 再読み込みした時に、通常モードで前に開いていたバス停が URL から
+  // 復元されて戻ってしまう（レビュー第5弾・低7）。
+  history.replaceState(null, "", sharePath(selection));
   activeBus = undefined;
   clearAlightAlarm();
   simpleView = "departures";
@@ -6225,6 +6229,21 @@ function distanceLabel(distance) {
   return distance >= 1000 ? `約${(distance / 1000).toFixed(1)}km` : `約${Math.round(distance)}m`;
 }
 
+// カテゴリ検索の候補から、同じ施設の重複（同名＋座標が50m以内）
+// だけを落として近い順に最大 limit 件返す。同一判定に表示ラベルや
+// 距離の丸め表示を使うと、別地点の同名店舗まで消えてしまう
+// （レビュー第5弾・低8）。
+function dedupePoiResults(sorted, limit = 10) {
+  const results = [];
+  for (const poi of sorted) {
+    if (results.some(other => other.name === poi.name &&
+      distanceMeters(poi.lat, poi.lon, other) <= 50)) continue;
+    results.push(poi);
+    if (results.length >= limit) break;
+  }
+  return results;
+}
+
 async function searchPoiCategory(key) {
   const category = poiCategories[key];
   if (!category || !data) return;
@@ -6263,29 +6282,29 @@ async function searchPoiCategory(key) {
     if (request.signal.aborted) return;
     const sorted = (poiData[key] ?? [])
       .map(([name, lat, lon, branch]) => ({
-        lat, lon, display_name: poiLabel(name, branch, lat, lon), distance: distanceMeters(center.lat, center.lon, { lat, lon }),
+        name, lat, lon, display_name: poiLabel(name, branch, lat, lon), distance: distanceMeters(center.lat, center.lon, { lat, lon }),
       }))
       .filter(poi => poi.distance <= 10000)
       .sort((a, b) => a.distance - b.distance);
-    // 同じ表示ラベルで距離表示まで同じものは、同じ施設の重複として
-    // 1件に落とす（poi.json 側で寄せても残った場合の保険。データ側は
-    // tools/build-poi.py の dedupe が同名・近接を寄せている）。
-    const seenLabels = new Set();
-    const results = [];
-    for (const poi of sorted) {
-      const labelKey = `${poi.display_name}|${distanceLabel(poi.distance)}`;
-      if (seenLabels.has(labelKey)) continue;
-      seenLabels.add(labelKey);
-      results.push(poi);
-      if (results.length >= 10) break;
-    }
+    // 同一判定は dedupePoiResults（同名＋近接座標）。データ側でも
+    // tools/build-poi.py の dedupe が同名・近接を寄せているので、
+    // ここは残った場合の保険。
+    const results = dedupePoiResults(sorted);
     if (!results.length) {
       status.textContent = `${centerNote}の半径10km以内に${category.label}が見つかりませんでした。施設名が分かれば、上の入力欄からも探せます。`;
       return;
     }
     status.textContent = `${centerNote}の近くの${category.label}です。行き先を選んでください。`;
     for (const poi of results) {
-      listItem(places, button(`${poi.display_name} — ${distanceLabel(poi.distance)}`, () => {
+      // 表示名も距離表示も同じ別店舗が並ぶ時は、メートル表記を足して
+      // 区別できるようにする（レビュー第5弾・低8）。
+      const ambiguous = results.some(other => other !== poi &&
+        other.display_name === poi.display_name &&
+        distanceLabel(other.distance) === distanceLabel(poi.distance));
+      const label = ambiguous
+        ? `${poi.display_name} — ${distanceLabel(poi.distance)}（${Math.round(poi.distance).toLocaleString("ja-JP")}m）`
+        : `${poi.display_name} — ${distanceLabel(poi.distance)}`;
+      listItem(places, button(label, () => {
         places.replaceChildren();
         showNearby(poi);
       }));
