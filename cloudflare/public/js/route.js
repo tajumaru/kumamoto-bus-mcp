@@ -1009,6 +1009,15 @@ routeResetObserver.observe($("place-status"), {
   childList: true, characterData: true, subtree: true,
 });
 
+// 選んだ行き先候補に「選択中」マークを付ける。タップで付くベージュ色
+// （:hover）は、別の場所をタップすると消えてしまう残像でしかないため、
+// 選択状態はクラスで保持し、別の候補を選ぶまで残す。showNearby が前回
+// のマークを落とした後に呼ぶことで、常に1つだけが選択中になる。
+function markSelectedPlace(item) {
+  item.classList.add("is-selected");
+  item.setAttribute("aria-pressed", "true");
+}
+
 $("place-form").addEventListener("submit", async event => {
   event.preventDefault();
   const query = $("place-query").value.trim();
@@ -1073,7 +1082,10 @@ $("place-form").addEventListener("submit", async event => {
     const supplements = placeSupplements(display);
     for (const place of display) {
       const { main, sub } = placeShortLabel(place);
-      const item = button(main, () => showNearby(place));
+      const item = button(main, () => {
+        showNearby(place);
+        markSelectedPlace(item);
+      });
       const supplement = supplements.get(place);
       if (supplement) item.append(element("span", `（${supplement}）`, "place-sub"));
       else if (sub) item.append(element("span", `（${sub}）`, "place-sub"));
