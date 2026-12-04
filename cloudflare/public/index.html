@@ -3224,6 +3224,19 @@ function delayText(seconds) {
   return `${duration}${seconds > 0 ? "遅れ" : "早い"}`;
 }
 
+// 降車アラームの対象にできる停留所か。アラームの「発火」には現在位置が
+// 要るが、「設定」自体は時刻表だけでできるので、運行情報の有無（live が
+// 取れているか）には依存させない。ただし現在位置が分かっている時
+// （at >= 0）は、通過済み・到着済みの停留所にはボタンを出さない。
+function alightSettable(bus, position, at) {
+  return position > bus.position && (at < 0 || position > at);
+}
+
+// この便に対して設定済みの降車予定の位置。未設定・別の便の設定なら -1。
+function alightTargetOf(bus) {
+  return alightAlarm && alightAlarm.key === busKey(bus) ? alightAlarm.target : -1;
+}
+
 function updateDetails() {
   if (!activeBus) return;
   renderDetailTrend(activeBus);
@@ -3232,6 +3245,7 @@ function updateDetails() {
   const live = currentTrip(activeBus);
   const calls = data.trips[activeBus.index];
   const at = eventPosition(activeBus, live);
+  const alightTarget = alightTargetOf(activeBus);
   const summary = $("now-summary");
   if (at >= 0 && at < activeBus.position) {
     const meters = remainingDistanceMeters(calls, at, activeBus.position);
@@ -3267,12 +3281,16 @@ function updateDetails() {
       if ((call.delay ?? 0) >= 300) item.append(element("span", delayText(call.delay), "tl-chip delay-late"));
     }
     if (terminus) item.append(element("span", "終点", "tl-chip end"));
-    if (position > activeBus.position && !fares.flat?.[activeBus.route]) {
+    // 運賃チップは、降車予定を設定した停留所の行にだけ出す（未設定の
+    // 間は出さない）。均一運賃の路線は従来どおりここでは出さない。
+    if (position === alightTarget && !fares.flat?.[activeBus.route]) {
       const price = fareTo(activeBus.route, calls[activeBus.position][0], index);
       if (price) item.append(element("span", `${price}円`, "tl-chip fare"));
     }
-    if (position > activeBus.position && live.trip) {
-      if (alightAlarm && alightAlarm.key === busKey(activeBus) && alightAlarm.target === position) {
+    // 「ここで降りる」と降車予定チップは運行情報が無くても出す
+    // （設定は時刻表だけで可能）。通過済みの停留所には出さない。
+    if (alightSettable(activeBus, position, at)) {
+      if (position === alightTarget) {
         item.classList.add("alight-target");
         item.append(element("span", "降車予定", "tl-chip alight"));
       } else {
@@ -3381,11 +3399,8 @@ function renderAlightAlarm(live, at) {
   if (!alarm) {
     hideTomarimasu();
     row.hidden = false;
-    if (!live?.trip) {
-      // RT が取れていない便では現在位置が分からないので、設定自体を出さない。
-      row.append(element("span", "運行情報が取れていないため、降車アラームは使えません。", "muted"));
-      return;
-    }
+    // 設定は時刻表だけでできるので、運行情報が取れていない便でも
+    // 設定ボタンは出す（知らせる判定は位置が分かった時にだけ行う）。
     const setButton = element("button", "降りるバス停で知らせる（終点）");
     setButton.type = "button";
     setButton.addEventListener("click", () => setAlightAlarm(calls.length - 1));
