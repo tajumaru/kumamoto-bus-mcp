@@ -72,18 +72,25 @@ function renderPlaceFavorites() {
   }
 }
 
-// 場所を選んだ時だけ、その場所の ☆ トグルを場所名表示の下に出す。
+// 場所を選んだ時だけ、候補リストの直下に「場所名＋☆＋地図ピン」の
+// 塊を出す。どの場所への操作かを行ごとひも付けるため、塊の先頭に
+// 選んだ場所の名前を置く。選んでいない間は塊ごと出さない。
 function updatePlaceFavoriteToggle() {
-  const row = $("place-fav-row");
+  const box = $("place-actions");
   const place = routeDestination?.place;
   if (!place) {
-    if (row) row.hidden = true;
+    if (box) box.hidden = true;
     return;
   }
-  row.hidden = false;
-  $("place-fav-toggle").textContent = isPlaceFavorite(place)
-    ? "★ お気に入りの場所（押すと解除）"
-    : "☆ この場所をお気に入りに登録";
+  box.hidden = false;
+  $("place-actions-name").textContent = placeShortLabel(place).main;
+  const saved = isPlaceFavorite(place);
+  const toggle = $("place-fav-toggle");
+  toggle.textContent = saved ? "★" : "☆";
+  toggle.setAttribute("aria-pressed", saved ? "true" : "false");
+  toggle.setAttribute("aria-label", saved
+    ? "この場所をお気に入りから外す"
+    : "この場所をお気に入りに登録");
 }
 
 $("place-fav-toggle")?.addEventListener("click", () => {
@@ -126,7 +133,6 @@ function showNearby(place) {
   $("place-status").hidden = false;
   $("place-status").textContent = `${placeShortLabel(place).main} 周辺のバス停。距離と徒歩時間は直線距離からの目安です。`;
   $("nearby-heading").hidden = false;
-  $("place-map-row").hidden = false;
   destinations.forEach(({ stop, distance }, index) => {
     const item = button(`${stop.name} — 約${Math.round(distance)}m・徒歩 約${Math.max(1, Math.ceil(distance / 80))}分`,
       () => selectStop({ stopName: stop.name }));

@@ -287,9 +287,8 @@ async function searchPoiCategory(key) {
   places.replaceChildren();
   $("nearby").replaceChildren();
   $("nearby-heading").hidden = true;
-  $("place-map-row").hidden = true;
+  $("place-actions").hidden = true;
   $("route-panel").hidden = true;
-  $("place-fav-row").hidden = true;
   routeDestination = null;
   routeOrigin = null;
   placeRequest?.abort();

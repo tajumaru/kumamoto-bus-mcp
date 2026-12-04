@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="107">
+<meta name="busdoko-app-version" content="108">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -210,15 +210,16 @@
       </div>
     </div>
     <p id="place-status" class="muted" role="status" hidden></p>
-    <div class="row" id="place-fav-row" hidden>
-      <button type="button" id="place-fav-toggle"></button>
-    </div>
     <ul class="results" id="places"></ul>
+    <div class="place-actions" id="place-actions" hidden>
+      <span class="place-actions-name" id="place-actions-name"></span>
+      <div class="stop-head-icons">
+        <button type="button" id="place-fav-toggle" class="icon-btn fav-icon" aria-label="この場所をお気に入りに登録" aria-pressed="false">☆</button>
+        <button type="button" id="place-map-open" class="icon-btn" aria-label="この場所の地図を見る"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg></button>
+      </div>
+    </div>
     <p id="nearby-heading" class="route-heading" hidden>行き先の近くのバス停（近い順）</p>
     <ul class="results" id="nearby"></ul>
-    <div class="row" id="place-map-row" hidden>
-      <button type="button" id="place-map-open">地図を見る</button>
-    </div>
     <div id="route-panel" hidden>
       <p class="route-step"><span class="route-step-num">2</span>出発地を確認する</p>
       <p id="route-origin-label" class="route-origin-label"></p>

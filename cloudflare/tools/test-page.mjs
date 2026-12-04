@@ -21,7 +21,7 @@ const requiredIds = [
   "voice-button", "voice-status",
   "place-form", "place-query", "place-status", "places", "nearby", "route-reset",
   "place-voice-button", "place-voice-status",
-  "place-favs", "place-fav-row", "place-fav-toggle",
+  "place-favs", "place-actions", "place-actions-name", "place-fav-toggle", "place-map-open",
   "time-mode-depart", "time-mode-arrive", "time-label", "arrive-by-time",
   "favorite-results",
   "departures", "stop-title", "stop-actions", "bus-status", "buses",
@@ -33,6 +33,14 @@ for (const id of requiredIds) {
   assert.ok(html.includes(`id="${id}"`), `必須要素 id="${id}" が index.html にない`);
 }
 assert.match(html, /<title>[^<]+<\/title>/, "<title> がある");
+// 行き先の場所への操作（お気に入り登録・地図）は、候補の直下の塊に
+// アイコンボタンで並ぶ（バス停ヘッダーと同じ流儀）。大きな文字ボタンは残さない。
+assert.match(html, /id="place-fav-toggle" class="icon-btn fav-icon" aria-label="この場所をお気に入りに登録"/,
+  "場所のお気に入りはアイコンボタンになっている");
+assert.match(html, /id="place-map-open" class="icon-btn" aria-label="この場所の地図を見る"/,
+  "場所の地図はアイコンボタンになっている");
+assert.ok(!html.includes('id="place-fav-row"') && !html.includes('id="place-map-row"'),
+  "旧い配置（候補の上のお気に入り行・バス停一覧の下の地図行）が残っていない");
 // 詳細画面の「家族に送る」は見出し横のアイコンボタン（☆・共有と同じ流儀）。
 assert.match(html, /id="share-bus" class="icon-btn share-icon" aria-label="家族に送る"/,
   "詳細画面の共有はアイコンボタンになっている");

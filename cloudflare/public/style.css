@@ -128,10 +128,10 @@
   .route-step:first-of-type { margin-top: 0; }
   .route-step-num { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--primary); color: var(--primary-ink); font-size: .9rem; font-weight: 800; }
   .route-origin-label { font-weight: 700; margin: .2rem 0 .5rem; }
-  /* ②の塊（地図を見る→出発地のボタン）は要素どうしがくっついて
-     詰まって見えたため、この塊だけ段間を広げる：地図ボタンの下、
-     ②見出しの下、出発行の下、ボタンの下（③見出しとの間）。 */
-  #place-map-row { margin-bottom: 1.25rem; }
+  /* ②の塊は要素どうしがくっついて詰まって見えたため、この塊だけ
+     段間を広げる：近くのバス停一覧の下、②見出しの下、出発行の下、
+     ボタンの下（③見出しとの間）。 */
+  #nearby { margin-bottom: 1.25rem; }
   #route-panel .route-origin-label { margin: .8rem 0 .9rem; }
   #route-panel .route-step:last-of-type { margin-top: 1.25rem; }
   #route-origin-form { margin-top: .5rem; }
@@ -275,6 +275,10 @@
   .place-favs { flex-wrap: wrap; gap: .35rem; margin-top: .6rem; align-items: center; }
   .place-favs-label { font-size: .82rem; color: var(--muted); }
   .place-fav-chip { padding: .28rem .5rem; font-size: .82rem; white-space: nowrap; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  /* 選んだ場所への操作（☆登録と地図）：候補の直下に場所名と並べて出し、
+     どの場所への操作か分かるようにする。アイコンはバス停ヘッダーと同格。 */
+  .place-actions { display: flex; align-items: center; gap: .35rem; margin-top: .55rem; }
+  .place-actions-name { font-weight: 700; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* いつものバス停カードの見出しは2行まで。横の「消す」を押し出さず、
      名前側が縮んで省略されるようにする。 */
   .usual-title { font-size: 1.05rem; font-weight: 700; flex: 1 1 auto; min-width: 0; text-align: left; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
