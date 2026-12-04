@@ -41,7 +41,7 @@
   /* 絵は少し小さくして下端に座らせ、上端（端末の状態表示の領域）に
      城の屋根やバスが届かないようにする。 */
   .led-art { position: absolute; right: max(.4rem, calc((100% - 52rem) / 2)); bottom: 0; z-index: 0; width: 198px; height: auto; }
-  .startup-splash { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center;
+  .startup-splash { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 2000; display: grid; place-items: center;
     overflow: hidden; pointer-events: none; background: linear-gradient(180deg, #171713, #0b0b0d);
     animation: startup-timeout 2s ease forwards; }
   .startup-splash.is-ready { animation: startup-fade .18s ease forwards; }
@@ -332,20 +332,20 @@
   .map-pin-me { width: 17px; height: 17px; background: radial-gradient(circle, var(--accent) 0 30%, #fbf9f3 38% 100%); border: 3px solid #26251f; box-shadow: 0 0 0 5px rgba(201, 162, 39, .35), 0 1px 4px rgba(38, 36, 31, .45); }
   /* 行き先の地図ポップアップ：画面全体に重ねるモーダル。地図本体は
      #map と同じ地理院タイルで、行き先と最寄りバス停を重ねる。 */
-  .place-map-modal { position: fixed; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; place-items: center; padding: .75rem; }
-  .place-map-box { background: var(--surface); border-radius: .8rem; padding: .8rem; width: min(100%, 52rem); max-height: 94dvh; overflow: auto; box-shadow: 0 8px 32px rgba(38, 36, 31, .4); }
+  .place-map-modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; place-items: center; padding: .75rem; }
+  .place-map-box { background: var(--surface); border-radius: .8rem; padding: .8rem; width: min(100%, 52rem); max-height: 94vh; max-height: 94dvh; overflow: auto; box-shadow: 0 8px 32px rgba(38, 36, 31, .4); }
   .place-map-head { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; }
   /* 行き先の地図の見出しは2行まで。長い施設名で閉じるボタンが
      下に押し出されないようにする。 */
   .place-map-title { font-weight: 800; font-size: 1.05rem; margin: 0; flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-  #place-map { height: min(68dvh, 34rem); min-height: 18rem; border-radius: .65rem; }
+  #place-map { height: min(68vh, 34rem); height: min(68dvh, 34rem); min-height: 18rem; border-radius: .65rem; }
   /* 行き先：黒地＋金の縁のしずくピン（先端が場所の座標）の上に、
      同じ配色の「行き先」バッジを重ねる。バッジの文字は長い施設名でも
      1行で省略する（名前折り返しの統一ルール）。 */
   .place-pin-wrap { position: relative; width: 40px; height: 54px; }
   .place-pin { position: absolute; top: 0; left: 50%; transform: translateX(-50%); display: inline-block; background: #26251f; color: var(--primary-ink); font-weight: 800; font-size: .8rem; border: 1.5px solid var(--accent); border-radius: 999px; padding: .18rem .6rem; box-shadow: 0 1px 6px rgba(38, 36, 31, .45); white-space: nowrap; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; }
   .place-pin-mark { position: absolute; bottom: 0; left: 50%; width: 26px; height: 26px; transform: translateX(-50%) rotate(-45deg); background: #26251f; border: 2.5px solid var(--accent); border-radius: 50% 50% 50% 0; box-shadow: 0 1px 5px rgba(38, 36, 31, .45); box-sizing: border-box; }
-  .place-pin-mark::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: var(--accent); }
+  .place-pin-mark::after { content: ""; position: absolute; top: 6px; right: 6px; bottom: 6px; left: 6px; inset: 6px; border-radius: 50%; background: var(--accent); }
   #route-list { list-style: none; padding: 0; margin: 0; }
   #route-list li { display: flex; align-items: flex-start; gap: .6rem; padding: .38rem 0; position: relative; }
   #route-list li::before { content: ""; position: absolute; left: calc(4.4rem - 1.5px); top: 0; bottom: 0; width: 3px; background: var(--line); }
@@ -1738,7 +1738,7 @@ function toRomaji(yomi) {
     if ((mora.text === "u" && (lastVowel === "o" || lastVowel === "u")) ||
         (mora.text === "o" && lastVowel === "o")) continue;
     out += mora.text;
-    lastVowel = mora.text.at(-1);
+    lastVowel = mora.text.slice(-1);
   }
   return out ? out[0].toUpperCase() + out.slice(1) : "";
 }
@@ -2982,7 +2982,7 @@ function serviceTypeLabel(day) {
 
 function currentTrip(bus) {
   for (const [id, sequences] of tripMap[bus.index] ?? []) {
-    const trip = Object.hasOwn(realtime.trips, id) ? realtime.trips[id] : undefined;
+    const trip = Object.prototype.hasOwnProperty.call(realtime.trips, id) ? realtime.trips[id] : undefined;
     if (trip && (!trip.date || trip.date === bus.day.key)) {
       // その便の予測自体が古くなっていたら、予測は返さない
       // （estimate は時刻表の時刻で計算するようになる）。全体の
@@ -4847,7 +4847,7 @@ async function loadMap(bus, request) {
   try {
     const response = await fetch(
       `https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson`,
-      { signal: AbortSignal.any([request.signal, AbortSignal.timeout(8000)]) },
+      { signal: anySignal([request.signal, timeoutSignal(8000)]) },
     );
     if (!response.ok) throw new Error();
     const result = await response.json();
@@ -5947,7 +5947,7 @@ async function fetchNominatim(query, signal) {
     viewbox: "130.15,33.22,131.38,32.35", bounded: "1", "accept-language": "ja",
   });
   const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`,
-    { signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+    { signal: anySignal([signal, timeoutSignal(8000)]) });
   if (!response.ok) throw new Error();
   return response.json();
 }
@@ -5973,7 +5973,7 @@ async function overpassQuery(ql, signal, timeoutMs = 20000) {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ data: ql }),
-        signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
+        signal: anySignal([signal, timeoutSignal(timeoutMs)]),
       });
       if (!response.ok) throw new Error();
       return await response.json();
@@ -6244,7 +6244,7 @@ async function refreshRealtime() {
   rtFetchMark = mark;
   try {
     const response = await fetch(`/api/rt${query}`, {
-      signal: AbortSignal.timeout(12000),
+      signal: timeoutSignal(12000),
       headers: rtEtag ? { "If-None-Match": rtEtag } : {},
     });
     if (generation !== rtGeneration) return;
@@ -6300,6 +6300,35 @@ function renderRealtime() {
   updateDetails();
   renderUsual();
   renderSimpleViews();
+}
+
+// AbortSignal.timeout は Safari 15.4+、AbortSignal.any は Safari
+// 17.4+ でしか使えない。無い環境で直接呼ぶと TypeError になり、
+// 呼び出し側の読み込み（リアルタイム取得・路線情報・緯度経度など）
+// ごと黙って死ぬ。無い時は AbortController で同じ意味を作る。
+function timeoutSignal(ms) {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return AbortSignal.timeout(ms);
+  }
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
+
+function anySignal(signals) {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function") {
+    return AbortSignal.any(signals);
+  }
+  const controller = new AbortController();
+  for (const signal of signals) {
+    if (!signal) continue;
+    if (signal.aborted) {
+      controller.abort();
+      break;
+    }
+    signal.addEventListener("abort", () => controller.abort(), { once: true });
+  }
+  return controller.signal;
 }
 
 async function getJson(url, options = {}) {
@@ -6552,7 +6581,7 @@ function loadFullTimetable() {
       }
     }
     const fromRecovery = !full;
-    full ??= await fetchRecoveryTimetable();
+    if (full == null) full = await fetchRecoveryTimetable();
     if (!full) {
       fullLoadFailed = true;
       return false;
@@ -6660,7 +6689,7 @@ function ensureTripMap() {
   if (!tripMapPromise) {
     tripMapPromise = (async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const results = await getJson("./trip-map.json", { signal: AbortSignal.timeout(12000) }).catch(() => null);
+        const results = await getJson("./trip-map.json", { timeoutMs: 12000 }).catch(() => null);
         if (adoptTripMap(results)) return results;
         if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 3000));
       }
@@ -6709,7 +6738,7 @@ function ensureRouteInfo() {
   if (!routeInfoPromise) {
     routeInfoPromise = (async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const results = await getJson("./stops-routes.json", { signal: AbortSignal.timeout(12000) }).catch(() => null);
+        const results = await getJson("./stops-routes.json", { timeoutMs: 12000 }).catch(() => null);
         if (adoptRouteInfo(results)) {
           onRouteInfoReady();
           return results;
@@ -6751,7 +6780,7 @@ function ensureGeo() {
   if (!geoPromise) {
     geoPromise = (async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const results = await getJson("./stops-geo.json", { signal: AbortSignal.timeout(12000) }).catch(() => null);
+        const results = await getJson("./stops-geo.json", { timeoutMs: 12000 }).catch(() => null);
         if (adoptGeo(results)) return results;
         if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 3000));
       }
@@ -6778,7 +6807,7 @@ function ensureRouteMap() {
   if (!routeMapPromise) {
     routeMapPromise = (async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const results = await getJson("./route-map.json", { signal: AbortSignal.timeout(12000) }).catch(() => null);
+        const results = await getJson("./route-map.json", { timeoutMs: 12000 }).catch(() => null);
         if (adoptRouteMap(results)) return results;
         if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 3000));
       }
@@ -6857,7 +6886,7 @@ function buildTripIndexes() {
     const route = tripRoute.get(tripIndex);
     if (route === undefined) return;
     for (const [stopIndex] of calls) {
-      (stopRoutes[stopIndex] ??= new Set()).add(route);
+      (stopRoutes[stopIndex] || (stopRoutes[stopIndex] = new Set())).add(route);
     }
   });
 }
