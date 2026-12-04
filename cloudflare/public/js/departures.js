@@ -495,6 +495,7 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
         dep1: leg1.dep, route1: leg1.route, head1: leg1.head,
         index1: leg1.index, index2: result.leg2.index,
         transferName: xStop.name, transferIds: stopsByName.get(xStop.name) ?? [xStop.id],
+        dayStart: leg1.day.start,
         arrTransfer: arrival,
         transferPfFrom: xStop.pf ?? "",
         transferPfTo: stopsById.get(result.leg2.stopId)?.pf ?? "",
@@ -590,7 +591,7 @@ function arriveByOptions(originName, destinationIds, deadline, now, walk = {}) {
           const key = `${index}|${day.key}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          found.push({ originName, dep, arr, route, head, index, arrStopName });
+          found.push({ originName, dep, arr, route, head, index, arrStopName, dayStart: day.start });
         }
       }
     }
@@ -631,7 +632,7 @@ function directOptions(originName, destinationIds, now) {
           seen.add(key);
           found.push({
             originName, dep, arr: day.start + rest[destOffset][1] * 60, route, head, index,
-            arrStopName: data.stops[rest[destOffset][0]].name,
+            arrStopName: data.stops[rest[destOffset][0]].name, dayStart: day.start,
           });
         }
       }

@@ -94,7 +94,9 @@ function assertClean(steps) {
   assert.equal(steps[4].alightName, "鶴田病院・鶴翔苑");
   assert.equal(steps[2].head, "日赤病院前で乗り換え");
   assert.equal(steps[2].sub, "待ち約1分");
-  assert.equal(steps[3].head, "日赤病院前 発");
+  // 乗り換え先で乗るのりば番号も発車行に出す（一覧のカードと同じ情報。
+  // 監査第6弾・B1）。
+  assert.equal(steps[3].head, "日赤病院前 発（2のりば）");
   assert.deepEqual(steps[3].leg,
     { index: 9, boardName: "日赤病院前", boardTime: 1560, route: 1, head: 0 });
   assert.equal(steps[4].head, "鶴田病院・鶴翔苑 着");
@@ -148,5 +150,42 @@ function assertClean(steps) {
   assert.equal(steps[0].link, "walk");
   assertClean(steps);
 }
+
+// --- 案内から詳細へ渡す便の復元（itineraryLegBus）：同じバス停を
+// 2度通る便では、選んだ発車の方の停車位置を返す（監査第6弾・A2） ---
+{
+  const start = 1767193200; // 2026-01-01 00:00 JST
+  const loopData = {
+    stops: [
+      { id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C" },
+    ],
+    // 便0は A を 8:00 と 8:30 の2度通る（ループ便の合成データ）。
+    trips: [[[0, 480], [1, 500], [0, 510], [2, 530]]],
+    times: { a: { 0: [[480, 0, 0, 0], [510, 0, 0, 0]] } },
+    groups: [{ start: "20260101", end: "20261231", mask: "1111111", add: [], rem: [] }],
+    routes: [], heads: [],
+  };
+  const legFactory = new Function(
+    "data", "stopsByName", "estimate", "jst", "daySeconds",
+    `${sliceFunction("serviceDay")}\n${sliceFunction("runsOn")}\n${sliceFunction("itineraryLegBus")}\n` +
+    "return { itineraryLegBus };",
+  );
+  const env = legFactory(loopData, new Map([["A", ["a"]]]), () => ({}), 9 * 3600, 86400);
+  const second = env.itineraryLegBus(
+    { index: 0, boardName: "A", boardTime: start + 510 * 60, route: 0, head: 0 });
+  assert.ok(second, "8:30発の区間が復元できる");
+  assert.equal(second.position, 2, "2度目の停車位置を返す（1度目にずれない）");
+  assert.equal(second.day.start, start, "運行日は当日の0時起点");
+  assert.equal(second.stopId, "a");
+  const first = env.itineraryLegBus(
+    { index: 0, boardName: "A", boardTime: start + 480 * 60, route: 0, head: 0 });
+  assert.equal(first.position, 0, "8:00発は1度目の停車位置");
+}
+
+// --- A3 の配線：案内の「今ここ」は運行情報の更新で書き換わり、
+// 案内の便は取得対象に残る ---
+assert.ok(html.includes("function refreshItineraryLive()"), "refreshItineraryLive が無い");
+assert.ok(html.includes("refreshItineraryLive();"), "renderRealtime から refreshItineraryLive を呼んでいない");
+assert.ok(html.includes("itineraryLiveTripIndex !== null"), "案内の便を取得対象に残す処理が無い");
 
 console.log("test-itinerary: OK（直通・乗り換え・降りて歩く・徒歩つき直通の手順を検証）");

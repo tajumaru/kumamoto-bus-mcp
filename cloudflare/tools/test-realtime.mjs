@@ -40,6 +40,9 @@ const factory = new Function(
   // currentRtKeys の依存はスタブにする（収集側では何も集まらない
   // 状況を作り、詳細を開いている便だけが対象に残るかを見る）。
   "let selection = null;\nlet activeBus = null;\nlet expressOnly = false;\n" +
+  // 行き方案内の「今ここ」定期更新（監査第6弾・A3）の依存スタブ。
+  "let itineraryLiveTripIndex = null;\nlet itineraryHidden = true;\n" +
+  "const $ = () => ({ hidden: itineraryHidden });\n" +
   "const ensureStopDepartures = () => false;\n" +
   "const targetStopIds = () => [];\n" +
   "const matchingBuses = () => ({ matches: [] });\n" +
@@ -49,6 +52,7 @@ const factory = new Function(
   `${sliceFunction("currentRtKeys")}\n` +
   "return { currentTrip, estimate, eventPosition, predictionsLive, rtStatusText, currentRtKeys, " +
   "setActiveBus: value => { activeBus = value; }, " +
+  "setItinerary: (index, hidden) => { itineraryLiveTripIndex = index; itineraryHidden = hidden; }, " +
   "setState: value => { rtState = value; } };",
 );
 
@@ -135,6 +139,14 @@ assert.deepEqual(env.currentRtKeys(), ["rt-trip-1"],
   "詳細を開いている便は取得対象に残る");
 env.setActiveBus(null);
 assert.deepEqual(env.currentRtKeys(), [], "詳細を閉じれば対象から外れる");
+
+// --- 取得対象：行き方案内を開いている間は案内の便も対象に残る（A3） ---
+env.setItinerary(0, false);
+assert.deepEqual(env.currentRtKeys(), ["rt-trip-1"],
+  "案内を開いている間は案内の最初のバスが取得対象に残る");
+env.setItinerary(0, true);
+assert.deepEqual(env.currentRtKeys(), [], "案内を閉じれば対象から外れる");
+env.setItinerary(null, false);
 
 // --- 現在位置：予測のない停留所を定刻だけで「通過した」としない ---
 // 手前の停留所に「5分後に発車」の実予測があり、降車先には予測が

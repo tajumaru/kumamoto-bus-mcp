@@ -11,6 +11,11 @@ function currentRtKeys() {
   if (activeBus) {
     for (const [id] of tripMap[activeBus.index] ?? []) keys.add(id);
   }
+  // 行き方案内を開いている間は、案内の最初のバスも取得対象に残す
+  // （案内の「今ここ」を定期更新するため。監査第6弾・A3）。
+  if (itineraryLiveTripIndex !== null && !$("itinerary").hidden) {
+    for (const [id] of tripMap[itineraryLiveTripIndex] ?? []) keys.add(id);
+  }
   const collect = (target, limit) => {
     if (ensureStopDepartures(targetStopIds(target) ?? [])) return;
     const { matches } = matchingBuses(target, now);
@@ -162,5 +167,6 @@ function renderRealtime() {
   updateDetails();
   renderUsual();
   renderSimpleViews();
+  refreshItineraryLive();
 }
 
