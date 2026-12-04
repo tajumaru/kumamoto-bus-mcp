@@ -470,6 +470,9 @@
   .simple-set { display: inline-block; font-weight: 800; color: var(--alert); font-size: 1.2rem; margin-top: .3rem; }
   .simple-alight-btn { display: block; font-size: 1.15rem; font-weight: 800; padding: .7rem 1.2rem; margin-top: .45rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
   .simple-alight-btn:hover { background: var(--primary-dark); }
+  /* かんたん詳細の「家族に送る」：降車ボタンと並んでも押せる大きなボタンにする。 */
+  .simple-share-btn { display: block; width: 100%; font-size: 1.3rem; font-weight: 800; padding: 1rem; border-radius: 1rem; margin: .7rem 0; }
+  .simple-share-status { font-size: 1.2rem; font-weight: 700; line-height: 1.5; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -588,6 +591,8 @@
     <h2 id="simple-detail-title" tabindex="-1"></h2>
     <p id="simple-now" class="simple-now" hidden></p>
     <p id="simple-alight-banner" class="simple-alight-banner" hidden></p>
+    <button type="button" class="simple-share-btn" id="simple-share-bus">家族に送る</button>
+    <p id="simple-share-status" class="simple-share-status" role="status" hidden></p>
     <ol id="simple-route-list" class="simple-route-list"></ol>
   </section>
   <section id="usual-section" hidden>
@@ -699,6 +704,8 @@
     <p id="detail-status" class="muted" hidden></p>
     <p id="alight-banner" class="alight-banner" role="alert" hidden></p>
     <div class="row"><button type="button" id="map-toggle" aria-expanded="false">地図を見る</button></div>
+    <div class="row"><button type="button" id="share-bus">家族に送る</button></div>
+    <p id="share-status" class="muted" role="status" hidden></p>
     <div class="row" id="alight-row" hidden></div>
     <div id="tomarimasu-slot" hidden></div>
     <div id="map" aria-label="運行経路と車両位置" hidden></div>
@@ -4040,6 +4047,125 @@ function renderDetailBus(live, at, alightTarget) {
   if (strip.dataset.state !== state) strip.dataset.state = state;
 }
 
+// 「家族に送る」：詳細画面のバスの今の状態を文章にして、共有シート
+// （navigator.share）で送る。使えない環境では文章をクリップボードに
+// コピーし、その旨を知らせる（黙って失敗しない）。運行情報が無い便は
+// 時刻表ベースの文章にし、そのことを正直に書く。
+const SHARE_URL = "https://kumamoto-bus.tajumaru.workers.dev";
+
+// 共有文章の組み立て（材料は shareInfoFor が用意する。ここは文章化だけ）。
+function buildShareText(info) {
+  const lines = [`${info.route ? `${info.route} ` : ""}${info.head}行きのバス`];
+  if (!info.live) {
+    lines.push("運行情報は届いていません。時刻表の情報です。");
+    if (info.alightName) {
+      lines.push(`「${info.alightName}」には${info.alightTime}着の予定です。`);
+    } else if (info.departName) {
+      lines.push(`「${info.departName}」を${info.departTime}に出発予定です。`);
+    }
+  } else {
+    if (info.nowName) {
+      let line = `今、「${info.nowName}」にいます`;
+      if (info.stopsToAlight != null && info.stopsToAlight > 0) {
+        line += `（降りるバス停まであと${info.stopsToAlight}停留所）`;
+      } else if (info.stopsToBoarding != null && info.stopsToBoarding > 0) {
+        line += `（乗るバス停まであと${info.stopsToBoarding}停留所）`;
+      }
+      lines.push(`${line}。`);
+    }
+    // 降りるバス停を通り過ぎている時（stopsToAlight < 0）は、
+    // 到着見込みも遅れも出さない。
+    const alightPassed = info.stopsToAlight != null && info.stopsToAlight < 0;
+    if (info.alightName && info.stopsToAlight === 0) {
+      lines.push(`「${info.alightName}」に着きました。`);
+    } else if (info.alightName && !alightPassed) {
+      lines.push(`「${info.alightName}」に${info.alightTime}ごろ着きます${info.delayMin ? `（${info.delayMin}分遅れ）` : ""}。`);
+    } else if (!info.alightName && info.delayMin) {
+      lines.push(`${info.delayMin}分ほど遅れています。`);
+    }
+  }
+  lines.push(`Kumamoto BusDoko ${SHARE_URL}`);
+  return lines.join("\n");
+}
+
+// 表示中の便から、共有文章の材料を集める。位置・到着見込み・遅れは
+// 画面表示と同じ currentTrip / eventPosition / estimate で出す。
+function shareInfoFor(bus) {
+  const calls = data.trips[bus.index];
+  const live = currentTrip(bus);
+  const target = alightTargetOf(bus);
+  const [routeName] = String(data.routes[bus.route]).split("：");
+  const info = {
+    route: routeName || "",
+    head: data.heads[bus.head],
+    live: Boolean(live.trip),
+    nowName: null, stopsToAlight: null, stopsToBoarding: null,
+    alightName: null, alightTime: null, delayMin: null,
+    departName: null, departTime: null,
+  };
+  if (!info.live) {
+    info.departName = data.stops[calls[bus.position][0]].name;
+    info.departTime = timeText(estimate(bus, bus.position, true, live).scheduled);
+    if (target >= 0) {
+      info.alightName = data.stops[calls[target][0]].name;
+      info.alightTime = timeText(estimate(bus, target, false, live).scheduled);
+    }
+    return info;
+  }
+  const at = eventPosition(bus, live);
+  if (at >= 0) {
+    info.nowName = data.stops[calls[at][0]].name;
+    info.stopsToBoarding = bus.position - at;
+    if (target >= 0) info.stopsToAlight = target - at;
+  }
+  const delayEstimate = estimate(bus, target >= 0 ? target : bus.position, false, live);
+  if (delayEstimate.delay != null && delayEstimate.delay >= 60) {
+    info.delayMin = Math.round(delayEstimate.delay / 60);
+  }
+  if (target >= 0) {
+    info.alightName = data.stops[calls[target][0]].name;
+    info.alightTime = timeText(estimate(bus, target, false, live).predicted);
+  }
+  return info;
+}
+
+async function shareBusStatus() {
+  if (!activeBus) return;
+  const status = $(simpleMode ? "simple-share-status" : "share-status");
+  const showStatus = text => {
+    if (!status) return;
+    status.hidden = false;
+    status.textContent = text;
+  };
+  const text = buildShareText(shareInfoFor(activeBus));
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: "Kumamoto BusDoko", text });
+    } catch { /* 共有をやめた時はそのまま */ }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    showStatus("共有文をコピーしました。LINEなどに貼り付けて送ってください。");
+    return;
+  } catch { /* 次の手段へ */ }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    if (copied) {
+      showStatus("共有文をコピーしました。LINEなどに貼り付けて送ってください。");
+      return;
+    }
+  } catch { /* 表示して手でコピーしてもらう */ }
+  showStatus(`コピーできませんでした。この文をコピーして送ってください：${text}`);
+}
+
 function updateDetails() {
   if (!activeBus) return;
   renderDetailTrend(activeBus);
@@ -4695,6 +4821,9 @@ async function loadMap(bus, request) {
   }
   return true;
 }
+
+$("share-bus").addEventListener("click", shareBusStatus);
+$("simple-share-bus").addEventListener("click", shareBusStatus);
 
 $("map-toggle").addEventListener("click", async () => {
   const mapEl = $("map");
