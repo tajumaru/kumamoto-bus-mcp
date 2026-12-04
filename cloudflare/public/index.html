@@ -423,6 +423,7 @@
   .simple-bus-time { flex: none; font-size: 2.4rem; font-weight: 900; line-height: 1.1; margin-right: .8rem; font-variant-numeric: tabular-nums; }
   .simple-bus-cd { flex: none; font-size: 1.3rem; font-weight: 800; white-space: nowrap; }
   .simple-bus-dest { flex: 0 0 100%; font-size: 1.4rem; font-weight: 800; margin-top: .3rem; }
+  .simple-bus-pos { flex: 0 0 100%; font-size: 1.3rem; font-weight: 800; margin-top: .3rem; }
   .simple-none { font-size: 1.25rem; font-weight: 700; }
   .simple-now { font-size: 1.35rem; font-weight: 800; line-height: 1.5; }
   .simple-alight-banner { background: var(--alert); color: #fff; font-weight: 800; font-size: 1.3rem; line-height: 1.5; border-radius: .8rem; padding: .9rem 1rem; }
@@ -1255,6 +1256,19 @@ function simpleOpenStop(name) {
   $("simple-departures").scrollIntoView({ block: "start" });
 }
 
+// かんたん一覧の現在位置行：簡易詳細と同じ eventPosition で出し、
+// 位置の根拠がある便にだけ1行足す。時刻表のみの便には出さない
+// （根拠のない位置は出さない。通常詳細の予測と同じ考え方）。
+function simplePositionText(bus) {
+  const calls = data.trips[bus.index];
+  if (!calls) return null;
+  const at = eventPosition(bus, currentTrip(bus));
+  if (at < 0 || at > bus.position) return null;
+  const late = bus.delay != null && bus.delay > 0 ? `・${delayText(bus.delay)}` : "";
+  if (at === bus.position) return `今、乗るバス停にいます${late}`;
+  return `今 ${data.stops[calls[at][0]].name}（あと${bus.position - at}停留所）${late}`;
+}
+
 // かんたん発車表示：次の3本だけを大きく出す。バッジや絞り込みは出さない。
 function renderSimpleDepartures() {
   if (!selection) return;
@@ -1294,7 +1308,9 @@ function renderSimpleDepartures() {
       element("span", countdownText(bus.predicted, now), "simple-bus-cd"),
       element("span", `${data.heads[bus.head]}行き`, "simple-bus-dest"),
     );
-    card.setAttribute("aria-label", `${timeText(bus.predicted)}発 ${data.heads[bus.head]}行きの詳細を見る`);
+    const posText = simplePositionText(bus);
+    if (posText) card.append(element("span", posText, "simple-bus-pos"));
+    card.setAttribute("aria-label", `${timeText(bus.predicted)}発 ${data.heads[bus.head]}行きの詳細を見る${posText ? `（${posText}）` : ""}`);
     card.addEventListener("click", () => void simpleOpenBus(bus));
     list.append(card);
   }
