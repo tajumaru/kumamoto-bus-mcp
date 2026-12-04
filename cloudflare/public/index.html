@@ -131,6 +131,11 @@
   .route-time { margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
   .route-time-heading { font-weight: 700; margin: 0 0 .65rem; }
   .route-time .row + .row { margin-top: .75rem; }
+  /* 出発／到着の切り替えは、1本のバーに収めたセグメント型にする。 */
+  .seg { display: flex; border: 1.5px solid var(--primary); border-radius: 999px; overflow: hidden; }
+  .seg button { flex: 1; border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: .45rem .4rem; font-weight: 600; min-height: 44px; }
+  .seg button + button { border-left: 1.5px solid var(--primary); }
+  .seg button[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); font-weight: 700; }
   /* 時刻入力は全幅に伸ばさず、時刻が1つ入る内容相応の幅にする。 */
   #arrive-by-time { flex: none; width: 8.4rem; text-align: center; border: 1px solid var(--line); border-radius: 999px; padding: .5rem .6rem; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }
   /* 時刻入力の見出し：出発／着きたいのどちらを探しているか常時示す。 */
@@ -609,9 +614,9 @@
     </div>
     <div class="route-time">
       <p class="route-time-heading">時間を指定する</p>
-      <div class="row" role="group" aria-label="時間の探し方">
-        <button type="button" class="chip" id="time-mode-depart" aria-pressed="true">出発する時間で探す</button>
-        <button type="button" class="chip" id="time-mode-arrive" aria-pressed="false">着きたい時間で探す</button>
+      <div class="seg" role="group" aria-label="時間の探し方">
+        <button type="button" id="time-mode-depart" aria-pressed="true">出発する時間</button>
+        <button type="button" id="time-mode-arrive" aria-pressed="false">着きたい時間</button>
       </div>
       <div class="row">
         <label class="time-label" id="time-label" for="arrive-by-time">出発する時間</label>
