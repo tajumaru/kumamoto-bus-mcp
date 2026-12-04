@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="115">
+<meta name="busdoko-app-version" content="116">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -28,7 +28,16 @@
 </head>
 <body>
 <div class="startup-splash" aria-hidden="true">
-  <svg class="startup-castle" viewBox="24 16 168 106"><use href="#kumamoto-castle"/></svg>
+  <svg class="startup-castle" viewBox="20 0 180 124" aria-hidden="true">
+    <!-- アイコンと同じ、くま耳の満月＋熊本城。月はヘッダー側の絵とは別に
+         ここで持つ（ヘッダーの #kumamoto-castle だけを借りる）。 -->
+    <g fill="#dfa92c">
+      <circle cx="55" cy="33" r="30"/>
+      <circle cx="165" cy="33" r="30"/>
+      <circle cx="110" cy="88" r="86"/>
+    </g>
+    <use href="#kumamoto-castle"/>
+  </svg>
   <div class="startup-inner">
     <svg width="180" viewBox="196 24 116 86"><use href="#sanko-bus"/></svg>
     <div class="startup-title">くまもとバスどこ？</div>
