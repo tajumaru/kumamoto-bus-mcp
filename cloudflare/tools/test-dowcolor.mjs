@@ -1,6 +1,7 @@
-// ヘッダーの曜日色分け（土=青、日・祝=赤）のテスト。対象は
+// ヘッダーの曜日色分け（土=青、日・祝=赤）のテスト。曜日文字の色と
+// 帯（.led）自体の背景色の両方を見る。対象は
 // public/js/departures.js の jpHolidays / dowColorClass /
-// paintServiceType と public/style.css の .dow-* ルール。
+// paintServiceType と public/style.css の .dow-* / .led.dow-* ルール。
 // 祝日表は 2025・2026年分（振替休日・国民の休日を含む）で、
 // 内閣府の公表内容と一致すること、色の優先順位（祝日＞土曜）を守る。
 import assert from "node:assert/strict";
@@ -67,10 +68,19 @@ assert.equal(dowColorClass({ key: "20261207", weekday: 0 }), "", "平日は色�
   assert.ok(paint.includes("dowChars[day.weekday]"), "曜日文字を出している");
   assert.ok(paint.includes("serviceTypeLabel(day)"), "ダイヤ種別は既存判定と一致させる");
   assert.ok(paint.includes("本日は${typeLabel}です。"), "ダイヤ種別の文言は従来どおり");
+  // 帯（.led）にも同じ色クラスを付け外しする（帯自体の色変え）
+  assert.ok(paint.includes('querySelector(".led")'), "帯の要素を取っている");
+  assert.ok(paint.includes('classList.remove("dow-sat", "dow-sun", "dow-holiday")'), "帯の色クラスを付け替える前に外す");
+  assert.ok(paint.includes("classList.add(colorClass)"), "帯に色クラスを付ける");
 }
 
 // --- CSS に色ルールがある ---
 assert.match(style, /\.dow-sat\s*\{\s*color:\s*#[0-9a-f]{6};/i, "土曜の青ルールがある");
 assert.match(style, /\.dow-sun, \.dow-holiday\s*\{\s*color:\s*#[0-9a-f]{6};/i, "日曜・祝日の赤ルールがある");
 
-console.log("test-dowcolor: OK（祝日表37日・色判定・CSS）");
+// --- CSS に帯自体の背景ルールがある（平日は従来の黒グラデーション） ---
+assert.match(style, /\.led\s*\{[^}]*background:\s*linear-gradient\(180deg, #171713, #0b0b0d\)/, "平日の帯は従来の黒");
+assert.match(style, /\.led\.dow-sat\s*\{\s*background:\s*linear-gradient\(180deg, #[0-9a-f]{6}, #[0-9a-f]{6}\);/i, "土曜の帯は青い背景");
+assert.match(style, /\.led\.dow-sun, \.led\.dow-holiday\s*\{\s*background:\s*linear-gradient\(180deg, #[0-9a-f]{6}, #[0-9a-f]{6}\);/i, "日曜・祝日の帯は赤い背景");
+
+console.log("test-dowcolor: OK（祝日表37日・色判定・帯の背景・CSS）");

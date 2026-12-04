@@ -785,13 +785,20 @@ function dowColorClass(day) {
 // （路線情報）が要るので、起動時と路線情報の到着時の両方から呼んで
 // 届いた時点で付け足す。曜日はカレンダーの慣例で色分けする
 // （土=青、日・祝=赤）。色だけだと見落とす人向けに、ダイヤ種別の
-// 文字も併記する（従来の文言のまま）。
+// 文字も併記する（従来の文言のまま）。帯（.led）の背景色も曜日で
+// 変えるため、同じ色クラスを帯にも付ける（平日はクラスなし＝黒）。
 function paintServiceType() {
   const now = Date.now() / 1000;
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
   const day = serviceDay(midnight);
   const typeLabel = serviceTypeLabel(day);
-  const dow = element("span", dowChars[day.weekday], dowColorClass(day));
+  const colorClass = dowColorClass(day);
+  const dow = element("span", dowChars[day.weekday], colorClass);
+  const band = document.querySelector(".led");
+  if (band) {
+    band.classList.remove("dow-sat", "dow-sun", "dow-holiday");
+    if (colorClass) band.classList.add(colorClass);
+  }
   $("service-type").replaceChildren(
     `${Number(day.key.slice(4, 6))}月${Number(day.key.slice(6, 8))}日（`,
     dow,
