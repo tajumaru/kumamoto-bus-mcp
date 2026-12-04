@@ -49,6 +49,11 @@
   /* 曜日の色分け（カレンダーの慣例）。ヘッダーの黒地でも読める明るさ。 */
   .dow-sat { color: #7aa8ff; }
   .dow-sun, .dow-holiday { color: #ff8d7e; }
+  /* 帯（.led）自体の背景も曜日で変える。平日はクラスなし＝従来の黒。
+     土曜は深い青、日曜・祝日は深い赤。城とバスの絵とクリーム色の
+     タイトルが従来どおり読めるよう、暗さは黒に寄せてある。 */
+  .led.dow-sat { background: linear-gradient(180deg, #1e3a6e, #0d1e3d); }
+  .led.dow-sun, .led.dow-holiday { background: linear-gradient(180deg, #5e2126, #331216); }
   .themes { display: flex; gap: .4rem; flex-wrap: nowrap; margin-top: .7rem; }
   .themes button { white-space: nowrap; min-width: 0; }
   .themes button { display: inline-flex; align-items: center; gap: .35rem; background: transparent; color: var(--primary-ink); border: 1.5px solid var(--primary-ink); opacity: .85; padding: .28rem .6rem; border-radius: 999px; font-size: .82rem; }
