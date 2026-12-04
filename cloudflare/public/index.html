@@ -2479,6 +2479,15 @@ function renderPushAction(actions, timetableReady) {
 async function togglePush(btn, stop) {
   const note = text => { if (pushNote) pushNote.textContent = text; };
   btn.disabled = true;
+  // 「設定する」を押した時点の選択（いつ／何分前）をここで確定させる。
+  // 登録の応答を待つ間にパネルで変えられると、配信側へ送った値と
+  // 端末に表示用に残す値が食い違っていた（レビュー第5弾・中4）。
+  // 登録中はパネルの選択も止め、失敗で戻る時は元に戻す。
+  const leadSnapshot = pushLeadMinutes;
+  const kindSnapshot = pushKindChoice;
+  const panelSelects = () => document.querySelectorAll(".push-panel select");
+  for (const select of panelSelects()) select.disabled = true;
+  const releasePanel = () => { for (const select of panelSelects()) select.disabled = false; };
   const target = selection;
   const source = data;
   try {
@@ -2498,6 +2507,7 @@ async function togglePush(btn, stop) {
         if (!response?.ok) {
           note("通知の解除に失敗しました。");
           btn.disabled = false;
+          releasePanel();
           return;
         }
       }
@@ -2514,18 +2524,30 @@ async function togglePush(btn, stop) {
     if (!target || target !== selection || source !== data) return;
     if (await ensureStopDepartures(targetStopIds(target) ?? []) === false || source !== data || target !== selection) return;
     const nowSec = Date.now() / 1000;
-    const next = matchingBuses(target, nowSec).matches
-      .filter(bus => bus.predicted >= nowSec)
+    let candidates = matchingBuses(target, nowSec).matches
+      .filter(bus => bus.predicted >= nowSec);
+    if (kindSnapshot !== "daily") {
+      // 「今日だけ」は日本時間の当日に発車する便だけを対象にする。
+      // 終バス後は一覧に翌日の便が出るが、それを「今日だけ」で登録
+      // すると表示（今日のバスだけお知らせ中）と実態が食い違う
+      // （レビュー第5弾・中5）。
+      const midnight = Math.floor((nowSec + jst) / daySeconds) * daySeconds - jst;
+      candidates = candidates.filter(bus =>
+        bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds);
+    }
+    const next = candidates
       .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled)[0];
     if (!next) {
       note("本日の対象のバスはもうありません。");
       btn.disabled = false;
+      releasePanel();
       return;
     }
     const permission = await Notification.requestPermission();
     if (permission !== "granted") {
       note("通知が許可されませんでした。ブラウザの設定で許可してください。");
       btn.disabled = false;
+      releasePanel();
       return;
     }
     const sub = subscription ?? await pushRegistration.pushManager.subscribe({
@@ -2535,7 +2557,7 @@ async function togglePush(btn, stop) {
       ...stop,
       departAt: next.scheduled * 1000,
       label: `${data.routes[next.route]} ${data.heads[next.head]}行き`,
-      leadMinutes: pushLeadMinutes,
+      leadMinutes: leadSnapshot,
     };
     if (source !== data) return;
     const [rtId, rtSequences] = (tripMap[next.index] ?? [])[0] ?? [];
@@ -2554,7 +2576,7 @@ async function togglePush(btn, stop) {
     // 「今日だけ」は対象便の発車時刻も持たせ、過ぎたら登録表示を
     // 落とせるようにする（pruneExpiredPushStops）。
     let localEntry = { ...stop, departAt: watch.departAt };
-    if (pushKindChoice === "daily") {
+    if (kindSnapshot === "daily") {
       const anchor = {
         id: next.stopId, trip: next.index,
         minutes: (next.scheduled - next.day.start) / 60,
@@ -2563,6 +2585,7 @@ async function togglePush(btn, stop) {
       if (!upcoming.length) {
         note("このバスは今後7日以内に運行がありません。");
         btn.disabled = false;
+        releasePanel();
         return;
       }
       watch.kind = "daily";
@@ -2588,7 +2611,7 @@ async function togglePush(btn, stop) {
     });
     if (!response.ok) throw new Error("購読の登録に失敗しました");
     const result = await response.json();
-    pushStops.push({ ...localEntry, leadMinutes: pushLeadMinutes });
+    pushStops.push({ ...localEntry, leadMinutes: leadSnapshot });
     savePushStops();
     pushOptionsFor = null;
     renderDepartures();
@@ -2597,6 +2620,7 @@ async function togglePush(btn, stop) {
   } catch {
     note("通知の登録に失敗しました。");
     btn.disabled = false;
+    releasePanel();
   }
 }
 

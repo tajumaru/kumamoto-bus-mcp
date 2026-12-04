@@ -917,6 +917,12 @@ function jstDateKey(ms) {
     + `${String(d.getUTCDate()).padStart(2, "0")}`;
 }
 
+// 日本時間のその日の開始（エポックミリ秒）。
+function jstDayStartMs(ms) {
+  const DAY_MS = 24 * 3600 * 1000;
+  return Math.floor((ms + 9 * 3600 * 1000) / DAY_MS) * DAY_MS - 9 * 3600 * 1000;
+}
+
 function predictionDateMatches(watch, trip) {
   if (!trip.date) return true;
   const allowed = new Set([jstDateKey(watch.departAt)]);
@@ -1017,6 +1023,8 @@ export class PushStore {
   constructor(state, env) {
     this.state = state;
     this.env = env;
+    // 登録の当日判定に使う時計（テストで差し替えられるよう独立させる）。
+    this.now = () => Date.now();
   }
 
   async keyFor(endpoint) {
@@ -1024,7 +1032,7 @@ export class PushStore {
     return "s:" + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
   }
 
-  async subscribe(body) {
+  async subscribe(body, nowMs = Date.now()) {
     const subscription = body?.subscription;
     const stop = body?.stop;
     const endpoint = subscription?.endpoint;
@@ -1056,7 +1064,15 @@ export class PushStore {
       entry.kind = "daily";
       entry.upcoming = upcoming;
       entry.departAt = upcoming[0];
-    } else if (Number.isFinite(stop.departAt)) entry.departAt = stop.departAt;
+    } else if (Number.isFinite(stop.departAt)) {
+      // 「今日だけ」は日本時間の当日に発車する便だけを受ける。翌日の
+      // 便を1回限りとして保存すると、画面の「今日のバスだけお知らせ中」
+      // という表示と実態が食い違う（レビュー第5弾・中5）。
+      if (jstDayStartMs(stop.departAt) > jstDayStartMs(nowMs)) {
+        return Response.json({ error: "今日だけの通知は当日の便だけ登録できます" }, { status: 400 });
+      }
+      entry.departAt = stop.departAt;
+    }
     if (typeof stop.label === "string" && stop.label) entry.label = stop.label.slice(0, 100);
     if (typeof stop.rtTrip === "string" && stop.rtTrip) entry.rtTrip = stop.rtTrip.slice(0, 200);
     if (typeof stop.rtStopId === "string" && stop.rtStopId) entry.rtStopId = stop.rtStopId.slice(0, 100);
@@ -1210,7 +1226,7 @@ export class PushStore {
     try { body = await request.json(); } catch {
       return Response.json({ error: "JSON が不正です" }, { status: 400 });
     }
-    if (request.method === "POST") return this.subscribe(body);
+    if (request.method === "POST") return this.subscribe(body, this.now());
     if (request.method === "DELETE") return this.unsubscribe(body);
     return new Response(null, { status: 405, headers: { Allow: "POST, DELETE" } });
   }
