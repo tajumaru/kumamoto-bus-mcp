@@ -509,7 +509,7 @@ async function showBus(bus) {
   $("detail-status").hidden = true;
   mapBusIndex = null;
   $("map").hidden = true;
-  $("map-toggle").textContent = "地図を見る";
+  $("map-toggle").setAttribute("aria-label", "地図を見る");
   $("map-toggle").setAttribute("aria-expanded", "false");
   removeRoute();
   vehicleLayer?.remove();

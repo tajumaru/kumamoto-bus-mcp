@@ -314,30 +314,10 @@
   .rel-badge { display: inline-block; margin-left: .5rem; padding: .05rem .45rem; border-radius: 999px; background: var(--primary); color: var(--primary-ink); font-size: .72rem; font-weight: 700; vertical-align: .12em; }
   details.alert p { margin: .45rem 0 0; }
   .bus .line { font-size: 1.08rem; font-weight: 650; margin: .2rem 0; }
-  /* 「地図を見る」は、ヘッダー・フッターの黒プレートと対になる看板風ボタンにする。
-     文字は JS が textContent で「地図を見る／閉じる」に差し替えるので、
-     金のピンの絵は ::before で付ける（子要素は入れない）。背景の格子と斜めの
-     線は、地図の道路っぽさを薄く重ねたもの。 */
-  #map-toggle { flex: 1 1 100%; width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
-    padding: .8rem 1rem; border: 1.5px solid var(--accent); border-radius: .8rem;
-    background:
-      linear-gradient(115deg, transparent 46%, rgba(243, 234, 210, .10) 47%, rgba(243, 234, 210, .10) 49%, transparent 50%),
-      linear-gradient(rgba(243, 234, 210, .06) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(243, 234, 210, .06) 1px, transparent 1px),
-      linear-gradient(180deg, #2a2924, #131311);
-    background-size: 100% 100%, 26px 26px, 26px 26px, 100% 100%;
-    color: #f3ead2; font-weight: 700; letter-spacing: .06em;
-    box-shadow: 0 3px 10px rgba(11, 11, 13, .35); }
-  #map-toggle::before { content: ""; flex: none; width: 1.15rem; height: 1.15rem;
-    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23c9a227' d='M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7z'/%3E%3Ccircle cx='12' cy='9' r='2.7' fill='%23151210'/%3E%3C/svg%3E") center / contain no-repeat; }
-  /* button:hover の一括 background 指定で看板の背景が消えないよう、同じ重ねを明るめで言い直す。 */
-  #map-toggle:hover {
-    background:
-      linear-gradient(115deg, transparent 46%, rgba(243, 234, 210, .12) 47%, rgba(243, 234, 210, .12) 49%, transparent 50%),
-      linear-gradient(rgba(243, 234, 210, .07) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(243, 234, 210, .07) 1px, transparent 1px),
-      linear-gradient(180deg, #35342c, #1a1a17);
-    background-size: 100% 100%, 26px 26px, 26px 26px, 100% 100%; }
+  /* 「地図を見る」は詳細見出しのアイコン列（☆・共有・旗と同じ .icon-btn）に
+     ピンのアイコンで同格に置く。地図を開いている間は、星やベルと同じく
+     aria-expanded で金色にして開いていることが分かるようにする。 */
+  .map-icon[aria-expanded="true"] { color: var(--accent); }
   #map { height: min(50vh, 25rem); min-height: 15rem; border-radius: .65rem; margin-top: .75rem; }
   .stop-label { font-weight: 700; padding: .05rem .4rem; }
   /* 地図のピン（divIcon・外部画像なし）。熊本城ブラック＋金で統一する。

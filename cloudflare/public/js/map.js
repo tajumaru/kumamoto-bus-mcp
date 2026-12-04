@@ -317,7 +317,7 @@ $("map-toggle").addEventListener("click", async () => {
   const toggle = $("map-toggle");
   if (!mapEl.hidden) {
     mapEl.hidden = true;
-    toggle.textContent = "地図を見る";
+    toggle.setAttribute("aria-label", "地図を見る");
     toggle.setAttribute("aria-expanded", "false");
     return;
   }
@@ -330,7 +330,7 @@ $("map-toggle").addEventListener("click", async () => {
     if (!await loadMap(activeBus, request)) { mapBusIndex = null; return; }
   }
   mapEl.hidden = false;
-  toggle.textContent = "地図を隠す";
+  toggle.setAttribute("aria-label", "地図を隠す");
   toggle.setAttribute("aria-expanded", "true");
   if (map) { map.invalidateSize(); updateDetails(); }
 });
