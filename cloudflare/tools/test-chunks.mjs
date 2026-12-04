@@ -15,6 +15,9 @@ const makeLoader = new Function("getJson", "fetchRecoveryTimetable", `
   let stopRoutes = [];
   let fullTimetableRequest = null;
   const buildTripIndexes = () => {};
+  // キャッシュ掃除（容量改善）は test-capacity.mjs の担当。ここでは無力化する。
+  const purgeVersionedDataCache = () => {};
+  const dropFullTimetableCache = () => {};
   ${source}
   return { data, timetableBucket, ensureTimesForStops, ensureTripsFor };
 `);
