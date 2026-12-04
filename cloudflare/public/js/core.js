@@ -8,7 +8,26 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 103;
+const APP_VERSION = 104;
+
+// 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
+// 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
+// のを防ぐため、照合は一番最初に読み込まれるこのファイルで行う。
+// startup.js 側にも同じ照合がある（core.js 自体が古い版で混ざった
+// 場合に備え）。読み直してもそろわない場合はそのまま進む（各所の
+// 要素防御で致命傷にはならない）。
+{
+  const versionMeta = document.querySelector('meta[name="busdoko-app-version"]');
+  if (!versionMeta || Number(versionMeta.content) !== APP_VERSION) {
+    try {
+      const reloadKey = "kumamoto-bus-version-reload";
+      if (sessionStorage.getItem(reloadKey) !== String(APP_VERSION)) {
+        sessionStorage.setItem(reloadKey, String(APP_VERSION));
+        location.reload();
+      }
+    } catch { /* 保存できない環境では読み直さない */ }
+  }
+}
 
 // 設定の持ち運び：お気に入りや表示設定などを、リンク1本で別の端末へ
 // 移せるようにする（家族のスマホへ渡す用途）。設定は JSON にして
