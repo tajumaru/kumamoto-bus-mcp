@@ -812,15 +812,19 @@ function smoothRealtime(fresh, keys) {
 // 時点（realtime.feedAt、無ければ generatedAt）から文面を組み立てる。
 // 時刻表だけの表示に落ちている時は、その旨を正直に出す。
 let rtState = "loading";
-// 最後に /api/rt の取得に成功した時刻（epoch 秒）。予測の鮮度判定に使う。
-let rtLastSuccessAt = 0;
-// 予測を使い続ける上限（秒）。取得に失敗し続けて最後の成功からこの
-// 秒数を過ぎたら、古い予測は捨てて時刻表の時刻で表示する（古い遅れ
-// 予測を頼りにバスを逃さないため）。定期更新は30秒周期なので、
-// 180秒は約6回分の失敗にあたる。
+// 予測を使い続ける上限（秒）。運行情報自体の時点（feedAt、無ければ
+// generatedAt）からこの秒数を過ぎたら、古い予測は捨てて時刻表の時刻で
+// 表示する（古い遅れ予測を頼りにバスを逃さないため）。定期更新は
+// 30秒周期なので、180秒は約6回分の更新にあたる。
+// 受信した時刻では測らない。配信元が止まってサーバーが同じ古い情報を
+// 返し続けた場合、受信のたびに期限が延びて古い予測が生き続け、
+// 発車表示・現在位置・降車アラームが古い遅れで判定し続けてしまう。
+// 発車表示・現在位置・降車アラームはすべてこの判定を通るので、
+// 鮮度の物差しはここに一本化する。
 const RT_PREDICTION_TTL = 180;
 function predictionsLive() {
-  return rtLastSuccessAt > 0 && Date.now() / 1000 - rtLastSuccessAt <= RT_PREDICTION_TTL;
+  const at = realtime.feedAt ?? realtime.generatedAt;
+  return at > 0 && Date.now() / 1000 - at <= RT_PREDICTION_TTL;
 }
 function ageText(at) {
   const age = Math.max(0, Math.floor(Date.now() / 1000) - at);
@@ -2349,7 +2353,16 @@ function eventPosition(bus, live) {
   const now = Date.now() / 1000;
   let at = -1;
   for (let position = 0; position < calls.length; position++) {
-    if (estimate(bus, position, true, live, true).predicted <= now) at = position;
+    const est = estimate(bus, position, true, live, true);
+    // 予測の根拠（停留所ごとの予測か、便全体の遅れ）がない停留所は、
+    // 定刻を過ぎていても「通過した」とは判定しない。根拠のないまま
+    // 先まで数えると、手前の停留所にもまだ着いていないのに、予測の
+    // ない降車先を「今ここ」にしてしまう（到着通知の誤発の元）。
+    if (!est.live) continue;
+    // 実予測が未来の停留所に来たら、バスはまだそこへ着いていない。
+    // それより先は現在位置にしない。
+    if (est.predicted > now) break;
+    at = position;
   }
   return at;
 }
@@ -5153,6 +5166,15 @@ for (const chip of document.querySelectorAll("[data-poi]")) {
 function currentRtKeys() {
   const keys = new Set();
   const now = Date.now() / 1000;
+  // 詳細を開いている便は、乗車バス停を発車した後も取得対象に残す。
+  // 通常の収集は各バス停の「これから出る便」だけなので、発車した便は
+  // 次の更新で対象から外れ、詳細の「今ここ」と降車アラームの判定が
+  // 止まってしまう。先に入れておくことで、上限（300件）で切り捨て
+  // られる側にも回らない。smoothRealtime の補完も取得対象の便だけを
+  // 残すため、ここに入れば応答から一時的に消えても表示が続く。
+  if (activeBus) {
+    for (const [id] of tripMap[activeBus.index] ?? []) keys.add(id);
+  }
   const collect = (target, limit) => {
     if (ensureStopDepartures(targetStopIds(target) ?? [])) return;
     const { matches } = matchingBuses(target, now);
@@ -5250,7 +5272,6 @@ async function refreshRealtime() {
       rtEtag = response.headers.get("ETag");
       rtState = response.headers.has("X-RT-Stale") ? "stale" : "live";
     }
-    rtLastSuccessAt = Math.floor(Date.now() / 1000);
     rtRetryArmed = true;
   } catch {
     if (generation !== rtGeneration) return;
