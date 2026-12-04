@@ -34,13 +34,17 @@ Overpass を叩くので、時間がかかってもよい（リトライあり�
   way / relation は中心点（out center）。小数5桁（約1m）に丸める。
 - 出力は {カテゴリ: [[名前, 緯度, 経度], ...]} の軽い形式。
   カテゴリ内は名前順に並べ、同名・同座標の重複は1件にまとめる
-  （週次再生成の差分が安定するよう決定的な並びにする）。
+  （週次再生成の差分が安定するよう決定的な並びにする）。さらに
+  同名で座標が 100m 以内の近接重複（同じ店舗が建物の way と入口の
+  node など複数要素で登録され、中心点がずれて別エントリになる
+  ケース）も dedupe() で1件に寄せる。
 
 使い方:
     python3 build-poi.py [出力先]
     出力先の既定は ../public/poi.json
 """
 import json
+import math
 import sys
 import time
 import urllib.parse
@@ -174,6 +178,47 @@ def classify(elements, places):
                 places[category][entry] = list(entry)
 
 
+# 同名・近接の重複を寄せる距離（m）。同じ敷地内の建物と入口程度の
+# ずれを想定し、別の店舗同士がこの距離に収まることはまずない。
+DEDUP_RADIUS_M = 100
+
+
+def _distance_m(a, b):
+    """エントリ同士の概算距離（m）。エントリは (名前, 緯度, 経度, ...) 。"""
+    lat1, lon1, lat2, lon2 = (math.radians(v) for v in (a[1], a[2], b[1], b[2]))
+    x = (lon2 - lon1) * math.cos((lat1 + lat2) / 2)
+    return 6371000 * math.hypot(x, lat2 - lat1)
+
+
+def dedupe(entries):
+    """同名で座標がごく近い（DEDUP_RADIUS_M 以内）施設を1件にまとめる。
+
+    OSM では同じ店舗が建物の way と入口の node など複数要素で登録され、
+    中心点が数m〜数十mずれて別エントリになることがある（例：サニー
+    水前寺店が3件）。画面では同じ店舗が何件も並んで見えるため、生成側
+    でも寄せる。branch（店舗名）が両方にあって食い違うものは別店舗と
+    して残し、branch のあるエントリを優先して残す（表示が詳しい方）。
+    """
+    kept = []
+    for entry in sorted(entries):
+        branch = entry[3] if len(entry) > 3 else ""
+        merged = False
+        for index, other in enumerate(kept):
+            if other[0] != entry[0]:
+                continue
+            other_branch = other[3] if len(other) > 3 else ""
+            if other_branch and branch and other_branch != branch:
+                continue
+            if _distance_m(other, entry) <= DEDUP_RADIUS_M:
+                if branch and not other_branch:
+                    kept[index] = entry
+                merged = True
+                break
+        if not merged:
+            kept.append(entry)
+    return kept
+
+
 def main():
     default_out = Path(__file__).resolve().parent.parent / "public" / "poi.json"
     out_path = Path(sys.argv[1]) if len(sys.argv) > 1 else default_out
@@ -188,7 +233,7 @@ def main():
         places[category][entry] = list(entry)
     result = {}
     for category in CATEGORIES:
-        entries = [places[category][key] for key in sorted(places[category])]
+        entries = dedupe([places[category][key] for key in sorted(places[category])])
         if not entries:
             raise RuntimeError(f"{category} が0件でした（取得失敗の疑い）")
         result[category] = entries
