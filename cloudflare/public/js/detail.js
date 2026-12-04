@@ -232,7 +232,8 @@ function updateDetails() {
     }
     // 「ここで降りる」と降車予定チップは運行情報が無くても出す
     // （設定は時刻表だけで可能）。通過済みの停留所には出さない。
-    if (alightSettable(activeBus, position, at)) {
+    // 降車できない停車（乗車専用区間）にはボタンの代わりに注記を出す。
+    if (alightSettable(activeBus, position, at) && callAllowsDrop(calls[position])) {
       if (position === alightTarget) {
         item.classList.add("alight-target");
         main.append(element("span", "降車予定", "tl-chip alight"));
@@ -242,6 +243,9 @@ function updateDetails() {
         alightButton.addEventListener("click", () => setAlightAlarm(position));
         main.append(alightButton);
       }
+    } else if (position > activeBus.position && (at < 0 || position > at)
+        && !callAllowsDrop(calls[position])) {
+      main.append(element("span", "降車できません", "tl-chip nodrop"));
     }
     list.append(item);
   }
@@ -349,14 +353,17 @@ function renderAlightAlarm(live, at) {
     // 設定の入口は見出し横の旗アイコン（☆・共有と同じアイコンの流儀。
     // 発車画面の接近通知ベルとは別機能で、入口はここ1つだけ）。
     // 押した時の動きは従来の文字ボタンと完全に同じ。
-    const setButton = element("button", "");
-    setButton.type = "button";
-    setButton.id = "alight-set-icon";
-    setButton.classList.add("icon-btn", "alight-icon");
-    setButton.setAttribute("aria-label", "降りるバス停で知らせる（終点）");
-    setButton.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h13l-2.6 4L18 12H5"/></svg>';
-    setButton.addEventListener("click", () => setAlightAlarm(calls.length - 1));
-    $("detail-icons")?.append(setButton);
+    // 終点は通常降車できるが、データ上で降車不可なら入口自体を出さない。
+    if (callAllowsDrop(calls[calls.length - 1])) {
+      const setButton = element("button", "");
+      setButton.type = "button";
+      setButton.id = "alight-set-icon";
+      setButton.classList.add("icon-btn", "alight-icon");
+      setButton.setAttribute("aria-label", "降りるバス停で知らせる（終点）");
+      setButton.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h13l-2.6 4L18 12H5"/></svg>';
+      setButton.addEventListener("click", () => setAlightAlarm(calls.length - 1));
+      $("detail-icons")?.append(setButton);
+    }
     row.append(element("span", "旗のボタンで、終点で降りる知らせを設定できます。ほかのバス停で降りる時は、経由リストの「ここで降りる」を押してください。", "muted"));
     return;
   }

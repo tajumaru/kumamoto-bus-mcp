@@ -59,8 +59,8 @@ assert.equal(env.alightTargetOf(bus), -1, "別の便の設定はこの便には�
 env.setAlarm(null);
 
 // --- ソースレベルの回帰チェック ---
-assert.match(html, /if \(alightSettable\(activeBus, position, at\)\)/,
-  "タイムラインの降車ボタン・チップは alightSettable で判定する");
+assert.match(html, /if \(alightSettable\(activeBus, position, at\) && callAllowsDrop\(calls\[position\]\)\)/,
+  "タイムラインの降車ボタン・チップは alightSettable と降車可否で判定する");
 assert.ok(!html.includes("position > activeBus.position && live.trip"),
   "降車ボタンが live.trip でゲートされていない");
 assert.match(html, /position === alightTarget && !fares\.flat\?\.\[activeBus\.route\]/,

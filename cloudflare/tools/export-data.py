@@ -23,7 +23,9 @@
   除外する。残りの便が data の trips になり、並びは slug 昇順 →
   trip_id 昇順。便のパターンは stop_times を stop_sequence 順に並べた
   [stop index, 分] の列で、分は departure_time（無ければ arrival_time）
-  の時×60＋分（秒は捨てる）。同じ停留所・同じ時刻が連続する行は、
+  の時×60＋分（秒は捨てる）。降車できない停車（drop_off_type が "1"、
+  空港リムジン等の乗車専用区間）には3番目の要素 1 を付ける
+  （[stop index, 分, 1]）。同じ停留所・同じ時刻が連続する行は、
   同じ乗車機会の二重登録として1件にまとめる。
 - heads: 行き先（trip_headsign）の初出順。走査はフィード順 ×
   trips.txt の出現順で、対象は除外されなかった便のみ。
@@ -183,14 +185,14 @@ def main(directory, output):
                 heads.append(head)
 
     # --- trips（slug 昇順 → trip_id 昇順） ---
-    calls = defaultdict(list)  # (slug, trip_id) -> [(sequence, stop_id, minutes, pickup)]
+    calls = defaultdict(list)  # (slug, trip_id) -> [(sequence, stop_id, minutes, pickup, drop)]
     for slug in FEEDS:
         for row in feeds[slug]["stop_times"]:
             time = row["departure_time"] or row["arrival_time"]
             if time:
                 calls[(slug, row["trip_id"])].append(
                     (int(row["stop_sequence"]), row["stop_id"], minutes(time),
-                     row.get("pickup_type") or "0"))
+                     row.get("pickup_type") or "0", row.get("drop_off_type") or "0"))
     trips = []
     trip_indices = {}  # (slug, trip_id) -> trip index
     trip_meta = {}     # trip index -> (group index, route index, head index)
@@ -198,8 +200,11 @@ def main(directory, output):
         for trip in sorted(included[slug], key=lambda t: t["trip_id"]):
             ordered = sorted(calls[(slug, trip["trip_id"])])
             pattern = []
-            for _, stop_id, minute, _ in ordered:
+            for _, stop_id, minute, _, drop in ordered:
                 entry = [stop_indices[slug + ":" + stop_id], minute]
+                # 降車できない停車（乗車専用区間）は3番目の要素で示す。
+                if drop == "1":
+                    entry.append(1)
                 # 同じ停留所・同じ時刻が連続する行は、同じ乗車機会の
                 # 二重登録なので1件にまとめる。別の時刻に同じ停留所へ
                 # 戻る便（周回など）は残す（レビュー第4弾・中6）。

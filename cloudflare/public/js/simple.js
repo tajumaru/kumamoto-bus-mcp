@@ -343,7 +343,7 @@ function renderSimpleDetails() {
         renderSimpleDetails();
       });
       item.append(cancel);
-    } else if (alightSettable(bus, position, at)) {
+    } else if (alightSettable(bus, position, at) && callAllowsDrop(calls[position])) {
       const btn = element("button", "ここで降りる", "simple-alight-btn");
       btn.type = "button";
       btn.addEventListener("click", () => {
@@ -351,6 +351,10 @@ function renderSimpleDetails() {
         renderSimpleDetails();
       });
       item.append(btn);
+    } else if (position > bus.position && !callAllowsDrop(calls[position])) {
+      // 乗車専用の区間では降りられないことを明示する（ボタンが無い
+      // だけだと故障に見えるため）。
+      item.append(element("span", "ここでは降りられません", "simple-nodrop"));
     }
     list.append(item);
   }

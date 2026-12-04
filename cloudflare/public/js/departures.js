@@ -410,9 +410,9 @@ async function secondLeg(xStop, arrival, day0, destinationIds, originIds, state,
       data.stops[stopIndex].id === leg2.stopId && time === leg2.minutes);
     if (position < 0) continue;
     const rest = calls.slice(position + 1);
-    const destOffset = rest.findIndex(([stopIndex, minutes]) => {
+    const destOffset = rest.findIndex(([stopIndex, minutes, noDrop]) => {
       const stop = data.stops[stopIndex];
-      return destinationIds.has(stop.id) &&
+      return noDrop !== 1 && destinationIds.has(stop.id) &&
         (!arrivalLimit || leg2.day.start + minutes * 60 <= arrivalLimit(stop.name));
     });
     if (destOffset < 0) continue;
@@ -476,9 +476,13 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
       data.stops[stopIndex].id === leg1.stopId && time === leg1.minutes);
     if (position < 0) continue;
     // この便自体が行き先に着くなら直通として出るので、乗り換えは探さない。
-    if (calls.slice(position + 1).some(([stopIndex]) => destinationIds.has(data.stops[stopIndex].id))) continue;
+    // 降車できない停車で行き先に「着く」ことにはならない。
+    if (calls.slice(position + 1).some(([stopIndex, , noDrop]) =>
+      noDrop !== 1 && destinationIds.has(data.stops[stopIndex].id))) continue;
     for (let i = position + 1; i < calls.length; i++) {
       if (found.length >= 3 || state.budget <= 0) break;
+      // 降車できない停車では乗り換えられない。
+      if (!callAllowsDrop(calls[i])) continue;
       const [xIndex, xMinutes] = calls[i];
       const xStop = data.stops[xIndex];
       if (xStop.name === originName || !canTransferAt(xStop.name)) continue;
@@ -578,7 +582,8 @@ function arriveByOptions(originName, destinationIds, deadline, now, walk = {}) {
           data.stops[stopIndex].id === id && time === minutes);
         if (position < 0) continue;
         const rest = calls.slice(position + 1);
-        const destOffset = rest.findIndex(([stopIndex]) => destinationIds.has(data.stops[stopIndex].id));
+        const destOffset = rest.findIndex(([stopIndex, , noDrop]) =>
+          noDrop !== 1 && destinationIds.has(data.stops[stopIndex].id));
         if (destOffset < 0) continue;
         for (const day of runningDays) {
           const dep = day.start + minutes * 60;
@@ -622,7 +627,8 @@ function directOptions(originName, destinationIds, now) {
           data.stops[stopIndex].id === id && time === minutes);
         if (position < 0) continue;
         const rest = calls.slice(position + 1);
-        const destOffset = rest.findIndex(([stopIndex]) => destinationIds.has(data.stops[stopIndex].id));
+        const destOffset = rest.findIndex(([stopIndex, , noDrop]) =>
+          noDrop !== 1 && destinationIds.has(data.stops[stopIndex].id));
         if (destOffset < 0) continue;
         for (const day of runningDays) {
           const dep = day.start + minutes * 60;
@@ -1116,6 +1122,13 @@ function delayText(seconds) {
 // （at >= 0）は、通過済み・到着済みの停留所にはボタンを出さない。
 function alightSettable(bus, position, at) {
   return position > bus.position && (at < 0 || position > at);
+}
+
+// その停車で降車できるか。GTFS の drop_off_type が "1" の停車（空港
+// リムジン等の乗車専用区間）は、便のパターンに3番目の要素 1 が付く。
+// 無印は降車可（古いデータでも壊れない）。
+function callAllowsDrop(call) {
+  return !call || call[2] !== 1;
 }
 
 // この便に対して設定済みの降車予定の位置。未設定・別の便の設定なら -1。
