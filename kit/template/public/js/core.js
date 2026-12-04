@@ -1,0 +1,387 @@
+"use strict";
+
+const $ = id => document.getElementById(id);
+
+// 設定の持ち運び：お気に入りや表示設定などを、リンク1本で別の端末へ
+// 移せるようにする（家族のスマホへ渡す用途）。設定は JSON にして
+// Base64URL でリンクの #s= に載せる。リンクには設定だけを入れ、
+// 個人情報やプッシュ購読そのものは含めない（購読は端末固有のため。
+// 通知タイミングの設定値だけは移す）。壊れたリンクは黙って無視する。
+const settingsTransferKeys = [
+  "__STORAGE_PREFIX__-favs-v1",   // お気に入り（バス停・路線）
+  "__STORAGE_PREFIX__-place-favs", // お気に入りの場所
+  "__STORAGE_PREFIX__-usual",     // いつものバス停
+  "__STORAGE_PREFIX__-recent",    // 最近見たバス停
+  "__STORAGE_PREFIX__-font",      // 文字サイズ
+  "__STORAGE_PREFIX__-romaji",    // ローマ字表示
+  "__STORAGE_PREFIX__-map-tile",  // 地図タイル
+  "__STORAGE_PREFIX__-push-lead", // 通知タイミング（何分前に知らせるか）
+];
+// 取り込み時に許す値（単純な文字列の設定）。範囲外は取り込まない。
+const settingsValueRules = {
+  "__STORAGE_PREFIX__-font": ["normal", "large"],
+  "__STORAGE_PREFIX__-romaji": ["on", "off"],
+  "__STORAGE_PREFIX__-map-tile": ["std", "pale", "photo"],
+  "__STORAGE_PREFIX__-push-lead": ["5", "10", "15"],
+};
+// JSON 配列として保存されている設定。配列でない値は取り込まない。
+const settingsJsonKeys = ["__STORAGE_PREFIX__-favs-v1", "__STORAGE_PREFIX__-place-favs", "__STORAGE_PREFIX__-usual", "__STORAGE_PREFIX__-recent"];
+
+function encodeSettingsText(text) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 4096) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 4096));
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function decodeSettingsText(encoded) {
+  const binary = atob(encoded.replace(/-/g, "+").replace(/_/g, "/"));
+  const bytes = Uint8Array.from(binary, ch => ch.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+function collectSettings() {
+  const values = {};
+  for (const key of settingsTransferKeys) {
+    try {
+      const value = localStorage.getItem(key);
+      if (typeof value === "string") values[key] = value;
+    } catch {}
+  }
+  return values;
+}
+
+function buildSettingsUrl() {
+  const payload = encodeSettingsText(JSON.stringify({ v: 1, s: collectSettings() }));
+  const url = new URL(location.href);
+  url.search = "";
+  url.hash = `s=${payload}`;
+  return url.href;
+}
+
+async function shareSettings() {
+  const status = $("settings-share-status");
+  const showStatus = text => {
+    if (!status) return;
+    status.hidden = false;
+    status.textContent = text;
+  };
+  const url = buildSettingsUrl();
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: document.title, url });
+    } catch { /* 共有をやめた時はそのまま */ }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    showStatus("設定リンクをコピーしました。移したい端末で開いてください。");
+  } catch {
+    showStatus(`設定リンク: ${url}`);
+  }
+}
+$("settings-share")?.addEventListener("click", shareSettings);
+
+// リンクを開いた側：#s= があれば中身を検証し、確認のうえで取り込む。
+// 他の設定読み込み（お気に入り等）より前に呼ぶ必要があるため、
+// スクリプトの冒頭で実行する。
+function importSettingsFromHash() {
+  const match = /(?:^#|&)s=([A-Za-z0-9_-]+)/.exec(location.hash);
+  // リンクは一度だけ処理し、再読み込みで再び聞かないよう消しておく。
+  if (location.hash) {
+    try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+  }
+  if (!match) return;
+  let parsed;
+  try {
+    parsed = JSON.parse(decodeSettingsText(match[1]));
+  } catch { return; /* 壊れたリンクは無視する */ }
+  if (!parsed || parsed.v !== 1 || !parsed.s || typeof parsed.s !== "object") return;
+  const incoming = {};
+  for (const key of settingsTransferKeys) {
+    const value = parsed.s[key];
+    if (typeof value !== "string") continue;
+    const rule = settingsValueRules[key];
+    if (rule && !rule.includes(value)) continue;
+    if (settingsJsonKeys.includes(key)) {
+      try { if (!Array.isArray(JSON.parse(value))) continue; } catch { continue; }
+    }
+    incoming[key] = value;
+  }
+  if (!Object.keys(incoming).length) return;
+  let accepted = false;
+  try {
+    accepted = confirm("受け取った設定（お気に入り・表示設定など）をこの端末に取り込みますか？\n今の設定は上書きされます。");
+  } catch {}
+  if (!accepted) return;
+  for (const [key, value] of Object.entries(incoming)) {
+    try { localStorage.setItem(key, value); } catch {}
+  }
+  // 文字・ローマ字は head のスクリプトが dataset に読み込み済み
+  // なので、取り込んだ値で上書きしておく（この後の初期化が拾う）。
+  // 配色は熊本城ブラック固定のため、移す対象に含めない。
+  if (incoming["__STORAGE_PREFIX__-font"]) document.documentElement.dataset.font = incoming["__STORAGE_PREFIX__-font"];
+  if (incoming["__STORAGE_PREFIX__-romaji"]) document.documentElement.dataset.romaji = incoming["__STORAGE_PREFIX__-romaji"];
+}
+importSettingsFromHash();
+const jst = 9 * 3600;
+const daySeconds = 86400;
+// 濁点・半濁点の有無違い（はし/ばし、たさき/たざき）を吸収するため、
+// 濁音・半濁音を基本のかなに寄せる。クエリ側と検索文字列側の両方に
+// normalize が掛かるので、表記ゆれがあっても照合できる。
+const dakutenFold = {
+  "が": "か", "ぎ": "き", "ぐ": "く", "げ": "け", "ご": "こ",
+  "ざ": "さ", "じ": "し", "ず": "す", "ぜ": "せ", "ぞ": "そ",
+  "だ": "た", "ぢ": "ち", "づ": "つ", "で": "て", "ど": "と",
+  "ば": "は", "び": "ひ", "ぶ": "ふ", "べ": "へ", "ぼ": "ほ",
+  "ぱ": "は", "ぴ": "ひ", "ぷ": "ふ", "ぺ": "へ", "ぽ": "ほ",
+  "ゔ": "う",
+};
+const normalize = value => value.normalize("NFKC").trim().toLowerCase()
+  .replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60))
+  .replace(/[がぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽゔ]/g, ch => dakutenFold[ch]);
+const clock = new Intl.DateTimeFormat("ja-JP", {
+  timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+const timeText = seconds => clock.format(seconds * 1000);
+let data, tripMap = [], routeMap = [], fares = {}, stopsById, stopsByName, stopsByLabel, stopSearch;
+// lite または復旧用の時刻表が読み込まれたか。
+let fullLoaded = false;
+let fullLoadFailed = false;
+// 遅延読み込みの状態。trip-map / route-map は発車案内が使えるように
+// なってから、fares は運賃を表示する詳細画面を開いてから読む。
+// 初回表示用の lite と帯域を取り合わないための分割で、
+// 読み手は ensureTripMap / ensureRouteMap / ensureFares。
+let tripMapPromise = null, routeMapPromise = null, faresPromise = null;
+// 路線情報（stops-routes.json）と緯度経度（stops-geo.json）の遅延
+// 読み込み状態。lite 採用時のみ未完了で始まり、時刻表本体（全部
+// 入り）を採用した場合は最初から完了扱いにする。
+let routeInfoPromise = null, geoPromise = null;
+let routeInfoReady = false, geoReady = false;
+let faresState = "idle"; // idle | loading | ready | failed
+let stopIndexById, stopRoutes = [];
+let routeCodeIndex = new Map();
+let selection, activeBus;
+// 降車アラームの状態。{ key, target, fired, arrived }。key は対象の便を
+// 特定する文字列で、別の便・別のバス停を開いたら解除する。
+let alightAlarm = null;
+let speechBuses = [];
+let speechSpeaking = false;
+let expressOnly = false;
+let headFilter = null;
+let fulldayMode = false;
+let platformFilter = null;
+let headChipsExpanded = false;
+let platformChipsExpanded = false;
+let realtime = { trips: {}, alerts: [] };
+const tripSeenAt = new Map();
+
+// サーバー側の運行データは便がちらついて欠けることがある。いま表示に
+// 使っている便が今回の応答から消えていても、最後に見てから150秒以内
+// なら前回のデータで表示を続ける（サーバー側の補完は接続先ごとの
+// キャッシュ頼みで効かないことがあるため、こちらでも補う）。
+function smoothRealtime(fresh, keys) {
+  const gen = fresh.generatedAt ?? Math.floor(Date.now() / 1000);
+  for (const id of Object.keys(fresh.trips)) tripSeenAt.set(id, gen);
+  for (const id of keys) {
+    if (id in fresh.trips) continue;
+    const seen = tripSeenAt.get(id);
+    if (seen !== undefined && gen - seen <= 150 && realtime.trips[id]) {
+      fresh.trips[id] = realtime.trips[id];
+    }
+  }
+  for (const [id, seen] of tripSeenAt) {
+    if (gen - seen > 150) tripSeenAt.delete(id);
+  }
+}
+// 運行情報の鮮度表示。状態（live/stale/offline）と表示中データの
+// 時点（realtime.feedAt、無ければ generatedAt）から文面を組み立てる。
+// 時刻表だけの表示に落ちている時は、その旨を正直に出す。
+let rtState = "loading";
+// 予測を使い続ける上限（秒）。予測の時点からこの秒数を過ぎたら、
+// 古い予測は捨てて時刻表の時刻で表示する（古い遅れ予測を頼りに
+// バスを逃さないため）。定期更新は30秒周期なので、180秒は約6回分の
+// 更新にあたる。
+// 受信した時刻では測らない。配信元が止まってサーバーが同じ古い情報を
+// 返し続けた場合、受信のたびに期限が延びて古い予測が生き続け、
+// 発車表示・現在位置・降車アラームが古い遅れで判定し続けてしまう。
+// 鮮度は便ごとに、その予測自体の更新時刻で判断する。
+// 全体の feedAt は他社やお知らせの新しさで進むため、それで全便を
+// 判定すると一社の古い予測が延命されてしまう（レビュー第4弾・高2）。
+// 遅れ予測の鮮度は、予測自体の時刻（trip.delayAt、配信側が TripUpdate
+// の時刻か便フィードのヘッダー時刻を付けたもの）だけで測る。車両位置
+// の時刻で埋まった feedAt では測らない：時刻の無い古い遅れが車両位置
+// の新しさで新鮮に見えてしまう（レビュー第5弾・高1）。予測を持つのに
+// delayAt が無い便は、時刻を確かめられないので予測を使わない。
+// 予測を持たない便（車両位置だけ）は従来どおり feedAt で判断する。
+// trip を渡さない呼び出し（状態表示用）は全体の時点で判定する。
+// 発車表示・現在位置・降車アラームはすべて currentTrip の判定を
+// 通るので、便ごとの鮮度の物差しはここに一本化する。
+const RT_PREDICTION_TTL = 180;
+function predictionsLive(trip) {
+  let at;
+  if (trip) {
+    const hasPrediction = trip.delay != null
+      || (trip.stops && Object.keys(trip.stops).length)
+      || (trip.sequence && Object.keys(trip.sequence).length);
+    at = hasPrediction ? trip.delayAt
+      : (trip.feedAt ?? realtime.feedAt ?? realtime.generatedAt);
+  } else {
+    at = realtime.feedAt ?? realtime.generatedAt;
+  }
+  return at > 0 && Date.now() / 1000 - at <= RT_PREDICTION_TTL;
+}
+function ageText(at) {
+  const age = Math.max(0, Math.floor(Date.now() / 1000) - at);
+  if (age < 60) return `${age}秒前`;
+  if (age < 3600) return `${Math.floor(age / 60)}分前`;
+  return `${Math.floor(age / 3600)}時間前`;
+}
+function rtStatusText() {
+  // 表示する時刻は、サーバーが組み立てた時刻（generatedAt）ではなく
+  // フィード自体の時点（feedAt）。上流が古いデータを返し続けても、
+  // その古さがそのまま見えるようにする。feedAt が無い応答では
+  // generatedAt に落とす。
+  const at = realtime.feedAt ?? realtime.generatedAt;
+  if (rtState === "live") {
+    return at ? `運行情報 ${timeText(at)} 更新（${ageText(at)}）` : "運行情報を表示しています。";
+  }
+  if (rtState === "stale") {
+    // 予測の鮮度が切れていたら、時刻は時刻表で表示しているので文面も合わせる。
+    if (at && !predictionsLive()) {
+      return `運行情報を更新できないため、時刻表で表示しています（最後の更新 ${timeText(at)}・${ageText(at)}）`;
+    }
+    return at ? `運行情報を更新できないため、${timeText(at)}時点の情報を表示しています（${ageText(at)}）`
+      : "運行情報を更新できていません。";
+  }
+  if (rtState === "offline") {
+    if (at && !predictionsLive()) {
+      return `運行情報に接続できないため、時刻表で表示しています（最後の情報 ${timeText(at)}・${ageText(at)}）`;
+    }
+    return at ? `運行情報に接続できないため、${timeText(at)}時点の情報を表示しています（${ageText(at)}）`
+      : "運行情報が取れていないため、時刻表で表示しています。";
+  }
+  return "運行情報を読み込んでいます…";
+}
+let rtPainted = "";
+let rtFreshPainted = null;
+function paintRtStatus(force = false) {
+  const el = $("bus-status");
+  if (!el) return;
+  // 予測の鮮度が切れた（または戻った）ら、状態文だけでなく発車表示も
+  // その場で描き直す（文面と時刻表示が食い違わないように）。
+  // 鮮度フラグは描き直しより先に更新する。renderDepartures は末尾で
+  // paintRtStatus を呼び戻すため、フラグが古いままだと切り替わりを
+  // 再検知し続けて相互再帰（RangeError）になる。
+  const fresh = predictionsLive();
+  const flipped = rtFreshPainted !== null && fresh !== rtFreshPainted;
+  rtFreshPainted = fresh;
+  if (flipped && fullLoaded) {
+    renderDepartures();
+    updateDetails();
+    renderUsual();
+  }
+  // 共有リンクのコピー完了など、別の文面が表示されている間は触らない。
+  if (!force && rtPainted && el.textContent !== rtPainted) return;
+  rtPainted = rtStatusText();
+  el.textContent = rtPainted;
+  el.classList.toggle("rt-old", rtState === "stale" || rtState === "offline");
+}
+let map, routeLine, routeCasing, routePassedLine, routeLatLngs, routeStopsLayer, vehicleLayer, myLocationLayer, routeRequest;
+let placeRequest;
+let placeLastRequest = -Infinity;
+const placeCache = new Map();
+
+function element(tag, content, className) {
+  const node = document.createElement(tag);
+  if (content !== undefined) node.textContent = content;
+  if (className) node.className = className;
+  return node;
+}
+
+// 読み込み中の骨組み（スケルトン）。発車行（時刻・行き先・カウントダウン）
+// の形をしたグレーのブロックで、実データに置き換わるまでの形を保つ。
+function skeletonRow() {
+  const row = element("div", undefined, "skel-row");
+  row.append(
+    element("span", undefined, "skel-bar skel-time"),
+    element("span", undefined, "skel-bar skel-dest"),
+    element("span", undefined, "skel-bar skel-cd"),
+  );
+  return row;
+}
+
+function skeletonRows(count) {
+  const box = element("div", undefined, "skel");
+  box.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < count; i++) box.append(skeletonRow());
+  return box;
+}
+
+// 発車カード1枚分のスケルトン（見出し行＋行き先の行）。
+function skeletonCard() {
+  const card = element("article", undefined, "bus skel");
+  card.setAttribute("aria-hidden", "true");
+  card.append(skeletonRow(), element("span", undefined, "skel-bar skel-line"));
+  return card;
+}
+
+function button(label, action, pressed) {
+  const node = element("button", label);
+  node.type = "button";
+  if (pressed !== undefined) node.setAttribute("aria-pressed", pressed);
+  node.addEventListener("click", action);
+  return node;
+}
+
+function listItem(parent, ...contents) {
+  const node = element("li");
+  node.append(...contents);
+  parent.append(node);
+  return node;
+}
+
+// 配色は熊本城ブラック固定（:root の変数がその配色）。切り替えは持たない。
+const fontKey = "__STORAGE_PREFIX__-font";
+const fontToggle = document.querySelector("[data-font-toggle]");
+function applyFont(size) {
+  document.documentElement.dataset.font = size;
+  if (fontToggle) {
+    const large = size === "large";
+    fontToggle.setAttribute("aria-pressed", String(large));
+    fontToggle.textContent = large ? "文字：大" : "文字：標準";
+  }
+  try { localStorage.setItem(fontKey, size); } catch { /* 保存できない環境では切り替えだけ行う */ }
+}
+if (fontToggle) {
+  fontToggle.addEventListener("click", () => applyFont(document.documentElement.dataset.font === "large" ? "normal" : "large"));
+}
+applyFont(document.documentElement.dataset.font || "normal");
+
+const romajiKey = "__STORAGE_PREFIX__-romaji";
+const romajiToggle = document.querySelector("[data-romaji-toggle]");
+let romajiOn = false;
+function applyRomaji(on) {
+  romajiOn = on;
+  document.documentElement.dataset.romaji = on ? "on" : "off";
+  if (romajiToggle) {
+    romajiToggle.setAttribute("aria-pressed", String(on));
+    romajiToggle.textContent = on ? "ローマ字：オン" : "ローマ字：オフ";
+  }
+  try { localStorage.setItem(romajiKey, on ? "on" : "off"); } catch { /* 保存できない環境では切り替えだけ行う */ }
+}
+if (romajiToggle) {
+  romajiToggle.addEventListener("click", () => {
+    applyRomaji(!romajiOn);
+    // 表示中の各欄を描き直して、その場でローマ字の有無を切り替える。
+    renderUsual();
+    renderFavorites();
+    if (lastStopSearch) renderStopResults(lastStopSearch.query, lastStopSearch.limit);
+    if (selection) renderDepartures();
+    if (activeBus) updateDetails();
+  });
+}
+applyRomaji(document.documentElement.dataset.romaji === "on");
+

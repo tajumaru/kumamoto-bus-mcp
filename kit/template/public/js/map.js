@@ -1,0 +1,337 @@
+"use strict";
+let mapBusIndex = null;
+
+// 路線ライン一式（白い縁取り・通過済み区間・主ライン）と
+// 停留所マーカー、その土台の座標列をまとめて取り除く。
+function removeRoute() {
+  routeLine?.remove();
+  routeLine = undefined;
+  routeCasing?.remove();
+  routeCasing = undefined;
+  routePassedLine?.remove();
+  routePassedLine = undefined;
+  routeStopsLayer?.remove();
+  routeStopsLayer = undefined;
+  routeLatLngs = undefined;
+  myLocationLayer?.remove();
+  myLocationLayer = undefined;
+}
+
+// 地図のピン（divIcon・外部画像なし）。配色は熊本城ブラック＋金に統一し、
+// 種類ごとに地と芯の明暗・大きさを変えて、重なっても判別できるようにする。
+// 車両マーカー（オレンジの丸＋「バス」ラベル）は対象外で従来どおり。
+function pinIcon(className, size) {
+  return L.divIcon({
+    className: "",
+    html: `<div class="map-pin ${className}"></div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -size / 2],
+  });
+}
+function stopPinIcon(variant) {
+  if (variant === "boarding") return pinIcon("map-pin-stop boarding", 23);
+  if (variant === "end") return pinIcon("map-pin-stop end", 19);
+  if (variant === "passed") return pinIcon("map-pin-stop passed", 15);
+  return pinIcon("map-pin-stop", 15);
+}
+function mePinIcon() {
+  return pinIcon("map-pin-me", 17);
+}
+
+// 経由する停留所を地図にピンで出す。線だけでは「どの停留所を
+// 通って、自分の乗る停留所がどこか」が分からないため。
+// 通過済み（車両の現在位置 at 以前）は色を落としたピン、まだ先は
+// 黒地＋金の縁のピン。乗車停留所は金地で大きく、名前ラベルを常時表示する。
+// 終点も名前ラベルを常時表示する。updateDetails のたびに作り直すので、
+// リアルタイム更新で線が描き直されても二重描画にはならない。
+function drawStopMarkers(calls, at, live) {
+  routeStopsLayer?.remove();
+  routeStopsLayer = undefined;
+  if (!map || !routeLine) return;
+  const boardingIds = new Set([activeBus.stopId]);
+  if (selection) {
+    const anchor = selection.stopId ? stopsById.get(selection.stopId) : undefined;
+    const ids = selection.ids ?? (anchor ? stopsByLabel.get(groupKey(anchor)) ?? [selection.stopId]
+      : stopsByName.get(selection.stopName));
+    for (const id of ids ?? []) boardingIds.add(id);
+  }
+  const group = L.layerGroup();
+  for (const [position, [index]] of calls.entries()) {
+    const stop = data.stops[index];
+    if (!stop || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) continue;
+    const boarding = boardingIds.has(stop.id);
+    const terminus = position === calls.length - 1;
+    const passed = !boarding && at >= 0 && position <= at;
+    let marker;
+    if (boarding) {
+      marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon("boarding") });
+      marker.bindTooltip(element("span", stop.name),
+        { permanent: true, direction: "top", offset: [0, -13], className: "stop-label" });
+    } else if (terminus) {
+      marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon("end") });
+      marker.bindTooltip(element("span", stop.name),
+        { permanent: true, direction: "top", offset: [0, -11], className: "stop-label" });
+    } else if (passed) {
+      marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon("passed") });
+    } else {
+      marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon("") });
+    }
+    const call = estimate(activeBus, position, false, live);
+    const popup = element("div");
+    popup.append(element("strong", stop.name), element("br"),
+      document.createTextNode(`${timeText(call.predicted)}${boarding ? "（ここから乗車）" : terminus ? "（終点）" : ""}`));
+    marker.bindPopup(popup);
+    group.addLayer(marker);
+  }
+  routeStopsLayer = group.addTo(map);
+}
+
+// 座標同士の距離（m）。distanceMeters と同じハーバーサイン式で、
+// [lat, lon] の組同士を測る。
+function pointDistanceMeters([lat1, lon1], [lat2, lon2]) {
+  const rad = Math.PI / 180;
+  const distance = Math.sin((lat2 - lat1) * rad / 2) ** 2 +
+    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin((lon2 - lon1) * rad / 2) ** 2;
+  return 12742000 * Math.asin(Math.min(1, Math.sqrt(distance)));
+}
+
+// バスの現在位置（calls の from 番目）から乗車停留所（to 番目）までの
+// 残り距離（m）を、ルート線の形状に沿って累積して測る。
+// 地図のルート線（OSRM の道路形状。取得前は停留所列そのもの）が
+// ある時はその頂点列を使い、無い時は間の停留所座標を順に結んだ線で
+// 測る。どちらの場合も測り方は「線沿いの累積」で一貫させる。
+// 座標が足りない・対応が取れない時は null（表示を出さない）。
+function remainingDistanceMeters(calls, from, to) {
+  if (!calls || from < 0 || to <= from || to >= calls.length) return null;
+  const stopAt = position => {
+    const stop = data.stops[calls[position][0]];
+    return stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon) ? stop : null;
+  };
+  if (!stopAt(from) || !stopAt(to)) return null;
+  if (!(routeLatLngs?.length >= 2 && mapBusIndex === activeBus?.index)) {
+    // ルート線が無い時は、間の停留所座標を順に結んだ線で測る。
+    let meters = 0;
+    let previous = null;
+    for (let position = from; position <= to; position++) {
+      const stop = stopAt(position);
+      if (!stop) return null;
+      if (previous) meters += pointDistanceMeters(previous, [stop.lat, stop.lon]);
+      previous = [stop.lat, stop.lon];
+    }
+    return meters;
+  }
+  // ルート線の頂点列に沿って測る。各停留所の頂点は停車順に前方へ
+  // たどって対応付ける。同じ停留所に2回停まる便（循環・往復）でも、
+  // 序盤の出現ではなく停車順どおりの到達点を拾うため。
+  const points = routeLatLngs;
+  const prefix = [0];
+  for (let i = 0; i + 1 < points.length; i++) {
+    prefix.push(prefix[i] + pointDistanceMeters(points[i], points[i + 1]));
+  }
+  const nearestFrom = (stop, fromIndex) => {
+    let best = Infinity, index = -1;
+    for (let i = fromIndex; i < points.length; i++) {
+      const distance = (points[i][0] - stop.lat) ** 2 + (points[i][1] - stop.lon) ** 2;
+      if (distance < best) { best = distance; index = i; }
+    }
+    return index;
+  };
+  let cursor = nearestFrom(stopAt(from), 0);
+  if (cursor < 0) return null;
+  const startMeters = prefix[cursor];
+  for (let position = from + 1; position <= to; position++) {
+    const stop = stopAt(position);
+    if (!stop) return null;
+    const next = nearestFrom(stop, cursor);
+    if (next < 0) return null;
+    cursor = next;
+  }
+  const meters = prefix[cursor] - startMeters;
+  return meters > 0 ? meters : null;
+}
+
+function distanceText(meters) {
+  if (meters == null || !Number.isFinite(meters)) return "";
+  if (meters < 1000) return `約${Math.round(meters / 10) * 10}m`;
+  return `約${(meters / 1000).toFixed(1)}km`;
+}
+
+// 現在位置（calls の at 番目の停留所）より前を通過済み区間として
+// グレーで描き直し、残りを主ラインの色で残す。
+// 現在位置が取れない時（at < 0）は全線を主ラインのままにする。
+function applyRouteSplit(at, calls) {
+  if (!routeLine || !routeLatLngs?.length) return;
+  let split = 0;
+  if (at > 0 && calls?.length) {
+    const stop = data.stops[calls[Math.min(at, calls.length - 1)][0]];
+    if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
+      let best = Infinity;
+      for (const [index, [lat, lon]] of routeLatLngs.entries()) {
+        const distance = (lat - stop.lat) ** 2 + (lon - stop.lon) ** 2;
+        if (distance < best) { best = distance; split = index; }
+      }
+    }
+  }
+  routePassedLine?.setLatLngs(split > 0 ? routeLatLngs.slice(0, split + 1) : []);
+  routeLine.setLatLngs(routeLatLngs.slice(split));
+}
+
+// 地図を開いた時、端末の現在地が取れれば自分の位置もピンで出す。
+// 取れない・許可されない時は静かに何もしない（エラー表示はしない）。
+// 表示範囲は路線に合わせたままで、現在地へは寄せない。
+function showMyLocation(request) {
+  if (!navigator.geolocation || !map) return;
+  navigator.geolocation.getCurrentPosition(position => {
+    if (request.signal.aborted || !map) return;
+    const { latitude, longitude } = position.coords;
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+    myLocationLayer?.remove();
+    myLocationLayer = L.marker([latitude, longitude], { icon: mePinIcon() })
+      .addTo(map).bindTooltip("現在地", { direction: "top", offset: [0, -10], className: "stop-label" });
+  }, () => {}, { timeout: 10000, maximumAge: 60000 });
+}
+
+const mapTileKey = "__STORAGE_PREFIX__-map-tile";
+
+// 地図ライブラリ（Leaflet）は起動時には読まず、「地図を見る」を開いた
+// 時だけ自前ホストのものを読み込む（外部CDNへの依存もなくなる）。
+// 読み込みは一度だけ行い、結果（成功・失敗とも）を共有する。
+let leafletPromise;
+function ensureLeaflet() {
+  if (window.L) return Promise.resolve(true);
+  if (!leafletPromise) {
+    leafletPromise = new Promise(resolve => {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = "/vendor/leaflet/leaflet.css";
+      document.head.append(link);
+      const script = document.createElement("script");
+      script.src = "/vendor/leaflet/leaflet.js";
+      script.onload = () => {
+        // 既定マーカー画像の参照先を自前ホストに固定する
+        // （通常は divIcon しか使わないが、保険として）。
+        if (window.L) {
+          L.Icon.Default.mergeOptions({
+            iconUrl: "/vendor/leaflet/images/marker-icon.png",
+            iconRetinaUrl: "/vendor/leaflet/images/marker-icon-2x.png",
+            shadowUrl: "/vendor/leaflet/images/marker-shadow.png",
+          });
+        }
+        resolve(!!window.L);
+      };
+      script.onerror = () => resolve(false);
+      document.head.append(script);
+    });
+  }
+  return leafletPromise;
+}
+
+async function loadMap(bus, request) {
+  if (!await ensureLeaflet()) {
+    $("detail-status").hidden = false;
+    $("detail-status").textContent = "地図を読み込めませんでした。";
+    return false;
+  }
+  await ensureGeo();
+  const points = data.trips[bus.index].map(([index]) => data.stops[index])
+    .filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
+    .map(stop => [stop.lat, stop.lon]);
+  if (!points.length) return false;
+  $("map").hidden = false;
+  if (!map) {
+    map = L.map("map");
+    // 地理院タイルは標準／淡色／写真を切り替えられる。淡色は色数が少なく、
+    // 青い路線ラインが埋もれにくい。選択は次回も維持する。
+    // 路線ラインやマーカーはタイルとは別レイヤーなので、切替の影響を受けない。
+    const tileAttribution = '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
+    const tileLayers = {
+      std: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
+        maxZoom: 18, attribution: tileAttribution,
+      }),
+      pale: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
+        maxZoom: 18, attribution: tileAttribution,
+      }),
+      photo: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
+        maxZoom: 18,
+        attribution: '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル（航空写真）</a>',
+      }),
+    };
+    let tileKey = "std";
+    try { tileKey = localStorage.getItem(mapTileKey) || "std"; } catch { /* 読めない環境では標準 */ }
+    if (!tileLayers[tileKey]) tileKey = "std";
+    tileLayers[tileKey].addTo(map);
+    // 切替パネルは畳んだ状態（小さなアイコン）で出し、バス停ラベルなどの
+    // 地図の内容に重ならないようにする。切り替えたい時だけタップで開く。
+    L.control.layers(
+      { "標準": tileLayers.std, "淡色": tileLayers.pale, "写真": tileLayers.photo },
+      null, { collapsed: true },
+    ).addTo(map);
+    map.on("baselayerchange", event => {
+      const key = Object.keys(tileLayers).find(name => tileLayers[name] === event.layer);
+      if (key) { try { localStorage.setItem(mapTileKey, key); } catch { /* 保存できない環境では切り替えだけ行う */ } }
+    });
+  }
+  removeRoute();
+  routeLatLngs = points;
+  // 地図の道路色（赤・緑・紫）に埋もれないよう、白い縁取りを下に敷き、
+  // 主ラインは実線の青にする。通過済み区間は別レイヤーでグレーに描く。
+  routeCasing = L.polyline(points, { color: "#ffffff", weight: 10, opacity: 0.85 }).addTo(map);
+  routePassedLine = L.polyline([], { color: "#8a8a8a", weight: 5 }).addTo(map);
+  routeLine = L.polyline(points, { color: "#0b5fff", weight: 5 }).addTo(map);
+  map.invalidateSize();
+  map.fitBounds(routeLine.getBounds(), { padding: [25, 25], maxZoom: 16 });
+  updateDetails();
+  showMyLocation(request);
+  if (points.length < 2) return;
+  const coordinates = points.map(([lat, lon]) => `${lon},${lat}`).join(";");
+  try {
+    const response = await fetch(
+      `https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson`,
+      { signal: anySignal([request.signal, timeoutSignal(8000)]) },
+    );
+    if (!response.ok) throw new Error();
+    const result = await response.json();
+    const geometry = result.routes?.[0]?.geometry?.coordinates;
+    if (!geometry?.length) throw new Error();
+    if (request.signal.aborted) return;
+    const geometryLatLngs = geometry.map(([lon, lat]) => [lat, lon]);
+    routeLatLngs = geometryLatLngs;
+    routeCasing?.setLatLngs(geometryLatLngs);
+    updateDetails();
+    map.fitBounds(L.latLngBounds(geometryLatLngs), { padding: [25, 25], maxZoom: 16 });
+  } catch {
+    if (!request.signal.aborted) {
+      $("detail-status").hidden = false;
+      $("detail-status").textContent = "道路経路を取得できないため、バス停を直線で結んでいます。";
+    }
+  }
+  return true;
+}
+
+$("share-bus").addEventListener("click", shareBusStatus);
+$("simple-share-bus").addEventListener("click", shareBusStatus);
+
+$("map-toggle").addEventListener("click", async () => {
+  const mapEl = $("map");
+  const toggle = $("map-toggle");
+  if (!mapEl.hidden) {
+    mapEl.hidden = true;
+    toggle.textContent = "地図を見る";
+    toggle.setAttribute("aria-expanded", "false");
+    return;
+  }
+  if (!activeBus) return;
+  if (mapBusIndex !== activeBus.index) {
+    mapBusIndex = activeBus.index;
+    routeRequest?.abort();
+    const request = new AbortController();
+    routeRequest = request;
+    if (!await loadMap(activeBus, request)) { mapBusIndex = null; return; }
+  }
+  mapEl.hidden = false;
+  toggle.textContent = "地図を隠す";
+  toggle.setAttribute("aria-expanded", "true");
+  if (map) { map.invalidateSize(); updateDetails(); }
+});
+

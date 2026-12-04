@@ -1,0 +1,593 @@
+"use strict";
+const favoriteKey = "__STORAGE_PREFIX__-favs-v1";
+let favorites = loadFavorites();
+
+function loadFavorites() {
+  const result = [];
+  const keys = [favoriteKey, "favorites", "busFavorites"];
+  for (const key of keys) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key));
+      if (Array.isArray(saved)) result.push(...saved);
+    } catch {}
+  }
+  return result;
+}
+
+function favoriteSelection(entry) {
+  if (typeof entry === "string") {
+    return stopsById.has(entry) ? { stopId: entry } : { stopName: entry };
+  }
+  if (!entry || typeof entry !== "object") return {};
+  return {
+    stopId: entry.sid ?? entry.stopId ?? entry.stop_id ?? entry.stop?.id ?? entry.id,
+    route: (entry.rid ?? entry.route ?? entry.routeIndex ?? entry.route_id ?? entry.routeId)?.toString(),
+    head: (entry.hid ?? entry.head ?? entry.headIndex ?? entry.headsign ?? entry.destination)?.toString(),
+  };
+}
+
+function sameFavorite(a, b) {
+  return a.stopId === b.stopId && a.stopName === b.stopName && a.route === b.route && a.head === b.head;
+}
+
+function saveFavorites() {
+  localStorage.setItem(favoriteKey, JSON.stringify(favorites));
+  localStorage.removeItem("favorites");
+  localStorage.removeItem("busFavorites");
+}
+
+function toggleFavorite(target) {
+  if (favorites.some(entry => sameFavorite(favoriteSelection(entry), target))) {
+    favorites = favorites.filter(entry => !sameFavorite(favoriteSelection(entry), target));
+  } else {
+    favorites.push(target.route === undefined ? target.stopName ?? target.stopId :
+      { t: "line", sid: target.stopId, rid: Number(target.route), hid: Number(target.head) });
+  }
+  try {
+    saveFavorites();
+  } catch {
+    $("status").hidden = false;
+    $("status").textContent = "この端末ではお気に入りを保存できません。";
+  }
+  renderFavorites();
+  renderDepartures();
+  renderUsual();
+}
+
+// お気に入りのアイコン版：パネル右上に星だけを置く（利用者の案）。
+// 登録済みは金色の★になる。
+function favoriteIconButton(target) {
+  const saved = favorites.some(entry => sameFavorite(favoriteSelection(entry), target));
+  const btn = button(saved ? "★" : "☆", event => {
+    event.stopPropagation();
+    toggleFavorite(target);
+  }, saved);
+  btn.classList.add("icon-btn", "fav-icon");
+  btn.setAttribute("aria-label", saved ? "お気に入りから外す" : "お気に入りに登録");
+  return btn;
+}
+
+function stopLabel(stop) {
+  return `${stop.name}${stop.pf ? " " + stop.pf + "のりば" : ""}`;
+}
+
+// --- ローマ字変換ここから ---
+// バス停名の読み（ひらがな）からヘボン式ローマ字を作る。長音は
+// 「おう・おお→o、うう→u」に寄せ（東京→Tokyo の式）、カタカナの
+// 「ー」だけ前の母音を重ねる。促音は次の子音を重ね、ち行は t を
+// 重ねる（抹茶→Matcha の式）。撥音は b・m・p の前で m にする。
+const kanaRomaji = {
+  "あ": "a", "い": "i", "う": "u", "え": "e", "お": "o",
+  "か": "ka", "き": "ki", "く": "ku", "け": "ke", "こ": "ko",
+  "さ": "sa", "し": "shi", "す": "su", "せ": "se", "そ": "so",
+  "た": "ta", "ち": "chi", "つ": "tsu", "て": "te", "と": "to",
+  "な": "na", "に": "ni", "ぬ": "nu", "ね": "ne", "の": "no",
+  "は": "ha", "ひ": "hi", "ふ": "fu", "へ": "he", "ほ": "ho",
+  "ま": "ma", "み": "mi", "む": "mu", "め": "me", "も": "mo",
+  "や": "ya", "ゆ": "yu", "よ": "yo",
+  "ら": "ra", "り": "ri", "る": "ru", "れ": "re", "ろ": "ro",
+  "わ": "wa", "ゐ": "wi", "ゑ": "we", "を": "wo",
+  "が": "ga", "ぎ": "gi", "ぐ": "gu", "げ": "ge", "ご": "go",
+  "ざ": "za", "じ": "ji", "ず": "zu", "ぜ": "ze", "ぞ": "zo",
+  "だ": "da", "ぢ": "ji", "づ": "zu", "で": "de", "ど": "do",
+  "ば": "ba", "び": "bi", "ぶ": "bu", "べ": "be", "ぼ": "bo",
+  "ぱ": "pa", "ぴ": "pi", "ぷ": "pu", "ぺ": "pe", "ぽ": "po",
+  "ぁ": "a", "ぃ": "i", "ぅ": "u", "ぇ": "e", "ぉ": "o",
+  "ゃ": "ya", "ゅ": "yu", "ょ": "yo", "ゎ": "wa",
+  "ゕ": "ka", "ゖ": "ga", "ゔ": "vu",
+};
+const kanaYouon = {
+  "きゃ": "kya", "きゅ": "kyu", "きょ": "kyo",
+  "しゃ": "sha", "しゅ": "shu", "しょ": "sho",
+  "ちゃ": "cha", "ちゅ": "chu", "ちょ": "cho",
+  "にゃ": "nya", "にゅ": "nyu", "にょ": "nyo",
+  "ひゃ": "hya", "ひゅ": "hyu", "ひょ": "hyo",
+  "みゃ": "mya", "みゅ": "myu", "みょ": "myo",
+  "りゃ": "rya", "りゅ": "ryu", "りょ": "ryo",
+  "ぎゃ": "gya", "ぎゅ": "gyu", "ぎょ": "gyo",
+  "じゃ": "ja", "じゅ": "ju", "じょ": "jo",
+  "ぢゃ": "ja", "ぢゅ": "ju", "ぢょ": "jo",
+  "びゃ": "bya", "びゅ": "byu", "びょ": "byo",
+  "ぴゃ": "pya", "ぴゅ": "pyu", "ぴょ": "pyo",
+  "しぇ": "she", "ちぇ": "che", "じぇ": "je",
+  "てぃ": "ti", "でぃ": "di",
+  "ふぁ": "fa", "ふぃ": "fi", "ふぇ": "fe", "ふぉ": "fo",
+  "うぃ": "wi", "うぇ": "we", "うぉ": "wo",
+  "ゔぁ": "va", "ゔぃ": "vi", "ゔぇ": "ve", "ゔぉ": "vo",
+};
+
+// position の位置にあるモーラのローマ字を返す（拗音は2文字で読む）。
+function romajiMora(chars, position) {
+  const pair = chars[position] + (chars[position + 1] ?? "");
+  if (kanaYouon[pair]) return { text: kanaYouon[pair], length: 2 };
+  const single = kanaRomaji[chars[position]];
+  return single ? { text: single, length: 1 } : null;
+}
+
+function toRomaji(yomi) {
+  if (!yomi) return "";
+  const chars = [...yomi.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60))];
+  let out = "";
+  let lastVowel = "";
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if (/[A-Za-z0-9]/.test(ch)) {
+      out += ch;
+      if (/[aeiouAEIOU]/.test(ch)) lastVowel = ch.toLowerCase();
+      continue;
+    }
+    if (ch === "ー") { out += lastVowel; continue; }
+    if (ch === "っ") {
+      const next = romajiMora(chars, i + 1);
+      if (next) out += next.text.startsWith("ch") ? "t" : next.text[0];
+      continue;
+    }
+    if (ch === "ん") {
+      const next = romajiMora(chars, i + 1);
+      out += next && /^[bmp]/.test(next.text) ? "m" : "n";
+      lastVowel = "";
+      continue;
+    }
+    const mora = romajiMora(chars, i);
+    if (!mora) continue;
+    i += mora.length - 1;
+    // 長音の省略：o の後の「う・お」、u の後の「う」は重ねない。
+    if ((mora.text === "u" && (lastVowel === "o" || lastVowel === "u")) ||
+        (mora.text === "o" && lastVowel === "o")) continue;
+    out += mora.text;
+    lastVowel = mora.text.slice(-1);
+  }
+  return out ? out[0].toUpperCase() + out.slice(1) : "";
+}
+// --- ローマ字変換ここまで ---
+
+// --- ローマ字→かな変換ここから ---
+// 検索欄にローマ字で打たれた時に、ひらがな読みへ直して読み検索に当てる
+// ための逆変換。表は読み→ローマ字の表（kanaRomaji / kanaYouon）を反転
+// して作り（じ・ず を優先）、訓令式の綴り（si・ti・tu など）も受ける。
+// 長音は母音の並びのまま読む（kouen→こうえん、oo→おお）。
+const romajiKana = {};
+for (const [kana, roma] of Object.entries(kanaRomaji)) {
+  if (!romajiKana[roma]) romajiKana[roma] = kana;
+}
+for (const [kana, roma] of Object.entries(kanaYouon)) {
+  if (!romajiKana[roma]) romajiKana[roma] = kana;
+}
+Object.assign(romajiKana, {
+  "si": "し", "ti": "ち", "tu": "つ", "hu": "ふ", "zi": "じ",
+  "di": "ぢ", "du": "づ",
+  "sya": "しゃ", "syu": "しゅ", "syo": "しょ",
+  "tya": "ちゃ", "tyu": "ちゅ", "tyo": "ちょ",
+  "zya": "じゃ", "zyu": "じゅ", "zyo": "じょ",
+  "jya": "じゃ", "jyu": "じゅ", "jyo": "じょ",
+});
+
+// ローマ字文字列をひらがなに変換する。変換できない文字があれば null。
+function romajiToKana(text) {
+  const source = text.replace(/[\s'-]/g, "");
+  let result = "";
+  let index = 0;
+  while (index < source.length) {
+    const ch = source[index];
+    const next = source[index + 1] ?? "";
+    // 撥音：n の次が母音・y でない時、および m の次が b・m・p の時は「ん」。
+    // mm は促音より撥音を優先する（hommachi→ほんまち）。
+    if ((ch === "n" && !/[aiueoy]/.test(next)) || (ch === "m" && /[bmp]/.test(next))) {
+      result += "ん";
+      index += 1;
+      continue;
+    }
+    // 促音：子音の重なり（kk・ss など）と tch（っ+ち）。n の重なりは
+    // 撥音として上で処理したのでここでは扱わない。
+    if (/[bcdfghjklmpqrstvwxyz]/.test(ch) && ch !== "n" &&
+        (next === ch || (ch === "t" && source.slice(index + 1, index + 3) === "ch"))) {
+      result += "っ";
+      index += 1;
+      continue;
+    }
+    // 長い綴りから順に照合する（拗音3文字→2文字→母音1文字）。
+    let consumed = 0;
+    for (const length of [3, 2, 1]) {
+      const piece = source.slice(index, index + length);
+      if (piece.length === length && romajiKana[piece]) {
+        result += romajiKana[piece];
+        consumed = length;
+        break;
+      }
+    }
+    if (!consumed) return null;
+    index += consumed;
+  }
+  return result;
+}
+// --- ローマ字→かな変換ここまで ---
+
+// ローマ字オンの時だけ、バス停名の下に添える小さなローマ字要素を作る。
+function romajiNode(stop) {
+  if (!romajiOn || !stop?.yomi) return null;
+  const text = toRomaji(stop.yomi);
+  return text ? element("small", text, "romaji") : null;
+}
+
+// バス停名のボタン（オンの時はローマ字を下に併記する）。
+function stopNameButton(stop, label, action) {
+  const node = button("", action, undefined);
+  node.append(document.createTextNode(label));
+  const romaji = romajiNode(stop);
+  if (romaji) node.append(romaji);
+  return node;
+}
+
+function groupKey(stop) {
+  return [stop.name, stop.pf ?? "", stop.agency].join("\n");
+}
+
+function filterLabel(value, labels) {
+  return value === undefined ? undefined : labels[value] ?? value;
+}
+
+function countdownText(predicted, now) {
+  const minutes = Math.ceil((predicted - now) / 60);
+  return minutes < 1 ? "まもなく" : minutes < 60 ? `あと${minutes}分`
+    : `あと${Math.floor(minutes / 60)}時間${minutes % 60 ? `${minutes % 60}分` : ""}`;
+}
+
+// 「いつものバス停」: お気に入り（バス停単位）と、よく開くバス停を
+// 覚えておいて、開いた直後に次のバスが見えるようにする。
+const usualKey = "__STORAGE_PREFIX__-usual";
+let usualStops = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(usualKey));
+    return Array.isArray(saved) ? saved.filter(e => e && typeof e.name === "string") : [];
+  } catch { return []; }
+})();
+
+function recordUsual(target) {
+  const name = target.stopName ?? (target.stopId ? stopsById.get(target.stopId)?.name : undefined);
+  if (!name || !stopsByName.has(name)) return;
+  const entry = usualStops.find(e => e.name === name);
+  if (entry) {
+    entry.count = (entry.count ?? 1) + 1;
+    entry.last = Date.now();
+  } else {
+    usualStops.push({ name, count: 1, last: Date.now() });
+  }
+  usualStops.sort((a, b) => (b.count - a.count) || (b.last - a.last));
+  usualStops = usualStops.slice(0, 8);
+  try { localStorage.setItem(usualKey, JSON.stringify(usualStops)); } catch {}
+}
+
+// 「最近見たバス停」: 選択したバス停を新しい順に最大5件だけ覚える。
+// 頻度ベースの「いつものバス停」とは別物で、検索欄が空の時に
+// 検索結果エリアへ出す（さっき見たバス停へすぐ戻れるように）。
+const recentKey = "__STORAGE_PREFIX__-recent";
+let recentStops = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(recentKey));
+    return Array.isArray(saved) ? saved.filter(name => typeof name === "string") : [];
+  } catch { return []; }
+})();
+
+function recordRecent(target) {
+  const name = target.stopName ?? (target.stopId ? stopsById.get(target.stopId)?.name : undefined);
+  if (!name || !stopsByName.has(name)) return;
+  recentStops = [name, ...recentStops.filter(entry => entry !== name)].slice(0, 5);
+  try { localStorage.setItem(recentKey, JSON.stringify(recentStops)); } catch {}
+}
+
+function clearRecentStops() {
+  recentStops = [];
+  try { localStorage.removeItem(recentKey); } catch {}
+  renderRecentStops();
+}
+
+function renderRecentStops() {
+  const list = $("stop-results");
+  list.replaceChildren();
+  if (!data) return;
+  const names = recentStops.filter(name => stopsByName.has(name));
+  if (!names.length) return;
+  const headingRow = element("div", undefined, "row");
+  const clear = button("履歴を消す", () => clearRecentStops());
+  clear.classList.add("recent-clear");
+  headingRow.append(element("span", "最近見たバス停", "route-heading"), clear);
+  listItem(list, headingRow);
+  for (const name of names) {
+    listItem(list, button(name, () => selectStop({ stopName: name })));
+  }
+}
+
+function usualNames() {
+  const names = [];
+  for (const entry of favorites) {
+    const favorite = favoriteSelection(entry);
+    if (favorite.route !== undefined || favorite.head !== undefined) continue;
+    const name = favorite.stopName ?? (favorite.stopId ? stopsById.get(favorite.stopId)?.name : undefined);
+    if (name && stopsByName.has(name) && !names.includes(name)) names.push(name);
+  }
+  for (const entry of usualStops) {
+    if (names.length >= 3) break;
+    if (!names.includes(entry.name) && stopsByName.has(entry.name)) names.push(entry.name);
+  }
+  return names.slice(0, 3);
+}
+
+// 路線お気に入り（バス停×路線×行き先）。ホームにも次便を出すために、
+// stop 単位のお気に入りとは分けて取り出す。
+function lineFavorites() {
+  const result = [];
+  for (const entry of favorites) {
+    const favorite = favoriteSelection(entry);
+    if (favorite.route === undefined && favorite.head === undefined) continue;
+    if (!favorite.stopId || !stopsById.has(favorite.stopId)) continue;
+    if (result.some(other => sameFavorite(other, favorite))) continue;
+    result.push(favorite);
+  }
+  return result;
+}
+
+// お気に入りカードの並び順。バス停お気に入りと路線お気に入りを
+// 1列に並べた順序を localStorage に保持する（未保存時は従来順＝
+// バス停お気に入り→路線お気に入り、それぞれ登録順）。
+// 自動学習分（usualStops）は対象外で、お気に入りの後ろに従来どおり出す。
+const favOrderKey = "__STORAGE_PREFIX__-fav-order";
+let favOrder = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(favOrderKey));
+    return Array.isArray(saved) ? saved.filter(id => typeof id === "string") : [];
+  } catch { return []; }
+})();
+let favOrderEditing = false;
+
+function favoriteOrderId(entry) {
+  const favorite = favoriteSelection(entry);
+  if (favorite.route !== undefined || favorite.head !== undefined) {
+    return `line:${favorite.stopId ?? ""}:${favorite.route ?? ""}:${favorite.head ?? ""}`;
+  }
+  const name = favorite.stopName ?? (favorite.stopId ? stopsById.get(favorite.stopId)?.name : undefined);
+  return `stop:${name ?? favorite.stopId ?? ""}`;
+}
+
+// ホームに出すお気に入りカード（バス停・路線）の一覧を、保存した
+// 並び順で返す。並び順に無いカードは従来順のまま後ろに付く。
+function orderedFavoriteCards() {
+  const cards = [];
+  const seenNames = new Set();
+  const seenLines = [];
+  for (const entry of favorites) {
+    const favorite = favoriteSelection(entry);
+    if (favorite.route !== undefined || favorite.head !== undefined) continue;
+    const name = favorite.stopName ?? (favorite.stopId ? stopsById.get(favorite.stopId)?.name : undefined);
+    if (!name || !stopsByName.has(name) || seenNames.has(name)) continue;
+    seenNames.add(name);
+    cards.push({ kind: "stop", name, id: favoriteOrderId(entry) });
+  }
+  for (const entry of favorites) {
+    const favorite = favoriteSelection(entry);
+    if (favorite.route === undefined && favorite.head === undefined) continue;
+    if (!favorite.stopId || !stopsById.has(favorite.stopId)) continue;
+    if (seenLines.some(other => sameFavorite(other, favorite))) continue;
+    seenLines.push(favorite);
+    cards.push({ kind: "line", favorite, id: favoriteOrderId(entry) });
+  }
+  const rank = new Map(favOrder.map((id, index) => [id, index]));
+  return cards
+    .map((card, index) => ({ card, index }))
+    .sort((a, b) => (rank.get(a.card.id) ?? Infinity) - (rank.get(b.card.id) ?? Infinity) || a.index - b.index)
+    .map(({ card }) => card);
+}
+
+function moveFavoriteCard(cards, index, delta) {
+  const target = index + delta;
+  if (target < 0 || target >= cards.length) return;
+  const next = cards.slice();
+  [next[index], next[target]] = [next[target], next[index]];
+  const ids = next.map(card => card.id);
+  // 表示されていないお気に入り（上限で隠れた分など）の順序は後ろに残す。
+  for (const id of favOrder) if (!ids.includes(id)) ids.push(id);
+  favOrder = ids;
+  try { localStorage.setItem(favOrderKey, JSON.stringify(favOrder)); } catch {}
+  renderUsual();
+}
+
+function moveControls(cards, index) {
+  const row = element("div", undefined, "row");
+  const up = button("↑", () => moveFavoriteCard(cards, index, -1));
+  up.disabled = index === 0;
+  up.setAttribute("aria-label", "上へ移動");
+  const down = button("↓", () => moveFavoriteCard(cards, index, 1));
+  down.disabled = index === cards.length - 1;
+  down.setAttribute("aria-label", "下へ移動");
+  row.append(up, down);
+  return row;
+}
+
+function removeUsual(name) {
+  usualStops = usualStops.filter(e => e.name !== name);
+  try { localStorage.setItem(usualKey, JSON.stringify(usualStops)); } catch {}
+  favorites = favorites.filter(entry => {
+    const favorite = favoriteSelection(entry);
+    if (favorite.route !== undefined || favorite.head !== undefined) return true;
+    const favName = favorite.stopName ?? (favorite.stopId ? stopsById.get(favorite.stopId)?.name : undefined);
+    return favName !== name;
+  });
+  try { saveFavorites(); } catch {}
+  renderFavorites();
+  renderUsual();
+}
+
+function appendStopCard(box, name, now, editing = false, move = null) {
+  const card = element("article", undefined, "bus");
+  const titleRow = element("div", undefined, "row");
+  const nameStop = stopsById.get(stopsByName.get(name)?.[0]);
+  // 編集モードではタップでバス停を開かない。
+  const title = stopNameButton(nameStop, name, editing ? () => {} : () => selectStop({ stopName: name }));
+  title.classList.add("usual-title");
+  titleRow.append(title);
+  if (!editing) titleRow.append(button("消す", () => removeUsual(name)));
+  card.append(titleRow);
+  if (move) card.append(move);
+  const pending = fullLoaded && !fullLoadFailed && ensureStopDepartures(stopsByName.get(name) ?? [], true);
+  if (!fullLoaded || fullLoadFailed || pending) {
+    if (!fullLoadFailed) card.append(skeletonRows(2));
+    card.append(element("p", fullLoadFailed
+      ? "発車時刻のデータを読み込めませんでした。"
+      : "発車時刻のデータを読み込んでいます…", "muted"));
+    if (pending) pending.then(() => { if (card.isConnected) {
+      renderUsual();
+      void refreshRealtime();
+    } });
+    box.append(card);
+    return;
+  }
+  const { matches, midnight } = matchingBuses({ stopName: name }, now);
+  const upcoming = matches.filter(bus => bus.predicted >= now)
+    .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
+  // 終バス警告：今日の残り便が終バスだけ、または最後の便まで30分以内なら出す。
+  const todayRemaining = matches.filter(bus => bus.day.start <= midnight && bus.predicted >= now);
+  if (todayRemaining.length) {
+    const last = lastDepartures(todayRemaining);
+    const onlyLastLeft = todayRemaining.every(bus => isLastDeparture(bus, last));
+    const lastDeparture = Math.max(...todayRemaining.map(bus => bus.predicted));
+    if (onlyLastLeft || lastDeparture - now <= 30 * 60) {
+      card.append(element("p", "終バス間近", "last-soon"));
+    }
+  }
+  if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
+  for (const bus of upcoming) {
+    const row = element("div", undefined, "row");
+    row.append(
+      element("time", nextDayPrefix(bus, midnight) + timeText(bus.predicted)),
+      element("span", `${data.heads[bus.head]}行き`, "dest"),
+      element("span", countdownText(bus.predicted, now), "cd"),
+    );
+    if (bus.live) row.append(element("small", "予測"));
+    card.append(row);
+  }
+  box.append(card);
+}
+
+function appendLineCard(box, favorite, now, editing = false, move = null) {
+  const stop = stopsById.get(favorite.stopId);
+  const card = element("article", undefined, "bus");
+  const titleRow = element("div", undefined, "row");
+  // 編集モードではタップでバス停を開かない。
+  const title = stopNameButton(stop, stopLabel(stop), editing ? () => {} : () => selectStop({ ...favorite }));
+  title.classList.add("usual-title");
+  titleRow.append(title);
+  card.append(titleRow);
+  if (move) card.append(move);
+  const pending = fullLoaded && !fullLoadFailed && ensureStopDepartures(targetStopIds(favorite) ?? [], true);
+  // 路線名・行き先名は路線情報の到着後にだけ出す（未着の間に
+  // 欠けたラベルを出さない。到着は pending 側で待って描き直す）。
+  if (!pending && fullLoaded && !fullLoadFailed) {
+    const rawRoute = String(data.routes[favorite.route]);
+    const [routeName, ...viaParts] = rawRoute.split("：");
+    const chainOnly = !viaParts.length && rawRoute.includes("→");
+    const headName = favorite.head !== undefined ? data.heads[favorite.head] : undefined;
+    card.append(element("p", headName
+      ? (chainOnly ? `${headName}行き` : `${routeName} ／ ${headName}行き`)
+      : routeName, "line"));
+  }
+  if (!fullLoaded || fullLoadFailed || pending) {
+    if (!fullLoadFailed) card.append(skeletonRows(2));
+    card.append(element("p", fullLoadFailed
+      ? "発車時刻のデータを読み込めませんでした。"
+      : "発車時刻のデータを読み込んでいます…", "muted"));
+    if (pending) pending.then(() => { if (card.isConnected) {
+      renderUsual();
+      void refreshRealtime();
+    } });
+    box.append(card);
+    return;
+  }
+  const { matches, midnight } = matchingBuses(favorite, now);
+  const upcoming = matches.filter(bus => bus.predicted >= now)
+    .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
+  if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
+  for (const bus of upcoming) {
+    const row = element("div", undefined, "row");
+    row.append(
+      element("time", nextDayPrefix(bus, midnight) + timeText(bus.predicted)),
+      element("span", `${data.heads[bus.head]}行き`, "dest"),
+      element("span", countdownText(bus.predicted, now), "cd"),
+    );
+    if (bus.live) row.append(element("small", "予測"));
+    card.append(row);
+  }
+  box.append(card);
+}
+
+function renderUsual() {
+  const section = $("usual-section");
+  if (!section) return;
+  const cards = data ? orderedFavoriteCards() : [];
+  // バス停カードの表示名は従来どおり：お気に入り（並び替え後の順）の
+  // 後ろに自動学習分を足して上限3件。路線カードは全件出す。
+  const stopFavNames = cards.filter(card => card.kind === "stop").map(card => card.name);
+  const names = stopFavNames.slice();
+  if (data) {
+    for (const entry of usualStops) {
+      if (names.length >= 3) break;
+      if (!names.includes(entry.name) && stopsByName.has(entry.name)) names.push(entry.name);
+    }
+  }
+  const displayNames = names.slice(0, 3);
+  const learnedNames = displayNames.filter(name => !stopFavNames.includes(name));
+  const shownCards = cards.filter(card => card.kind === "line" || displayNames.includes(card.name));
+  // 中身が無い間は、データ読み込み後に限り「どうすれば増えるか」の
+  // 1行だけを出す。読み込み前はセクション自体を隠したままにする。
+  section.hidden = !shownCards.length && !learnedNames.length && !data;
+  if (favOrderEditing && shownCards.length < 2) favOrderEditing = false;
+  const toggle = $("fav-order-toggle");
+  if (toggle) {
+    toggle.hidden = shownCards.length < 2;
+    toggle.textContent = favOrderEditing ? "完了" : "並び替え";
+    toggle.setAttribute("aria-pressed", String(favOrderEditing));
+  }
+  if (!shownCards.length && !learnedNames.length) {
+    if (data) {
+      const box = $("usual-stops");
+      box.replaceChildren();
+      box.append(element("p", "バス停を開くと、よく使うバス停が自動でここに表示されます。", "muted"));
+    }
+    return;
+  }
+  const box = $("usual-stops");
+  box.replaceChildren();
+  const now = Date.now() / 1000;
+  shownCards.forEach((card, index) => {
+    const move = favOrderEditing ? moveControls(shownCards, index) : null;
+    if (card.kind === "stop") appendStopCard(box, card.name, now, favOrderEditing, move);
+    else appendLineCard(box, card.favorite, now, favOrderEditing, move);
+  });
+  // 自動学習分は並び替えの対象外で、お気に入りの後ろに従来どおり出す
+  // （移動ボタンは付けない。編集モードではタップで開かないだけ）。
+  for (const name of learnedNames) appendStopCard(box, name, now, favOrderEditing);
+}
+
+$("fav-order-toggle")?.addEventListener("click", () => {
+  favOrderEditing = !favOrderEditing;
+  renderUsual();
+});
+

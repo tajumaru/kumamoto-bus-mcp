@@ -3,22 +3,115 @@
 // 2回目以降の起動を速くする。表示は手元のキャッシュを使い、
 // 裏側でネットワークから取り直して次回表示に備える
 // （data.json はダイヤ改正で差し替わるため、この方式が必須）。
+// キャッシュ対象には、起動時に先読みする検索用の軽量データ
+// （stops-lite.json）も含まれる。fetch ハンドラが同一オリジンの
+// GET を一律に扱うほか、install 時にも lite を先に入れておく。
 // /api/ はリアルタイム情報なので絶対にキャッシュしない。
-const CACHE_NAME = "busdoko-v1";
+// あわせて、サーバーからの Web Push を受けて通知を表示する
+// （push / notificationclick ハンドラ）。
 
-self.addEventListener("install", () => {
+const CACHE_NAME = "busdoko-v97";
+
+// 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
+// キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
+// 取り直すと、読み込みが遅くなり失敗も増えるため。データの新旧は
+// ファイル自体の版（version）で判定する（アプリ側の照合がある）。
+const DATA_CACHE_NAME = "busdoko-data";
+const DATA_PATHS = new Set(["/data.json", "/stops-lite.json", "/stops-routes.json", "/stops-geo.json", "/poi.json", "/fares.json", "/trip-map.json", "/route-map.json"]);
+
+self.addEventListener("install", event => {
   // 新しい SW を待機させず、すぐ有効化する。
   self.skipWaiting();
+  // 検索用の軽量データは install の時点でキャッシュに入れておき、
+  // 次回起動でネットワークを待たずに検索を使えるようにする。
+  // 失敗しても SW の有効化は止めない。
+  event.waitUntil((async () => {
+    try {
+      const cache = await caches.open(DATA_CACHE_NAME);
+      await cache.add(new Request("/stops-lite.json", { cache: "reload" }));
+    } catch { /* オフライン等では諦める（fetch ハンドラ側で拾える） */ }
+    // 画面スタイル（style.css）は段階2で、本体スクリプト（public/js/）は
+    // 段階3で index.html から分離した。オフラインでも従来どおり表示・
+    // 動作できるよう、画面側キャッシュへ install の時点で入れておく
+    // （失敗しても有効化は止めない）。
+    try {
+      const appCache = await caches.open(CACHE_NAME);
+      await appCache.add(new Request("/style.css", { cache: "reload" }));
+      for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js", "/js/stops.js", "/js/departures.js", "/js/detail.js", "/js/map.js", "/js/places.js", "/js/route.js", "/js/poi.js", "/js/realtime.js", "/js/data.js", "/js/startup.js"]) {
+        await appCache.add(new Request(path, { cache: "reload" }));
+      }
+    } catch { /* オフライン等では諦める（fetch ハンドラ側で拾える） */ }
+  })());
 });
 
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
-    // バージョンが古いキャッシュは捨てる。
+    // 旧キャッシュに時刻表データが残っていれば、先にデータ側へ
+    // 引き継ぐ（大きなファイルの取り直しを避ける）。
+    const dataCache = await caches.open(DATA_CACHE_NAME);
     const names = await caches.keys();
+    for (const name of names) {
+      if (!name.startsWith("busdoko-") || name === CACHE_NAME || name === DATA_CACHE_NAME) continue;
+      const old = await caches.open(name);
+      for (const path of DATA_PATHS) {
+        if (await dataCache.match(path)) continue;
+        const hit = await old.match(path);
+        if (hit) await dataCache.put(path, hit);
+      }
+    }
+    // バージョンが古い画面側キャッシュは捨てる（データ側は残す）。
     await Promise.all(names
-      .filter(name => name.startsWith("busdoko-") && name !== CACHE_NAME)
+      .filter(name => name.startsWith("busdoko-") && name !== CACHE_NAME && name !== DATA_CACHE_NAME)
       .map(name => caches.delete(name)));
     await self.clients.claim();
+  })());
+});
+
+self.addEventListener("push", event => {
+  // ペイロードは { title, body, url? } の JSON。壊れていても
+  // 通知自体は必ず出す（出さないとブラウザに嫌われる）。
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    try {
+      payload = { body: event.data ? event.data.text() : "" };
+    } catch {
+      payload = {};
+    }
+  }
+  const title = typeof payload.title === "string" && payload.title
+    ? payload.title : "__MANIFEST_NAME__";
+  const options = {
+    body: typeof payload.body === "string" ? payload.body : "",
+    icon: "/icon-192-v2.png",
+    badge: "/icon-192-v2.png",
+    data: { url: typeof payload.url === "string" && payload.url ? payload.url : "/" },
+  };
+  event.waitUntil((async () => {
+    try {
+      await self.registration.showNotification(title, options);
+    } catch {
+      // 表示に失敗しても SW を落とさない。
+    }
+  })());
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || "/";
+  const url = new URL(target, self.location.origin).href;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of windows) {
+      if (new URL(client.url).origin !== self.location.origin) continue;
+      // 既に開いているアプリがあれば、遷移してから前面に出す。
+      try {
+        if (client.url !== url && "navigate" in client) await client.navigate(url);
+      } catch { /* 遷移できなくてもフォーカスは試す */ }
+      return client.focus();
+    }
+    return self.clients.openWindow(url);
   })());
 });
 
@@ -33,23 +126,23 @@ self.addEventListener("fetch", event => {
   // SW 自身の更新チェックを邪魔しない。
   if (url.pathname === "/sw.js") return;
 
+  url.search = "";
+  const key = url.href;
+  const cache = caches.open((DATA_PATHS.has(url.pathname) || /^(?:\/times-chunks\/times|\/trips-chunks\/trips)-\d+\.json$/.test(url.pathname))
+    ? DATA_CACHE_NAME : CACHE_NAME);
+  const cached = cache.then(store => store.match(key));
+  const network = fetch(request).catch(() => null);
+  const update = network.then(async response => {
+    if (!response?.ok) return;
+    const copy = response.clone();
+    await (await cache).put(key, copy);
+  });
+  event.waitUntil(update.catch(() => {}));
   event.respondWith((async () => {
-    const cache = await caches.open(CACHE_NAME);
-    const cached = await cache.match(request, { ignoreSearch: true });
-    const network = fetch(request).then(async response => {
-      if (response.ok) {
-        await cache.put(request, response.clone());
-      }
-      return response;
-    }).catch(() => null);
-    if (cached) {
-      // キャッシュを即返し、裏で新しいものに取り替える。
-      event.waitUntil(network);
-      return cached;
-    }
+    const stored = await cached.catch(() => null);
+    if (stored) return stored;
     const fresh = await network;
     if (fresh) return fresh;
-    // キャッシュもネットワークも無い場合は通常通り失敗させる。
     throw new Error("network unavailable and no cache");
   })());
 });

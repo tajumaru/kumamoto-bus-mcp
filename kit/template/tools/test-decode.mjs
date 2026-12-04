@@ -133,6 +133,31 @@ assert.deepEqual(combined.alerts[0].routes, ["testop:TEST_ROUTE", "testop:TEST_R
 assert.deepEqual(combined.alerts[0].stops, ["testop:STOP_A"],
   "stop_id は slug 前置で data 側の ID と一致する形になる");
 assert.equal(combined.generatedAt, 1700000000);
+assert.equal(combined.feedAt, null, "ヘッダー時刻が無いフィードでは feedAt は null");
+assert.equal(merged.delayAt, undefined, "時刻の無い遅れ予測には delayAt が付かない");
+// ヘッダー時刻がある場合は、その最大値が feedAt（データ自体の時点）になる
+trips.timestamp = 1700000100;
+vehicles.timestamp = 1700000050;
+const stamped = combineFeeds([
+  { slug: "testop", type: "trips", entries: trips },
+  { slug: "testop", type: "vehicles", entries: vehicles },
+], 1700000200);
+assert.equal(stamped.feedAt, 1700000100, "feedAt は全フィードのヘッダー時刻の最大");
+assert.equal(stamped.trips["testop:TEST_TRIP_1"].delayAt, 1700000100,
+  "delayAt は便フィードのヘッダー時刻が付く");
+// 便フィードに時刻が無く車両だけ新しい場合、feedAt は車両の時刻で
+// 埋まるが delayAt は付かない（遅れの鮮度を車両の新しさで測らない。
+// レビュー第5弾・高1）。
+trips.timestamp = null;
+const vehicleOnly = combineFeeds([
+  { slug: "testop", type: "trips", entries: trips },
+  { slug: "testop", type: "vehicles", entries: vehicles },
+], 1700000200);
+assert.equal(vehicleOnly.trips["testop:TEST_TRIP_1"].feedAt, 1700000050,
+  "feedAt は車両フィードの時刻で埋まる");
+assert.equal(vehicleOnly.trips["testop:TEST_TRIP_1"].delayAt, undefined,
+  "車両の時刻では delayAt は付かない");
+trips.timestamp = 1700000100;
 
 // 同じお知らせが別事業者から来たら、対象路線・バス停は合算される
 const alertsOther = decodeFeed(new Uint8Array(feedMessage(fieldBytes(5, msg(

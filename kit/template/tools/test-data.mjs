@@ -1,10 +1,17 @@
 // public/data.json と public/trip-map.json の整合性テスト。
 // 時刻表データの入れ替え時に、参照切れや範囲外の index が混ざっていないか検証する。
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
-const data = JSON.parse(await readFile(new URL("../public/data.json", import.meta.url), "utf8"));
+const dataText = await readFile(new URL("../public/data.json", import.meta.url), "utf8");
+const data = JSON.parse(dataText);
 const tripMap = JSON.parse(await readFile(new URL("../public/trip-map.json", import.meta.url), "utf8"));
+const routeMap = JSON.parse(await readFile(new URL("../public/route-map.json", import.meta.url), "utf8"));
+const liteText = await readFile(new URL("../public/stops-lite.json", import.meta.url), "utf8");
+const lite = JSON.parse(liteText);
+const routesInfo = JSON.parse(await readFile(new URL("../public/stops-routes.json", import.meta.url), "utf8"));
+const geoInfo = JSON.parse(await readFile(new URL("../public/stops-geo.json", import.meta.url), "utf8"));
 
 const { stops, routes, heads, groups, trips, times } = data;
 
@@ -76,10 +83,14 @@ for (const [stopId, byGroup] of Object.entries(times)) {
   }
 }
 
-// --- trip-map: trips と同じ並びで、便 ID を引けること ---
-assert.ok(Array.isArray(tripMap), "trip-map は配列");
-assert.equal(tripMap.length, trips.length, "trip-map の件数は trips と一致する");
-tripMap.forEach((entries, index) => {
+// --- trip-map: 版番号つきで、trips と同じ並びで便 ID を引けること ---
+// 対応表は時刻表の配列番号で引くため、版がずれた表は別の便を指す。
+// 時刻表本体と版が一致していることをここでも確かめる。
+assert.equal(tripMap.version, data.version, "trip-map の版は時刻表と一致する");
+assert.ok(Array.isArray(tripMap.entries), "trip-map の entries は配列");
+const tripMapEntries = tripMap.entries;
+assert.equal(tripMapEntries.length, trips.length, "trip-map の件数は trips と一致する");
+tripMapEntries.forEach((entries, index) => {
   assert.ok(Array.isArray(entries), `trip-map[${index}] は配列`);
   for (const entry of entries) {
     assert.ok(Array.isArray(entry) && typeof entry[0] === "string" && entry[0].length > 0,
@@ -91,4 +102,129 @@ tripMap.forEach((entries, index) => {
   }
 });
 
-console.log(`test-data: OK（バス停 ${stops.length} 件、便 ${trips.length} 件、times ${rowCount} 行の参照整合性を確認）`);
+// --- route-map: 版番号つきで、routes と同じ並びであること ---
+assert.equal(routeMap.version, data.version, "route-map の版は時刻表と一致する");
+assert.ok(Array.isArray(routeMap.entries), "route-map の entries は配列");
+assert.equal(routeMap.entries.length, routes.length, "route-map の件数は routes と一致する");
+
+// --- stops-lite.json: 起動時に先読みする検索用コアが data.json と一致すること ---
+// lite は検索用コアだけを持ち、trips / times / 路線情報 / 緯度経度を含まない。
+// stops は空の pf を省き、緯度経度を除いた形で入っているので、
+// 比較時は data 側も揃える。路線情報は stops-routes.json、緯度経度は
+// stops-geo.json に分かれており、版は3ファイルとも本体と一致する。
+assert.deepEqual(Object.keys(lite).sort(), ["chunkCount", "stops", "tripChunkCount", "tripCount", "version"]);
+assert.match(dataText, /^\{"version":"[a-f0-9]{64}",/);
+const content = dataText.replace(/^\{"version":"[a-f0-9]{64}",/, "{");
+assert.equal(data.version, createHash("sha256").update(content).digest("hex"), "本体の版は内容と一致する");
+assert.equal(lite.version, data.version, "軽量版と本体の版が一致する");
+const slimStops = stops.map(stop => {
+  const { lat, lon, pf, ...rest } = stop;
+  return stop.pf ? { ...rest, pf } : rest;
+});
+assert.deepEqual(lite.stops, slimStops, "stops-lite.json の stops が data.json と一致しない（build-lite.mjs の再実行が必要）");
+assert.ok(lite.stops.every(stop => !("lat" in stop) && !("lon" in stop)), "lite の stops に緯度経度は含めない");
+assert.deepEqual(Object.keys(routesInfo).sort(), ["groups", "heads", "routes", "stopRoutes", "version"]);
+assert.equal(routesInfo.version, data.version, "stops-routes.json と本体の版が一致する");
+assert.deepEqual(routesInfo.routes, routes, "stops-routes.json の routes が data.json と一致しない");
+assert.deepEqual(routesInfo.heads, heads, "stops-routes.json の heads が data.json と一致しない");
+assert.deepEqual(routesInfo.groups, groups, "stops-routes.json の groups が data.json と一致しない");
+assert.equal(routesInfo.stopRoutes.length, stops.length, "stopRoutes はバス停と同数");
+assert.deepEqual(Object.keys(geoInfo).sort(), ["geo", "version"]);
+assert.equal(geoInfo.version, data.version, "stops-geo.json と本体の版が一致する");
+assert.deepEqual(geoInfo.geo, stops.map(stop => [stop.lat, stop.lon]), "stops-geo.json の緯度経度が data.json と一致しない");
+assert.ok(Buffer.byteLength(liteText) < 1200 * 1024,
+  `stops-lite.json は 1200KiB 以下（現在 ${Buffer.byteLength(liteText)} バイト）`);
+
+// --- 分割ファイルの版・範囲・重複・欠落を確認する ---
+assert.equal(lite.tripCount, trips.length);
+assert.equal(lite.chunkCount, 32);
+assert.equal(lite.tripChunkCount, 256);
+for (const [kind, expected, indices, total, chunkCount] of [
+  ["times", times, key => stopIndexById.get(key), stops.length, lite.chunkCount],
+  ["trips", Object.assign({}, trips), Number, trips.length, lite.tripChunkCount],
+]) {
+  const merged = {};
+  for (let bucket = 0; bucket < chunkCount; bucket++) {
+    const file = new URL(`../public/${kind}-chunks/${kind}-${bucket}.json`, import.meta.url);
+    const chunk = JSON.parse(await readFile(file, "utf8"));
+    assert.equal(chunk.version, data.version);
+    assert.deepEqual(Object.keys(chunk).sort(), [kind, "version"]);
+    for (const [key, value] of Object.entries(chunk[kind])) {
+      const index = indices(key);
+      assert.ok(Number.isInteger(index) && index >= 0 && index < total);
+      assert.equal(Math.floor(index * chunkCount / total), bucket);
+      assert.ok(!Object.hasOwn(merged, key), `${kind}: ${key} が複数のファイルに存在する`);
+      merged[key] = value;
+    }
+  }
+  assert.deepEqual(merged, expected);
+}
+
+// --- fares: flat（均一運賃）+ zones/base/over（区間運賃）の形と範囲 ---
+const fares = JSON.parse(await readFile(new URL("../public/fares.json", import.meta.url), "utf8"));
+assert.ok(fares && typeof fares === "object" && !Array.isArray(fares), "fares はオブジェクト");
+// 運賃表は停留所・路線の並び順に index で結びつくため、どの版の時刻表に
+// 合わせて作ったか（dataVersion）が本体の版と一致しなければ、件数や
+// 範囲が同じでも別の運賃を出すおそれがある。ずれていたら作り直す。
+assert.equal(fares.dataVersion, data.version,
+  "fares.dataVersion が data.json の版と一致しない（build-fares.py の再実行が必要）");
+for (const [key, price] of Object.entries(fares.flat ?? {})) {
+  const index = Number(key);
+  assert.ok(Number.isInteger(index) && index >= 0 && index < routes.length, `fares.flat のキー ${key} は路線 index の範囲内`);
+  assert.ok(Number.isInteger(price) && price > 0, `fares.flat[${key}] は正の整数（円）`);
+}
+assert.ok(Array.isArray(fares.zones) && fares.zones.length === stops.length, "fares.zones はバス停と同数");
+const zoneCount = Math.max(...fares.zones) + 1;
+for (const zone of fares.zones) {
+  assert.ok(Number.isInteger(zone) && zone >= 0 && zone < zoneCount, "fares.zones の要素はゾーン index の範囲内");
+}
+const checkZoneTable = (table, allowZero, label) => {
+  for (const [oz, dests] of Object.entries(table ?? {})) {
+    assert.ok(Number.isInteger(Number(oz)) && Number(oz) >= 0 && Number(oz) < zoneCount, `${label} の乗車ゾーン ${oz} は範囲内`);
+    for (const [dz, price] of Object.entries(dests)) {
+      assert.ok(Number.isInteger(Number(dz)) && Number(dz) >= 0 && Number(dz) < zoneCount, `${label} の降車ゾーン ${dz} は範囲内`);
+      assert.ok(Number.isInteger(price) && (allowZero ? price >= 0 : price > 0), `${label}[${oz}][${dz}] は${allowZero ? "0以上" : "正"}の整数（円）`);
+    }
+  }
+};
+checkZoneTable(fares.base, false, "fares.base");
+for (const [key, table] of Object.entries(fares.over ?? {})) {
+  const index = Number(key);
+  assert.ok(Number.isInteger(index) && index >= 0 && index < routes.length, `fares.over のキー ${key} は路線 index の範囲内`);
+  checkZoneTable(table, true, `fares.over[${key}]`);
+}
+
+// --- poi.json: カテゴリ検索用の静的施設データ（tools/build-poi.py が生成） ---
+// 実行時は端末内でこのデータだけを探すため、空・欠落した生成物を混ぜない
+// よう件数と形を検証する。下限は OSM 側の増減で揺れるので実績より
+// 十分低く置き、「生成が壊れて空になった」ことだけを検出する。
+const poi = JSON.parse(await readFile(new URL("../public/poi.json", import.meta.url), "utf8"));
+const poiCategories = ["hospital", "supermarket", "convenience", "pharmacy", "station", "school", "mall"];
+assert.deepEqual(Object.keys(poi).sort(), [...poiCategories].sort(),
+  "poi.json のキーは7カテゴリちょうど");
+// カテゴリごとの下限。商業施設（mall）は県内のモール・デパート自体が
+// 少ないため、他のカテゴリより低く置く。
+const poiMinimums = { hospital: 30, supermarket: 30, convenience: 30, pharmacy: 30, station: 30, school: 30, mall: 10 };
+let poiTotal = 0;
+for (const category of poiCategories) {
+  const entries = poi[category];
+  assert.ok(Array.isArray(entries) && entries.length >= poiMinimums[category],
+    `poi.${category} は${poiMinimums[category]}件以上（現在 ${entries?.length} 件）`);
+  entries.forEach((entry, index) => {
+    assert.ok(Array.isArray(entry) && (entry.length === 3 || entry.length === 4), `poi.${category}[${index}] は [名前, 緯度, 経度, 店舗名?]`);
+    const [name, lat, lon, branch] = entry;
+    assert.ok(branch === undefined || (typeof branch === "string" && branch.length > 0), `poi.${category}[${index}] の店舗名は空でない文字列`);
+    assert.ok(typeof name === "string" && name.length > 0, `poi.${category}[${index}] の名前は空でない文字列`);
+    assert.ok(Number.isFinite(lat) && lat >= __BBOX_SOUTH__ && lat <= __BBOX_NORTH__, `poi.${category}[${index}] の緯度が範囲外: ${lat}`);
+    assert.ok(Number.isFinite(lon) && lon >= __BBOX_WEST__ && lon <= __BBOX_EAST__, `poi.${category}[${index}] の経度が範囲外: ${lon}`);
+  });
+  poiTotal += entries.length;
+}
+assert.ok(poiTotal >= 1000, `poi.json は合計1000件以上（現在 ${poiTotal} 件）`);
+// 主要な商業施設が名前で探せること（build-poi.py の NAME_OVERRIDES /
+// EXTRA_PLACES で手当てしている分。再生成で落とさないよう固定する）。
+for (const landmark of __POI_REQUIRED_NAMES_JSON__) {
+  assert.ok(poi.mall.some(([name]) => name === landmark), `poi.mall に ${landmark} がある`);
+}
+
+console.log(`test-data: OK（バス停 ${stops.length} 件、便 ${trips.length} 件、times ${rowCount} 行の参照整合性、施設 ${poiTotal} 件を確認）`);

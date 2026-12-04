@@ -1,0 +1,204 @@
+"use strict";
+// ホーム画面への追加の案内。プッシュ通知は standalone（ホーム画面に
+// 追加したアプリ）でないと使えないため、ブラウザで開いている人にだけ
+// 追加の手順をカードで出す。「閉じる」で localStorage に記録して
+// 二度と出さない。localStorage が使えない環境では毎回出るのを避けて
+// カード自体を出さない（その場合は通知ボタンの近くの小さな注記が残る）。
+const installGuideKey = "__STORAGE_PREFIX__-install-guide-dismissed";
+function installGuideDismissed() {
+  try {
+    return localStorage.getItem(installGuideKey) === "1";
+  } catch {
+    return true;
+  }
+}
+
+function showInstallGuide() {
+  if (isStandalone() || installGuideDismissed()) return;
+  const ua = navigator.userAgent ?? "";
+  const isIos = /iPhone|iPad|iPod/.test(ua)
+    || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/.test(ua);
+  // 判定できた OS の手順だけを出す。どちらでもなければ両方出す。
+  $("install-ios").hidden = isAndroid && !isIos;
+  $("install-android").hidden = isIos && !isAndroid;
+  $("install-guide").hidden = false;
+}
+
+$("install-guide-close").addEventListener("click", () => {
+  $("install-guide").hidden = true;
+  try { localStorage.setItem(installGuideKey, "1"); } catch {}
+  // カードを閉じた後は、通知ボタンの近くに小さな注記で理由を残す。
+  if (selection) renderDepartures();
+});
+
+showInstallGuide();
+
+// 使い方カード。初回だけホーム画面の上部（インストール案内の上）に出し、
+// 「わかった」で localStorage に記録して二度と出さない。フッターの
+// 「使い方」リンクからは、閉じた後でもいつでも再表示できる。
+// localStorage が使えない環境では毎回出るのを避けてカード自体を
+// 出さない（インストール案内と同じ方針）。
+const guideSeenKey = "__STORAGE_PREFIX__-guide-seen";
+function guideSeen() {
+  try {
+    return localStorage.getItem(guideSeenKey) === "1";
+  } catch {
+    return true;
+  }
+}
+
+$("guide-close").addEventListener("click", () => {
+  $("guide-card").hidden = true;
+  try { localStorage.setItem(guideSeenKey, "1"); } catch {}
+});
+
+$("guide-open").addEventListener("click", () => {
+  $("guide-card").hidden = false;
+  $("guide-card").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+
+if (!guideSeen()) $("guide-card").hidden = false;
+
+async function finishStartupSplash() {
+  const splash = document.querySelector(".startup-splash");
+  const [timeout] = splash.getAnimations();
+  if (!timeout) return;
+  await timeout.ready;
+  setTimeout(() => {
+    // CSS と同じ時計を使い、上限直前は CSS のフェードに任せる。
+    if (timeout.currentTime < 1800) splash.classList.add("is-ready");
+  }, Math.max(0, 600 - timeout.currentTime));
+}
+
+// どの取得先からも時刻表が取れなかった時の表示。再読み込み任せに
+// せず、画面内のボタンから読み込みをやり直せるようにする（通信が
+// 戻れば、復旧口からの取り直しで回復できる）。
+function showStartFailure() {
+  const status = $("status");
+  status.hidden = false;
+  status.textContent = "時刻表を読み込めませんでした。";
+  status.append(button("もう一度試す", () => {
+    status.hidden = true;
+    void start();
+  }));
+}
+
+async function start() {
+  let lite = null;
+  try {
+    lite = await getJson("./stops-lite.json");
+  } catch { lite = null; }
+  if (validLiteData(lite)) {
+    data = lite;
+    timetableChunks = { times: new Map(), trips: new Map() };
+    data.times = {};
+    data.trips = [];
+    data.routes = [];
+    data.heads = [];
+    data.groups = [];
+    stopRoutes = [];
+    routeInfoReady = false;
+    geoReady = false;
+    routeInfoPromise = null;
+    geoPromise = null;
+  } else {
+    let full = null;
+    try {
+      full = await getJson("./data.json");
+    } catch { full = null; }
+    if (!validFullData(full)) full = await fetchRecoveryTimetable();
+    if (!full) {
+      showStartFailure();
+      return;
+    }
+    data = full;
+    routeInfoReady = true;
+    geoReady = true;
+  }
+  buildStopIndexes();
+  buildRouteCodeIndex();
+  // lite で起動した時は、路線情報と緯度経度を裏で読み始める
+  // （検索は lite だけで使える。発車表示は ensureStopDepartures
+  // 側でも到着を待つ）。
+  if (!routeInfoReady) void ensureRouteInfo();
+  if (!geoReady) void ensureGeo();
+  $("stop-query").disabled = false;
+  $("voice-button").disabled = false;
+  $("place-query").disabled = false;
+  $("geo-button").disabled = false;
+  renderRecentStops();
+  showDataPeriod();
+  paintServiceType();
+  renderFavorites();
+  renderPlaceFavorites();
+  void finishStartupSplash();
+  if (!timetableChunks) buildTripIndexes();
+  fullLoaded = true;
+  renderRouteResults();
+  checkDataUpdate();
+  $("status").hidden = true;
+  renderUsual();
+  renderSimpleViews();
+  if (selection) renderDepartures();
+  void initPush();
+  const params = new URLSearchParams(location.search);
+  // 共有リンクの読み取り：無い項目・空の項目は「指定なし（undefined）」
+  // にそろえる。null や空文字が残ると、絞り込み条件として働いて
+  // 全便が外れてしまうため。
+  const linkParam = key => params.get(key) || undefined;
+  selectStop({ stopId: linkParam("stop"), stopName: linkParam("name"), route: linkParam("route"),
+    head: linkParam("head") }, false);
+  if (!selection) void refreshRealtime();
+  setInterval(refreshRealtime, 30000);
+  setInterval(() => paintRtStatus(), 1000);
+  // route-map（アラートと路線の対応づけ）は小さいので、この時点で
+  // 読み始める。trip-map は発車表示を初めて開く時まで読み始めない
+  // （kickTripMap）。fares はここでも読まない（詳細画面で読む）。
+  const refreshWithMappings = results => {
+    if (results) void refreshRealtime();
+    return results;
+  };
+  const routeResults = await ensureRouteMap().then(refreshWithMappings);
+  if (!routeResults) {
+    $("status").hidden = false;
+    $("status").textContent = "便の照合データを取得できませんでした。";
+  }
+}
+start();
+
+// 「トップへ戻る」ボタン：ある程度スクロールした時だけ右下に出し、押すと先頭へ滑らかに戻る。
+// 固定ボタンは置きっぱなしだと本文のリンクやボタンに重なって隠してしまうため、
+// 出ているのは「スクロールしている間と、その直後だけ」にし、読み終わって
+// 止まった画面では自動で消えるようにする。入力欄を使っている間も出さない
+// （行き先検索の「検索」ボタンなど、操作中の要素の上に重ならないように）。
+{
+  const toTop = $("to-top");
+  let hideTimer = 0;
+  const formFocused = () => {
+    const active = document.activeElement;
+    return !!active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+  };
+  const syncToTop = () => {
+    clearTimeout(hideTimer);
+    toTop.hidden = window.scrollY < 400 || formFocused();
+    if (!toTop.hidden) {
+      hideTimer = setTimeout(() => { toTop.hidden = true; }, 2500);
+    }
+  };
+  window.addEventListener("scroll", syncToTop, { passive: true });
+  document.addEventListener("focusin", syncToTop);
+  document.addEventListener("focusout", syncToTop);
+  syncToTop();
+  toTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+}
+
+// Service Worker（画面と時刻表データのキャッシュで起動を速くする）。
+// 対応ブラウザでのみ登録し、失敗しても通常動作に影響させない。
+if ("serviceWorker" in navigator) {
+  const registerServiceWorker = () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  };
+  if (document.readyState === "complete") registerServiceWorker();
+  else window.addEventListener("load", registerServiceWorker);
+}
