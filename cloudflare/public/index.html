@@ -216,7 +216,8 @@
   /* バス停パネルの見出し行：右上に星と共有のアイコンだけを置き、
      操作は「知らせる」を主役に、副次は文字型に落として静かにする。 */
   .stop-head { display: flex; align-items: flex-start; gap: .4rem; }
-  .stop-head h2 { flex: 1; margin: 0; }
+  .stop-head h2 { flex: 1; margin: 0; min-width: 0; }
+  .stop-head .romaji { overflow-wrap: anywhere; }
   .stop-head-icons { display: flex; gap: .1rem; flex: none; }
   .icon-btn { border: 0; background: transparent; box-shadow: none; color: var(--muted); min-width: 44px; min-height: 44px; padding: .35rem; display: inline-flex; align-items: center; justify-content: center; }
   .fav-icon { font-size: 1.5rem; line-height: 1; }
