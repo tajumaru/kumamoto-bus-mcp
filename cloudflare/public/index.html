@@ -400,6 +400,10 @@
   body.simple-mode footer a { color: var(--muted); }
   body.simple-mode .footer-full { display: none; }
   body.simple-mode .footer-simple { display: block; margin: 0; }
+  /* かんたんモードでは、ヘッダーの設定ボタン行（文字／ローマ字／
+     設定を移す）は出さない。設定値そのものは変えず、通常モードに
+     戻れば今までどおり出る。 */
+  body.simple-mode .themes { display: none; }
   .simple-entry-btn { display: block; width: 100%; font-size: 1.3rem; font-weight: 800; padding: 1rem; border-radius: 1rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
   .simple-entry-btn:hover { background: var(--primary-dark); }
   .simple-exit-btn { display: block; width: 100%; font-size: 1.25rem; font-weight: 800; padding: 1rem; border-radius: 1rem; }
