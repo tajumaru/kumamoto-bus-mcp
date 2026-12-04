@@ -32,7 +32,11 @@ Overpass を叩くので、時間がかかってもよい（リトライあり�
       としてのみ存在）なため、EXTRA_PLACES で座標つきで補う。
 - 名前（name タグ）のある施設だけを収録する。座標は node はそのまま、
   way / relation は中心点（out center）。小数5桁（約1m）に丸める。
-- 出力は {カテゴリ: [[名前, 緯度, 経度], ...]} の軽い形式。
+- 出力は {カテゴリ: [[名前, 緯度, 経度, 店舗名?, 読み?], ...]} の軽い
+  形式。店舗名（branch タグ）があれば4要素目、漢字を含む名前には
+  読み（ひらがな、add-yomi.py と同じ生成）を5要素目に付け、端末側が
+  読みでも探せるようにする（店舗名が無く読みだけ付く場合は4要素目を
+  空文字で埋める）。
   カテゴリ内は名前順に並べ、同名・同座標の重複は1件にまとめる
   （週次再生成の差分が安定するよう決定的な並びにする）。さらに
   同名で座標が 100m 以内の近接重複（同じ店舗が建物の way と入口の
@@ -89,6 +93,42 @@ EXTRA_PLACES = [
     # JR熊本駅ビル内の商業施設。OSM では建物名（JR熊本駅ビル）しかない。
     ("mall", "アミュプラザ熊本", 32.78881, 130.68857),
 ]
+
+# 読みの生成はバス停と同じ add-yomi.py の to_yomi を使う（上書き辞書も
+# 共有する）。pykakasi が無い環境では読みを付けずに従来形式で出す
+# （端末側は読みが無いエントリもそのまま検索できる）。
+try:
+    import importlib.util as _importlib_util
+
+    _yomi_spec = _importlib_util.spec_from_file_location(
+        "add_yomi", Path(__file__).with_name("add-yomi.py"))
+    _yomi_module = _importlib_util.module_from_spec(_yomi_spec)
+    _yomi_spec.loader.exec_module(_yomi_module)
+    to_yomi = _yomi_module.to_yomi
+except Exception:  # noqa: BLE001 - 読みは任意要素なので失敗しても続行
+    to_yomi = None
+
+
+def make_entry(name, lat, lon, branch=""):
+    """poi.json の1エントリを作る。[名前, 緯度, 経度, 店舗名?, 読み?]。
+
+    読みは「名前＋店舗名」に漢字が含まれる時だけ付ける（かな・英字だけの
+    名前は端末側の正規化でそのまま照合できるため）。店舗名が無く読みだけ
+    付く場合は、位置を揃えるため4要素目を空文字で埋める。
+    """
+    entry = [name, round(float(lat), 5), round(float(lon), 5)]
+    yomi = ""
+    if to_yomi is not None and any("\u4e00" <= ch <= "\u9fff" for ch in name + branch):
+        yomi = to_yomi(name) + (to_yomi(branch) if branch else "")
+        # 機械生成の読み違いのうち、実在の固有名詞として確定しているもの
+        # だけを直す（県北病院は「けんほく」が正式。ヶは「か」と読む）。
+        yomi = yomi.replace("けんぽくびょういん", "けんほくびょういん").replace("ゖ", "か")
+    if branch or yomi:
+        entry.append(branch)
+    if yomi:
+        entry.append(yomi)
+    return entry
+
 
 ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
@@ -165,9 +205,9 @@ def classify(elements, places):
             continue
         # 店舗名（branch タグ：例「熊本保田窪店」）があれば4要素目に
         # 付け、画面で「セブン-イレブン 熊本保田窪店」と区別できるように
-        # する。無い施設は従来どおり3要素のまま。
+        # する。無い施設は従来どおり3要素のまま（読みが付く場合を除く）。
         branch = (tags.get("branch") or "").strip()
-        entry = (name, round(float(lat), 5), round(float(lon), 5)) + ((branch,) if branch else ())
+        entry = tuple(make_entry(name, lat, lon, branch))
         # way / relation は bbox に一部が掛かれば中心点が範囲外でも返る。
         # 収録範囲は BBOX 内に揃える。
         south, west, north, east = BBOX
@@ -229,7 +269,7 @@ def main():
         classify(fetch_tile(tile), places)
         time.sleep(2)  # Overpass への礼儀としてタイル間に間隔をあける
     for category, name, lat, lon in EXTRA_PLACES:
-        entry = (name, lat, lon)
+        entry = tuple(make_entry(name, lat, lon))
         places[category][entry] = list(entry)
     result = {}
     for category in CATEGORIES:
