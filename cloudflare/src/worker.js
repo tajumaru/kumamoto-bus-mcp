@@ -669,14 +669,26 @@ export class RtStore {
         rowsWritten: totals.rowsWritten + Object.keys(puts).length,
       };
       meta.usage = committed;
-      await this.state.storage.put(puts);
+      // DO のストレージは put／delete とも1回に最大128キーまで
+      // （Cloudflare の上限）。便＋傾向が128件を超える保存は一括では
+      // 必ず失敗し、保存が止まったままメモリだけが進んでしまう
+      // （2026-12-03 18:16 で保存が凍った障害の原因）。128件ずつに
+      // 分けて書き、消去も同じく分ける。確定値や保存済み印は、
+      // 書き込みと消去が全部成功してから進める（途中で失敗したら
+      // 増分も dirty も残し、次回の保存で丸ごと再試行する）。
+      const putEntries = Object.entries(puts);
+      for (let i = 0; i < putEntries.length; i += 128) {
+        await this.state.storage.put(Object.fromEntries(putEntries.slice(i, i + 128)));
+      }
+      if (this.persistedJson) {
+        const gone = [...this.persistedJson.keys()].filter(id => !next.has(id)).map(id => `t:${id}`);
+        for (let i = 0; i < gone.length; i += 128) {
+          await this.state.storage.delete(gone.slice(i, i + 128));
+        }
+      }
       this.usageBase = committed;
       // 保存中に数えた増分は差し引かずに残す。
       this.usagePending -= pending;
-      if (this.persistedJson) {
-        const gone = [...this.persistedJson.keys()].filter(id => !next.has(id)).map(id => `t:${id}`);
-        if (gone.length) await this.state.storage.delete(gone);
-      }
       this.persistedJson = next;
       this.lastPersistAt = now;
       this.trendDirty.clear();
@@ -708,14 +720,25 @@ export class RtStore {
       // DO が再起動（evict）された直後はメモリが空でも、保存済みの
       // 実態を返すため、まず load() で取り込んでから答える。
       // load() は失敗しても例外にせず null を返すので、ここも落ちない。
-      await this.load();
+      // ただし保存済みが古い場合は /api/rt と同じく取り込み直して
+      // から答える。以前は load() だけで答えていたため、保存が
+      // 止まると diag だけが保存時点の古い実態（generatedAt 等）を
+      // 返し続け、本体の新しさと食い違って見えた。
+      let data = await this.load();
+      const fresh = data && Date.now() / 1000 - data.generatedAt < 20;
+      if (!fresh) {
+        try {
+          this.loading ??= this.refresh().finally(() => { this.loading = null; });
+          data = await this.loading;
+        } catch { /* 取り込めなければ保存済みの実態で答える */ }
+      }
       // 利用量が数えられなくても diag の既存項目は従来どおり返す。
       let usage = null;
       try { usage = this.usageSnapshot(); } catch { /* usage だけ落とす */ }
       return Response.json({
-        generatedAt: this.data?.generatedAt ?? null,
-        feedAt: this.data?.feedAt ?? null,
-        trips: this.data ? Object.keys(this.data.trips).length : 0,
+        generatedAt: data?.generatedAt ?? null,
+        feedAt: data?.feedAt ?? null,
+        trips: data ? Object.keys(data.trips).length : 0,
         lastSuccessAt: this.lastSuccessAt,
         lastError: this.lastError,
         lastErrorAt: this.lastErrorAt,
