@@ -895,26 +895,20 @@ function renderDepartures() {
   const headKeys = [...new Set(chipSource.map(bus => String(bus.head)))];
   if (headFilter !== null && !headKeys.includes(headFilter)) headFilter = null;
   if (headKeys.length >= 2) {
+    // 試作C（プルダウン）: 行き先は選択リストから選ぶ。
     const row = element("div", undefined, "row");
     row.append(element("span", "行き先で絞る", "filter-label"));
-    for (const key of visibleFilterKeys(headKeys, headFilter, headChipsExpanded)) {
-      const chip = button(`${data.heads[key]}行き`, () => {
-        headFilter = headFilter === key ? null : key;
-        renderDepartures();
-      });
-      chip.classList.add("chip", "small");
-      chip.setAttribute("aria-pressed", String(headFilter === key));
-      row.append(chip);
-    }
-    if (headKeys.length > FILTER_CHIP_LIMIT) {
-      const toggle = button(headChipsExpanded ? "少なく表示" : `すべて見る（全${headKeys.length}件）`, () => {
-        headChipsExpanded = !headChipsExpanded;
-        renderDepartures();
-      });
-      toggle.classList.add("chip", "small");
-      toggle.setAttribute("aria-expanded", String(headChipsExpanded));
-      row.append(toggle);
-    }
+    const select = document.createElement("select");
+    select.className = "filter-select";
+    select.setAttribute("aria-label", "行き先で絞る");
+    select.append(new Option("すべての行き先", ""));
+    for (const key of headKeys) select.append(new Option(`${data.heads[key]}行き`, key));
+    select.value = headFilter ?? "";
+    select.addEventListener("change", () => {
+      headFilter = select.value === "" ? null : select.value;
+      renderDepartures();
+    });
+    row.append(select);
     filters.append(row);
   }
   // のりばチップ：同名バス停に複数ののりば（pf）があり、それぞれから
@@ -925,26 +919,20 @@ function renderDepartures() {
     .sort((a, b) => a.localeCompare(b, "ja", { numeric: true }));
   if (platformFilter !== null && !pfKeys.includes(platformFilter)) platformFilter = null;
   if (pfKeys.length >= 2) {
+    // 試作C（プルダウン）: のりばも選択リストから選ぶ。
     const row = element("div", undefined, "row");
     row.append(element("span", "のりばで絞る", "filter-label"));
-    for (const key of visibleFilterKeys(pfKeys, platformFilter, platformChipsExpanded)) {
-      const chip = button(`${key}のりば`, () => {
-        platformFilter = platformFilter === key ? null : key;
-        renderDepartures();
-      });
-      chip.classList.add("chip", "small");
-      chip.setAttribute("aria-pressed", String(platformFilter === key));
-      row.append(chip);
-    }
-    if (pfKeys.length > FILTER_CHIP_LIMIT) {
-      const toggle = button(platformChipsExpanded ? "少なく表示" : `すべて見る（全${pfKeys.length}件）`, () => {
-        platformChipsExpanded = !platformChipsExpanded;
-        renderDepartures();
-      });
-      toggle.classList.add("chip", "small");
-      toggle.setAttribute("aria-expanded", String(platformChipsExpanded));
-      row.append(toggle);
-    }
+    const select = document.createElement("select");
+    select.className = "filter-select";
+    select.setAttribute("aria-label", "のりばで絞る");
+    select.append(new Option("すべてののりば", ""));
+    for (const key of pfKeys) select.append(new Option(`${key}のりば`, key));
+    select.value = platformFilter ?? "";
+    select.addEventListener("change", () => {
+      platformFilter = select.value === "" ? null : select.value;
+      renderDepartures();
+    });
+    row.append(select);
     filters.append(row);
   }
   if (filters.childElementCount) actions.append(filters);
