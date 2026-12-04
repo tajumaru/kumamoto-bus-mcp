@@ -583,7 +583,13 @@ export class RtStore {
         persisted.set(key.slice(2), JSON.stringify(trip));
       }
       this.persistedJson = persisted;
-      this.lastPersistAt = Date.now();
+      // 保存の間引き（最大5分に1回）は「最後に保存できた時刻」から
+      // 測る。読み込んだスナップショットは generatedAt の時点で
+      // 保存されたものなので、間引き時計はそこから数える。実体が
+      // 生まれ変わるたびに今へ巻き戻すと、寿命が5分に届かない
+      // 実体では保存の窓が永遠に来ず、ストレージが古いまま凍る
+      // （2026-12-03 18:16 で保存が止まったままになった一因）。
+      this.lastPersistAt = Math.min(Date.now(), (meta.generatedAt ?? 0) * 1000);
       this.data = { trips, alerts: meta.alerts, generatedAt: meta.generatedAt, feedAt: meta.feedAt ?? null };
       return this.data;
     } catch (error) {

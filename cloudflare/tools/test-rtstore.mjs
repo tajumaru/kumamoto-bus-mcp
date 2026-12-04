@@ -408,7 +408,25 @@ try {
   assert.ok(diag12.generatedAt >= nowSec - 60, "diag の generatedAt は新しい");
   assert.ok(diag12.lastSuccessAt, "diag の取り込み直しで lastSuccessAt が付く");
 
-  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage、実体の入れ替わりをまたぐ利用量の累計、便ごとの feedAt と一部フィード失敗時の継続、保存の128件分割、diag の取り込み直し）");
+  // 13) 保存の間引きは、読み込んだスナップショットの generatedAt
+  //     から測る。実体が生まれ変わるたびに load() が間引き時計を
+  //     今に巻き戻す実装では、実体の寿命が5分未満だと保存の窓が
+  //     永遠に来ず、ストレージが古いまま凍り続ける。古い保存済みを
+  //     読み込んだ実体は、最初の取り込みで即座に保存し直すこと。
+  const storage13 = new FakeStorage();
+  globalThis.fetch = async url => {
+    const u = String(url);
+    return feedResponse(u.includes("trip_update") ? tripsFeedAt(nowSec) : emptyFeedAt(nowSec));
+  };
+  const store13a = newStore(storage13);
+  await store13a.fetch(rtRequest());
+  storage13.map.get("meta").generatedAt = nowSec - 3600; // 保存済みを1時間前の姿にしておく
+  const store13b = newStore(storage13); // 生まれ変わった実体
+  const body13 = await (await store13b.fetch(rtRequest())).json();
+  assert.equal(storage13.map.get("meta").generatedAt, body13.generatedAt,
+    "古い保存済みを読んだ実体は最初の取り込みで保存し直す（間引きに阻まれない）");
+
+  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage、実体の入れ替わりをまたぐ利用量の累計、便ごとの feedAt と一部フィード失敗時の継続、保存の128件分割、diag の取り込み直し、保存の間引き時計）");
 } finally {
   globalThis.fetch = realFetch;
 }
