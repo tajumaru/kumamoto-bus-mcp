@@ -58,6 +58,9 @@ function assertClean(steps) {
   assert.equal(steps[1].head, "水道町 着");
   assert.equal(steps[1].sub, "ここで降ります");
   assert.equal(steps[1].leg, null);
+  // 運賃の目安を引くため、降りる行は降車停名を持つ。
+  assert.equal(steps[1].alightName, "水道町");
+  assert.equal(steps[0].alightName, undefined);
   assert.equal(steps[2].head, "行き先まで歩く");
   assert.match(steps[2].sub, /水道町から徒歩 約4分/);
   // タイムライン表示の材料：乗降は点のある行、最後の徒歩は点の無い行で、
@@ -87,6 +90,8 @@ function assertClean(steps) {
   assert.equal(steps[0].leg.index, 7);
   assert.equal(steps[1].head, "日赤病院前 着");
   assert.equal(steps[1].sub, "ここで降ります");
+  assert.equal(steps[1].alightName, "日赤病院前");
+  assert.equal(steps[4].alightName, "鶴田病院・鶴翔苑");
   assert.equal(steps[2].head, "日赤病院前で乗り換え");
   assert.equal(steps[2].sub, "待ち約1分");
   assert.equal(steps[3].head, "日赤病院前 発");
@@ -115,6 +120,7 @@ function assertClean(steps) {
   assert.equal(steps.length, 3);
   assert.equal(steps[0].leg.index, 7);
   assert.equal(steps[1].head, "九品寺交差点で降りる");
+  assert.equal(steps[1].alightName, "九品寺交差点");
   assert.match(steps[1].sub, /徒歩 約10分（約783m）/);
   assert.equal(steps[2].head, "行き先 着");
   assert.equal(steps[2].time, 2300);
