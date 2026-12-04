@@ -69,5 +69,15 @@ assert.ok(!html.includes("運行情報が取れていないため、降車アラ
   "運行情報なしで設定自体を拒む文面が残っていない");
 assert.match(html, /const remaining = at >= 0 \? alarm\.target - at : null;/,
   "発火判定は現在位置が分かる時だけ（従来どおり）");
+// 終点への設定の入口は、見出し横の旗アイコン（アイコンボタンの流儀）。
+// 動作は従来の文字ボタンと同一（setAlightAlarm に終点を渡す）。
+assert.match(html, /setButton\.id = "alight-set-icon";/,
+  "終点への降車知らせ設定は旗アイコンが入口");
+assert.match(html, /setButton\.setAttribute\("aria-label", "降りるバス停で知らせる（終点）"\)/,
+  "旗アイコンに意味のラベルが付いている");
+assert.match(html, /setAlightAlarm\(calls\.length - 1\)/,
+  "旗アイコンの動作は従来どおり終点への設定");
+assert.ok(!html.includes("element(\"button\", \"降りるバス停で知らせる（終点）\")"),
+  "大きな文字ボタン「降りるバス停で知らせる（終点）」が残っていない");
 
 console.log("test-alight OK");
