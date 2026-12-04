@@ -52,4 +52,27 @@ for (const [index, source] of scripts.entries()) {
   }
 }
 
+// --- 段階3: 本体スクリプトは public/js/ へ分割し、<script src> を元の順序で読み込む ---
+const expectedScripts = [
+  "core.js", "simple.js", "home.js", "push.js", "stops.js", "departures.js",
+  "detail.js", "map.js", "places.js", "route.js", "poi.js", "realtime.js",
+  "data.js", "startup.js",
+];
+const scriptTags = [...html.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/script>/g)]
+  .map(match => `${match[1]}.js`);
+assert.deepEqual(scriptTags, expectedScripts, "本体 JS の <script src> の並びが想定と違う");
+// 分割した各ファイルの構文も、インライン時代と同じく全数チェックする。
+for (const name of expectedScripts) {
+  const source = await readFile(new URL(`../public/js/${name}`, import.meta.url), "utf8");
+  const file = join(tmpdir(), `busdoko-page-js-${process.pid}-${name}`);
+  await writeFile(file, source);
+  try {
+    await run(process.execPath, ["--check", file]);
+  } catch (error) {
+    assert.fail(`public/js/${name} の構文エラー:\n${error.stderr || error.message}`);
+  } finally {
+    await rm(file, { force: true });
+  }
+}
+
 console.log(`test-page: OK（必須 id ${requiredIds.length} 件、インライン script ${scripts.length} 本の構文を確認）`);

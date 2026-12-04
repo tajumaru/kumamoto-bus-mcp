@@ -1,0 +1,166 @@
+"use strict";
+function currentRtKeys() {
+  const keys = new Set();
+  const now = Date.now() / 1000;
+  // 詳細を開いている便は、乗車バス停を発車した後も取得対象に残す。
+  // 通常の収集は各バス停の「これから出る便」だけなので、発車した便は
+  // 次の更新で対象から外れ、詳細の「今ここ」と降車アラームの判定が
+  // 止まってしまう。先に入れておくことで、上限（300件）で切り捨て
+  // られる側にも回らない。smoothRealtime の補完も取得対象の便だけを
+  // 残すため、ここに入れば応答から一時的に消えても表示が続く。
+  if (activeBus) {
+    for (const [id] of tripMap[activeBus.index] ?? []) keys.add(id);
+  }
+  const collect = (target, limit) => {
+    if (ensureStopDepartures(targetStopIds(target) ?? [])) return;
+    const { matches } = matchingBuses(target, now);
+    const upcoming = matches.filter(bus => bus.predicted >= now)
+      .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, limit);
+    for (const bus of upcoming) {
+      for (const [id] of tripMap[bus.index] ?? []) keys.add(id);
+    }
+  };
+  // トップの「いつものバス停」のカウントダウンにも実データを渡す。
+  if (data) for (const name of usualNames()) collect({ stopName: name }, 4);
+  if (data) for (const favorite of lineFavorites()) collect(favorite, 4);
+  if (!selection || ensureStopDeparturesFirst(targetStopIds(selection) ?? [])) return [...keys].slice(0, 300);
+  let upcoming = matchingBuses(selection, now).matches.filter(bus => bus.predicted >= now)
+    .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
+  // かんたんモードの発車一覧はこの絞り込みを表示に使わない。画面に
+  // 出ている便の運行情報まで絞り込みで落とすと、一般路線の便の
+  // 現在位置や遅れがいつまでも届かない（レビュー第4弾・中8）。
+  if (expressOnly && !simpleMode) upcoming = upcoming.filter(bus => routeBadge(bus));
+  for (const bus of upcoming.slice(0, 16)) {
+    for (const [id] of tripMap[bus.index] ?? []) keys.add(id);
+  }
+  return [...keys].slice(0, 300);
+}
+
+function routesAtStops(ids) {
+  if (!stopRoutes.length) return null;
+  const routes = new Set();
+  for (const id of ids) {
+    for (const route of stopRoutes[stopIndexById.get(id)] ?? []) routes.add(route);
+  }
+  return routes;
+}
+
+// 選択中のバス停に関係するアラートを返す。アラート側の対象バス停が
+// 一致するか、そのバス停を通る路線（route-map.json で GTFS の route_id に
+// 対応づけたもの）が対象に含まれていれば関係ありとする。対応づけが
+// 取れないアラートは対象外のまま（従来表示）。
+function relatedAlerts(alerts) {
+  const related = new Set();
+  if (!selection || !data) return related;
+  const anchor = selection.stopId ? stopsById.get(selection.stopId) : undefined;
+  const ids = selection.ids ?? (anchor ? stopsByLabel.get(groupKey(anchor)) ?? [selection.stopId]
+    : stopsByName.get(selection.stopName)) ?? [];
+  const idSet = new Set(ids);
+  const routeIds = new Set();
+  for (const route of routesAtStops(ids) ?? []) {
+    for (const routeId of routeMap[route] ?? []) routeIds.add(routeId);
+  }
+  for (const alert of alerts) {
+    if ((alert.stops ?? []).some(id => idSet.has(id))
+      || (alert.routes ?? []).some(id => routeIds.has(id))) related.add(alert);
+  }
+  return related;
+}
+
+// 前回 /api/rt 応答の ETag。次回は If-None-Match で送り、スナップ
+// ショットが変わっていなければ 304（本文なし）で済ませて通信量を抑える。
+// 絞り条件（?trips=）が変わればサーバー側の ETag も変わるので、古い
+// ETag を送っても誤って 304 にはならない。
+let rtEtag = null;
+// 取得の世代番号。バス停の切り替えや詳細表示で取得が重なると、応答の
+// 到着順が開始順と入れ替わることがある。開始が最新の世代だけが状態と
+// 描画を進め、古い世代の応答（成功・失敗とも）は画面に反映しない。
+let rtGeneration = 0;
+// 取得に失敗した直後だけ、定期更新（30秒周期）を待たず短い間隔でもう
+// 1回だけ取り直すための状態。成功したら再び使えるように戻し、連続
+// 失敗では再設定しない（叩き続けない）。新しい取得が始まれば予約は
+// 取り消す（その取得自体が取り直しになるため）。
+let rtRetryTimer = null;
+let rtRetryArmed = true;
+// 直近の取得の記録。起動直後はバス停の選択・trip-map・route-map の
+// 読み込み完了が相次いで refreshRealtime を呼ぶため、同じ絞り条件の
+// 取得が1回の表示で二重に飛んでいた。同じ条件で取得中、または取得
+// 開始から間もない呼び出しは通信を省き、描画だけやり直す（照合
+// データの到着で変わる「関係あり」判定などは描画側で拾える）。
+let rtFetchMark = { query: "", at: 0, inFlight: false };
+async function refreshRealtime() {
+  if (!fullLoaded || fullLoadFailed) return;
+  if (document.hidden) return;
+  const keys = currentRtKeys();
+  const query = keys.length ? `?trips=${keys.map(encodeURIComponent).join(",")}` : "?alerts=1";
+  if (rtFetchMark.query === query && (rtFetchMark.inFlight || Date.now() - rtFetchMark.at < 2000)) {
+    renderRealtime();
+    return;
+  }
+  if (rtRetryTimer !== null) {
+    clearTimeout(rtRetryTimer);
+    rtRetryTimer = null;
+  }
+  const generation = ++rtGeneration;
+  const mark = { query, at: Date.now(), inFlight: true };
+  rtFetchMark = mark;
+  try {
+    const response = await fetch(`/api/rt${query}`, {
+      signal: timeoutSignal(12000),
+      headers: rtEtag ? { "If-None-Match": rtEtag } : {},
+    });
+    if (generation !== rtGeneration) return;
+    if (response.status === 304) {
+      // 手元のデータが最新。generatedAt も進めない（更新時刻の意味を
+      // 変えない）。stale かどうかだけ応答ヘッダーから拾い直す。
+      rtState = response.headers.has("X-RT-Stale") ? "stale" : "live";
+    } else {
+      if (!response.ok) throw new Error();
+      const fresh = await response.json();
+      if (generation !== rtGeneration) return;
+      if (keys.length) smoothRealtime(fresh, keys);
+      realtime = fresh;
+      rtEtag = response.headers.get("ETag");
+      rtState = response.headers.has("X-RT-Stale") ? "stale" : "live";
+    }
+    rtRetryArmed = true;
+  } catch {
+    if (generation !== rtGeneration) return;
+    rtState = "offline";
+    if (rtRetryArmed) {
+      rtRetryArmed = false;
+      rtRetryTimer = setTimeout(() => {
+        rtRetryTimer = null;
+        void refreshRealtime();
+      }, 5000);
+    }
+  } finally {
+    if (rtFetchMark === mark) mark.inFlight = false;
+  }
+  if (generation !== rtGeneration) return;
+  renderRealtime();
+}
+
+// 取得済みのリアルタイム情報でバナーと各画面を描き直す。通信を伴わ
+// ないため、取得の合流（重複回避）時にもそのまま使える。
+function renderRealtime() {
+  const banner = $("alerts");
+  const alerts = realtime.alerts.filter(alert => alert.header || alert.description);
+  banner.hidden = !alerts.length;
+  banner.replaceChildren(element("h2", "運行情報"));
+  const related = relatedAlerts(alerts);
+  const ordered = [...alerts].sort((a, b) => Number(related.has(b)) - Number(related.has(a)));
+  for (const alert of ordered) {
+    const box = element("details", undefined, "alert");
+    const summary = element("summary", alert.header || "お知らせ");
+    if (related.has(alert)) summary.append(element("span", "このバス停に関係", "rel-badge"));
+    box.append(summary);
+    if (alert.description) box.append(element("p", alert.description));
+    banner.append(box);
+  }
+  renderDepartures();
+  updateDetails();
+  renderUsual();
+  renderSimpleViews();
+}
+

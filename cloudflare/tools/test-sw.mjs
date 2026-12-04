@@ -22,11 +22,14 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-assert.match(sw, /const CACHE_NAME = "busdoko-v94";/, "キャッシュ名は busdoko-v94");
+assert.match(sw, /const CACHE_NAME = "busdoko-v95";/, "キャッシュ名は busdoko-v95");
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
 assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を先読みキャッシュする");
 assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キャッシュへ先読みする");
+for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js", "/js/stops.js", "/js/departures.js", "/js/detail.js", "/js/map.js", "/js/places.js", "/js/route.js", "/js/poi.js", "/js/realtime.js", "/js/data.js", "/js/startup.js"]) {
+  assert.ok(sw.includes(`"${path}"`), `install 時に ${path} を画面側キャッシュへ先読みする`);
+}
 
 // クエリ付きのアクセスで既存のトップページを更新し、オフラインで通常の URL に返す。
 {
@@ -59,9 +62,9 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
   }
   assert.equal(await visit("/?stop=1"), "old");
   assert.deepEqual([...entries], [[`${origin}/`, "new"]]);
-  assert.equal(cacheName, "busdoko-v94");
+  assert.equal(cacheName, "busdoko-v95");
   assert.equal(await visit("/style.css"), "new");
-  assert.equal(cacheName, "busdoko-v94", "style.css は画面側キャッシュに入る");
+  assert.equal(cacheName, "busdoko-v95", "style.css は画面側キャッシュに入る");
   for (const path of ["/times-chunks/times-0.json", "/trips-chunks/trips-31.json"]) {
     assert.equal(await visit(path), "new");
     assert.equal(cacheName, "busdoko-data");

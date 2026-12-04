@@ -1,0 +1,501 @@
+"use strict";
+// 動物は便ごとに決まる（同じ便では同じ動物）。状態は data-state に
+// 載せるだけで、見た目と動きは CSS 側で切り替える。DOM を作り直さ
+// ないので、RT更新のたびに呼ばれても降車アニメーションは再生し直
+// されない。運行情報が無い便では帯自体を出さない。
+const detailBusAnimals = ["animal-bear", "animal-cat", "animal-rabbit"];
+function renderDetailBus(live, at, alightTarget) {
+  const strip = $("detail-bus");
+  if (!strip || !activeBus) return;
+  if (!live?.trip) {
+    strip.hidden = true;
+    return;
+  }
+  strip.hidden = false;
+  const key = busKey(activeBus);
+  let sum = 0;
+  for (const ch of key) sum += ch.charCodeAt(0);
+  const href = `#${detailBusAnimals[sum % detailBusAnimals.length]}`;
+  for (const use of strip.querySelectorAll("use[data-animal]")) {
+    if (use.getAttribute("href") !== href) use.setAttribute("href", href);
+  }
+  let state = "wait";
+  if (at >= activeBus.position) {
+    state = "ride";
+    if (alightTarget >= 0) {
+      const remaining = alightTarget - at;
+      if (remaining === 0) state = "arrive";
+      else if (remaining > 0 && remaining <= 2) state = "wave";
+      else if (remaining < 0) state = "wait";
+    }
+  }
+  if (strip.dataset.state !== state) strip.dataset.state = state;
+}
+
+// 「家族に送る」：詳細画面のバスの今の状態を文章にして、共有シート
+// （navigator.share）で送る。使えない環境では文章をクリップボードに
+// コピーし、その旨を知らせる（黙って失敗しない）。運行情報が無い便は
+// 時刻表ベースの文章にし、そのことを正直に書く。
+const SHARE_URL = "https://kumamoto-bus.tajumaru.workers.dev";
+
+// 共有文章の組み立て（材料は shareInfoFor が用意する。ここは文章化だけ）。
+function buildShareText(info) {
+  const lines = [`${info.route ? `${info.route} ` : ""}${info.head}行きのバス`];
+  if (!info.live) {
+    lines.push("運行情報は届いていません。時刻表の情報です。");
+    if (info.alightName) {
+      lines.push(`「${info.alightName}」には${info.alightTime}着の予定です。`);
+    } else if (info.departName) {
+      lines.push(`「${info.departName}」を${info.departTime}に出発予定です。`);
+    }
+  } else {
+    if (info.nowName) {
+      let line = `今、「${info.nowName}」にいます`;
+      if (info.stopsToAlight != null && info.stopsToAlight > 0) {
+        line += `（降りるバス停まであと${info.stopsToAlight}停留所）`;
+      } else if (info.stopsToBoarding != null && info.stopsToBoarding > 0) {
+        line += `（乗るバス停まであと${info.stopsToBoarding}停留所）`;
+      }
+      lines.push(`${line}。`);
+    }
+    // 降りるバス停を通り過ぎている時（stopsToAlight < 0）は、
+    // 到着見込みも遅れも出さない。
+    const alightPassed = info.stopsToAlight != null && info.stopsToAlight < 0;
+    if (info.alightName && info.stopsToAlight === 0) {
+      lines.push(`「${info.alightName}」に着きました。`);
+    } else if (info.alightName && !alightPassed) {
+      lines.push(`「${info.alightName}」に${info.alightTime}ごろ着きます${info.delayMin ? `（${info.delayMin}分遅れ）` : ""}。`);
+    } else if (!info.alightName && info.delayMin) {
+      lines.push(`${info.delayMin}分ほど遅れています。`);
+    }
+  }
+  lines.push(`Kumamoto BusDoko ${SHARE_URL}`);
+  return lines.join("\n");
+}
+
+// 表示中の便から、共有文章の材料を集める。位置・到着見込み・遅れは
+// 画面表示と同じ currentTrip / eventPosition / estimate で出す。
+function shareInfoFor(bus) {
+  const calls = data.trips[bus.index];
+  const live = currentTrip(bus);
+  const target = alightTargetOf(bus);
+  const [routeName] = String(data.routes[bus.route]).split("：");
+  const info = {
+    route: routeName || "",
+    head: data.heads[bus.head],
+    live: Boolean(live.trip),
+    nowName: null, stopsToAlight: null, stopsToBoarding: null,
+    alightName: null, alightTime: null, delayMin: null,
+    departName: null, departTime: null,
+  };
+  if (!info.live) {
+    info.departName = data.stops[calls[bus.position][0]].name;
+    info.departTime = timeText(estimate(bus, bus.position, true, live).scheduled);
+    if (target >= 0) {
+      info.alightName = data.stops[calls[target][0]].name;
+      info.alightTime = timeText(estimate(bus, target, false, live).scheduled);
+    }
+    return info;
+  }
+  const at = eventPosition(bus, live);
+  if (at >= 0) {
+    info.nowName = data.stops[calls[at][0]].name;
+    info.stopsToBoarding = bus.position - at;
+    if (target >= 0) info.stopsToAlight = target - at;
+  }
+  const delayEstimate = estimate(bus, target >= 0 ? target : bus.position, false, live);
+  if (delayEstimate.delay != null && delayEstimate.delay >= 60) {
+    info.delayMin = Math.round(delayEstimate.delay / 60);
+  }
+  if (target >= 0) {
+    info.alightName = data.stops[calls[target][0]].name;
+    info.alightTime = timeText(estimate(bus, target, false, live).predicted);
+  }
+  return info;
+}
+
+async function shareBusStatus() {
+  if (!activeBus) return;
+  const status = $(simpleMode ? "simple-share-status" : "share-status");
+  const showStatus = text => {
+    if (!status) return;
+    status.hidden = false;
+    status.textContent = text;
+  };
+  const text = buildShareText(shareInfoFor(activeBus));
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: "Kumamoto BusDoko", text });
+    } catch { /* 共有をやめた時はそのまま */ }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    showStatus("共有文をコピーしました。LINEなどに貼り付けて送ってください。");
+    return;
+  } catch { /* 次の手段へ */ }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    if (copied) {
+      showStatus("共有文をコピーしました。LINEなどに貼り付けて送ってください。");
+      return;
+    }
+  } catch { /* 表示して手でコピーしてもらう */ }
+  showStatus(`コピーできませんでした。この文をコピーして送ってください：${text}`);
+}
+
+function updateDetails() {
+  if (!activeBus) return;
+  renderDetailTrend(activeBus);
+  const list = $("route-list");
+  list.replaceChildren();
+  const live = currentTrip(activeBus);
+  const calls = data.trips[activeBus.index];
+  const at = eventPosition(activeBus, live);
+  const alightTarget = alightTargetOf(activeBus);
+  const summary = $("now-summary");
+  summary.classList.remove("no-live");
+  if (at >= 0 && at < activeBus.position) {
+    const meters = remainingDistanceMeters(calls, at, activeBus.position);
+    const distance = meters == null ? "" : `・${distanceText(meters)}`;
+    summary.textContent = `バスは今「${data.stops[calls[at][0]].name}」（ここまであと${activeBus.position - at}停留所${distance}）`;
+    summary.hidden = false;
+  } else if (at === activeBus.position && at >= 0) {
+    summary.textContent = "バスは今、乗るバス停にいます";
+    summary.hidden = false;
+  } else if (at > activeBus.position) {
+    summary.textContent = "バスは乗るバス停を通り過ぎました";
+    summary.hidden = false;
+  } else if (!live.trip) {
+    // この便の運行情報自体が届いていない。黙って時刻表表示にすると
+    // 不具合に見えるので、理由を明示する。
+    summary.textContent = "このバスの運行情報は届いていません。時刻表で表示しています。";
+    summary.classList.add("no-live");
+    summary.hidden = false;
+  } else {
+    summary.hidden = true;
+  }
+  for (const [position, [index]] of calls.entries()) {
+    const call = estimate(activeBus, position, false, live);
+    const boarding = position === activeBus.position;
+    const terminus = position === calls.length - 1;
+    const classes = [boarding && "boarding", !boarding && position < activeBus.position && "passed",
+      position === at && "now"].filter(Boolean).join(" ");
+    const item = element("li", undefined, classes || undefined);
+    const stopName = data.stops[index].name;
+    const stopButton = stopNameButton(data.stops[index], stopName, () => selectStop({ stopName }));
+    stopButton.classList.add("tl-name");
+    // 停名とチップは .tl-main にまとめ、チップが多い行ではチップが
+    // 停名の下に回り込むようにする（停名だけが潰れないように）。
+    const main = element("span", undefined, "tl-main");
+    main.append(stopButton);
+    item.append(element("time", timeText(call.predicted)), element("span", undefined, "tl-dot"),
+      main);
+    if (position === at) main.append(element("span", "今ここ", "tl-chip now"));
+    if (boarding) {
+      main.append(element("span", "ここから乗車", "tl-chip"));
+      const wait = Math.round((call.predicted - Date.now() / 1000) / 60);
+      main.append(element("span", wait < 0 ? "発車済み" : wait === 0 ? "まもなく" : `あと${wait}分`, "tl-chip"));
+      if ((call.delay ?? 0) >= 300) main.append(element("span", delayText(call.delay), "tl-chip delay-late"));
+    }
+    if (terminus) main.append(element("span", "終点", "tl-chip end"));
+    // 運賃チップは、降車予定を設定した停留所の行にだけ出す（未設定の
+    // 間は出さない）。均一運賃の路線は従来どおりここでは出さない。
+    if (position === alightTarget && !fares.flat?.[activeBus.route]) {
+      const price = fareTo(activeBus.route, calls[activeBus.position][0], index);
+      if (price) main.append(element("span", `${price}円`, "tl-chip fare"));
+    }
+    // 「ここで降りる」と降車予定チップは運行情報が無くても出す
+    // （設定は時刻表だけで可能）。通過済みの停留所には出さない。
+    if (alightSettable(activeBus, position, at)) {
+      if (position === alightTarget) {
+        item.classList.add("alight-target");
+        main.append(element("span", "降車予定", "tl-chip alight"));
+      } else {
+        const alightButton = element("button", "ここで降りる", "tl-alight");
+        alightButton.type = "button";
+        alightButton.addEventListener("click", () => setAlightAlarm(position));
+        main.append(alightButton);
+      }
+    }
+    list.append(item);
+  }
+  if (map) {
+    vehicleLayer?.remove();
+    vehicleLayer = undefined;
+    // 車両位置が予測イベントの現在位置と大きくずれている時は、
+    // 古い位置なので地図にも出さない。
+    const gpsAt = vehicleCallPosition(activeBus, live);
+    if (live.trip?.vehicle && gpsAt >= 0 && (at < 0 || Math.abs(gpsAt - at) <= 3)) {
+      const { lat, lon } = live.trip.vehicle;
+      vehicleLayer = L.circleMarker([lat, lon], {
+        radius: 9, color: "#fff", weight: 2, fillColor: "#b7481d", fillOpacity: 1,
+      }).addTo(map).bindTooltip("バス", { permanent: true, direction: "top", offset: [0, -9], className: "stop-label" });
+    } else if (at >= 0) {
+      // GPS が古くて使えない時は、運行イベントから割り出した
+      // 現在の停留所の位置に推定として印を出す。
+      const stop = data.stops[calls[at][0]];
+      if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
+        vehicleLayer = L.circleMarker([stop.lat, stop.lon], {
+          radius: 9, color: "#fff", weight: 2, fillColor: "#b7481d", fillOpacity: 0.55,
+        }).addTo(map).bindTooltip("バス（推定）", { permanent: true, direction: "top", offset: [0, -9], className: "stop-label" });
+      }
+    }
+    applyRouteSplit(at, calls);
+    drawStopMarkers(calls, at, live);
+  }
+  renderDetailBus(live, at, alightTarget);
+  renderAlightAlarm(live, at);
+}
+
+// 運賃（全区間均一）は、均一が確認できた路線だけ fares.json の flat に入っている。
+// 区間制の路線は乗降停留所で金額が変わるため、路線単位では出さない。
+function renderDetailFare(bus) {
+  const detailFare = $("detail-fare");
+  // 運賃データの遅延読み込み中・失敗時は、その旨だけを短く出す。
+  if (faresState === "loading") {
+    detailFare.hidden = false;
+    detailFare.textContent = "運賃を読み込んでいます…";
+    return;
+  }
+  if (faresState === "failed") {
+    detailFare.hidden = false;
+    detailFare.textContent = "運賃を取得できませんでした。";
+    return;
+  }
+  detailFare.hidden = !fares.flat?.[bus.route];
+  if (fares.flat?.[bus.route]) detailFare.textContent = `運賃 ${fares.flat[bus.route]}円（全区間均一）`;
+}
+
+// 区間運賃：乗車バス停から降車バス停までの金額を fares.json から引く。
+// 路線固有の上書き（over）があれば優先し、無ければ全路線共通の base を使う。
+// over の 0 は「この路線では金額が確定できない」マスク。確定しない時は
+// undefined を返し、画面には何も出さない（推測で出さない）。
+function fareTo(route, originStop, destStop) {
+  if (!fares.base || !fares.zones) return undefined;
+  const oz = fares.zones[originStop];
+  const dz = fares.zones[destStop];
+  if (oz === undefined || dz === undefined || oz < 0 || dz < 0) return undefined;
+  const over = fares.over?.[route]?.[oz];
+  if (over && dz in over) return over[dz] > 0 ? over[dz] : undefined;
+  return fares.base[oz]?.[dz];
+}
+
+// 降車アラーム。降りるバス停を設定すると、バスがその2つ手前に来た
+// 時点で一度だけ、バナー表示＋振動＋（許可があれば）通知で知らせる。
+// 現在位置の判定は予測イベント由来の eventPosition を使い、GPS は
+// 使わない。RT更新のたびに updateDetails から renderAlightAlarm が
+// 呼ばれて判定する。詳細画面を離れる（別のバス停・別の便を開く）と
+// selectStop / showBus で解除される。
+function setAlightAlarm(target) {
+  if (!activeBus) return;
+  alightAlarm = { key: busKey(activeBus), target, fired: false, arrived: false };
+  if ("Notification" in window && Notification.permission === "default") {
+    try { Notification.requestPermission(); } catch {}
+  }
+  updateDetails();
+}
+
+function fireAlightAlarm(title, body) {
+  navigator.vibrate?.([300, 100, 300]);
+  if ("Notification" in window && Notification.permission === "granted") {
+    try { new Notification(title, { body }); } catch {}
+  }
+}
+
+function renderAlightAlarm(live, at) {
+  const row = $("alight-row");
+  const banner = $("alight-banner");
+  row.replaceChildren();
+  banner.hidden = true;
+  if (!activeBus) {
+    row.hidden = true;
+    hideTomarimasu();
+    return;
+  }
+  const calls = data.trips[activeBus.index];
+  const alarm = alightAlarm && alightAlarm.key === busKey(activeBus) ? alightAlarm : null;
+  if (!alarm) {
+    hideTomarimasu();
+    row.hidden = false;
+    // 設定は時刻表だけでできるので、運行情報が取れていない便でも
+    // 設定ボタンは出す（知らせる判定は位置が分かった時にだけ行う）。
+    const setButton = element("button", "降りるバス停で知らせる（終点）");
+    setButton.type = "button";
+    setButton.addEventListener("click", () => setAlightAlarm(calls.length - 1));
+    row.append(setButton,
+      element("span", "ほかのバス停で降りる時は、経由リストの「ここで降りる」を押してください。", "muted"));
+    return;
+  }
+  const targetName = data.stops[calls[alarm.target][0]].name;
+  const remaining = at >= 0 ? alarm.target - at : null;
+  if (remaining !== null && remaining <= 0 && !alarm.arrived) {
+    alarm.arrived = true;
+    if (!alarm.fired) {
+      alarm.fired = true;
+      fireAlightAlarm("降りるバス停に着きました", `「${targetName}」です`);
+    }
+  } else if (remaining !== null && remaining <= 2 && !alarm.fired) {
+    alarm.fired = true;
+    fireAlightAlarm("まもなく降りるバス停です", `あと${remaining}停留所で「${targetName}」に着きます`);
+  }
+  const cancelButton = element("button", "解除する");
+  cancelButton.type = "button";
+  cancelButton.addEventListener("click", () => {
+    clearAlightAlarm();
+    updateDetails();
+  });
+  row.hidden = false;
+  if (alarm.arrived) {
+    banner.textContent = `まもなく降りるバス停です（「${targetName}」）`;
+    banner.hidden = false;
+    row.append(element("span", `「${targetName}」で降りる設定でした。`), cancelButton);
+  } else if (alarm.fired) {
+    banner.textContent = `まもなく「${targetName}」です（あと${remaining}停留所）`;
+    banner.hidden = false;
+    row.append(element("span", `「${targetName}」で降ります。`), cancelButton);
+  } else {
+    row.append(element("span", remaining === null
+      ? `「${targetName}」で降りる設定中です。バスの位置が分かり次第、2つ手前で知らせます。`
+      : `「${targetName}」で降りる設定中です（あと${remaining}停留所）。`), cancelButton);
+  }
+  renderTomarimasu(remaining);
+}
+
+// とまりますボタン（試作）。降車アラームで目標を設定した時だけ、
+// アラーム表示の下に本物の降車ボタン風の大きなボタンを出す遊びのUI。
+// 役割は「光る・鳴る・震える」だけに絞り、上の降車アラーム本体の
+// 判定・バナー・通知には一切触らない。
+// 点灯条件は2つ：(a) バスが目標のあと1停留所まで来た時（renderAlightAlarm
+// が算出した remaining が 1 以下）、(b) ユーザーがボタンをタップした時
+// （気分だけ。約2.6秒で待機に戻る）。
+let tomarimasuCtx = null;         // WebAudio の AudioContext（操作起点でのみ作る）
+let tomarimasuLit = false;        // いま点灯しているか（点灯した瞬間だけ音と振動を出す）
+let tomarimasuRemaining;          // 直近の残り停留所数（undefined = 目標未設定）
+let tomarimasuManualUntil = 0;    // タップ点灯が有効な期限（epoch ms）
+let tomarimasuTimer = null;
+
+// AudioContext はユーザー操作の流れでないと作れない／再開できない
+// ブラウザがあるので、画面のどこかを触ったタイミングで用意しておく。
+// これにより「ここで降りる」を押した時点で context が用意され、
+// あと1停留所での自動点灯でも鳴らせる可能性が上がる。失敗しても
+// 例外にせず、音なしで光と振動だけにする。
+function ensureTomarimasuAudio() {
+  try {
+    if (!tomarimasuCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) tomarimasuCtx = new AC();
+    }
+    if (tomarimasuCtx?.state === "suspended") void tomarimasuCtx.resume();
+  } catch {}
+}
+document.addEventListener("pointerdown", ensureTomarimasuAudio, { passive: true });
+
+// ピンポーンの2音を WebAudio で合成する（音声ファイル不要）。
+// context が無い・再開できていない環境では黙って何もしない。
+function playTomarimasuChime() {
+  if (!tomarimasuCtx || tomarimasuCtx.state !== "running") return;
+  try {
+    const ctx = tomarimasuCtx;
+    const t0 = ctx.currentTime;
+    [[1318.5, 0], [1046.5, 0.22]].forEach(([freq, offset]) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0, t0 + offset);
+      gain.gain.linearRampToValueAtTime(0.22, t0 + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + offset + 0.5);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t0 + offset);
+      osc.stop(t0 + offset + 0.55);
+    });
+  } catch {}
+}
+
+function buildTomarimasuButton() {
+  const button = element("button", undefined, "tomarimasu");
+  button.type = "button";
+  button.setAttribute("aria-label", "とまりますボタン（押すと光って鳴ります）");
+  button.append(element("span", "とまります", "tomarimasu-window"),
+    element("span", "お降りの方はこのボタンを押してください", "tomarimasu-plate"));
+  button.addEventListener("click", () => {
+    ensureTomarimasuAudio();
+    tomarimasuManualUntil = Date.now() + 2600;
+    syncTomarimasu();
+    clearTimeout(tomarimasuTimer);
+    tomarimasuTimer = setTimeout(syncTomarimasu, 2700);
+  });
+  return button;
+}
+
+function hideTomarimasu() {
+  tomarimasuRemaining = undefined;
+  tomarimasuLit = false;
+  const slot = $("tomarimasu-slot");
+  slot.hidden = true;
+  slot.firstChild?.classList.remove("lit");
+}
+
+// renderAlightAlarm から、目標設定中だけ呼ばれる。remaining は
+// あと何停留所か（位置が分からない時は null）。
+function renderTomarimasu(remaining) {
+  tomarimasuRemaining = remaining;
+  const slot = $("tomarimasu-slot");
+  if (!slot.firstChild) slot.append(buildTomarimasuButton());
+  slot.hidden = false;
+  syncTomarimasu();
+}
+
+function syncTomarimasu() {
+  const button = $("tomarimasu-slot").firstChild;
+  if (!button) return;
+  const auto = typeof tomarimasuRemaining === "number" && tomarimasuRemaining <= 1;
+  const lit = auto || Date.now() < tomarimasuManualUntil;
+  if (lit === tomarimasuLit) return;
+  tomarimasuLit = lit;
+  button.classList.toggle("lit", lit);
+  if (lit) {
+    playTomarimasuChime();
+    try { navigator.vibrate?.(200); } catch {}
+  }
+}
+
+async function showBus(bus) {
+  const target = selection;
+  const pending = ensureTripsFor([bus.index]);
+  if (pending && (!await pending || selection !== target)) return;
+  activeBus = bus;
+  clearAlightAlarm();
+  renderDepartures();
+  routeRequest?.abort();
+  const request = new AbortController();
+  routeRequest = request;
+  const details = $("details");
+  details.hidden = false;
+  const [detailRouteName, ...detailVia] = String(data.routes[bus.route]).split("：");
+  $("detail-title").textContent = `${detailVia.length ? `${detailRouteName} ／ ` : ""}${data.heads[bus.head]}行きの経由バス停`;
+  $("detail-title").focus();
+  // 運賃データは詳細画面を開いたこの時点で初めて読み始める。
+  void ensureFares();
+  renderDetailFare(bus);
+  renderDetailTrend(bus);
+  $("detail-status").hidden = true;
+  mapBusIndex = null;
+  $("map").hidden = true;
+  $("map-toggle").textContent = "地図を見る";
+  $("map-toggle").setAttribute("aria-expanded", "false");
+  removeRoute();
+  vehicleLayer?.remove();
+  vehicleLayer = undefined;
+  updateDetails();
+  refreshRealtime();
+}
+

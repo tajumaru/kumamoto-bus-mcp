@@ -28,7 +28,15 @@ const failed = await worker.fetch(new Request("https://example.test/api/timetabl
 assert.equal(failed.status, 502);
 
 // 画面側に復旧経路が組み込まれていること。
-const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+// 段階3: 本体スクリプトは public/js/ へ分割した。検査対象は index.html と、
+// <script src> の読み込み順に連結した JS 全文とする（検査の総量は分割前と同じ）。
+const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+const scriptParts = [];
+for (const match of pageHtml.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/script>/g)) {
+  scriptParts.push(await readFile(new URL(`../public/js/${match[1]}.js`, import.meta.url), "utf8"));
+}
+assert.ok(scriptParts.length > 0, "分割した JS が index.html から参照されていない");
+const html = pageHtml + "\n" + scriptParts.join("\n");
 assert.ok(html.includes("api/timetable-recovery"), "画面が復旧口を呼ぶ");
 assert.ok(html.includes("fetchRecoveryTimetable"), "復旧の取り直し関数がある");
 
