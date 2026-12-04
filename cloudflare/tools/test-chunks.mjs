@@ -88,4 +88,29 @@ assert.deepEqual(loader4.data.trips[63], [[0, 500]], "先に必要だった便�
 assert.equal(await loader4.ensureTripsFor([64]), true);
 assert.equal(loader4.data.trips, full4.trips,
   "後から必要になった便が欠けていれば本体へ切り替える");
+
+// --- 必要なバス停の項目だけが欠けた times 分割ファイル（第5弾・中2） ---
+// 中身が空でなくても（別のバス停の項目はある）、求めたバス停の項目が
+// 無ければ欠けとして本体へ切り替える。項目が無いまま「読み込み済み」
+// になると、発車があるバス停でも一覧が空になっていた。
+const full5 = { version: "v", stops: [{ id: "a" }, { id: "b" }],
+  times: { b: { 0: [[700, 1, 2, 64]] } }, trips: [[[0, 600]]] };
+const loader5 = makeLoader(url => {
+  if (url.endsWith("times-16.json")) return Promise.resolve({ version: "v", times: { a: { 0: [[500, 1, 2, 64]] } } });
+  if (url.endsWith("data.json")) return Promise.resolve(full5);
+  return Promise.reject(new Error("offline"));
+}, async () => null);
+assert.equal(await loader5.ensureTimesForStops(["b"]), true);
+assert.equal(loader5.data.times, full5.times,
+  "求めたバス停の項目が欠けた times 分割ファイルは本体に切り替える");
+// 発車のないバス停は空の項目として収録されるので、項目があれば
+// （中身が空でも）欠けではない。
+const loader6 = makeLoader(url => {
+  if (url.endsWith("times-16.json")) return Promise.resolve({ version: "v", times: { b: {} } });
+  if (url.endsWith("data.json")) return Promise.reject(new Error("本体は取りに行かない"));
+  return Promise.reject(new Error("offline"));
+}, async () => null);
+assert.equal(await loader6.ensureTimesForStops(["b"]), true);
+assert.deepEqual(loader6.data.times.b, {}, "空の項目があるバス停は読み込み済みとして扱う");
+assert.equal(loader6.ensureTimesForStops(["b"]), null);
 console.log("test-chunks: OK");

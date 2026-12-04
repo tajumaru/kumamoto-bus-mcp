@@ -235,6 +235,12 @@ def main(directory, output):
             # 停車順の重複と同じ根で、同じ行が二重に入っていたら落とす。
             by_group[group] = [row for i, row in enumerate(rows)
                                if i == 0 or row != rows[i - 1]]
+    # 発車のないバス停も空の一覧として収録する。項目の有無で
+    # 「発車が無い」と「データが欠けている」を区別できるようにする
+    # ため（画面側は分割ファイルの項目がそろっているかを確認し、
+    # 欠けていれば時刻表本体へ切り替える。レビュー第5弾・中2）。
+    for stop in stops:
+        times.setdefault(stop["id"], {})
 
     data = {
         "stops": stops,
@@ -264,9 +270,9 @@ def write_chunks(output, data, version):
         directory.mkdir(exist_ok=True)
         buckets = [{} for _ in range(count)]
         for index, key in enumerate(keys):
-            if kind == "times" and key not in values:
-                continue
-            buckets[index * count // len(keys)][key] = values[key]
+            # times は発車のないバス停も空の一覧で必ず収録する
+            # （項目の有無で欠けを判定するため。レビュー第5弾・中2）。
+            buckets[index * count // len(keys)][key] = values.get(key, {}) if kind == "times" else values[key]
         for index, bucket in enumerate(buckets):
             payload = {"version": version, kind: bucket}
             (directory / f"{kind}-{index}.json").write_text(
