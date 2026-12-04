@@ -220,6 +220,19 @@ if (!reloadForVersion) start();
   toTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
 }
 
+// 帯（.led）の追従時の細さ：帯自体は CSS の position: sticky で上端に残る。
+// 少しでもスクロールしたら is-stuck を付けて帯を細くし（タイトルは読める
+// 大きさのまま、英語の小見出しは隠れ、絵は小さくなる）、先頭に戻ったら
+// 元の大きさに戻す。追従するのは帯だけで、日付の注記と設定ピルは流れる。
+{
+  const band = document.querySelector(".led");
+  if (band) {
+    const syncBand = () => band.classList.toggle("is-stuck", window.scrollY > 4);
+    window.addEventListener("scroll", syncBand, { passive: true });
+    syncBand();
+  }
+}
+
 // Service Worker（画面と時刻表データのキャッシュで起動を速くする）。
 // 対応ブラウザでのみ登録し、失敗しても通常動作に影響させない。
 if ("serviceWorker" in navigator) {
