@@ -489,7 +489,8 @@ async function showBus(bus) {
   // （発車一覧・かんたんモード）では従来どおり出さない。戻り先の
   // 状態は route.js 側で持つ。
   itineraryReturn = takeItineraryReturn();
-  $("detail-back-row").hidden = !itineraryReturn;
+  const backRow = $("detail-back-row");
+  if (backRow) backRow.hidden = !itineraryReturn;
   const [detailRouteName, ...detailVia] = String(data.routes[bus.route]).split("：");
   $("detail-title").textContent = `${detailVia.length ? `${detailRouteName} ／ ` : ""}${data.heads[bus.head]}行きの経由バス停`;
   $("detail-title").focus();

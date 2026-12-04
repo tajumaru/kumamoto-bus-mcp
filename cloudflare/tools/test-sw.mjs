@@ -22,7 +22,7 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-assert.match(sw, /const CACHE_NAME = "busdoko-v103";/, "キャッシュ名は busdoko-v103");
+assert.match(sw, /const CACHE_NAME = "busdoko-v104";/, "キャッシュ名は busdoko-v104");
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
 assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を先読みキャッシュする");
@@ -62,9 +62,9 @@ for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js"
   }
   assert.equal(await visit("/?stop=1"), "old");
   assert.deepEqual([...entries], [[`${origin}/`, "new"]]);
-  assert.equal(cacheName, "busdoko-v103");
+  assert.equal(cacheName, "busdoko-v104");
   assert.equal(await visit("/style.css"), "new");
-  assert.equal(cacheName, "busdoko-v103", "style.css は画面側キャッシュに入る");
+  assert.equal(cacheName, "busdoko-v104", "style.css は画面側キャッシュに入る");
   for (const path of ["/times-chunks/times-0.json", "/trips-chunks/trips-31.json"]) {
     assert.equal(await visit(path), "new");
     assert.equal(cacheName, "busdoko-data");
@@ -115,7 +115,7 @@ for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js"
   okEnv.handlers.get("install")({ waitUntil: promise => { okDone = promise; } });
   await okDone;
   assert.ok(okEnv.wasSkipped(), "先読みが全部そろえば skipWaiting で有効化する");
-  assert.ok(okEnv.stores.get("busdoko-v103")?.size >= 15,
+  assert.ok(okEnv.stores.get("busdoko-v104")?.size >= 15,
     "style.css と JS 14本が画面側キャッシュに先読みされる");
 
   const ngEnv = makeEnv("/js/stops.js");
@@ -123,8 +123,8 @@ for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js"
   ngEnv.handlers.get("install")({ waitUntil: promise => { ngDone = promise; } });
   await assert.rejects(ngDone, "先読みが途中で失敗したら install が失敗する");
   assert.ok(!ngEnv.wasSkipped(), "失敗時は新しい SW を有効にしない");
-  assert.ok(ngEnv.deleted.includes("busdoko-v103"), "半端な新キャッシュを消す");
-  assert.ok(!ngEnv.stores.has("busdoko-v103"), "新キャッシュは残らない（旧版が動き続ける）");
+  assert.ok(ngEnv.deleted.includes("busdoko-v104"), "半端な新キャッシュを消す");
+  assert.ok(!ngEnv.stores.has("busdoko-v104"), "新キャッシュは残らない（旧版が動き続ける）");
 }
 
 // --- 版番号の三者一致（画面・JS・SW） ---
@@ -141,6 +141,15 @@ for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js"
   assert.ok(Number.isInteger(swVersion) && swVersion > 0, "SW のキャッシュ名から版番号が取れる");
   assert.equal(pageVersion, swVersion, "index.html の版の印が SW の版と一致する");
   assert.equal(jsVersion, swVersion, "core.js の APP_VERSION が SW の版と一致する");
+  // 照合と読み直しは、一番最初に読み込まれる core.js で行う（後段の
+  // JS の配線が、古い画面に無い要素を触って止まる前に読み直すため）。
+  assert.ok(core.includes("location.reload()"), "core.js に版の照合と読み直しがある");
+  // 読み込み時に無防備に触ると、そのファイルの後ろの配線ごと止まる。
+  // 新しい要素への読み込み時アクセスは、存在確認とセットで書く。
+  const route = await readFile(new URL("../public/js/route.js", import.meta.url), "utf8");
+  assert.ok(!route.includes('$("detail-back-itinerary").addEventListener'), "route.js の戻るボタン配線に存在確認がある");
+  const startup = await readFile(new URL("../public/js/startup.js", import.meta.url), "utf8");
+  assert.ok(!startup.includes('$("place-voice-button").disabled'), "startup.js の音声ボタン有効化に存在確認がある");
 }
 
 // --- Push の受け口 ---

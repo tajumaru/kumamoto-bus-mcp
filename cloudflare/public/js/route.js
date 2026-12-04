@@ -346,6 +346,7 @@ let itineraryFareLegs = [];
 // 大人1人分が前提（乗り継ぎ割引などは反映しない目安）。
 function updateItineraryFare() {
   const fareEl = $("itinerary-fare");
+  if (!fareEl) return; // 古い画面との混在時は運賃表示だけ休む
   if ($("itinerary").hidden || !itineraryFareLegs.length) {
     fareEl.hidden = true;
     return;
@@ -386,7 +387,8 @@ function takeItineraryReturn() {
 function returnToItinerary() {
   const back = itineraryReturn;
   itineraryReturn = null;
-  $("detail-back-row").hidden = true;
+  const backRow = $("detail-back-row");
+  if (backRow) backRow.hidden = true;
   $("details").hidden = true;
   activeBus = undefined;
   clearAlightAlarm();
@@ -411,8 +413,11 @@ function showItinerary(kind, item, walk = null) {
     `所要 約${Math.max(1, Math.round((arrLast - depFirst) / 60))}分${kind === "transfer" ? "・乗り換え1回" : ""}`;
   const list = $("itinerary-steps");
   list.replaceChildren();
-  $("itinerary-fare").hidden = true;
-  $("itinerary-fare").textContent = "";
+  const fareEl = $("itinerary-fare");
+  if (fareEl) {
+    fareEl.hidden = true;
+    fareEl.textContent = "";
+  }
   let legSeen = false;
   let prevLi = null;
   let prevStep = null;
@@ -987,7 +992,9 @@ $("itinerary-back").addEventListener("click", () => {
   $("itinerary").hidden = true;
   $("route-results").scrollIntoView({ block: "start" });
 });
-$("detail-back-itinerary").addEventListener("click", returnToItinerary);
+// 古い画面との混在でボタンが無い時は配線だけ休む（この行で例外が出ると、
+// 後ろにある行き先検索の配線まで止まってしまう）。
+$("detail-back-itinerary")?.addEventListener("click", returnToItinerary);
 $("place-query").addEventListener("input", updateRouteResetVisibility);
 $("time-mode-depart").addEventListener("click", updateRouteResetVisibility);
 $("time-mode-arrive").addEventListener("click", updateRouteResetVisibility);
