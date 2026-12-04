@@ -40,6 +40,7 @@ function sliceFunction(name) {
     "let selection = { stopName: \"テスト駅前\" };\n" +
     "let activeBus = null;\nlet expressOnly = false;\nlet simpleMode = false;\n" +
     "const ensureStopDepartures = () => false;\n" +
+    "const ensureStopDeparturesFirst = () => false;\n" +
     "const targetStopIds = () => [];\n" +
     `const stubBuses = [
       { index: 0, predicted: ${nowSec + 600}, scheduled: ${nowSec + 600} },

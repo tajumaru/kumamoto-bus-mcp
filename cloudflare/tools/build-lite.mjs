@@ -58,7 +58,10 @@ data.trips.forEach((calls, trip) => {
 const lite = {
   version,
   tripCount: data.trips.length,
+  // 分割ファイルの数。times は chunkCount、trips は tripChunkCount
+  // （export-data.py の write_chunks と必ず揃える）。
   chunkCount: 32,
+  tripChunkCount: 256,
   stops: data.stops.map(slimStop),
 };
 const liteText = JSON.stringify(lite);
