@@ -26,8 +26,19 @@ const factory = new Function(
   `${sliceFunction("predictionsLive")}\n${sliceFunction("currentTrip")}\n` +
   `${sliceFunction("eventPosition")}\n${sliceFunction("estimate")}\n` +
   `${sliceFunction("ageText")}\nlet rtState = "live";\n${sliceFunction("rtStatusText")}\n` +
-  "return { currentTrip, estimate, predictionsLive, rtStatusText, " +
+  // currentRtKeys の依存はスタブにする（収集側では何も集まらない
+  // 状況を作り、詳細を開いている便だけが対象に残るかを見る）。
+  "let selection = null;\nlet activeBus = null;\nlet expressOnly = false;\n" +
+  "const ensureStopDepartures = () => false;\n" +
+  "const targetStopIds = () => [];\n" +
+  "const matchingBuses = () => ({ matches: [] });\n" +
+  "const usualNames = () => [];\n" +
+  "const lineFavorites = () => [];\n" +
+  "const routeBadge = () => null;\n" +
+  `${sliceFunction("currentRtKeys")}\n` +
+  "return { currentTrip, estimate, predictionsLive, rtStatusText, currentRtKeys, " +
   "setLastSuccess: value => { rtLastSuccessAt = value; }, " +
+  "setActiveBus: value => { activeBus = value; }, " +
   "setState: value => { rtState = value; } };",
 );
 
@@ -85,5 +96,17 @@ env.setState("stale");
 env.setLastSuccess(nowSec - 3600);
 assert.ok(env.rtStatusText().includes("時刻表で表示しています"),
   "更新不可かつ予測切れでも時刻表表示と言う");
+
+// --- 取得対象：詳細を開いている便は発車後も対象に残る ---
+// 通常の収集では何も集まらない状況（matchingBuses スタブは空）でも、
+// 詳細を開いている便の運行情報キーは必ず含まれる。乗車バス停を
+// 発車した便は「これから出る便」から外れるため、これが無いと
+// 詳細の「今ここ」と降車アラームの判定が止まってしまう。
+assert.deepEqual(env.currentRtKeys(), [], "詳細を開いていなければ何も集まらない");
+env.setActiveBus(bus);
+assert.deepEqual(env.currentRtKeys(), ["rt-trip-1"],
+  "詳細を開いている便は取得対象に残る");
+env.setActiveBus(null);
+assert.deepEqual(env.currentRtKeys(), [], "詳細を閉じれば対象から外れる");
 
 console.log("test-realtime OK");

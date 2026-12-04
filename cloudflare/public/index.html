@@ -5153,6 +5153,15 @@ for (const chip of document.querySelectorAll("[data-poi]")) {
 function currentRtKeys() {
   const keys = new Set();
   const now = Date.now() / 1000;
+  // 詳細を開いている便は、乗車バス停を発車した後も取得対象に残す。
+  // 通常の収集は各バス停の「これから出る便」だけなので、発車した便は
+  // 次の更新で対象から外れ、詳細の「今ここ」と降車アラームの判定が
+  // 止まってしまう。先に入れておくことで、上限（300件）で切り捨て
+  // られる側にも回らない。smoothRealtime の補完も取得対象の便だけを
+  // 残すため、ここに入れば応答から一時的に消えても表示が続く。
+  if (activeBus) {
+    for (const [id] of tripMap[activeBus.index] ?? []) keys.add(id);
+  }
   const collect = (target, limit) => {
     if (ensureStopDepartures(targetStopIds(target) ?? [])) return;
     const { matches } = matchingBuses(target, now);
