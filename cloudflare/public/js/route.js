@@ -962,13 +962,12 @@ function resetRouteSearch() {
   $("places").replaceChildren();
   $("nearby").replaceChildren();
   $("nearby-heading").hidden = true;
-  $("place-map-row").hidden = true;
+  $("place-actions").hidden = true;
   const status = $("place-status");
   status.hidden = true;
   status.textContent = "";
   routeDestination = null;
   routeOrigin = null;
-  $("place-fav-row").hidden = true;
   $("route-panel").hidden = true;
   $("route-origin-form").hidden = true;
   $("route-origin-query").value = "";
@@ -1028,9 +1027,8 @@ $("place-form").addEventListener("submit", async event => {
   places.replaceChildren();
   $("nearby").replaceChildren();
   $("nearby-heading").hidden = true;
-  $("place-map-row").hidden = true;
+  $("place-actions").hidden = true;
   $("route-panel").hidden = true;
-  $("place-fav-row").hidden = true;
   routeDestination = null;
   routeOrigin = null;
   placeRequest?.abort();
