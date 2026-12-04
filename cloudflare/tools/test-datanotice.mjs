@@ -12,8 +12,9 @@ import { readFile } from "node:fs/promises";
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 
 function sliceFunction(name) {
-  const start = html.indexOf(`function ${name}`);
+  let start = html.indexOf(`function ${name}`);
   assert.ok(start >= 0, `${name} が無い`);
+  if (html.slice(start - 6, start) === "async ") start -= 6;
   return html.slice(start, html.indexOf("\n}\n", start) + 3);
 }
 
@@ -45,6 +46,12 @@ const factory = new Function(
   `${sliceFunction("showDataPeriod")}\n` +
   `${sliceLine("const dataFingerprintKey")}` +
   `${sliceFunction("dataFingerprint")}\n` +
+  `${sliceLine("const dataCacheName")}` +
+  `${sliceLine("const versionedDataPath")}` +
+  `${sliceFunction("deleteDataCacheEntries")}\n` +
+  `${sliceFunction("purgeVersionedDataCache")}\n` +
+  `${sliceLine("let fullTimetableCacheDropped")}` +
+  `${sliceFunction("dropFullTimetableCache")}\n` +
   `${sliceFunction("checkDataUpdate")}\n` +
   "return { setData: d => { data = d; }, dataLastDayText, showDataPeriod, checkDataUpdate, els };",
 );

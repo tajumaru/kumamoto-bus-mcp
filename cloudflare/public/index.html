@@ -6392,6 +6392,9 @@ function ensureTimetableBuckets(kind, indices, total) {
           throw new Error("timetable chunk incomplete");
         }
         cache.set(bucket, null);
+        // 分割ファイルが正常に読めているので、手元に本体（data.json）が
+        // 残っていれば消して、時刻表は分割ファイル側に一本化する。
+        dropFullTimetableCache();
         return data === source;
       }).catch(() => loadFullTimetable().then(ok => ok && data === source));
       cache.set(bucket, request);
@@ -6532,12 +6535,18 @@ function loadFullTimetable() {
         if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 3000));
       }
     }
+    const fromRecovery = !full;
     full ??= await fetchRecoveryTimetable();
     if (!full) {
       fullLoadFailed = true;
       return false;
     }
     timetableChunks = null;
+    // 本体を採用したので、手元の時刻表は本体に一本化する。分割ファイル等の
+    // 版に紐づくキャッシュは消し、本体（data.json）だけを残す。復旧口から
+    // 取り直した場合は、手元の本体は壊れている疑いがあるので残さない
+    // （keepPath なし＝版に紐づく分を全部消す）。
+    purgeVersionedDataCache(fromRecovery ? undefined : "/data.json");
     if (full.version === data.version) {
       data.times = full.times;
       data.trips = full.trips;
@@ -6871,6 +6880,42 @@ function dataFingerprint() {
   return `${periods}|stops:${data.stops.length}|trips:${data.tripCount ?? data.trips?.length ?? 0}`;
 }
 
+// 時刻表の版に紐づく大きなファイル（分割ファイル・本体・運賃・対応表）は、
+// SW のデータキャッシュ（busdoko-data）に残り続ける。ダイヤ改正で時刻表が
+// 差し替わると、旧版の分割ファイルが stale-while-revalidate で先に読まれて
+// 版不一致になり、本体（data.json 約19MB）の取り直しに化けるうえ、旧版の
+// 分が端末に残り続ける。そこで、版に紐づく分は「どちらか片方だけを手元に
+// 残す」よう掃除する：
+// - 指紋の変化（＝時刻表の差し替え）を検知したら、版に紐づく分を全部消す。
+// - 本体を取り直して採用したら、本体だけを残して分割ファイル等を消す。
+// - 分割ファイルが正常に読めている時は、残っている本体を消す。
+// 検索用の軽量データ（lite・路線情報・緯度経度）と施設データは、版照合つき
+// で読み直される小さなものなので対象にしない。掃除は Cache Storage だけが
+// 対象で、表示中のデータ（メモリ上の data）には触らない。
+const dataCacheName = "busdoko-data";
+const versionedDataPath = /^\/(?:data\.json|fares\.json|trip-map\.json|route-map\.json|times-chunks\/times-\d+\.json|trips-chunks\/trips-\d+\.json)$/;
+
+async function deleteDataCacheEntries(matches) {
+  try {
+    if (typeof caches === "undefined") return;
+    const cache = await caches.open(dataCacheName);
+    const requests = await cache.keys();
+    await Promise.all(requests.map(request =>
+      matches(new URL(request.url).pathname) ? cache.delete(request) : null));
+  } catch { /* 掃除できなくても表示は続ける */ }
+}
+
+function purgeVersionedDataCache(keepPath) {
+  void deleteDataCacheEntries(path => path !== keepPath && versionedDataPath.test(path));
+}
+
+let fullTimetableCacheDropped = false;
+function dropFullTimetableCache() {
+  if (fullTimetableCacheDropped) return;
+  fullTimetableCacheDropped = true;
+  void deleteDataCacheEntries(path => path === "/data.json");
+}
+
 // 初回は指紋を保存するだけで知らせない。2回目以降に指紋が変わっていたら
 // 「新しくなりました」の帯を一度だけ出し、表示した時点で指紋を更新する。
 function checkDataUpdate() {
@@ -6889,6 +6934,10 @@ function checkDataUpdate() {
     return;
   }
   if (saved === null || saved === current) return;
+  // 時刻表が差し替わった。旧版に紐づく大きなキャッシュは、版不一致から
+  // 本体取り直しに化ける原因になるうえ端末に残り続けるので、ここで消す
+  // （新しい版の分は、必要になった時に取り直される）。
+  purgeVersionedDataCache();
   const last = dataLastDayText();
   $("data-update-text").textContent =
     `時刻表データが新しくなりました${last ? `（${last}までの時刻表）` : ""}。`;
