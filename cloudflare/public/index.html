@@ -17,6 +17,7 @@
 <meta name="theme-color" content="#33322e">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-180-v2.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192-v2.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="BusDoko">
@@ -5972,17 +5973,29 @@ let rtGeneration = 0;
 // 取り消す（その取得自体が取り直しになるため）。
 let rtRetryTimer = null;
 let rtRetryArmed = true;
+// 直近の取得の記録。起動直後はバス停の選択・trip-map・route-map の
+// 読み込み完了が相次いで refreshRealtime を呼ぶため、同じ絞り条件の
+// 取得が1回の表示で二重に飛んでいた。同じ条件で取得中、または取得
+// 開始から間もない呼び出しは通信を省き、描画だけやり直す（照合
+// データの到着で変わる「関係あり」判定などは描画側で拾える）。
+let rtFetchMark = { query: "", at: 0, inFlight: false };
 async function refreshRealtime() {
   if (!fullLoaded || fullLoadFailed) return;
   if (document.hidden) return;
+  const keys = currentRtKeys();
+  const query = keys.length ? `?trips=${keys.map(encodeURIComponent).join(",")}` : "?alerts=1";
+  if (rtFetchMark.query === query && (rtFetchMark.inFlight || Date.now() - rtFetchMark.at < 2000)) {
+    renderRealtime();
+    return;
+  }
   if (rtRetryTimer !== null) {
     clearTimeout(rtRetryTimer);
     rtRetryTimer = null;
   }
   const generation = ++rtGeneration;
+  const mark = { query, at: Date.now(), inFlight: true };
+  rtFetchMark = mark;
   try {
-    const keys = currentRtKeys();
-    const query = keys.length ? `?trips=${keys.map(encodeURIComponent).join(",")}` : "?alerts=1";
     const response = await fetch(`/api/rt${query}`, {
       signal: AbortSignal.timeout(12000),
       headers: rtEtag ? { "If-None-Match": rtEtag } : {},
@@ -6012,7 +6025,16 @@ async function refreshRealtime() {
         void refreshRealtime();
       }, 5000);
     }
+  } finally {
+    if (rtFetchMark === mark) mark.inFlight = false;
   }
+  if (generation !== rtGeneration) return;
+  renderRealtime();
+}
+
+// 取得済みのリアルタイム情報でバナーと各画面を描き直す。通信を伴わ
+// ないため、取得の合流（重複回避）時にもそのまま使える。
+function renderRealtime() {
   const banner = $("alerts");
   const alerts = realtime.alerts.filter(alert => alert.header || alert.description);
   banner.hidden = !alerts.length;
