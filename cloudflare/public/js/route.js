@@ -1038,7 +1038,9 @@ function voicePlaceQuery(text) {
 // 言い回しを落として検索欄に入れ、通常の検索（フォーム送信）を
 // そのまま発火させるので、候補の表示・選択は従来の流れと全く同じ。
 const PlaceVoiceRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-if (PlaceVoiceRecognition) {
+// 画面が古い版のままでボタンが無い時は、音声検索だけ休む（版の混在で
+// 読み込み全体が止まらないように）。
+if (PlaceVoiceRecognition && $("place-voice-button") && $("place-voice-status")) {
   const placeVoiceButton = $("place-voice-button");
   const placeVoiceStatus = $("place-voice-status");
   placeVoiceButton.hidden = false;

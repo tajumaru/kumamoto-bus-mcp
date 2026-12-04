@@ -22,7 +22,7 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-assert.match(sw, /const CACHE_NAME = "busdoko-v99";/, "キャッシュ名は busdoko-v99");
+assert.match(sw, /const CACHE_NAME = "busdoko-v100";/, "キャッシュ名は busdoko-v100");
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
 assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を先読みキャッシュする");
@@ -62,9 +62,9 @@ for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js"
   }
   assert.equal(await visit("/?stop=1"), "old");
   assert.deepEqual([...entries], [[`${origin}/`, "new"]]);
-  assert.equal(cacheName, "busdoko-v99");
+  assert.equal(cacheName, "busdoko-v100");
   assert.equal(await visit("/style.css"), "new");
-  assert.equal(cacheName, "busdoko-v99", "style.css は画面側キャッシュに入る");
+  assert.equal(cacheName, "busdoko-v100", "style.css は画面側キャッシュに入る");
   for (const path of ["/times-chunks/times-0.json", "/trips-chunks/trips-31.json"]) {
     assert.equal(await visit(path), "new");
     assert.equal(cacheName, "busdoko-data");
@@ -72,6 +72,22 @@ for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js"
   online = false;
   assert.equal(await visit("/"), "new");
   assert.equal(await visit("/times-chunks/times-0.json"), "new");
+}
+
+// --- 版番号の三者一致（画面・JS・SW） ---
+// 更新の途中で画面と JS の版が混ざると、新しい版で足した要素が無い
+// 画面で起動が止まる（行き方検索が固まった実例）。startup.js は画面の
+// 印（meta）と JS の APP_VERSION を照合して読み直すので、三者が常に
+// 同じ番号であることをここで守る。
+{
+  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  const core = await readFile(new URL("../public/js/core.js", import.meta.url), "utf8");
+  const swVersion = Number(sw.match(/const CACHE_NAME = "busdoko-v(\d+)";/)?.[1]);
+  const pageVersion = Number(html.match(/<meta name="busdoko-app-version" content="(\d+)">/)?.[1]);
+  const jsVersion = Number(core.match(/const APP_VERSION = (\d+);/)?.[1]);
+  assert.ok(Number.isInteger(swVersion) && swVersion > 0, "SW のキャッシュ名から版番号が取れる");
+  assert.equal(pageVersion, swVersion, "index.html の版の印が SW の版と一致する");
+  assert.equal(jsVersion, swVersion, "core.js の APP_VERSION が SW の版と一致する");
 }
 
 // --- Push の受け口 ---

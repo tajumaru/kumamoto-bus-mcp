@@ -123,11 +123,14 @@ async function start() {
   // 側でも到着を待つ）。
   if (!routeInfoReady) void ensureRouteInfo();
   if (!geoReady) void ensureGeo();
-  $("stop-query").disabled = false;
-  $("voice-button").disabled = false;
-  $("place-query").disabled = false;
-  $("place-voice-button").disabled = false;
-  $("geo-button").disabled = false;
+  // 要素の有効化は、画面側にその要素がある時だけ行う。更新の途中で
+  // 画面が古い版のままだと、新しい版で足した要素（place-voice-button
+  // 等）が無く、ここで例外が出て起動が fullLoaded の手前で止まって
+  // しまう（行き方検索が「読み込んでいます…」のまま固まった実例）。
+  for (const id of ["stop-query", "voice-button", "place-query", "place-voice-button", "geo-button"]) {
+    const input = $(id);
+    if (input) input.disabled = false;
+  }
   renderRecentStops();
   showDataPeriod();
   paintServiceType();
@@ -166,7 +169,30 @@ async function start() {
     $("status").textContent = "便の照合データを取得できませんでした。";
   }
 }
-start();
+
+// 画面と JS の版が食い違っていたら、起動せずに一度だけ読み直して
+// 版をそろえる。SW の更新が画面の読み込み途中に有効化されると、
+// 古い画面＋新しい JS（またはその逆）が混ざることがある。読み直せば
+// 新しい SW の管理下で画面も取り直され、版がそろう。読み直しても
+// そろわない場合はそのまま起動する（要素側の防御があるので、版の
+// 混在そのものでは致命傷にならない）。
+function pageVersionMismatch() {
+  const meta = document.querySelector('meta[name="busdoko-app-version"]');
+  const pageVersion = meta ? Number(meta.content) : NaN;
+  return pageVersion !== APP_VERSION;
+}
+let reloadForVersion = false;
+if (pageVersionMismatch()) {
+  try {
+    const key = "kumamoto-bus-version-reload";
+    if (sessionStorage.getItem(key) !== String(APP_VERSION)) {
+      sessionStorage.setItem(key, String(APP_VERSION));
+      reloadForVersion = true;
+      location.reload();
+    }
+  } catch { /* 保存できない環境では読み直さずに起動する */ }
+}
+if (!reloadForVersion) start();
 
 // 「トップへ戻る」ボタン：ある程度スクロールした時だけ右下に出し、押すと先頭へ滑らかに戻る。
 // 固定ボタンは置きっぱなしだと本文のリンクやボタンに重なって隠してしまうため、
