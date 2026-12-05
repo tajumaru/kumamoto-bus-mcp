@@ -21,9 +21,17 @@ function sliceFunction(name) {
   return html.slice(start, html.indexOf("\n}\n", start) + 3);
 }
 
+// itineraryGuideSteps が使う乗り換え注意の判定（departures.js 側）も
+// 一緒に切り出す。
+function cautionParts() {
+  const decl = /const TRANSFER_CAUTION_MARGIN_MINUTES = \d+;/.exec(html);
+  assert.ok(decl, "TRANSFER_CAUTION_MARGIN_MINUTES が無い");
+  return `${decl[0]}\n${sliceFunction("transferMarginMinutes")}\n${sliceFunction("transferCautionText")}\n`;
+}
+
 const factory = new Function(
   "data",
-  `${sliceFunction("routeLineLabel")}\n${sliceFunction("itineraryGuideSteps")}\n` +
+  `${sliceFunction("routeLineLabel")}\n${cautionParts()}${sliceFunction("itineraryGuideSteps")}\n` +
   "return { itineraryGuideSteps };",
 );
 
@@ -249,7 +257,7 @@ function assertClean(steps) {
   const planFactory = new Function(
     "data", "stopsByName", "estimate", "jst", "daySeconds",
     `${sliceFunction("routeLineLabel")}\n${sliceFunction("serviceDay")}\n${sliceFunction("runsOn")}\n` +
-    `${sliceFunction("itineraryGuideSteps")}\n${sliceFunction("itineraryLegBus")}\n${sliceFunction("itineraryDetailPlan")}\n` +
+    `${cautionParts()}${sliceFunction("itineraryGuideSteps")}\n${sliceFunction("itineraryLegBus")}\n${sliceFunction("itineraryDetailPlan")}\n` +
     "return { itineraryDetailPlan };",
   );
   const env = planFactory(planData,

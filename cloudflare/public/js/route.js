@@ -170,6 +170,9 @@ function transferCard(t, now) {
     card.append(arrRow);
   }
   card.append(element("p", `↓ ${t.transferName}で乗り換え（${waitText}${walkText}）`, "itin-change"));
+  // 実質の余裕（待ち − のりば間の徒歩）が3分以下なら注意を目立たせる。
+  const caution = transferCautionText(t.wait, t.transferWalkMinutes);
+  if (caution) card.append(element("p", caution, "itin-caution"));
   if (t.walkOriginMinutes) {
     card.append(element("p",
       `出発の${t.originName}は、現在地から徒歩 約${t.walkOriginMinutes}分です。`, "itin-walk"));
@@ -282,6 +285,7 @@ function itineraryLegBus(leg) {
 //   stop（タイムラインの点を打つ行か）, divider（点の無い行の種類:
 //   "walk" = 徒歩・"break" = 乗り換え、無ければ null）,
 //   walk（徒歩区間を担う行か。点の位置に歩く人のマークを出す）,
+//   caution（乗り換えの段だけ：実質の余裕が小さい時の注意文、無ければ null）,
 //   link（この step から次の step への区間の種類: "bus" / "walk" / "break"） }。
 // 文言と情報は、旅程カードが既に持っているものだけから作る。
 function itineraryGuideSteps(kind, item, walk, now) {
@@ -318,6 +322,7 @@ function itineraryGuideSteps(kind, item, walk, now) {
     const waitText = item.wait < 60 ? "待ちなし" : `待ち約${Math.round(item.wait / 60)}分`;
     const walkText = item.transferWalkMinutes ? `・のりば間 徒歩 約${item.transferWalkMinutes}分` : "";
     steps.push({ time: null, head: `${item.transferName}で乗り換え`, sub: `${waitText}${walkText}`,
+      caution: transferCautionText(item.wait, item.transferWalkMinutes),
       leg: null, stop: false, divider: "break", link: null });
     board(item.dep2, item.transferName, item.route2, item.head2,
       { index: item.index2, boardName: item.transferName, boardTime: item.dep2, route: item.route2, head: item.head2 },
@@ -495,6 +500,7 @@ function showItinerary(kind, item, walk = null) {
       subEl = element("span", step.sub, "guide-sub");
       main.append(subEl);
     }
+    if (step.caution) main.append(element("span", step.caution, "guide-caution"));
     if (step.leg) {
       const bus = itineraryLegBus(step.leg);
       if (!legSeen) {
@@ -651,7 +657,7 @@ function itineraryDetailPlan(kind, item, walk) {
     } else if (step.alightName && pending) {
       closeSegment(step);
     } else if (!step.stop) {
-      rows.push({ time: null, title: step.head, sub: step.sub, row: "divider", link: step.link, divider: step.divider, walk: step.walk });
+      rows.push({ time: null, title: step.head, sub: step.sub, row: "divider", link: step.link, divider: step.divider, walk: step.walk, caution: step.caution });
     } else {
       rows.push({ time: step.time, title: step.head, sub: step.sub, row: "dest", link: step.link });
     }
@@ -726,6 +732,7 @@ function showItineraryDetail() {
     const main = element("span", undefined, "tl-main");
     main.append(element("span", `${prefix}${row.title}`, "tl-name"));
     if (row.sub) main.append(element("span", row.sub, "guide-sub"));
+    if (row.caution) main.append(element("span", row.caution, "guide-caution"));
     li.append(main);
     list.append(li);
     prevLi = li;

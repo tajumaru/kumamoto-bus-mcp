@@ -372,6 +372,27 @@ function transferWalkMinutes(fromStop, toStop) {
   return distance <= 50 ? 0 : Math.ceil(distance / 80);
 }
 
+// 乗り換えの実質の余裕（分）＝ 待ち時間 − のりば間の徒歩時間。
+// secondLeg が「徒歩で間に合わない乗り換え（待ち < 徒歩）」を候補から
+// 外しているため、余裕がマイナスになる候補は通常出ない。ただし余裕が
+// ゼロ〜わずかな候補は残るので、表示側で「乗り換え注意」を出す。
+// 注意の線引きは余裕3分以下（この定数が正）。
+const TRANSFER_CAUTION_MARGIN_MINUTES = 3;
+function transferMarginMinutes(wait, walkMinutes) {
+  return wait / 60 - (walkMinutes ?? 0);
+}
+
+// 乗り換え注意の文言。注意が要らない時は null。余裕ゼロは「余裕なし」
+// と強く言い、マイナス（計算上間に合わない）はさらに強く伝える
+// （検索側で除外済みのため通常は現れないが、表示側でも正直に出す）。
+function transferCautionText(wait, walkMinutes) {
+  const margin = transferMarginMinutes(wait, walkMinutes);
+  if (margin > TRANSFER_CAUTION_MARGIN_MINUTES) return null;
+  if (margin < 0) return "乗り換え注意（余裕なし・間に合わないおそれがあります）";
+  if (margin === 0) return "乗り換え注意（余裕なし）";
+  return `乗り換え注意（余裕 約${Math.max(1, Math.floor(margin))}分）`;
+}
+
 async function secondLeg(xStop, arrival, day0, destinationIds, originIds, state, arrivalLimit) {
   const days = [day0, serviceDay(day0.start + daySeconds)];
   const departures = [];

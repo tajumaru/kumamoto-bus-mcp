@@ -760,6 +760,10 @@ function renderSimpleVoice() {
         element("span", `${data.heads[t.head2]}行き ${timeText(t.dep2)}発`, "simple-bus-pos"),
         element("span", `${t.arrStopName}に ${timeText(t.destArrival)} 着`, "simple-bus-pos"),
       );
+      // 実質の余裕（待ち − のりば間の徒歩）が3分以下なら、大きな
+      // 文字で注意も出す（通常モードの「乗り換え注意」と同じ物差し）。
+      const caution = transferCautionText(t.wait, t.transferWalkMinutes);
+      if (caution) card.append(element("span", caution, "simple-bus-caution"));
       busesBox.append(card);
     }
     paintSimpleVoiceActions(actionsBox, simpleVoiceResult);
