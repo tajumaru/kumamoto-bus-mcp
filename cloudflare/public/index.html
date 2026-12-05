@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="134">
+<meta name="busdoko-app-version" content="135">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -206,6 +206,9 @@
     <button type="button" class="simple-exit-btn" id="simple-off">通常モードに戻る</button>
   </section>
   <section class="simple-view" id="simple-home" hidden>
+    <h2 id="simple-voice-heading">声で行き方を聞く</h2>
+    <button type="button" class="simple-voice-btn" id="simple-voice-button" aria-pressed="false" disabled hidden>声で行き方を聞く</button>
+    <p id="simple-voice-status" class="simple-voice-status" role="status" hidden></p>
     <h2>いつものバス停</h2>
     <p class="simple-hint" hidden>長押しで消せます</p>
     <div id="simple-usual"></div>
@@ -230,6 +233,13 @@
     <button type="button" class="simple-share-btn" id="simple-share-bus">家族に送る</button>
     <p id="simple-share-status" class="simple-share-status" role="status" hidden></p>
     <ol id="simple-route-list" class="simple-route-list"></ol>
+  </section>
+  <section class="simple-view" id="simple-voice" hidden>
+    <button type="button" class="simple-back" id="simple-voice-back">← もどる</button>
+    <h2 id="simple-voice-title" tabindex="-1"></h2>
+    <p id="simple-voice-message" class="simple-voice-message" role="status"></p>
+    <div id="simple-voice-candidates"></div>
+    <div id="simple-voice-buses"></div>
   </section>
   <section id="usual-section" hidden>
     <div class="row">
