@@ -73,6 +73,8 @@ const item = {
 };
 const steps = itineraryGuideSteps("direct", item, null, start + 19 * 3600);
 assert.equal(steps.at(-2).head, "行き先まで歩く");
+assert.equal(steps.at(-2).walk, true, "徒歩の行に歩く人のマークが付いていない");
+assert.equal(steps.at(-1).walk, undefined, "到着の行にマークが付いている");
 assert.match(steps.at(-2).sub, /桜町バスターミナルから徒歩 約4分/);
 assert.equal(steps.at(-1).head, "行き先 着");
 assert.equal(steps.at(-1).sub, "到着です");

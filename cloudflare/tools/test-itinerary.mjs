@@ -79,6 +79,12 @@ function assertClean(steps) {
   assert.equal(steps[2].link, "walk");
   assert.equal(steps[3].stop, true);
   assert.equal(steps[3].link, null);
+  // 徒歩の行にだけ歩く人のマークが付く（walk フラグ）。バスの行や
+  // 到着の行には付かない。
+  assert.equal(steps[2].walk, true);
+  assert.equal(steps[0].walk, undefined);
+  assert.equal(steps[1].walk, undefined);
+  assert.equal(steps[3].walk, undefined);
   assertClean(steps);
 }
 
@@ -135,6 +141,7 @@ function assertClean(steps) {
   assert.equal(steps[4].link, "walk");
   assert.equal(steps[5].head, "行き先まで歩く");
   assert.match(steps[5].sub, /鶴田病院・鶴翔苑から徒歩 約7分/);
+  assert.equal(steps[5].walk, true, "乗り換え後の徒歩の行にマークが付いていない");
   assert.equal(steps[6].head, "行き先 着");
   assert.equal(steps[6].time, 2100 + 7 * 60);
   assertClean(steps);
@@ -159,6 +166,10 @@ function assertClean(steps) {
   assert.equal(steps[1].stop, true);
   assert.equal(steps[1].link, "walk");
   assert.equal(steps[2].stop, true);
+  // 「降りて歩く」形でも、徒歩を担う降車の行にマークが付く。
+  assert.equal(steps[1].walk, true);
+  assert.equal(steps[0].walk, undefined);
+  assert.equal(steps[2].walk, undefined);
   assertClean(steps);
 }
 
@@ -177,6 +188,8 @@ function assertClean(steps) {
   assert.equal(steps[0].stop, false);
   assert.equal(steps[0].divider, "walk");
   assert.equal(steps[0].link, "walk");
+  // 出発側の徒歩にもマークが付く。
+  assert.equal(steps[0].walk, true);
   assertClean(steps);
 }
 
@@ -282,6 +295,19 @@ function assertClean(steps) {
   }, null);
   assert.deepEqual(direct.rows.map(row => row.row), ["board", "stop", "alight"]);
   assert.equal(direct.legs.length, 1);
+
+  // 直通＋降りてから徒歩：全体の時刻表でも、徒歩の区切り行には
+  // 歩く人のマークが伝わり、それ以外の行には付かない。
+  const directWalk = env.itineraryDetailPlan("direct", {
+    originName: "上保田窪", dep: start + 416 * 60, arr: start + 424 * 60,
+    route: 0, head: 0, index: 0, arrStopName: "味噌天神（電車通り）",
+    walkDestMinutes: 5,
+  }, null);
+  const walkDivider = directWalk.rows.find(row => row.row === "divider");
+  assert.equal(walkDivider?.divider, "walk");
+  assert.equal(walkDivider?.walk, true, "全体の時刻表の徒歩行にマークが伝わっていない");
+  assert.ok(!directWalk.rows.filter(row => row.row !== "divider").some(row => row.walk),
+    "徒歩でない行にマークが付いている");
 }
 
 // --- 全体の時刻表の配線：案内の区間からは単独詳細ではなく全体の
@@ -312,5 +338,17 @@ assert.ok(html.includes("itineraryLiveTripIndex !== null"), "案内の便を取�
   assert.equal(durationText(1), "約1分", "最小は約1分");
   assert.ok(!html.includes("所要 約${"), "所要の旧い分だけの整形が残っている");
 }
+
+// --- 歩くマークの配線：案内と全体の時刻表の両方が、点の代わりに
+// 歩く人のピクトグラム（インラインSVG）を出す。色づけは style.css の
+// .tl-walk が担い、区切り行では通常の点が隠れる所でもマークは見せる ---
+assert.ok(html.includes("const WALK_ICON_SVG"), "歩く人のピクトグラムが無い");
+assert.ok(html.includes('walk ? "tl-dot tl-walk" : "tl-dot"'), "点とマークの出し分けが配線されていない");
+assert.ok(html.includes("li.append(timelineDot(step.walk));"), "案内が歩くマークを使っていない");
+assert.ok(html.includes("li.append(timelineDot(row.walk));"), "全体の時刻表が歩くマークを使っていない");
+const styleCss = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+assert.ok(styleCss.includes(".tl-dot.tl-walk"), "style.css に歩くマークのスタイルが無い");
+assert.ok(styleCss.includes("li.itin-divider .tl-dot.tl-walk"),
+  "区切り行でも歩くマークを見せる上書きが無い");
 
 console.log("test-itinerary: OK（直通・乗り換え・降りて歩く・徒歩つき直通の手順を検証）");
