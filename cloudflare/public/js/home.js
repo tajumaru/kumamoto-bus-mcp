@@ -376,9 +376,9 @@ function renderRecentStops() {
   }
 }
 
-// 「いつものバス停」の名前一覧（上限3件）。お気に入り（バス停単位）は
-// 明示登録なので常に対象。自動学習分は displayOnly の時だけ
-// usualDisplayMinCount 回以上開いたバス停に絞る。
+// 「いつものバス停」の名前一覧。お気に入り（バス停単位）は
+// 明示登録なので件数上限なしで常に対象。自動学習分は別枠で最大3件、
+// displayOnly の時だけ usualDisplayMinCount 回以上開いたバス停に絞る。
 function usualNameList(displayOnly) {
   const names = [];
   for (const entry of favorites) {
@@ -387,12 +387,18 @@ function usualNameList(displayOnly) {
     const name = favorite.stopName ?? (favorite.stopId ? stopsById.get(favorite.stopId)?.name : undefined);
     if (name && stopsByName.has(name) && !names.includes(name)) names.push(name);
   }
+  // 自動学習分はお気に入りとは別枠で最大3件。バス停お気に入りは
+  // 件数上限なしで全部拾う（自分で☆を付けたものを隠さない）。
+  let learned = 0;
   for (const entry of orderedUsualStops()) {
-    if (names.length >= 3) break;
+    if (learned >= 3) break;
     if (displayOnly && (entry.count ?? 1) < usualDisplayMinCount) continue;
-    if (!names.includes(entry.name) && stopsByName.has(entry.name)) names.push(entry.name);
+    if (!names.includes(entry.name) && stopsByName.has(entry.name)) {
+      names.push(entry.name);
+      learned++;
+    }
   }
-  return names.slice(0, 3);
+  return names;
 }
 
 // 表示用：ホームのカード・かんたんホーム・リアルタイム収集の対象は
@@ -639,21 +645,24 @@ function renderUsual() {
   const section = $("usual-section");
   if (!section) return;
   const cards = data ? orderedFavoriteCards() : [];
-  // バス停カードの表示名は従来どおり：お気に入り（並び替え後の順）の
-  // 後ろに自動学習分を足して上限3件。路線カードは全件出す。
+  // バス停カードの表示名：お気に入り（並び替え後の順）は件数上限なしで
+  // 全部出し、自動学習分はお気に入りとは別枠で最大3件を後ろに足す
+  // （usualNames と同じ拾い方）。路線カードは全件出す。
   const stopFavNames = cards.filter(card => card.kind === "stop").map(card => card.name);
-  const names = stopFavNames.slice();
+  const learnedNames = [];
   if (data) {
     for (const entry of orderedUsualStops()) {
-      if (names.length >= 3) break;
+      if (learnedNames.length >= 3) break;
       // 表示は2回以上開いたバス停だけ（usualNames と同じ絞り）。
       // ここに入らないバス停はカードも時刻表の読み込みも発生しない。
       if ((entry.count ?? 1) < usualDisplayMinCount) continue;
-      if (!names.includes(entry.name) && stopsByName.has(entry.name)) names.push(entry.name);
+      if (!stopFavNames.includes(entry.name) && !learnedNames.includes(entry.name) &&
+          stopsByName.has(entry.name)) {
+        learnedNames.push(entry.name);
+      }
     }
   }
-  const displayNames = names.slice(0, 3);
-  const learnedNames = displayNames.filter(name => !stopFavNames.includes(name));
+  const displayNames = [...stopFavNames, ...learnedNames];
   const shownCards = cards.filter(card => card.kind === "line" || displayNames.includes(card.name));
   // 中身が無い間は、データ読み込み後に限り「どうすれば増えるか」の
   // 1行だけを出す。読み込み前はセクション自体を隠したままにする。
