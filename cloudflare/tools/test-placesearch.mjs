@@ -64,6 +64,30 @@ assert.ok(sliceFunction("placeSearchSignal").includes("limitMs = 15000"),
   assert.equal(combined.aborted, true, "元の signal の中断が伝わらない");
 }
 
+// --- 同梱候補の締切とオンライン枠の起算（監査ラウンド7・A4） ---
+{
+  const deadlineFactory = new Function(
+    sliceFunction("withLocalDeadline") + "\nreturn { withLocalDeadline };");
+  const { withLocalDeadline } = deadlineFactory();
+  assert.equal(await withLocalDeadline(Promise.resolve(42), 1000), 42,
+    "締切内なら結果がそのまま返る");
+  const slow = new Promise(resolve => setTimeout(() => resolve("late"), 200));
+  assert.equal(await withLocalDeadline(slow, 30), null, "締切を過ぎたら null で打ち切る");
+  assert.ok(routeJs.includes("withLocalDeadline(searchLocalPlaces(query))"),
+    "フォーム送信が同梱候補に締切を付けていない");
+  // オンラインの15秒 signal はオンラインへ進む段で作る（同梱の
+  // 待ち時間で枠を使い切らない）。
+  const localAt = routeJs.indexOf("withLocalDeadline(searchLocalPlaces(query))");
+  const signalAt = routeJs.indexOf("onlineSignal = placeSearchSignal(request.signal)");
+  assert.ok(signalAt > localAt, "オンライン signal の起算が同梱検索より前にある");
+}
+
+// --- 通信失敗と該当なしの区別（監査ラウンド7・A10） ---
+assert.ok(routeJs.includes("if (searchFailed && !results.length)"),
+  "フォールバック失敗時に接続失敗の案内へ分ける分岐がない");
+assert.ok(routeJs.includes("地名検索に接続できませんでした。通信状態を確認して、もう一度試してみてください。"),
+  "再試行できる案内文がない");
+
 // --- 送信ハンドラへの配線 ---
 // 全体の制限時間 signal を作り、オンライン検索の全段へ渡すこと。
 assert.ok(routeJs.includes("placeSearchSignal(request.signal)"),

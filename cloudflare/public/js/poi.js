@@ -200,25 +200,58 @@ async function searchStopPlaces(query) {
   if (bases[0].endsWith("えき") && bases[0].length > 2) bases.push(bases[0].slice(0, -2));
   const variants = [...new Set(bases.filter(Boolean))];
   if (!variants.length) return [];
+  // 名前ごとに最も強い段だけを残すが、その段に当たるバス停は全部
+  // 残す（監査ラウンド7・A6）。以前は名前につき索引の先頭1件だけに
+  // 畳んでいたため、別の地区にある同名のバス停が候補から消え、音声
+  // の自動確定でも別の地点が選ばれ得た。同一地点かどうかは座標が
+  // 付いてから下で判定する。
   const byName = new Map();
   for (const variant of variants) {
     for (const entry of stopSearch) {
       if (!entry.search.includes(variant)) continue;
       const tier = stopMatchTier(entry, variant);
       const name = entry.stop.name;
-      if (!byName.has(name) || tier < byName.get(name).tier) {
-        byName.set(name, { stop: entry.stop, tier });
+      const group = byName.get(name);
+      if (!group || tier < group.tier) {
+        byName.set(name, { tier, stops: [entry.stop] });
+      } else if (tier === group.tier && !group.stops.includes(entry.stop)) {
+        group.stops.push(entry.stop);
       }
     }
   }
-  const matches = [...byName.values()];
+  const matches = [...byName.values()]
+    .flatMap(group => group.stops.map(stop => ({ stop, tier: group.tier })));
   if (!matches.some(match => match.tier <= 1)) return [];
   // 座標は別ファイル（stops-geo.json）から後付けされる。行き先候補は
   // 座標が要るので、ここで読み込みを待つ（取れなければ候補なし）。
   await ensureGeo();
-  return matches
+  const located = matches
     .filter(match => Number.isFinite(match.stop.lat) && Number.isFinite(match.stop.lon))
-    .sort((a, b) => a.tier - b.tier)
+    .sort((a, b) => a.tier - b.tier);
+  // 同名でも座標が離れたバス停は別の候補として残し、同一地点だけを
+  // 1件にまとめる（A6）。同一地点の判定は「近いもの同士が連なる
+  // 範囲」で行う：バスターミナルの乗り場群のように、端同士は100m
+  // を超えても乗り場の連なりで1地点になるものがあるため。
+  const kept = [];
+  const clustered = new Set();
+  for (const match of located) {
+    if (clustered.has(match)) continue;
+    kept.push(match);
+    clustered.add(match);
+    let frontier = [match];
+    while (frontier.length) {
+      const next = [];
+      for (const other of located) {
+        if (clustered.has(other) || other.stop.name !== match.stop.name) continue;
+        if (frontier.some(near => distanceMeters(other.stop.lat, other.stop.lon, near.stop) < 100)) {
+          clustered.add(other);
+          next.push(other);
+        }
+      }
+      frontier = next;
+    }
+  }
+  return kept
     .slice(0, 5)
     .map(({ stop, tier }) => ({
       name: stop.name, label: stop.name, display_name: stop.name,
@@ -332,6 +365,19 @@ function nearestStopLabel(place) {
 // abort しているかで判定する。
 function placeSearchSignal(signal, limitMs = 15000) {
   return anySignal([signal, timeoutSignal(limitMs)]);
+}
+
+// 同梱候補の検索に締切を付ける（監査ラウンド7・A4）。同梱データの
+// 読み込み（施設は最大45秒、座標は再試行込みで約27秒かかり得る）を
+// 無制限に待つと、オンライン検索の15秒枠が始まる前に利用者が
+// 待たされ続ける。締切を過ぎたら null を返し、呼び出し側は候補なし
+// として次の段（オンライン検索）へ進む。裏で続く読み込み自体は
+// キャッシュに残るため、次回の検索では効く。
+function withLocalDeadline(promise, limitMs = 10000) {
+  return Promise.race([
+    promise,
+    new Promise(resolve => setTimeout(() => resolve(null), limitMs)),
+  ]);
 }
 
 async function fetchNominatim(query, signal) {
