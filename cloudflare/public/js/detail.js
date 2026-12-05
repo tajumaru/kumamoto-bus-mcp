@@ -577,6 +577,18 @@ function syncTomarimasu() {
   }
 }
 
+// 詳細を開いた時だけ、経由リストを「今ここ」の行（無ければ
+// 「ここから乗車」の行）まで寄せる。停留所の多い便では対象が画面の
+// ずっと下にあるため。updateDetails の再描画（RT更新・降車設定など）
+// からは呼ばない：読んでいる途中でスクロールを引っ張らないため。
+// 寄せ位置は CSS 側の scroll-margin-top（#route-list li）が決める
+// （追従する帯の下に、対象の少し上も見える位置）。
+function scrollRouteListToCurrent() {
+  const list = $("route-list");
+  const target = list.querySelector("li.now") ?? list.querySelector("li.boarding");
+  target?.scrollIntoView({ block: "start" });
+}
+
 async function showBus(bus) {
   const target = selection;
   const pending = ensureTripsFor([bus.index]);
@@ -611,6 +623,8 @@ async function showBus(bus) {
   vehicleLayer?.remove();
   vehicleLayer = undefined;
   updateDetails();
+  // 開いた時だけ経由リストを現在位置まで寄せる（再描画では寄せない）。
+  scrollRouteListToCurrent();
   refreshRealtime();
 }
 

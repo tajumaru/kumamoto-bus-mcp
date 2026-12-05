@@ -226,6 +226,28 @@ const originIds = new Set(["o"]);
     "絞り込みで遅い便を隠しても、早い便を終バスにしない");
 }
 
+// --- 終バスは行き先単位では付けない（バス停全体の最終便だけ） ---
+// 行き先Aの最終便（20:00）より後に行き先Bの便（22:00）が残るなら、
+// Aの最終便は終バスではない。判定単位は日・バス停名のみ。
+{
+  const stopIds = new Map(stops.map(stop => [stop.id, stop]));
+  const stopNames = new Map([["乗換駅", ["x-near"]]]);
+  const lastBusFactory = new Function("data", "stopsById", "stopsByName", "runsOn",
+    ["lastDepartureKey", "lastDepartures", "isLastDeparture"].map(sliceFunction).join("\n") +
+    "return { lastDepartures, isLastDeparture };");
+  const { lastDepartures, isLastDeparture } = lastBusFactory({
+    heads: ["行き先A", "行き先B"], groups: [{}],
+    times: { "x-near": { 0: [[1200, 0, 0, 1], [1320, 0, 1, 2]] } },
+  }, stopIds, stopNames, runsOn);
+  const lastA = { day: day0, stopId: "x-near", head: 0, index: 1, scheduled: start + 1200 * 60 };
+  const lastB = { day: day0, stopId: "x-near", head: 1, index: 2, scheduled: start + 1320 * 60 };
+  const last = lastDepartures([lastA, lastB]);
+  assert.equal(isLastDeparture(lastA, last), false,
+    "行き先Aの最終便でも、バス停全体の最終でなければ終バスにしない");
+  assert.equal(isLastDeparture(lastB, last), true,
+    "バス停全体の最終便だけが終バス");
+}
+
 // --- 測位を待つ間に出発地や行き先が変わったら、古い応答を使わない ---
 {
   const makeGeoEnv = new Function("data", "navigator", "nodes", `
