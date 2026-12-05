@@ -607,11 +607,8 @@ function renderSimpleVoice() {
 // もう一度押すと止まる。結果が確定したらその場で認識を止めて
 // 表示を戻す（end が返らない端末でも聞き取り状態が続かないよう）。
 const SimpleVoiceRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-// 非対応の端末では、ボタンと一緒に見出しも隠す（見出しだけ残ると
-// 押せるものが無いのに案内が出てしまうため）。
-if (!SimpleVoiceRecognition && $("simple-voice-heading")) {
-  $("simple-voice-heading").hidden = true;
-}
+// ボタンは初期状態で hidden で、対応環境のときだけ下で表示する。
+// 非対応の端末ではボタン自体が出ないので、案内も何も残らない。
 if (SimpleVoiceRecognition && $("simple-voice-button") && $("simple-voice-status")) {
   const simpleVoiceButton = $("simple-voice-button");
   const simpleVoiceStatus = $("simple-voice-status");
