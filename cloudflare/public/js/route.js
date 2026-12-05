@@ -555,6 +555,57 @@ function showItinerary(kind, item, walk = null) {
 // どの旅程の案内かを取り直すために showItinerary が控えておく。
 let currentItinerary = null;
 
+// 旅程の共有文章の末尾に付けるアプリのリンク。
+const ITINERARY_SHARE_URL = "https://norukuma.com";
+
+// 案内の手順（itineraryGuideSteps）から、家族や迎えに来る人へ送る
+// 文章を組み立てる。材料は画面に出ている手順そのものなので、送った
+// 文章と画面が食い違わない。最後の行が目的地への到着（時刻つき）に
+// なる形で、受け取った人が「何時にどこに着くか」を読めるようにする。
+function buildItineraryShareText(kind, item, walk, now) {
+  const place = routeDestination?.place;
+  const destName = place ? placeShortLabel(place).main : item.arrStopName ?? "行き先";
+  const steps = itineraryGuideSteps(kind, item, walk, now);
+  const lines = [`${item.originName} → ${destName} の行き方`];
+  for (const step of steps) {
+    const prefix = step.time !== null ? `${dayPrefixOf(step.time, now)}${timeText(step.time)} ` : "";
+    if (step.leg) {
+      // 乗る行：路線と行き先を括弧で添える（「に乗ります」は落とす）。
+      lines.push(`${prefix}${step.head}（${step.sub.replace(/ に乗ります$/, "")}）`);
+    } else if (step.divider === "break") {
+      lines.push(`${step.head}（${step.sub}）`);
+    } else if (step.divider === "walk") {
+      // 徒歩の区切り行は、本文（「○○から徒歩 約○分」）だけで足りる。
+      lines.push(step.sub);
+    } else if (step.head === "行き先 着") {
+      lines.push(`${prefix}${destName} 着`);
+    } else if (kind === "walk" && step.alightName) {
+      // 「降りて歩く」形の降車行：徒歩の内訳を次の行に分ける。
+      lines.push(`${prefix}${step.head}`);
+      lines.push(step.sub.replace("行き先", destName));
+    } else {
+      lines.push(`${prefix}${step.head}`);
+    }
+  }
+  // 所要は案内画面の見出しと同じ計算（目的地への到着まで）。
+  const depFirst = kind === "direct" ? item.dep : item.dep1;
+  const arrLast = (kind === "direct" ? item.arr : kind === "walk" ? walk.total : item.destArrival)
+    + (kind === "walk" ? 0 : (item.walkDestMinutes ?? 0) * 60);
+  lines.push(`所要 ${durationText((arrLast - depFirst) / 60)}${kind === "transfer" ? "・乗り換え1回" : ""}`);
+  lines.push(`Kumamoto BusDoko ${ITINERARY_SHARE_URL}`);
+  return lines.join("\n");
+}
+
+// 表示中の旅程を送る。全体の時刻表を開いている時も、同じ旅程を
+// 同じ文章で送れる（状態表示だけ開いている側のものを使う）。
+async function shareItinerary() {
+  if (!currentItinerary) return;
+  const { kind, item, walk } = currentItinerary;
+  const text = buildItineraryShareText(kind, item, walk, Date.now() / 1000);
+  const onDetail = $("itin-detail") ? !$("itin-detail").hidden : false;
+  await shareTextOrCopy(text, $(onDetail ? "itin-detail-share-status" : "itinerary-share-status"));
+}
+
 // 案内の手順（itineraryGuideSteps）を、乗り換え込みの時刻表の行に
 // 展開する。各バス区間は、乗るバス停から降りるバス停までの経由を
 // すべて並べ、区間の間には乗り換え・徒歩の区切り行を挟む。
@@ -1205,6 +1256,10 @@ $("itinerary-back")?.addEventListener("click", () => {
 // 全体の時刻表から案内へ戻る。古い画面との混在でボタンが無い時は
 // 配線だけ休む（detail-back-itinerary と同じ扱い）。
 $("itin-detail-back")?.addEventListener("click", closeItineraryDetail);
+// 案内と全体の時刻表の「旅程を送る」。どちらの画面からでも、表示中の
+// 同じ旅程を送る。ボタンが無い画面との混在時は配線だけ休む。
+$("share-itinerary")?.addEventListener("click", shareItinerary);
+$("share-itin-detail")?.addEventListener("click", shareItinerary);
 // 古い画面との混在でボタンが無い時は配線だけ休む（この行で例外が出ると、
 // 後ろにある行き先検索の配線まで止まってしまう）。
 $("detail-back-itinerary")?.addEventListener("click", returnToItinerary);

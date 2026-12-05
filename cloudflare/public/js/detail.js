@@ -117,12 +117,18 @@ function shareInfoFor(bus) {
 async function shareBusStatus() {
   if (!activeBus) return;
   const status = $(simpleMode ? "simple-share-status" : "share-status");
-  const showStatus = text => {
+  await shareTextOrCopy(buildShareText(shareInfoFor(activeBus)), status);
+}
+
+// 文章を共有シートで送る共通の流れ（詳細画面の「家族に送る」と
+// 行き方案内の「旅程を送る」で共用）。使えない環境では文章を
+// クリップボードにコピーし、その旨を知らせる（黙って失敗しない）。
+async function shareTextOrCopy(text, status) {
+  const showStatus = message => {
     if (!status) return;
     status.hidden = false;
-    status.textContent = text;
+    status.textContent = message;
   };
-  const text = buildShareText(shareInfoFor(activeBus));
   if (navigator.share) {
     try {
       await navigator.share({ title: "Kumamoto BusDoko", text });
