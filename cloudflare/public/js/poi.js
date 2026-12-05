@@ -466,6 +466,7 @@ const poiCategories = {
   station: { label: "駅" },
   school: { label: "学校" },
   mall: { label: "商業施設" },
+  salon: { label: "美容室" },
 };
 let poiDataPromise = null;
 

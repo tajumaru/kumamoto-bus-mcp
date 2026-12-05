@@ -184,7 +184,10 @@ assert.deepEqual(names(await searchLocalPlaces("はかた")), ["博多バスタ�
 assert.deepEqual(names(await searchLocalPlaces("福岡空港")),
   ["福岡空港国内線ターミナル", "福岡空港国際線ターミナル"],
   "バス停だけの結果は従来どおりの並び");
-assert.deepEqual(names(await searchLocalPlaces("桜町")), ["桜町バスターミナル"]);
+// 郵便局の収録が増えたため、大牟田の桜町にある郵便局も弱い候補
+// （部分一致）として後ろに付く。先頭は従来どおりバスターミナル。
+assert.deepEqual(names(await searchLocalPlaces("桜町")),
+  ["桜町バスターミナル", "大牟田桜町郵便局"]);
 assert.deepEqual(names(await searchLocalPlaces("病院")), names(await searchPoiPlaces("病院")),
   "カテゴリの言葉ではバス停候補は混ざらない");
 assert.deepEqual(await searchLocalPlaces("スーパー"), [],

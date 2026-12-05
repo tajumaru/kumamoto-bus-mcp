@@ -199,12 +199,20 @@ for (const [key, table] of Object.entries(fares.over ?? {})) {
 // よう件数と形を検証する。下限は OSM 側の増減で揺れるので実績より
 // 十分低く置き、「生成が壊れて空になった」ことだけを検出する。
 const poi = JSON.parse(await readFile(new URL("../public/poi.json", import.meta.url), "utf8"));
-const poiCategories = ["hospital", "supermarket", "convenience", "pharmacy", "station", "school", "mall"];
+const poiCategories = ["hospital", "supermarket", "convenience", "pharmacy", "station", "school", "mall",
+  "salon",
+  "hotel", "onsen", "sightseeing", "airport", "public", "cinema", "museum", "park",
+  "sports", "worship", "cemetery", "community", "postoffice", "market"];
 assert.deepEqual(Object.keys(poi).sort(), [...poiCategories].sort(),
-  "poi.json のキーは7カテゴリちょうど");
+  "poi.json のキーは22カテゴリちょうど（チップ8＋名前検索専用14）");
 // カテゴリごとの下限。商業施設（mall）は県内のモール・デパート自体が
-// 少ないため、他のカテゴリより低く置く。
-const poiMinimums = { hospital: 30, supermarket: 30, convenience: 30, pharmacy: 30, station: 30, school: 30, mall: 10 };
+// 少ないため、他のカテゴリより低く置く。名前検索専用のカテゴリも
+// 実績の半分程度に置き、「生成が壊れて空になった」ことを検出する。
+const poiMinimums = { hospital: 30, supermarket: 30, convenience: 30, pharmacy: 30, station: 30, school: 30, mall: 10,
+  salon: 60,
+  hotel: 100, onsen: 100, sightseeing: 100, airport: 3, public: 100, cinema: 10,
+  museum: 80, park: 100, sports: 50, worship: 300, cemetery: 10, community: 500,
+  postoffice: 300, market: 5 };
 let poiTotal = 0;
 for (const category of poiCategories) {
   const entries = poi[category];
@@ -228,6 +236,19 @@ assert.ok(poiTotal >= 1000, `poi.json は合計1000件以上（現在 ${poiTotal
 // EXTRA_PLACES で手当てしている分。再生成で落とさないよう固定する）。
 for (const landmark of ["サクラマチ熊本", "アミュプラザ熊本"]) {
   assert.ok(poi.mall.some(([name]) => name === landmark), `poi.mall に ${landmark} がある`);
+}
+// 名前検索専用カテゴリの代表施設（build-poi.py の NAME_OVERRIDES /
+// EXTRA_PLACES / leisure=garden 収録で手当てしている分。再生成で
+// 落とさないよう固定する）。
+for (const [category, landmark] of [
+  ["hotel", "ホテル日航熊本"],
+  ["onsen", "湯らっくす"],
+  ["sightseeing", "熊本城"],
+  ["sightseeing", "水前寺成趣園"],
+  ["airport", "阿蘇くまもと空港"],
+]) {
+  assert.ok(poi[category].some(([name]) => name === landmark),
+    `poi.${category} に ${landmark} がある`);
 }
 
 console.log(`test-data: OK（バス停 ${stops.length} 件、便 ${trips.length} 件、times ${rowCount} 行の参照整合性、施設 ${poiTotal} 件を確認）`);
