@@ -227,7 +227,16 @@ function fulldayBuses(target, now) {
   return { buses, midnight };
 }
 
-function lastDepartureKey(day, stopName, head) {
+// 終バスの判定単位は「日・バス停名」だけ（行き先では分けない）。
+// 行き先ごとの最終便にも印を付けると、その行き先では最後でも他の
+// 行き先が夜まで走っているバス停で「今日の最終便」と誤読される。
+// 利用者が求めるのは本当の終わりだけ（2026-12-06 本人の判断）なので、
+// バッジはバス停全体の最終便1本にだけ付ける。
+function lastDepartureKey(day, stopName) {
+  return JSON.stringify([day.key, stopName]);
+}
+
+function firstDepartureKey(day, stopName, head) {
   return JSON.stringify([day.key, stopName, data.heads[head]]);
 }
 
@@ -245,8 +254,8 @@ function lastDepartures(buses) {
       for (const [group, rows] of Object.entries(data.times[stopId] ?? {})) {
         for (const day of days.values()) {
           if (!runsOn(data.groups[group], day)) continue;
-          for (const [minutes, , head, index] of rows) {
-            const key = lastDepartureKey(day, name, head);
+          for (const [minutes, , , index] of rows) {
+            const key = lastDepartureKey(day, name);
             const scheduled = day.start + minutes * 60;
             // 同時刻なら停留所・便の順で表示する1件を決める。
             const previous = last.get(key);
@@ -265,12 +274,13 @@ function lastDepartures(buses) {
 
 function isLastDeparture(bus, last) {
   const name = stopsById.get(bus.stopId).name;
-  const selected = last.get(lastDepartureKey(bus.day, name, bus.head));
+  const selected = last.get(lastDepartureKey(bus.day, name));
   return selected?.scheduled === bus.scheduled && selected.stopId === bus.stopId && selected.index === bus.index;
 }
 
-// 始発の判定は終バスと同じ単位（日・バス停名・行き先ごとの最初の便）。
-// lastDepartures と同じ走査で最小の定刻を拾う。
+// 始発の判定は日・バス停名・行き先ごとの最初の便（終バスとは単位が
+// 違う：行き先ごとの始まりは誤読にならない）。lastDepartures と
+// 同じ走査で最小の定刻を拾う。
 function firstDepartures(buses) {
   const stopDays = new Map();
   for (const bus of buses) {
@@ -285,7 +295,7 @@ function firstDepartures(buses) {
         for (const day of days.values()) {
           if (!runsOn(data.groups[group], day)) continue;
           for (const [minutes, , head, index] of rows) {
-            const key = lastDepartureKey(day, name, head);
+            const key = firstDepartureKey(day, name, head);
             const scheduled = day.start + minutes * 60;
             const previous = first.get(key);
             if (!previous || scheduled < previous.scheduled ||
@@ -303,7 +313,7 @@ function firstDepartures(buses) {
 
 function isFirstDeparture(bus, first) {
   const name = stopsById.get(bus.stopId).name;
-  const selected = first.get(lastDepartureKey(bus.day, name, bus.head));
+  const selected = first.get(firstDepartureKey(bus.day, name, bus.head));
   return selected?.scheduled === bus.scheduled && selected.stopId === bus.stopId && selected.index === bus.index;
 }
 
@@ -391,6 +401,37 @@ function transferCautionText(wait, walkMinutes) {
   if (margin < 0) return "乗り換え注意（余裕なし・間に合わないおそれがあります）";
   if (margin === 0) return "乗り換え注意（余裕なし）";
   return `乗り換え注意（余裕 約${Math.max(1, Math.floor(margin))}分）`;
+}
+
+// 「現在地から すぐ来るバス」（現在地付近の一覧）専用の徒歩まわり。
+// 徒歩時間は他の表示と同じ物差し（直線距離 ÷ 80m/分、切り上げ・
+// 最低1分）。selection.distances がある一覧だけが対象で、通常の
+// バス停単独の発車案内には一切効かせない。
+function nearbyWalkMinutes(distance) {
+  return Math.max(1, Math.ceil(distance / 80));
+}
+
+// その便に歩いて間に合うか。徒歩時間が発車までの時間を上回る時だけ
+// 「間に合わない」とする（ちょうどは間に合う）。距離が無い便は
+// 判定できないので間に合う側に倒す。
+function nearbyCatchable(bus, distances, now) {
+  const distance = distances?.[bus.stopId];
+  if (distance === undefined) return true;
+  return nearbyWalkMinutes(distance) * 60 <= bus.predicted - now;
+}
+
+// 現在地付近の一覧の並び：間に合う便を時刻順のまま前に、間に合わない
+// 便を後ろに回す（どちらの組の中でも時刻順は保つ）。全便が間に合わ
+// ない場合は元の並びのまま返る（空にはしない）。distances が無い
+// 通常の一覧では渡された並びをそのまま返す。
+function orderNearbyBuses(buses, distances, now) {
+  if (!distances) return buses;
+  const catchable = [];
+  const late = [];
+  for (const bus of buses) {
+    (nearbyCatchable(bus, distances, now) ? catchable : late).push(bus);
+  }
+  return [...catchable, ...late];
 }
 
 async function secondLeg(xStop, arrival, day0, destinationIds, originIds, state, arrivalLimit) {
@@ -1157,9 +1198,12 @@ function renderDepartures() {
     if (filtersOpen && chipRows.childElementCount) filters.append(chipRows);
   }
   if (filters.childElementCount) actions.append(filters);
-  const upcoming = upcomingAll.filter(bus =>
+  // 現在地付近の一覧だけ、歩いて間に合わない便を後ろに回す
+  // （selection.distances が無い通常の一覧では並びは変わらない）。
+  const upcoming = orderNearbyBuses(upcomingAll.filter(bus =>
     (!expressOnly || routeBadge(bus)) && busMatchesHeadFilter(bus) &&
-    (platformFilter === null || pfOf(bus) === platformFilter));
+    (platformFilter === null || pfOf(bus) === platformFilter)),
+    selection.distances, now);
   // 読み上げ用に、画面に出ている先頭2本を控える。あと何分は押した
   // 時点で数え直すので、予測時刻と遅れだけを持っておく。
   speechBuses = upcoming.slice(0, 2).map(bus => ({
@@ -1245,10 +1289,15 @@ function renderDepartures() {
       const cardStop = stopsById.get(bus.stopId);
       const label = stopLabel(cardStop);
       const distance = selection.distances?.[bus.stopId];
-      const labelNode = element("p", distance === undefined ? label : `${label}（約${distance}m）`, "muted");
+      const labelNode = element("p", distance === undefined ? label : `${label}（徒歩 約${nearbyWalkMinutes(distance)}分）`, "muted");
       const cardRomaji = romajiNode(cardStop);
       if (cardRomaji) labelNode.append(cardRomaji);
       card.append(labelNode);
+    }
+    // 現在地付近の一覧で、歩くと発車に間に合わない便にはその旨を
+    // 添える（並びは orderNearbyBuses で後ろに回してある）。
+    if (selection.distances && !nearbyCatchable(bus, selection.distances, now)) {
+      card.append(element("small", "歩くと間に合わないかも", "muted"));
     }
     const buttons = element("div", undefined, "row");
     buttons.append(element("span", "経由を見る ›", "go"));
