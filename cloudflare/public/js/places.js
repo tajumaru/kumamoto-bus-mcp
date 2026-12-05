@@ -256,6 +256,80 @@ async function openPlaceMap() {
   placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
 }
 
+// 当番医の一覧をまとめて見る地図。場所の地図と同じモーダル・同じ
+// 地図インスタンスを使い回し、レイヤーだけ差し替える（新しい地図
+// 実装は作らない）。ピンは白地に赤十字（当番医と一目で分かる形）。
+// ピンを押すと施設名と科目・時間がポップアップで出て、「行き方を
+// 見る」で地図を閉じ、その施設を選んだ状態（showNearby）へ進む。
+// 現在地も場所の地図と同じ流儀で重ねる。
+function dutyPinIcon() {
+  return pinIcon("map-pin-duty", 23);
+}
+
+async function openDutyMap(mapItems) {
+  const targets = (mapItems ?? []).filter(({ place }) =>
+    place && Number.isFinite(place.lat) && Number.isFinite(place.lon));
+  if (!targets.length) return;
+  $("place-map-title").textContent = "当番医の地図";
+  const status = $("place-map-status");
+  status.hidden = true;
+  status.textContent = "";
+  $("place-map-modal").hidden = false;
+  document.body.style.overflow = "hidden";
+  if (!await ensureLeaflet()) {
+    status.hidden = false;
+    status.textContent = "地図を読み込めませんでした。";
+    return;
+  }
+  // 読み込み中に閉じられていたら、隠れた要素で地図を作らない。
+  if ($("place-map-modal").hidden) return;
+  if (!placeMap) {
+    placeMap = L.map("place-map");
+    placeMapTileLayer().addTo(placeMap);
+  }
+  placeMapLayer?.remove();
+  const group = L.layerGroup();
+  const bounds = [];
+  for (const { entry, place } of targets) {
+    const popup = element("div", undefined, "duty-popup");
+    popup.append(
+      element("p", entry.name, "duty-popup-name"),
+      element("p", `${entry.subject}・${entry.hours}`, "duty-popup-sub"),
+    );
+    const go = button("行き方を見る", () => {
+      closePlaceMap();
+      showNearby({
+        name: entry.name, label: entry.name, display_name: entry.name,
+        lat: place.lat, lon: place.lon,
+      });
+    });
+    go.classList.add("duty-popup-go");
+    popup.append(go);
+    L.marker([place.lat, place.lon], { icon: dutyPinIcon() })
+      .addTo(group).bindPopup(popup);
+    bounds.push([place.lat, place.lon]);
+  }
+  // 現在地：分かっていれば重ね、無ければ開いたついでに取りに行く
+  // （取れない・許可されない時は静かに何もしない）。
+  const addMe = (position) => {
+    L.marker([position.lat, position.lon], { icon: mePinIcon() })
+      .addTo(group).bindTooltip("現在地", { direction: "top", offset: [0, -10], className: "stop-label" });
+    bounds.push([position.lat, position.lon]);
+  };
+  if (lastPosition && Date.now() - lastPosition.at < 300000) {
+    addMe(lastPosition);
+  } else {
+    void currentPosition().then(position => {
+      if (!position || placeMapLayer !== group || $("place-map-modal").hidden) return;
+      addMe(position);
+      placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
+    });
+  }
+  placeMapLayer = group.addTo(placeMap);
+  placeMap.invalidateSize();
+  placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
+}
+
 function closePlaceMap() {
   $("place-map-modal").hidden = true;
   document.body.style.overflow = "";

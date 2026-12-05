@@ -713,6 +713,17 @@ function dutySubjectMatches(entry, filter) {
   return mark ? entry.subject.includes(mark) : true;
 }
 
+// 地図に出す当番医：科目の絞り込みに合い、座標がある施設だけ。
+// 座標が無い施設は地図には出さず、一覧だけに出す。地図は通常
+// モードのみ（かんたんモードには設計原則により入れない：ピンの
+// タップや地図の移動は「声や大きなボタンで完結」の基準に合わず、
+// 一覧の大きな施設名ボタンから行き方へ進む流れで足りる）。
+function dutyMapItems(items, filter) {
+  return items.filter(({ entry, place }) =>
+    dutySubjectMatches(entry, filter) &&
+    place && Number.isFinite(place.lat) && Number.isFinite(place.lon));
+}
+
 // 当番医の施設名を同梱の施設データ（病院カテゴリ）と照合して座標を
 // 得る。緩いキー（poiMatchKey）の完全一致を本命とし、無ければ前方
 // 一致（表記の揺れ）まで許す。歯科医院も病院カテゴリに混ざっている。
@@ -826,6 +837,12 @@ function paintDutyBlock(block, items, dateKey) {
     chips.append(chip);
   }
   block.append(chips);
+  const mapItems = dutyMapItems(items, dutySubjectFilter);
+  if (mapItems.length) {
+    const mapButton = button("地図で見る", () => openDutyMap(mapItems));
+    mapButton.classList.add("duty-map-open");
+    block.append(mapButton);
+  }
   const list = element("div", undefined, "duty-list");
   const shown = items.filter(({ entry }) => dutySubjectMatches(entry, dutySubjectFilter));
   if (!shown.length) {
