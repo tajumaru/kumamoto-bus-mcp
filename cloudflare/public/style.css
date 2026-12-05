@@ -52,10 +52,7 @@
   .startup-splash.is-ready { animation: startup-fade .18s ease forwards; }
   :root[data-splash="day"] .startup-splash { background: linear-gradient(180deg, #ffffff, #fefaf1 68%, #fdf5df); }
   .startup-art { position: relative; margin-top: max(2rem, 7vh); width: min(236px, 60vw); }
-  .startup-art img { width: 100%; display: none; }
-  .startup-art .startup-art-moon { display: block; }
-  :root[data-splash="day"] .startup-art .startup-art-moon { display: none; }
-  :root[data-splash="day"] .startup-art .startup-art-sun { display: block; position: relative; }
+  .startup-art img { width: 100%; display: block; position: relative; }
   .startup-glow { display: none; }
   :root[data-splash="day"] .startup-glow { display: block; position: absolute; inset: -16%; border-radius: 50%;
     background: radial-gradient(closest-side, rgba(255,178,44,.52), rgba(255,178,44,.18) 55%, rgba(255,178,44,0) 78%); }
