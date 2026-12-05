@@ -42,8 +42,9 @@
   @media (max-width: 400px) { .led-art { width: 150px; } }
   /* スプラッシュ: 上に月（夜）／太陽（昼）＋城、中央にタイトル、
      下部に産交バスが右奥から走ってきて止まり、最下部に読み込みバー。
-     昼夜は <head> のスクリプトが端末のローカル時刻で dataset.splash に
-     入れる（6:00–17:59 が day、それ以外が night）。表示時間は従来どおり
+     昼夜は <head> のスクリプトが熊本の日の出・日の入りで判定して
+     dataset.splash に入れる（日の出〜日の入りが day、それ以外が night）。
+     表示時間は従来どおり
      最短1,200ms・上限2,000ms（startup-timeout と startup.js が時計）で、
      バスの走行は最短の窓（1.2秒）の中に収まる長さにしてある。 */
   .startup-splash { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 2000; display: flex; flex-direction: column; align-items: center;
