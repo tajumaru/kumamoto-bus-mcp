@@ -93,9 +93,9 @@ assert.equal(branchHits.length, 1, "コンビニは1件ヒットする");
 assert.equal(branchHits[0].display_name, "コンビニ 水前寺店", "枝番つき表示名は従来どおり");
 assert.equal(distanceCalls, 0, "枝番つきは最寄り走査をしない");
 
-// カテゴリ検索（searchPoiCategory）の構造ガード：近い順に並べる前の
+// カテゴリ検索（poiCategoryResults）の構造ガード：近い順に並べる前の
 // 全件マップの中で poiLabel（＝全バス停走査）を呼ばないこと。
-const categorySource = sliceFunction("searchPoiCategory");
+const categorySource = sliceFunction("poiCategoryResults");
 const sortedBlock = categorySource.slice(
   categorySource.indexOf("const sorted"),
   categorySource.indexOf(".sort((a, b) => a.distance - b.distance)"),

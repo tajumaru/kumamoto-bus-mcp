@@ -521,6 +521,22 @@ async function startSimpleVoiceRoute(query) {
   } catch {
     results = [];
   }
+  // 業種の言葉（設計書A1）: 声でも通常モードと同じ対応表を効か
+  // せる。「近くの温泉」のような言い方で、その種類の施設を近い順
+  // に大きな候補ボタンで出す。店名の完全一致があれば先に置く。
+  // カテゴリ候補には一致の段を付けないため、声の自動確定
+  // （voiceRoutePick）は働かず、必ず候補から選んでもらう。
+  const categoryKey = poiCategoryKeyForQuery(query);
+  if (categoryKey) {
+    // カテゴリ一覧も同梱検索と同じ締切で待つ（過ぎたら従来の候補
+    // のまま進み、声の流れを止めない）。
+    const categoryResults =
+      await withLocalDeadline(categoryWordCandidates(categoryKey)) ?? [];
+    if (categoryResults.length) {
+      const exact = results.filter(place => (place.matchTier ?? 2) === 0);
+      results = mergeCategoryWordResults(exact, categoryResults);
+    }
+  }
   if (request !== simpleVoiceRequest || !simpleMode) return;
   const { pick, candidates } = simpleVoiceChoice(results);
   if (pick) {

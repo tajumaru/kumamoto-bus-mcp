@@ -516,6 +516,161 @@ function dedupePoiResults(sorted, limit = 10) {
   return results;
 }
 
+// 業種の言葉 → カテゴリ（設計書A1）。行き先検索は名前検索のみで、
+// 「バーバー」は無関係な候補になり、「理容室」「温泉」「病院」は
+// 0件だった（カテゴリのチップからしか辿れない）。検索語の全体が
+// この対応表の言葉と一致した時だけ、そのカテゴリの一覧（近い順）
+// を出す。名前の一部に含まれるだけでは効かせない（「高野病院」
+// 「熊本市役所」「ホテル日航熊本」のような名前検索を邪魔しない）。
+// キーは poi.json のキー（チップ対象は poiCategories と同じ）。
+const poiCategoryWords = {
+  "バーバー": "salon", "理容室": "salon", "理容": "salon", "床屋": "salon",
+  "美容室": "salon", "美容院": "salon", "ヘアサロン": "salon",
+  "温泉": "onsen", "銭湯": "onsen", "サウナ": "onsen", "日帰り温泉": "onsen",
+  "病院": "hospital", "クリニック": "hospital", "医院": "hospital",
+  "郵便局": "postoffice",
+  "図書館": "museum", "美術館": "museum", "博物館": "museum",
+  "公園": "park", "神社": "worship", "お寺": "worship",
+  "映画館": "cinema", "ホテル": "hotel", "旅館": "hotel",
+  "空港": "airport", "市役所": "public", "役場": "public",
+  "スーパー": "supermarket", "コンビニ": "convenience", "薬局": "pharmacy",
+  "駅": "station", "学校": "school", "商業施設": "mall",
+};
+
+// 検索語が業種の言葉なら { word, key } を返す。声の「近くの温泉」
+// の形（voicePlaceQuery は「近くの」を落とさない）にも効くよう、
+// 先頭の「近くの」は外して判定し、外した言葉を word として返す
+// （案内文に使うため）。
+function poiCategoryWordMatch(query) {
+  const raw = String(query ?? "").trim();
+  if (Object.prototype.hasOwnProperty.call(poiCategoryWords, raw)) {
+    return { word: raw, key: poiCategoryWords[raw] };
+  }
+  if (raw.startsWith("近くの")) {
+    const word = raw.slice(3);
+    if (Object.prototype.hasOwnProperty.call(poiCategoryWords, word)) {
+      return { word, key: poiCategoryWords[word] };
+    }
+  }
+  return null;
+}
+
+function poiCategoryKeyForQuery(query) {
+  return poiCategoryWordMatch(query)?.key ?? null;
+}
+
+// カテゴリ検索の中心。現在地が取れなければ、今見ているバス停付近。
+// どちらも取れなければ null。
+async function poiCategoryCenter() {
+  const position = await currentPosition();
+  if (position) return { center: position, centerNote: "現在地" };
+  if (selection?.stopId) {
+    const stop = stopsById.get(selection.stopId);
+    if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
+      return {
+        center: { lat: stop.lat, lon: stop.lon },
+        centerNote: `「${stop.name}」付近`,
+      };
+    }
+  }
+  return null;
+}
+
+// カテゴリの施設を中心から近い順に最大10件（半径10km以内）で返す。
+// 施設データが読めない時は例外にする（呼び出し側が失敗として扱う）。
+// signal が中断済みなら、読み込み直後の重い計算（距離・並べ替え・
+// 表示名の生成）を始めずに空を返す（古い検索の計算を走らせない）。
+async function poiCategoryResults(key, center, signal) {
+  const poiData = await loadPoiData();
+  if (signal?.aborted) return [];
+  const sorted = (poiData[key] ?? [])
+    .map(([name, lat, lon, branch]) => ({
+      name, lat, lon, branch, distance: distanceMeters(center.lat, center.lon, { lat, lon }),
+    }))
+    .filter(poi => poi.distance <= 10000)
+    .sort((a, b) => a.distance - b.distance);
+  // 同一判定は dedupePoiResults（同名＋近接座標）。データ側でも
+  // tools/build-poi.py の dedupe が同名・近接を寄せているので、
+  // ここは残った場合の保険。
+  // 表示名（最寄りバス停の補足）は poiLabel が全バス停を走査して
+  // 作るため、最終候補（最大10件）に絞ってから作る。カテゴリ全件
+  // （学校は約2,000件）に作ると開くたびに数秒固まる。
+  return dedupePoiResults(sorted)
+    .map(({ branch, ...poi }) => {
+      const label = poiLabel(poi.name, branch, poi.lat, poi.lon);
+      return { ...poi, label, display_name: label };
+    });
+}
+
+// カテゴリ候補のボタン列（チップ・業種ワード共通の見せ方）。
+// 表示名も距離表示も同じ別店舗が並ぶ時は、メートル表記を足して
+// 区別できるようにする（レビュー第5弾・低8）。
+function appendPoiCategoryItems(places, results, onPick) {
+  for (const poi of results) {
+    const ambiguous = results.some(other => other !== poi &&
+      other.display_name === poi.display_name &&
+      distanceLabel(other.distance) === distanceLabel(poi.distance));
+    const label = ambiguous
+      ? `${poi.display_name} — ${distanceLabel(poi.distance)}（${Math.round(poi.distance).toLocaleString("ja-JP")}m）`
+      : `${poi.display_name} — ${distanceLabel(poi.distance)}`;
+    const item = button(label, () => onPick(poi, item));
+    listItem(places, item);
+  }
+}
+
+// 店名の完全一致とカテゴリ一覧の合成（設計書A1）。完全一致を先に
+// 置き（名前で探した人を邪魔しない）、完全一致と同じ施設になる
+// カテゴリ候補（同名＋座標100m以内）は落として二重に出さない。
+function mergeCategoryWordResults(exact, categoryResults) {
+  const rest = categoryResults.filter(poi => !exact.some(place =>
+    place.name === poi.name &&
+    distanceMeters(Number(place.lat), Number(place.lon), poi) < 100));
+  return [...exact, ...rest];
+}
+
+// 業種の言葉での検索（設計書A1）のカテゴリ側の材料を用意する。
+// 中心とカテゴリ一覧が用意できれば { kind: "list", centerNote,
+// results }、中心が取れなければ { kind: "noCenter" }、施設データが
+// 読めなければ { kind: "failed" } を返す。完全一致がある時に材料が
+// 無い場合の扱いは呼び出し側が決める。
+async function categoryWordPlaces(key, request) {
+  const dutyShown = key === "hospital"
+    ? showDutyBlock(request).catch(() => null) : null;
+  const found = await poiCategoryCenter();
+  if (request.signal.aborted) return { kind: "aborted" };
+  if (!found) return { kind: "noCenter" };
+  // 当番日に当日分の当番医が出せた時は、チップと同じく通常の病院
+  // 一覧は出さない（route.js 側が当番医への案内文だけを出す）。
+  if (key === "hospital" && isDutyDay()) {
+    const shown = await dutyShown;
+    if (request.signal.aborted) return { kind: "aborted" };
+    if (dutySuppressesHospitalList(isDutyDay(), shown)) {
+      return { kind: "dutyOnly", centerNote: found.centerNote };
+    }
+  }
+  let results;
+  try {
+    results = await poiCategoryResults(key, found.center, request.signal);
+  } catch {
+    return { kind: "failed" };
+  }
+  if (request.signal.aborted) return { kind: "aborted" };
+  return { kind: "list", centerNote: found.centerNote, results };
+}
+
+// かんたんモードの声用：業種の言葉のカテゴリ一覧（近い順）を候補
+// の形で返す。中心が取れない・施設データが読めない時は空にし、
+// 呼び出し側は従来の候補のまま進む（声の流れを止めない）。
+async function categoryWordCandidates(key) {
+  const found = await poiCategoryCenter().catch(() => null);
+  if (!found) return [];
+  try {
+    return await poiCategoryResults(key, found.center);
+  } catch {
+    return [];
+  }
+}
+
 async function searchPoiCategory(key) {
   const category = poiCategories[key];
   if (!category || !data) return;
@@ -537,17 +692,9 @@ async function searchPoiCategory(key) {
   hideDutyBlock();
   const dutyShown = key === "hospital"
     ? showDutyBlock(request).catch(() => null) : null;
-  let center = await currentPosition();
-  let centerNote = "現在地";
-  if (!center && selection?.stopId) {
-    const stop = stopsById.get(selection.stopId);
-    if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
-      center = { lat: stop.lat, lon: stop.lon };
-      centerNote = `「${stop.name}」付近`;
-    }
-  }
+  const found = await poiCategoryCenter();
   if (request.signal.aborted) return;
-  if (!center) {
+  if (!found) {
     status.textContent = "現在地が分からないため、近くの施設を探せませんでした。位置情報を許可するか、地名で検索してください。";
     return;
   }
@@ -565,44 +712,17 @@ async function searchPoiCategory(key) {
         return;
       }
     }
-    const poiData = await loadPoiData();
+    const results = await poiCategoryResults(key, found.center, request.signal);
     if (request.signal.aborted) return;
-    const sorted = (poiData[key] ?? [])
-      .map(([name, lat, lon, branch]) => ({
-        name, lat, lon, branch, distance: distanceMeters(center.lat, center.lon, { lat, lon }),
-      }))
-      .filter(poi => poi.distance <= 10000)
-      .sort((a, b) => a.distance - b.distance);
-    // 同一判定は dedupePoiResults（同名＋近接座標）。データ側でも
-    // tools/build-poi.py の dedupe が同名・近接を寄せているので、
-    // ここは残った場合の保険。
-    // 表示名（最寄りバス停の補足）は poiLabel が全バス停を走査して
-    // 作るため、最終候補（最大10件）に絞ってから作る。カテゴリ全件
-    // （学校は約2,000件）に作ると開くたびに数秒固まる。
-    const results = dedupePoiResults(sorted)
-      .map(({ branch, ...poi }) => {
-        const label = poiLabel(poi.name, branch, poi.lat, poi.lon);
-        return { ...poi, label, display_name: label };
-      });
     if (!results.length) {
-      status.textContent = `${centerNote}の半径10km以内に${category.label}が見つかりませんでした。施設名が分かれば、上の入力欄からも探せます。`;
+      status.textContent = `${found.centerNote}の半径10km以内に${category.label}が見つかりませんでした。施設名が分かれば、上の入力欄からも探せます。`;
       return;
     }
-    status.textContent = `${centerNote}の近くの${category.label}です。行き先を選んでください。`;
-    for (const poi of results) {
-      // 表示名も距離表示も同じ別店舗が並ぶ時は、メートル表記を足して
-      // 区別できるようにする（レビュー第5弾・低8）。
-      const ambiguous = results.some(other => other !== poi &&
-        other.display_name === poi.display_name &&
-        distanceLabel(other.distance) === distanceLabel(poi.distance));
-      const label = ambiguous
-        ? `${poi.display_name} — ${distanceLabel(poi.distance)}（${Math.round(poi.distance).toLocaleString("ja-JP")}m）`
-        : `${poi.display_name} — ${distanceLabel(poi.distance)}`;
-      listItem(places, button(label, () => {
-        places.replaceChildren();
-        showNearby(poi);
-      }));
-    }
+    status.textContent = `${found.centerNote}の近くの${category.label}です。行き先を選んでください。`;
+    appendPoiCategoryItems(places, results, poi => {
+      places.replaceChildren();
+      showNearby(poi);
+    });
   } catch {
     if (!request.signal.aborted) {
       status.textContent = "施設データを読み込めませんでした。ページを再読み込みしてください。";
