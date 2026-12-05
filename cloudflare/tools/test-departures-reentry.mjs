@@ -96,6 +96,9 @@ const factory = new Function(
     // 世代管理は共通部品（core.js の makeGenerationGuard）に一本化された
     sliceFunction("makeGenerationGuard"),
     sliceLine("const departureRenderGuard"),
+    sliceFunction("nearbyWalkMinutes"),
+    sliceFunction("nearbyCatchable"),
+    sliceFunction("orderNearbyBuses"),
     // 状態とスタブ
     "let selection = null;",
     "let fullLoaded = true;",

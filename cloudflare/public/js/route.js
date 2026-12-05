@@ -1687,6 +1687,11 @@ function resetRouteSearch() {
   $("nearby").replaceChildren();
   $("nearby-heading").hidden = true;
   $("place-actions").hidden = true;
+  // 当番医ブロックは候補一覧（#places）の外の別要素（#duty-block）に
+  // あるため、候補や状態文を消すだけでは残ってしまう。リセットで
+  // 通常の状態に戻す以上、病院カテゴリと一緒にしか出ないこのブロック
+  // も隠す（2026-12-06 実機報告：リセットしても当番医が出たまま）。
+  hideDutyBlock();
   const status = $("place-status");
   status.hidden = true;
   status.textContent = "";

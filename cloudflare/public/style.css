@@ -420,6 +420,11 @@
   .bus.fd-passed { background: #f0ebdd; }
   .bus.fd-passed time, .bus.fd-passed .dest { color: var(--muted); }
   .bus.fd-next { background: var(--hover); }
+  /* 全便カードは1,000枚を超えることがあるため、画面外のカードは
+     描画を省く（content-visibility）。高さの見積もりは実測の中央値
+     （経由ありカードで約100px）。auto を付けて、実描画したカードは
+     実寸を覚えるようにする。 */
+  .bus.fd-card { content-visibility: auto; contain-intrinsic-size: auto 100px; }
   .fd-next-tag { flex: none; margin-left: auto; white-space: nowrap; font-weight: 800; color: #b7481d; }
   .go { color: var(--accent); font-weight: 700; margin-left: auto; white-space: nowrap; }
   .bus time { font-size: 1.3rem; font-weight: 750; }
@@ -487,6 +492,11 @@
   .place-pin-mark::after { content: ""; position: absolute; top: 6px; right: 6px; bottom: 6px; left: 6px; inset: 6px; border-radius: 50%; background: var(--accent); }
   .route-list { list-style: none; padding: 0; margin: 0; }
   .route-list li { display: flex; align-items: flex-start; gap: .6rem; padding: .38rem 0; position: relative; }
+  /* 詳細を開いた時に「今ここ／ここから乗車」の行へ寄せる位置。
+     追従する帯（セクションと同じ 3.6rem）の下に、対象の少し上
+     （2行ほど）が見えるよう余分を足す。対象は #route-list だけ
+     （行き方案内のリストには効かせない）。 */
+  #route-list li { scroll-margin-top: calc(3.6rem + env(safe-area-inset-top, 0px) + 4.5rem); }
   .route-list li::before { content: ""; position: absolute; left: calc(4.4rem - 1.5px); top: 0; bottom: 0; width: 3px; background: var(--line); }
   .route-list li:first-child::before { top: 55%; }
   .route-list li:last-child::before { bottom: 55%; }
@@ -495,6 +505,12 @@
   li.boarding .tl-dot { background: var(--primary); }
   li.boarding .tl-name { font-weight: 800; }
   li.passed { opacity: .5; }
+  /* 経由リストの畳み行：通過済みの区間を1行に畳む。タイムラインの
+     縦線は引かず、破線の枠で「タップで開ける行」だと分かる形にする。 */
+  .route-list li.fold-row { padding: .1rem 0 .35rem; }
+  .route-list li.fold-row::before { content: none; }
+  .route-fold { flex: 1; display: flex; align-items: center; width: 100%; text-align: left; font-family: inherit; font-size: .9rem; font-weight: 700; color: var(--muted); background: #f7f3e7; border: 1.5px dashed #c9c2ae; border-radius: .6rem; padding: .55rem .7rem; cursor: pointer; box-shadow: none; }
+  .route-fold .fold-chev { margin-left: auto; font-size: 1rem; }
   /* 停名とチップのまとまり。チップが多い行ではチップが停名の下の行に
      回り込むようにし、停名が1文字ずつ縦に潰れるのを防ぐ。 */
   .tl-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; flex-wrap: wrap; gap: .15rem .6rem; }

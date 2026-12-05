@@ -8,7 +8,7 @@
 // - 保存は128件ずつに分けて書く（DO の put／delete は1回128キーが上限）
 // - diag は保存済みが古ければ /api/rt と同じく取り込み直してから答える
 import assert from "node:assert/strict";
-import { RtStore } from "../src/worker.js";
+import { RtStore, persistedTripForm, TREND_PERSIST_INTERVAL_MS } from "../src/worker.js";
 
 // --- 最小の protobuf エンコーダー（test-decode.mjs と同じ組み立て） ---
 const encoder = new TextEncoder();
@@ -571,7 +571,64 @@ try {
   const diag17 = await (await store17.fetch(diagRequest())).json();
   assert.equal(diag17.dutyFacilities, 2, "diag に記憶している施設の件数が出る");
 
-  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage、実体の入れ替わりをまたぐ利用量の累計、便ごとの feedAt と一部フィード失敗時の継続、保存の128件分割、diag の取り込み直し、保存の間引き時計、保存の確定は全バッチ成功時のみ、段階保存の失敗時も確定分は無事・昇格途中でも復元、当番医の施設の記憶）");
+  // 18) 書き込み削減（2026-12-06）: 便の差分判定は時刻（lastSeen・
+  //     feedAt・delayAt）と車両位置を除いた形で行い、それらだけが
+  //     変わった便は書き直さない。中身が変われば従来どおり書く。
+  //     傾向の保存は約1時間に1回だけ（サンプルはメモリに貯まる）。
+  assert.equal(
+    persistedTripForm({ delay: 5, stops: { A: { delay: 5 } }, lastSeen: 1, feedAt: 2, delayAt: 3, vehicle: { lat: 1, lon: 2 } }),
+    persistedTripForm({ delay: 5, stops: { A: { delay: 5 } }, lastSeen: 9, feedAt: 9, delayAt: 9, vehicle: { lat: 9, lon: 9 } }),
+    "時刻と車両位置だけの違いは差分にならない");
+  assert.notEqual(
+    persistedTripForm({ delay: 5, stops: {} }),
+    persistedTripForm({ delay: 6, stops: {} }),
+    "中身の違いは差分になる");
+  const storage18 = new FakeStorage();
+  globalThis.fetch = async url => {
+    const body = String(url).includes("trip_update") ? tripsFeed : emptyFeed;
+    return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array(body).buffer };
+  };
+  const store18 = newStore(storage18);
+  await store18.fetch(rtRequest());
+  const data18 = store18.data;
+  const tripId18 = Object.keys(data18.trips)[0];
+  const clone18 = () => JSON.parse(JSON.stringify(data18));
+  const rows18a = storage18.putRows;
+  // 時刻と車両位置だけが変わった便は書き直さない（meta の2行だけ）。
+  const volatileOnly = clone18();
+  volatileOnly.trips[tripId18] = { ...volatileOnly.trips[tripId18],
+    lastSeen: data18.generatedAt + 30, feedAt: (data18.feedAt ?? 0) + 30,
+    delayAt: 1234567890, vehicle: { lat: 32.8, lon: 130.7, stopId: "X", seq: 1 } };
+  store18.lastPersistAt = 0;
+  await store18.persist(volatileOnly);
+  assert.equal(storage18.putRows - rows18a, 2, "時刻・車両だけの変化では便を書き直さない");
+  // 中身（停留所の遅れ）が変わった便は段階＋昇格＋meta で書く。
+  const rows18b = storage18.putRows;
+  const changed18 = clone18();
+  const stopKey18 = Object.keys(changed18.trips[tripId18].stops)[0];
+  changed18.trips[tripId18].stops[stopKey18] =
+    { ...changed18.trips[tripId18].stops[stopKey18], delay: 999 };
+  store18.lastPersistAt = 0;
+  await store18.persist(changed18);
+  assert.equal(storage18.putRows - rows18b, 4, "中身が変わった便は従来どおり書く");
+  // 傾向：サンプルが貯まっても、間隔内は保存しない（meta のみ）。
+  await store18.recordTrends({ trips: data18.trips, generatedAt: data18.generatedAt });
+  const dirtyCount18 = store18.trendDirty.size;
+  assert.ok(dirtyCount18 >= 1, "前提：サンプルで傾向が dirty になる");
+  const rows18c = storage18.putRows;
+  store18.lastPersistAt = 0;
+  await store18.persist(changed18);
+  assert.equal(storage18.putRows - rows18c, 2, "傾向の保存間隔内は傾向を書かない");
+  assert.equal(store18.trendDirty.size, dirtyCount18, "傾向の dirty は保存まで残る");
+  // 間隔を過ぎたら傾向も書いて dirty が消える。
+  const rows18d = storage18.putRows;
+  store18.lastTrendPersistAt = Date.now() - TREND_PERSIST_INTERVAL_MS - 1000;
+  store18.lastPersistAt = 0;
+  await store18.persist(changed18);
+  assert.equal(storage18.putRows - rows18d, dirtyCount18 + 2, "傾向の保存間隔を過ぎたら傾向も書く");
+  assert.equal(store18.trendDirty.size, 0, "傾向を保存したら dirty が消える");
+
+  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage、実体の入れ替わりをまたぐ利用量の累計、便ごとの feedAt と一部フィード失敗時の継続、保存の128件分割、diag の取り込み直し、保存の間引き時計、保存の確定は全バッチ成功時のみ、段階保存の失敗時も確定分は無事・昇格途中でも復元、当番医の施設の記憶、書き込み削減（時刻・車両だけの変化は書き直さない／傾向の保存は約1時間に1回））");
 } finally {
   globalThis.fetch = realFetch;
 }
