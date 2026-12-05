@@ -310,11 +310,12 @@ const clientFactory = new Function(
   `${sliceBetween(poiSource, "function dutyDowColorClass", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyHeading", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutySubjectMatches", "\n}\n")}\n` +
+  `${sliceBetween(poiSource, "function dutyMapItems", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyPlaceFor", "\n}\n")}\n` +
-  "return { isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutySubjectMatches, dutyPlaceFor };",
+  "return { isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutySubjectMatches, dutyMapItems, dutyPlaceFor };",
 );
 const {
-  isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutySubjectMatches, dutyPlaceFor,
+  isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutySubjectMatches, dutyMapItems, dutyPlaceFor,
 } = clientFactory(9 * 3600, 86400);
 
 {
@@ -395,6 +396,27 @@ const {
   assert.equal(dutyPlaceFor({ name: "みらい小児科クリニック" }, null), null);
 }
 
+{
+  // 地図に出る施設の集合：科目の絞り込みに合い、座標がある施設だけ。
+  // 座標が無い施設は、科目が合っても地図には出ない（一覧のみ）。
+  const items = [
+    { entry: { kind: "medical", subject: "内・小" }, place: { name: "A医院", lat: 32.8, lon: 130.7 } },
+    { entry: { kind: "medical", subject: "小" }, place: null },
+    { entry: { kind: "dental", subject: "歯科" }, place: { name: "C歯科", lat: 32.81, lon: 130.77 } },
+    { entry: { kind: "medical", subject: "外" }, place: { name: "D医院", lat: 32.82, lon: 130.71 } },
+    { entry: { kind: "medical", subject: "内" }, place: { name: "E医院", lat: NaN, lon: 130.7 } },
+  ];
+  const names = list => list.map(({ place }) => place.name);
+  assert.deepEqual(names(dutyMapItems(items, "")), ["A医院", "C歯科", "D医院"],
+    "絞り込みなしは座標がある全施設（座標なし・壊れた座標は除く）");
+  assert.deepEqual(names(dutyMapItems(items, "小児科")), ["A医院"],
+    "小児科に合っても座標が無い施設は地図に出ない");
+  assert.deepEqual(names(dutyMapItems(items, "内科")), ["A医院"],
+    "内科の絞り込みと一致する");
+  assert.deepEqual(names(dutyMapItems(items, "外科")), ["D医院"]);
+  assert.deepEqual(names(dutyMapItems(items, "歯科")), ["C歯科"]);
+}
+
 // --- 配線（index.html / worker の経路） ---
 const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 for (const id of [
@@ -414,5 +436,19 @@ assert.ok(simpleSource.includes("明日あいてる病院"),
   "かんたんモードに前日のボタン文言が無い");
 assert.ok(simpleSource.includes("paintSimpleDutyButton"),
   "かんたんモードの当番医ボタンの出し分けが無い");
+
+// --- 地図で見る（通常モードのみ） ---
+const placesSource = await readFile(new URL("../public/js/places.js", import.meta.url), "utf8");
+assert.ok(poiSource.includes("地図で見る"), "当番医ブロックに「地図で見る」ボタンが無い");
+assert.ok(poiSource.includes("dutyMapItems(items, dutySubjectFilter)"),
+  "地図ボタンが絞り込み中の集合を開いていない");
+assert.ok(placesSource.includes("function openDutyMap"),
+  "places.js に当番医の地図を開く関数が無い");
+assert.ok(placesSource.includes("行き方を見る"),
+  "地図のポップアップに「行き方を見る」ボタンが無い");
+assert.ok(placesSource.includes("当番医の地図"),
+  "地図の見出しが当番医用になっていない");
+assert.ok(!simpleSource.includes("openDutyMap"),
+  "かんたんモードに当番医の地図は持ち込まない（設計原則）");
 
 console.log("test-duty: ok");

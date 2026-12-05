@@ -370,6 +370,7 @@
   .duty-caution { font-size: .88rem; font-weight: 700; margin: 0 0 .5rem; }
   .duty-note { font-size: .9rem; margin: .3rem 0; }
   .duty-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .5rem; }
+  .duty-map-open { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; font-weight: 700; margin-bottom: .5rem; }
   .duty-list { display: flex; flex-direction: column; gap: .75rem; }
   /* 施設カード：白地に他の画面のカード並みの角丸（14px）で、名前・
      科目・時間・距離・住所・お知らせ・電話を1枚に収める。名前まわり
@@ -443,6 +444,11 @@
   /* 現在地：白地に黒の縁、金の芯と金のハロー。バス停ピンとは芯と地の
      明暗が逆なので、重なっても判別できる。 */
   .map-pin-me { width: 17px; height: 17px; background: radial-gradient(circle, var(--accent) 0 30%, #fbf9f3 38% 100%); border: 3px solid #26251f; box-shadow: 0 0 0 5px rgba(201, 162, 39, .35), 0 1px 4px rgba(38, 36, 31, .45); }
+  .map-pin-duty { width: 23px; height: 23px; background: linear-gradient(#c0392b, #c0392b) center / 5px 13px no-repeat, linear-gradient(#c0392b, #c0392b) center / 13px 5px no-repeat, white; border: 2.5px solid #c0392b; }
+  .duty-popup { min-width: 11rem; }
+  .duty-popup-name { font-weight: 800; font-size: 1rem; margin: 0 0 .2rem; }
+  .duty-popup-sub { font-size: .88rem; color: var(--muted); margin: 0 0 .55rem; }
+  .duty-popup-go { width: 100%; min-height: 44px; font-weight: 700; }
   /* 行き先の地図ポップアップ：画面全体に重ねるモーダル。地図本体は
      #map と同じ地理院タイルで、行き先と最寄りバス停を重ねる。 */
   .place-map-modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; place-items: center; padding: .75rem; }
