@@ -24,8 +24,10 @@ Overpass を叩くので、時間がかかってもよい（リトライあり�
     school:      amenity=school / kindergarten / childcare /
                  university / college
     mall:        shop=mall / department_store / shopping_centre
-    salon:       shop=hairdresser（美容室。名前検索専用の追加分とは
-                 違い、チップ対象として後から加えた）
+    salon:       shop=hairdresser（美容室）＋ shop=barber（理容店。
+                 理容店は hairdresser とは別タグで付くため、両方を
+                 集めないと名前検索でも引けない。チップ対象として
+                 後から加えたカテゴリ）
   以下のカテゴリはチップには出さず、名前検索でのみ引ける収録分
   （端末側の searchPoiPlaces は poi.json の全キーを対象にするため、
   キーを足すだけで名前検索に載る。チップは index.html の data-poi と
@@ -67,6 +69,8 @@ Overpass を叩くので、時間がかかってもよい（リトライあり�
       通称に置き換える（利用者は「サクラマチ」で探す）。
     * アミュプラザ熊本は OSM に施設として未収録（建物は JR熊本駅ビル
       としてのみ存在）なため、EXTRA_PLACES で座標つきで補う。
+    * ヘアーライフアン（大津町の理容店）も OSM 未収録で、shop=barber
+      の収録自体が県域で0件のため、EXTRA_PLACES で補う。
 - 名前（name タグ）のある施設だけを収録する。座標は node はそのまま、
   way / relation は中心点（out center）。小数5桁（約1m）に丸める。
 - 出力は {カテゴリ: [[名前, 緯度, 経度, 店舗名?, 読み?], ...]} の軽い
@@ -117,6 +121,7 @@ TAG_RULES = [
     ("mall", "shop", "department_store"),
     ("mall", "shop", "shopping_centre"),
     ("salon", "shop", "hairdresser"),
+    ("salon", "shop", "barber"),
     # ここから先は名前検索専用の収録分（チップには出さない）。
     ("hotel", "tourism", "hotel"),
     ("hotel", "tourism", "motel"),
@@ -184,6 +189,11 @@ EXTRA_PLACES = [
     # OSM には施設として未収録（2026-12-05 に name / name:ja で確認）。
     # 座標は NAVITIME 等の公開情報による。
     ("onsen", "湯らっくす", 32.78526, 130.70221),
+    # 菊池郡大津町室587-1の理容店。OSM には施設として未収録
+    # （2026-12-05 に確認。shop=barber 自体が県域で0件のため、
+    # タグ収集だけでは拾えない）。住所・座標はホットペッパーや
+    # 理容組合などの公開情報による。
+    ("salon", "ヘアーライフアン", 32.87827, 130.86050),
 ]
 
 # 読みの生成はバス停と同じ add-yomi.py の to_yomi を使う（上書き辞書も
