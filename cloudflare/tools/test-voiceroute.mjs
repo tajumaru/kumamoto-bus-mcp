@@ -79,6 +79,7 @@ function makeHarness(localResults) {
     "$", "searchLocalPlaces", "showNearby",
     "let placeRequest;\n" +
     sliceFunction("beginPlaceSearch") +
+    sliceFunction("withLocalDeadline") +
     sliceFunction("placeShortLabel") +
     sliceFunction("placeLabelOf") +
     sliceFunction("distanceMeters") +

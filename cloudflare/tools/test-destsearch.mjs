@@ -50,7 +50,7 @@ const ensureGeo = async () => {
   });
 };
 const searchStopPlaces = new Function("stopSearch", "normalize", "ensureGeo",
-  `${tierSource}\n${categoriesSource}\n${fnSource}\nreturn searchStopPlaces;`,
+  `${tierSource}\n${categoriesSource}\n${sliceFn("distanceMeters")}\n${fnSource}\nreturn searchStopPlaces;`,
 )(stopSearch, normalize, ensureGeo);
 
 // 施設検索と統合検索も実データで組み立てる（表示名は照合・並びに
@@ -106,11 +106,43 @@ assert.ok(names(await searchStopPlaces("大分駅")).includes("要町（大分�
 assert.equal(names(await searchStopPlaces("別府駅"))[0], "別府駅前本町");
 assert.equal(names(await searchStopPlaces("延岡駅"))[0], "延岡駅");
 
-// --- 候補の形（座標つき・同名は1つ・最大5件） ---
+// --- 同名の別バス停（監査ラウンド7・A6） ---
+// 座標が離れた同名のバス停は畳まず両方を候補に残し、ごく近い
+// 同名だけを同一地点として1件にまとめる。
+{
+  const synthStops = [
+    { id: "a:1", name: "同名原", lat: 32.80, lon: 130.70 },
+    { id: "a:2", name: "同名原", lat: 32.90, lon: 130.85 },
+    { id: "a:3", name: "同名原", lat: 32.8001, lon: 130.7001 },
+  ];
+  const synthSearch = synthStops.map(stop => ({
+    stop,
+    search: normalize(stop.name),
+    nameKey: normalize(stop.name),
+    yomiKey: "",
+  }));
+  const synthSearchStopPlaces = new Function("stopSearch", "normalize", "ensureGeo",
+    `${tierSource}\n${categoriesSource}\n${sliceFn("distanceMeters")}\n${fnSource}\nreturn searchStopPlaces;`,
+  )(synthSearch, normalize, async () => {});
+  const results = await synthSearchStopPlaces("同名原");
+  assert.equal(results.length, 2, "離れた同名のバス停は2件とも候補に残る");
+  assert.deepEqual(results.map(place => [place.lat, place.lon]),
+    [[32.80, 130.70], [32.90, 130.85]], "近い方の重複だけが畳まれる");
+}
+
+// --- 候補の形（座標つき・同一地点の同名は1つ・最大5件） ---
 for (const query of ["博多駅", "天神", "大分駅", "熊本駅"]) {
   const results = await searchStopPlaces(query);
   assert.ok(results.length >= 1 && results.length <= 5, `「${query}」の候補は1〜5件`);
-  assert.equal(new Set(names(results)).size, results.length, `「${query}」に同名の重複が無い`);
+  // 同名でも別地点なら両方出る（A6）。同一地点（100m以内）の同名
+  // 重複だけが無いことを確かめる。
+  for (let i = 0; i < results.length; i++) {
+    for (let j = i + 1; j < results.length; j++) {
+      if (results[i].name !== results[j].name) continue;
+      const apart = Math.abs(results[i].lat - results[j].lat) + Math.abs(results[i].lon - results[j].lon);
+      assert.ok(apart > 0.001, `「${query}」に同一地点の同名重複がある`);
+    }
+  }
   for (const place of results) {
     assert.ok(Number.isFinite(place.lat) && Number.isFinite(place.lon),
       `「${query}」の候補 ${place.name} に座標がある`);
@@ -173,7 +205,7 @@ assert.deepEqual(await searchLocalPlaces("スーパー"), [],
 
 // --- 配線: 行き先検索は統合検索（searchLocalPlaces）を使い、
 //     それでも無ければ従来の地名検索（キャッシュ→外部）へ進む ---
-const localCall = html.indexOf("await searchLocalPlaces(query)");
+const localCall = html.indexOf("await withLocalDeadline(searchLocalPlaces(query))");
 const cacheCall = html.indexOf("placeCache.get(query)");
 assert.ok(localCall >= 0, "行き先検索は searchLocalPlaces を使う");
 assert.ok(cacheCall > localCall, "同梱候補でも無ければ従来の地名検索に進む");

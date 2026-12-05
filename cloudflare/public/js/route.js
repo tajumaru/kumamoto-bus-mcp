@@ -1206,9 +1206,11 @@ $("place-form").addEventListener("submit", async event => {
   // 探し直し→Overpass（最大20秒×2か所）を素通しすると、「地名を
   // 検索しています…」が最長で約1分続き、固まったように見える
   // （2026-12-05 実機報告）。まとめて15秒で打ち切り、時間切れは
-  // 失敗として案内する（結果はキャッシュしない）。
-  const onlineSignal = placeSearchSignal(request.signal);
-  const onlineTimedOut = () => onlineSignal.aborted && !request.signal.aborted;
+  // 失敗として案内する（結果はキャッシュしない）。15秒の起算は
+  // オンライン検索の開始時（監査ラウンド7・A4。同梱候補の待ち時間
+  // で枠を使い切らないよう、signal はオンラインへ進む段で作る）。
+  let onlineSignal = null;
+  const onlineTimedOut = () => !!onlineSignal && onlineSignal.aborted && !request.signal.aborted;
   const onlineTimeoutMessage =
     "地名検索に時間がかかりました。通信状態を確認するか、検索欄の地名・施設名を短くして、もう一度試してみてください。";
   try {
@@ -1219,8 +1221,11 @@ $("place-form").addEventListener("submit", async event => {
     // データからでないと行き先に選べない。施設とバス停は両方を
     // 探し、一致の強さで並べる（searchLocalPlaces）。同梱で見つ
     // からない時と読み込めない時は、従来の地名検索にそのまま進む。
-    let results = await searchLocalPlaces(query);
+    // 同梱の読み込みが遅い時は締切で打ち切り、オンラインへ進む（A4）。
+    status.textContent = "地名を検索しています…";
+    let results = await withLocalDeadline(searchLocalPlaces(query));
     if (request.signal.aborted) return;
+    if (results === null) results = [];
     if (!results.length) results = placeCache.get(query);
     if (!results) {
       if (performance.now() - placeLastRequest < 1000) {
@@ -1229,6 +1234,7 @@ $("place-form").addEventListener("submit", async event => {
       }
       placeLastRequest = performance.now();
       status.textContent = "地名を検索しています…";
+      onlineSignal = placeSearchSignal(request.signal);
       results = await fetchNominatim(query, onlineSignal);
       // フォールバックのどこかで通信に失敗したら、その空結果は「本当に
       // 0件」とは限らない。失敗した検索はキャッシュせず、通信が戻れば
@@ -1256,6 +1262,13 @@ $("place-form").addEventListener("submit", async event => {
       // 出す。中途半端な結果は候補にもキャッシュにもしない。
       if (onlineTimedOut()) {
         status.textContent = onlineTimeoutMessage;
+        return;
+      }
+      // フォールバックの途中で通信に失敗して候補が無いまま終わった
+      // 場合は、「該当なし」とは言わず再試行できる案内にする
+      // （監査ラウンド7・A10。正常な0件とは分ける）。
+      if (searchFailed && !results.length) {
+        status.textContent = "地名検索に接続できませんでした。通信状態を確認して、もう一度試してみてください。";
         return;
       }
       if (!searchFailed && !request.signal.aborted) placeCache.set(query, results);
@@ -1448,7 +1461,9 @@ async function startVoiceRoute(query) {
   input.dispatchEvent(new Event("input"));
   let results = [];
   try {
-    results = await searchLocalPlaces(query);
+    // 同梱の読み込みが遅い時は締切で打ち切り、通常の検索に落とす
+    // （監査ラウンド7・A4。声の流れが無言で止まらないように）。
+    results = await withLocalDeadline(searchLocalPlaces(query)) ?? [];
   } catch {
     results = [];
   }
