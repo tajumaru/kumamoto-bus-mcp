@@ -151,8 +151,9 @@ function stopMatchTier(entry, query) {
 }
 
 // 同じ段の中で先に出すバス停名の集合：バス停単位のお気に入りと
-// 「いつものバス停」（自動で覚えた分）。usualNames() と同じ拾い方で、
-// 件数の上限は付けない。
+// 「いつものバス停」（自動で覚えた分）。検索の段付けは表示ではない
+// 内部参照なので、表示用に2回以上へ絞った usualNames() ではなく
+// 記録全体（usualStops そのもの）から拾い、件数の上限は付けない。
 function priorityStopNames() {
   const names = new Set(usualStops.map(entry => entry.name));
   for (const entry of favorites) {

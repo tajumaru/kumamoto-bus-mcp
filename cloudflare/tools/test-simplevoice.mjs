@@ -48,6 +48,9 @@ function makeHarness(overrides = {}) {
     directOptions: overrides.directOptions ?? (() => []),
     transferOptions: overrides.transferOptions ?? (async () => []),
     usualNames: overrides.usualNames ?? (() => []),
+    // 出発地フォールバックは記録全体版（usualNamesAll）を使う。
+    // 既存ケースは usualNames の指定をそのまま流用する。
+    usualNamesAll: overrides.usualNamesAll ?? overrides.usualNames ?? (() => []),
     nearestStopNameWide: overrides.nearestStopNameWide ?? (() => null),
     renderSimpleViews: () => { calls.renders++; },
     renderSimpleResults: () => { calls.resultsRendered++; },

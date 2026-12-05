@@ -254,6 +254,10 @@ function countdownText(predicted, now) {
 
 // 「いつものバス停」: お気に入り（バス停単位）と、よく開くバス停を
 // 覚えておいて、開いた直後に次のバスが見えるようにする。
+// 自動学習分の表示は2回以上開いたバス停だけに絞る（1回だけ開いた
+// バス停は記録＝count の蓄積は続けるが、ホームには出さない。
+// ちょっと調べただけのバス停が残るノイズ対策）。
+const usualDisplayMinCount = 2;
 const usualKey = "kumamoto-bus-usual";
 let usualStops = (() => {
   try {
@@ -317,7 +321,10 @@ function renderRecentStops() {
   }
 }
 
-function usualNames() {
+// 「いつものバス停」の名前一覧（上限3件）。お気に入り（バス停単位）は
+// 明示登録なので常に対象。自動学習分は displayOnly の時だけ
+// usualDisplayMinCount 回以上開いたバス停に絞る。
+function usualNameList(displayOnly) {
   const names = [];
   for (const entry of favorites) {
     const favorite = favoriteSelection(entry);
@@ -327,9 +334,23 @@ function usualNames() {
   }
   for (const entry of usualStops) {
     if (names.length >= 3) break;
+    if (displayOnly && (entry.count ?? 1) < usualDisplayMinCount) continue;
     if (!names.includes(entry.name) && stopsByName.has(entry.name)) names.push(entry.name);
   }
   return names.slice(0, 3);
+}
+
+// 表示用：ホームのカード・かんたんホーム・リアルタイム収集の対象は
+// こちら（自動学習分は2回以上開いたバス停だけ）。
+function usualNames() {
+  return usualNameList(true);
+}
+
+// 内部参照用：自動学習分も記録全体から拾う（表示の絞り込みを混ぜない）。
+// かんたんモードの声の行き方の出発地フォールバックなど、画面に出ない
+// 参照はこちらを使う。
+function usualNamesAll() {
+  return usualNameList(false);
 }
 
 // 路線お気に入り（バス停×路線×行き先）。ホームにも次便を出すために、
@@ -568,6 +589,9 @@ function renderUsual() {
   if (data) {
     for (const entry of usualStops) {
       if (names.length >= 3) break;
+      // 表示は2回以上開いたバス停だけ（usualNames と同じ絞り）。
+      // ここに入らないバス停はカードも時刻表の読み込みも発生しない。
+      if ((entry.count ?? 1) < usualDisplayMinCount) continue;
       if (!names.includes(entry.name) && stopsByName.has(entry.name)) names.push(entry.name);
     }
   }

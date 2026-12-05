@@ -442,12 +442,15 @@ function simpleVoiceDestinationIds(place) {
 
 // 出発地のバス停名を決める。現在地が取れれば最寄りのバス停、
 // 取れなければいつものバス停の先頭。それも無ければ null。
+// ここは画面表示ではない内部参照なので、表示用に絞った usualNames
+// ではなく記録全体から拾う usualNamesAll を使う（1回だけ開いた
+// バス停も従来どおりフォールバックに使える）。
 function simpleVoiceOriginName(position) {
   if (position) {
     const nearest = nearestStopNameWide(position.lat, position.lon);
     if (nearest) return nearest;
   }
-  return usualNames()[0] ?? null;
+  return usualNamesAll()[0] ?? null;
 }
 
 // 声の結果の読み上げ文。読み上げ専用の言い方（speechTimeText /
