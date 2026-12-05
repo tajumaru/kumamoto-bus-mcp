@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="123">
+<meta name="busdoko-app-version" content="124">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -23,20 +23,88 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="BusDoko">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<script>try { document.documentElement.dataset.font = localStorage.getItem("kumamoto-bus-font") || "normal"; document.documentElement.dataset.romaji = localStorage.getItem("kumamoto-bus-romaji") || "off"; document.documentElement.dataset.simple = localStorage.getItem("kumamoto-bus-simple") === "on" ? "on" : "off"; } catch (e) { document.documentElement.dataset.font = "normal"; document.documentElement.dataset.romaji = "off"; document.documentElement.dataset.simple = "off"; }</script>
+<script>try { document.documentElement.dataset.font = localStorage.getItem("kumamoto-bus-font") || "normal"; document.documentElement.dataset.romaji = localStorage.getItem("kumamoto-bus-romaji") || "off"; document.documentElement.dataset.simple = localStorage.getItem("kumamoto-bus-simple") === "on" ? "on" : "off"; const splashHour = new Date().getHours(); document.documentElement.dataset.splash = splashHour >= 6 && splashHour < 18 ? "day" : "night"; } catch (e) { document.documentElement.dataset.font = "normal"; document.documentElement.dataset.romaji = "off"; document.documentElement.dataset.simple = "off"; document.documentElement.dataset.splash = "night"; }</script>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div class="startup-splash" aria-hidden="true">
-  <!-- 月＋城は採用アイコンから切り出した画像そのものを使う。
-       SVG で描き直すと形がずれるため、ヘッダーと共通の画像で統一する。 -->
-  <img class="startup-castle" src="/castle-moon-v1.png" alt="" aria-hidden="true">
-  <div class="startup-inner">
-    <svg width="180" viewBox="196 24 116 86"><use href="#sanko-bus"/></svg>
-    <div class="startup-title">くまもとバスどこ？</div>
-    <div class="startup-sub">KUMAMOTO BUSDOKO</div>
-    <div class="startup-bar"></div>
+  <!-- 月＋城／太陽＋城は採用アイコンから切り出した画像そのものを使う。
+       SVG で描き直すと形がずれるため、正本の画像で統一する。
+       昼（6:00–17:59）は太陽版・白ベース、夜は月版・黒ベースを、
+       <head> のスクリプトが dataset.splash に入れた値で出し分ける。 -->
+  <div class="startup-art">
+    <div class="startup-glow"></div>
+    <img class="startup-art-sun" src="/castle-sun-v1.png" alt="">
+    <img class="startup-art-moon" src="/castle-moon-v1.png" alt="">
   </div>
+  <div class="startup-title">くまもとバスどこ？</div>
+  <div class="startup-sub">KUMAMOTO BUSDOKO</div>
+  <div class="startup-buslane">
+    <div class="startup-bus"><div class="startup-bus-body">
+      <svg viewBox="0 0 560 340" aria-hidden="true">
+        <ellipse cx="282" cy="282" rx="252" ry="9" fill="#000" opacity=".35"/>
+        <path d="M48 268 L48 96 Q48 44 100 40 L294 40 Q318 40 326 48 L490 56 Q518 57 518 90 L518 234 C518 248 510 254 497 255 L318 268 Z" fill="#f4f6f7"/>
+        <path d="M48 178 L318 178 C380 181 452 185 518 188 L518 234 C518 248 510 254 497 255 L318 268 L48 268 Z" fill="#1f9be0"/>
+        <clipPath id="startup-bodyclip"><path d="M48 268 L48 96 Q48 44 100 40 L294 40 Q318 40 326 48 L490 56 Q518 57 518 90 L518 234 C518 248 510 254 497 255 L318 268 Z"/></clipPath>
+        <g clip-path="url(#startup-bodyclip)">
+          <path d="M356 266 L474 186 L514 188 L408 264 Z" fill="#ffffff" opacity=".92"/>
+          <path d="M416 265 L518 190 L518 204 L446 264 Z" fill="#ffffff" opacity=".45"/>
+        </g>
+        <clipPath id="startup-sideclip"><path d="M340 86 L490 94 Q506 95 506 110 L506 138 Q506 151 492 150 L340 143 Q328 142 328 131 L328 98 Q328 86.5 340 86 Z"/></clipPath>
+        <path d="M340 86 L490 94 Q506 95 506 110 L506 138 Q506 151 492 150 L340 143 Q328 142 328 131 L328 98 Q328 86.5 340 86 Z" fill="#17364e"/>
+        <g clip-path="url(#startup-sideclip)">
+          <path d="M368 84 L424 87 L394 152 L352 149 Z" fill="#9fd4ef" opacity=".22"/>
+        </g>
+        <g stroke="#0d2233" stroke-width="5">
+          <line x1="390" y1="89" x2="390" y2="140"/>
+          <line x1="448" y1="92" x2="448" y2="143"/>
+        </g>
+        <rect x="496" y="196" width="12" height="8" rx="3" fill="#ff9a3d"/>
+        <rect x="72" y="53" width="222" height="37" rx="6" fill="#101216"/>
+        <text x="183" y="79" font-size="19" fill="#ffb02e" text-anchor="middle" font-weight="700" font-family="Hiragino Maru Gothic ProN, Hiragino Sans, sans-serif">バスどこ？</text>
+        <path d="M62 102 L304 102 Q310 102 310 108 L310 164 Q310 170 304 170 L62 170 Q56 170 56 164 L56 108 Q56 102 62 102 Z" fill="#17364e"/>
+        <path d="M96 102 L152 102 L106 170 L72 170 Z" fill="#9fd4ef" opacity=".22"/>
+        <rect x="180" y="102" width="5" height="68" fill="#0d2233"/>
+        <g stroke="#0a1a28" stroke-width="4" stroke-linecap="round">
+          <line x1="148" y1="166" x2="118" y2="118"/>
+          <line x1="218" y1="166" x2="248" y2="118"/>
+        </g>
+        <g fill="#10151a">
+          <circle cx="172.6" cy="187.2" r="3.4"/>
+          <circle cx="193.4" cy="187.2" r="3.4"/>
+          <ellipse cx="183" cy="195.5" rx="12.5" ry="10"/>
+          <ellipse cx="183" cy="202.8" rx="6.2" ry="4.6"/>
+        </g>
+        <rect x="60" y="208" width="46" height="26" rx="7" fill="#fdf6d8" stroke="#aeb9bf" stroke-width="2"/>
+        <rect x="260" y="208" width="46" height="26" rx="7" fill="#fdf6d8" stroke="#aeb9bf" stroke-width="2"/>
+        <rect x="62" y="239" width="20" height="8" rx="3" fill="#ff9a3d"/>
+        <rect x="284" y="239" width="20" height="8" rx="3" fill="#ff9a3d"/>
+        <rect x="158" y="240" width="50" height="22" rx="3" fill="#1d5c38"/>
+        <text x="183" y="256" font-size="13" fill="#fff" text-anchor="middle" font-weight="700" font-family="sans-serif">16-07</text>
+        <rect x="308" y="64" width="13" height="28" rx="5" fill="#e8edef" stroke="#b9c4ca" stroke-width="1.5"/>
+        <path d="M322 256 A32 32 0 0 1 386 256 Z" fill="#10151a"/>
+        <path d="M426 252 A32 32 0 0 1 490 252 Z" fill="#10151a"/>
+        <g class="wheel">
+          <circle cx="354" cy="256" r="27" fill="#14171a"/>
+          <circle cx="354" cy="256" r="25.5" fill="none" stroke="#262b30" stroke-width="2"/>
+          <circle cx="354" cy="256" r="15.5" fill="#c9d3da"/>
+          <circle cx="354" cy="256" r="15.5" fill="none" stroke="#7c8890" stroke-width="1.5"/>
+          <g fill="#7c8890"><circle cx="363.5" cy="256" r="1.8"/><circle cx="358.8" cy="264.2" r="1.8"/><circle cx="349.3" cy="264.2" r="1.8"/><circle cx="344.5" cy="256" r="1.8"/><circle cx="349.3" cy="247.8" r="1.8"/><circle cx="358.8" cy="247.8" r="1.8"/></g>
+          <circle cx="354" cy="256" r="5" fill="#8b979e"/>
+        </g>
+        <g class="wheel">
+          <circle cx="458" cy="252" r="27" fill="#14171a"/>
+          <circle cx="458" cy="252" r="25.5" fill="none" stroke="#262b30" stroke-width="2"/>
+          <circle cx="458" cy="252" r="15.5" fill="#c9d3da"/>
+          <circle cx="458" cy="252" r="15.5" fill="none" stroke="#7c8890" stroke-width="1.5"/>
+          <g fill="#7c8890"><circle cx="467.5" cy="252" r="1.8"/><circle cx="462.8" cy="260.2" r="1.8"/><circle cx="453.3" cy="260.2" r="1.8"/><circle cx="448.5" cy="252" r="1.8"/><circle cx="453.3" cy="243.8" r="1.8"/><circle cx="462.8" cy="243.8" r="1.8"/></g>
+          <circle cx="458" cy="252" r="5" fill="#8b979e"/>
+        </g>
+      </svg>
+    </div></div>
+    <div class="startup-ground"></div>
+  </div>
+  <div class="startup-bar"></div>
 </div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
