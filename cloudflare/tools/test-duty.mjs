@@ -20,8 +20,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   parseMedicalDutyHtml, parseDentalDutyHtml, fetchDutyDoctors, parseMedicalDetailHtml,
-  parseMedicalScheduleHtml,
+  parseMedicalScheduleHtml, dutyMedicalPhonesMissing,
 } from "../src/worker.js";
+import worker from "../src/worker.js";
 
 // --- 医科ページの断片（実際の schedule.php の表組みそのまま） ---
 const medicalHtml = `
@@ -587,5 +588,128 @@ assert.match(styleSource,
   "かんたんモードの電話がカード内の黒いボタンになっていない");
 assert.match(styleSource, /\.tel-num \{ white-space: nowrap; \}/,
   "電話番号の途中折り返しを防ぐ指定が無い");
+
+// --- /api/duty のキャッシュ保存条件（2026-12-06 の事故の再発防止） ---
+// 電話の付け方を直す #284 の前に作られた「医科の電話なし」応答が、
+// 日付だけのキャッシュキーで残り続け、本番の一部拠点で TTL（3時間）
+// の間ずっと配信された。対策は2つ：キャッシュキーに版を入れる／
+// 劣化応答（医科が取れているのに電話が1件も無い）は保存しない。
+{
+  assert.equal(dutyMedicalPhonesMissing({ medical: [] }), false,
+    "医科0件は劣化ではない");
+  assert.equal(dutyMedicalPhonesMissing({ medical: [{ name: "A医院" }] }), true,
+    "医科が取れているのに電話が全滅なら劣化");
+  assert.equal(dutyMedicalPhonesMissing({
+    medical: [{ name: "A医院" }, { name: "B医院", phone: "096-000-0000" }],
+  }), false, "1件でも電話があれば劣化ではない");
+}
+
+// Worker の経路（/api/duty）を、取得と Cache API を差し替えて通す。
+function fakeCacheApi() {
+  const store = new Map();
+  return {
+    store,
+    default: {
+      async match(request) {
+        const hit = store.get(request.url);
+        return hit ? hit.clone() : undefined;
+      },
+      async put(request, response) {
+        store.set(request.url, response);
+      },
+    },
+  };
+}
+function routeFetcher({ detailPhone = true } = {}) {
+  const requested = [];
+  const fetcher = async url => {
+    const target = String(url);
+    requested.push(target);
+    if (/detail2?\.php/.test(target)) {
+      return new Response(
+        detailPhone && target.includes("serialNo=2666")
+          ? detailHtml
+          : "<html><body>詳細なし</body></html>",
+        { status: 200 });
+    }
+    if (target.includes("on_duty.php")) return new Response(todayHtml, { status: 200 });
+    if (target.includes("kuma8020")) return new Response(dentalHtml, { status: 200 });
+    if (target.includes("msearch.gsi.go.jp")) {
+      return Response.json([{ geometry: { coordinates: [130.73, 32.79] } }]);
+    }
+    throw new Error(`想定外の取得: ${target}`);
+  };
+  fetcher.requested = requested;
+  return fetcher;
+}
+
+const originalFetch = globalThis.fetch;
+const originalCaches = globalThis.caches;
+try {
+  {
+    // 正常な応答は版つきキーでキャッシュに入り、2回目は取り直さない。
+    const cache = fakeCacheApi();
+    globalThis.caches = cache;
+    const fetcher = routeFetcher();
+    globalThis.fetch = fetcher;
+    const first = await worker.fetch(new Request("https://busdoko.test/api/duty"), {});
+    const body1 = await first.json();
+    assert.ok(body1.medical.some(entry => entry.phone), "正常時は電話が付く");
+    assert.match(first.headers.get("Cache-Control"), /max-age=10800/,
+      "正常時は長い TTL で返す");
+    assert.equal(cache.store.size, 1, "正常な応答はキャッシュに保存される");
+    const key = [...cache.store.keys()][0];
+    assert.match(key, /\/api\/duty\/v\d+\/\d{8}$/, "キャッシュキーに版が入る");
+    const callsAfterFirst = fetcher.requested.length;
+    const second = await worker.fetch(new Request("https://busdoko.test/api/duty"), {});
+    const body2 = await second.json();
+    assert.equal(fetcher.requested.length, callsAfterFirst,
+      "2回目はキャッシュから返し、元サイトを取り直さない");
+    assert.deepEqual(body2.medical, body1.medical, "2回目も同じ内容が返る");
+  }
+  {
+    // 劣化応答はキャッシュに入らず、短い TTL で返り、次の
+    // リクエストでは取り直す（電話なしが残り続けない）。
+    const cache = fakeCacheApi();
+    globalThis.caches = cache;
+    const fetcher = routeFetcher({ detailPhone: false });
+    globalThis.fetch = fetcher;
+    const first = await worker.fetch(new Request("https://busdoko.test/api/duty"), {});
+    const body1 = await first.json();
+    assert.ok(body1.medical.length > 0 && body1.medical.every(entry => !entry.phone),
+      "劣化時は医科が取れていても電話が付かない");
+    assert.equal(cache.store.size, 0, "劣化応答はキャッシュに保存しない");
+    assert.match(first.headers.get("Cache-Control"), /max-age=300/,
+      "劣化時は短い TTL で返す");
+    const callsAfterFirst = fetcher.requested.length;
+    await worker.fetch(new Request("https://busdoko.test/api/duty"), {});
+    assert.ok(fetcher.requested.length > callsAfterFirst,
+      "劣化時は次のリクエストで取り直す");
+  }
+  {
+    // 旧形式のキー（版なし）に古い電話なし応答が残っていても引かない。
+    const cache = fakeCacheApi();
+    globalThis.caches = cache;
+    const todayKey = new Date(Date.now() + 9 * 3600 * 1000)
+      .toISOString().slice(0, 10).replaceAll("-", "");
+    cache.store.set(
+      `https://duty.internal/api/duty/${todayKey}`,
+      Response.json({
+        date: "2026-12-06", fetchedAt: 0,
+        medical: [{ name: "古い応答", subject: "内", hours: "9:00~17:00", address: "熊本市中央区" }],
+        dental: [], dentalOk: true,
+      }));
+    const fetcher = routeFetcher();
+    globalThis.fetch = fetcher;
+    const res = await worker.fetch(new Request("https://busdoko.test/api/duty"), {});
+    const body = await res.json();
+    assert.ok(body.medical.some(entry => entry.phone),
+      "旧キーの電話なし応答は使わず、取り直して電話が付く");
+  }
+} finally {
+  globalThis.fetch = originalFetch;
+  if (originalCaches === undefined) delete globalThis.caches;
+  else globalThis.caches = originalCaches;
+}
 
 console.log("test-duty: ok");
