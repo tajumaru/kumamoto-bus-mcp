@@ -540,7 +540,38 @@ try {
     "昇格残りが次の保存へ引き継がれる");
   assert.deepEqual(store16b.deletedIds, [deletedId], "削除予定が次の保存へ引き継がれる");
 
-  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage、実体の入れ替わりをまたぐ利用量の累計、便ごとの feedAt と一部フィード失敗時の継続、保存の128件分割、diag の取り込み直し、保存の間引き時計、保存の確定は全バッチ成功時のみ、段階保存の失敗時も確定分は無事・昇格途中でも復元）");
+  // 17) 当番医の施設の記憶（内部エンドポイント）：書くのは新しい
+  //     施設か、名前・住所・電話・座標のどれか1つでも違う施設だけ。
+  //     diag に件数が出る（記憶が効いているかの観測用）。
+  const storage17 = new FakeStorage();
+  globalThis.fetch = async url => {
+    const body = String(url).includes("trip_update") ? tripsFeed : emptyFeed;
+    return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array(body).buffer };
+  };
+  const store17 = newStore(storage17);
+  const dutyMemoryRequest = (method, records) => new Request("https://rt.internal/internal/duty-memory", {
+    method,
+    ...(records
+      ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ records }) }
+      : {}),
+  });
+  const facilityA = { name: "A医院", address: "熊本市中央区1-1", phone: "096-111-1111", lat: 32.8, lon: 130.7 };
+  const facilityB = { name: "B医院", address: "熊本市東区2-2", lat: 32.81, lon: 130.71 };
+  const post1 = await (await store17.fetch(dutyMemoryRequest("POST", [facilityA, facilityB]))).json();
+  assert.equal(post1.saved, 2, "新しい施設は2件とも書く");
+  const rowsAfterFirst = storage17.putRows;
+  const post2 = await (await store17.fetch(dutyMemoryRequest("POST", [facilityA, facilityB]))).json();
+  assert.equal(post2.saved, 0, "同じ内容は書き直さない");
+  assert.equal(storage17.putRows, rowsAfterFirst, "差分が無ければ書き込み行数は増えない");
+  const post3 = await (await store17.fetch(dutyMemoryRequest("POST", [{ ...facilityA, phone: "096-222-2222" }]))).json();
+  assert.equal(post3.saved, 1, "電話だけの差分でも上書きする");
+  const get17 = await (await store17.fetch(dutyMemoryRequest("GET"))).json();
+  assert.equal(get17.facilities["A医院"].phone, "096-222-2222", "新しい方の電話で上書きされる");
+  assert.equal(get17.facilities["B医院"].address, "熊本市東区2-2");
+  const diag17 = await (await store17.fetch(diagRequest())).json();
+  assert.equal(diag17.dutyFacilities, 2, "diag に記憶している施設の件数が出る");
+
+  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage、実体の入れ替わりをまたぐ利用量の累計、便ごとの feedAt と一部フィード失敗時の継続、保存の128件分割、diag の取り込み直し、保存の間引き時計、保存の確定は全バッチ成功時のみ、段階保存の失敗時も確定分は無事・昇格途中でも復元、当番医の施設の記憶）");
 } finally {
   globalThis.fetch = realFetch;
 }

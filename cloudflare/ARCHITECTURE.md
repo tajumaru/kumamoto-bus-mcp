@@ -145,12 +145,12 @@
 | 経路 | 実体 | 備考 |
 |---|---|---|
 | `GET /api/rt` | RtStore | 運行情報スナップショット。`?trips=id,…`（最大300件）で便を絞る、`?alerts=1` でお知らせのみ。ETag / 304 対応。古い場合は `X-RT-Stale` |
-| `GET /api/diag` | RtStore | 診断専用（画面には出さない）。`{generatedAt, feedAt, trips, lastSuccessAt, lastError, lastErrorAt, usage, visits}` |
+| `GET /api/diag` | RtStore | 診断専用（画面には出さない）。`{generatedAt, feedAt, trips, lastSuccessAt, lastError, lastErrorAt, usage, visits, dutyFacilities}` |
 | `POST /api/visit` | RtStore | 利用カウントのビーコン。流入元のホスト名を受けて大区分に丸めて数えるだけ（204、書き込みなし） |
 | `GET /api/push/key` | Worker 本体 | VAPID 公開鍵の有無（`enabled`） |
 | `POST/DELETE /api/push/subscribe` | PushStore | 購読の登録・解除 |
 | `GET /api/timetable-recovery` | Worker 本体 | 時刻表本体（`/data.json`）を SW キャッシュを通さず `no-store` で返す復旧口 |
-| `GET /api/duty` | Worker 本体 | 休日当番医（熊本市）。熊本市医師会の本日ページと熊本県歯科医師会の当月ページを読み解き、住所→座標（国土地理院の住所検索）を付けて返す。今日が当番日でない時は医師会の予定ページ（schedule.php）から直近の当番日分を返し、`date` が対象日になる（前日から翌当番日が見られる）。応答は Cache API に3時間（キャッシュキーは JST 日付で分ける）。医科が取れない時は 502。県の救急医療情報システムはリンクに県の承諾が要るため使わない |
+| `GET /api/duty` | Worker 本体 | 休日当番医（熊本市）。熊本市医師会の本日ページと熊本県歯科医師会の当月ページを読み解き、住所→座標（国土地理院の住所検索）を付けて返す。今日が当番日でない時は医師会の予定ページ（schedule.php）から直近の当番日分を返し、`date` が対象日になる（前日から翌当番日が見られる）。応答は Cache API に3時間（キャッシュキーは JST 日付で分ける）。医科が取れない時は 502。県の救急医療情報システムはリンクに県の承諾が要るため使わない。施設の名前・住所・電話・座標は RtStore に覚え（`f:` キー、内部経路 `/internal/duty-memory`）、住所が一致する施設は記憶から補って詳細取得と住所検索を省く。書き戻しは新しい施設か、名前・住所・電話・座標のどれか1つでも違う施設だけ。記憶が壊れていても従来の取得に倒れる。記憶の件数は `/api/diag` の `dutyFacilities` で観測できる |
 | Cron（毎分） | PushStore | Worker の `scheduled` が PushStore の内部経路 `/api/push/run` を叩き、発車◯分前に入った購読へ送信 |
 | 上記以外 | Static Assets | 静的配信 |
 
