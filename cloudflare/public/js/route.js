@@ -1185,6 +1185,15 @@ $("place-form").addEventListener("submit", async event => {
   placeRequest?.abort();
   const request = new AbortController();
   placeRequest = request;
+  // オンライン地名検索全体の制限時間。Nominatim（最大8秒）→施設名の
+  // 探し直し→Overpass（最大20秒×2か所）を素通しすると、「地名を
+  // 検索しています…」が最長で約1分続き、固まったように見える
+  // （2026-12-05 実機報告）。まとめて15秒で打ち切り、時間切れは
+  // 失敗として案内する（結果はキャッシュしない）。
+  const onlineSignal = placeSearchSignal(request.signal);
+  const onlineTimedOut = () => onlineSignal.aborted && !request.signal.aborted;
+  const onlineTimeoutMessage =
+    "地名検索に時間がかかりました。通信状態を確認するか、検索欄の地名・施設名を短くして、もう一度試してみてください。";
   try {
     // 同梱データ（施設＋バス停）を外部の地名検索より先に候補に
     // する。通信なしで即ヒットし、「サクラマチ」のような施設名が
@@ -1203,12 +1212,12 @@ $("place-form").addEventListener("submit", async event => {
       }
       placeLastRequest = performance.now();
       status.textContent = "地名を検索しています…";
-      results = await fetchNominatim(query, request.signal);
+      results = await fetchNominatim(query, onlineSignal);
       // フォールバックのどこかで通信に失敗したら、その空結果は「本当に
       // 0件」とは限らない。失敗した検索はキャッシュせず、通信が戻れば
       // 同じ語句でも探し直せるようにする。
       let searchFailed = false;
-      if (!results.length && !request.signal.aborted) {
+      if (!results.length && !onlineSignal.aborted) {
         // 施設名が拾えないケース向けのフォールバック：「地名 施設名」は
         // 施設名だけで探し直し、それでも無ければ Overpass で名前検索する
         // （例：「保田窪 マルショク」）。結果は元のクエリでキャッシュする。
@@ -1216,15 +1225,21 @@ $("place-form").addEventListener("submit", async event => {
         const facility = tokens.length > 1 ? tokens[tokens.length - 1] : null;
         if (facility) {
           await waitPlaceSlot();
-          if (!request.signal.aborted) {
-            try { results = await fetchNominatim(facility, request.signal); }
+          if (!onlineSignal.aborted) {
+            try { results = await fetchNominatim(facility, onlineSignal); }
             catch { searchFailed = true; results = []; }
           }
         }
-        if (!results.length && !request.signal.aborted) {
-          try { results = await overpassNameSearch(facility ?? query, request.signal); }
+        if (!results.length && !onlineSignal.aborted) {
+          try { results = await overpassNameSearch(facility ?? query, onlineSignal); }
           catch { searchFailed = true; results = []; }
         }
+      }
+      // 制限時間を過ぎていたら、0件や失敗とは分けて時間切れの案内を
+      // 出す。中途半端な結果は候補にもキャッシュにもしない。
+      if (onlineTimedOut()) {
+        status.textContent = onlineTimeoutMessage;
+        return;
       }
       if (!searchFailed && !request.signal.aborted) placeCache.set(query, results);
     }
@@ -1244,7 +1259,12 @@ $("place-form").addEventListener("submit", async event => {
       listItem(places, item);
     }
   } catch {
-    if (!request.signal.aborted) status.textContent = "地名検索に接続できませんでした。";
+    if (request.signal.aborted) return;
+    // 制限時間による中断は「接続できない」とは言わず、時間切れの
+    // 案内にする（利用者が次の行動を選べるように）。
+    status.textContent = onlineTimedOut()
+      ? onlineTimeoutMessage
+      : "地名検索に接続できませんでした。";
   }
 });
 
@@ -1255,13 +1275,26 @@ $("place-form").addEventListener("submit", async event => {
 // 聞き取れなかった扱いにする。
 function voicePlaceQuery(text) {
   let query = String(text ?? "").trim().replace(/[、。！!？?\s]+$/, "");
-  // 末尾の「に／へ／まで」を落とすのは、「〜に行きたい」の言い回しが
-  // あった時だけ。名前だけを話した場合、その末尾が助詞と同じ表記の
-  // 施設名（例：しんまちに）まで削って別の検索語にしない（監査第6弾・A9）。
-  const withoutPhrase = query.replace(/(行きたい|いきたい)(です|なぁ|な|ね|よ)?$/, "");
+  // 「行きたい」の後ろに続く言い回し（んですけど・のですが・です・
+  // なぁ等）までを一まとまりで落とす。実機の「博多駅まで行きたいん
+  // ですけど」は、後ろが「んですけど」だったため従来の形（です・な
+  // 等だけ）では落とせず、文がそのまま検索欄に入って地名検索が止
+  // まった（2026-12-05 実機報告）。
+  const withoutPhrase = query.replace(
+    /(行きたい|いきたい)(んですけど|のですが|んですが|んだけど|んです|のです|ですけど|だけど|です|ます|なぁ|な|ね|よ|か|けど|が)?$/,
+    "");
   const hadPhrase = withoutPhrase !== query;
   query = withoutPhrase.trim().replace(/[、。！!？?\s]+$/, "");
-  if (hadPhrase) query = query.replace(/(に|へ|まで)$/, "").trim();
+  if (hadPhrase) {
+    query = query.replace(/(に|へ|まで)$/, "").trim();
+  } else if (query.endsWith("まで") && query.length > 2) {
+    // 言い回しが無くても、末尾の「まで」は行き先を指す助詞として
+    // 落とす（「桜町まで」→「桜町」）。バス停・施設の実データに
+    // 「まで」で終わる名前は無いため（同梱データ全件で確認済み）、
+    // 名前自体を削る心配はない。「に」「へ」は名前の末尾と紛らわ
+    // しいので従来どおり落とさない（監査第6弾・A9。例：しんまちに）。
+    query = query.slice(0, -2).trim();
+  }
   return query;
 }
 
