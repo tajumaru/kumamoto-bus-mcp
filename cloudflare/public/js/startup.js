@@ -134,7 +134,6 @@ async function start() {
   renderRecentStops();
   showDataPeriod();
   paintServiceType();
-  renderFavorites();
   renderPlaceFavorites();
   void finishStartupSplash();
   if (!timetableChunks) buildTripIndexes();

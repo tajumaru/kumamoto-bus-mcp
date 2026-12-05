@@ -24,7 +24,6 @@ const requiredIds = [
   "route-voice-button", "route-voice-status",
   "place-favs", "place-actions", "place-actions-name", "place-fav-toggle", "place-map-open",
   "time-mode-depart", "time-mode-arrive", "time-label", "arrive-by-time",
-  "favorite-results",
   "departures", "stop-title", "stop-actions", "bus-status", "buses",
   "details", "detail-title", "detail-icons", "detail-back-row", "detail-back-itinerary", "detail-trend", "detail-status", "map-toggle", "map", "route-list", "detail-bus",
   "itinerary", "itinerary-title", "itinerary-sub", "itinerary-fare", "itinerary-steps", "itinerary-back",
@@ -40,6 +39,14 @@ for (const id of requiredIds) {
   assert.ok(html.includes(`id="${id}"`), `必須要素 id="${id}" が index.html にない`);
 }
 assert.match(html, /<title>[^<]+<\/title>/, "<title> がある");
+// お気に入り専用の一覧は廃止し、「いつものバス停」の1リストに統合した
+// （☆ のバス停はそちらで先頭に固定される）。別セクションを戻さない。
+assert.ok(!html.includes('id="favorite-results"'),
+  "お気に入り専用の一覧（#favorite-results）が残っている");
+assert.ok(!html.includes("<h2>お気に入り</h2>"),
+  "お気に入りの別セクション見出しが残っている");
+assert.ok(html.includes('id="usual-section"') && html.includes('id="usual-stops"'),
+  "統合先の「いつものバス停」セクションがない");
 // 行き先の場所への操作（お気に入り登録・地図）は、候補の直下の塊に
 // アイコンボタンで並ぶ（バス停ヘッダーと同じ流儀）。大きな文字ボタンは残さない。
 assert.match(html, /id="place-fav-toggle" class="icon-btn fav-icon" aria-label="この場所をお気に入りに登録"/,

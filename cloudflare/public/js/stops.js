@@ -1,21 +1,7 @@
 "use strict";
-function renderFavorites() {
-  const list = $("favorite-results");
-  list.replaceChildren();
-  const seen = [];
-  for (const entry of favorites) {
-    const favorite = favoriteSelection(entry);
-    const stop = stopsById.get(favorite.stopId);
-    const label = stop ? stopLabel(stop) : stopsByName.has(favorite.stopName) ? favorite.stopName : undefined;
-    if (!label || seen.some(other => sameFavorite(other, favorite))) continue;
-    seen.push(favorite);
-    const suffix = [filterLabel(favorite.route, data.routes), filterLabel(favorite.head, data.heads)]
-      .filter(Boolean).join(" / ");
-    listItem(list, button(label + (suffix ? " / " + suffix : ""), () => selectStop(favorite)),
-      button("消す", () => toggleFavorite(favorite)));
-  }
-  if (!list.children.length) listItem(list, element("span", "バス停の画面の ☆ や、発車カードの ☆ を押すと、ここに表示されます。", "muted"));
-}
+// お気に入り専用の一覧（旧 #favorite-results）は廃止し、ホームの表示は
+// 「いつものバス停」の1リストに統合した（renderUsual が ☆ のバス停を
+// 先頭に固定して出す）。☆ の付け外しは toggleFavorite のまま。
 
 function sharePath(target) {
   const params = new URLSearchParams(target.stopId ? { stop: target.stopId } : { name: target.stopName });

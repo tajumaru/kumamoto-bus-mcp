@@ -377,7 +377,6 @@ function loadFullTimetable() {
         $("departures").hidden = true;
       }
       renderRecentStops();
-      renderFavorites();
       renderPlaceFavorites();
       renderUsual();
       if (selection) renderDepartures();
@@ -461,7 +460,6 @@ function onRouteInfoReady() {
   showDataPeriod();
   checkDataUpdate();
   paintServiceType();
-  renderFavorites();
   renderUsual();
   renderSimpleViews();
   renderRouteResults();
