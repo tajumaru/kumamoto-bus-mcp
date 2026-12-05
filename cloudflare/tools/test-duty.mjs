@@ -9,7 +9,8 @@
 //   当番日でない日は予定ページから次の当番日分を返すことを見る
 // - 画面側は isDutyDay（日曜・祝日判定は既存の祝日表と serviceDay を
 //   再利用）、対象日と今日の関係（dutyDateRelation）と見出し
-//   （dutyHeading）、科目の絞り込み、施設名の照合（dutyPlaceFor）を
+//   （dutyHeading）、見出しの曜日の色分け（dutyDowColorClass、帯と
+//   同じ対応）、科目の絞り込み、施設名の照合（dutyPlaceFor）を
 //   切り出して検証し、index.html の配線（ブロックと かんたんモードの
 //   入口）も見る
 import assert from "node:assert/strict";
@@ -299,18 +300,21 @@ const clientFactory = new Function(
   `${sliceBetween(departuresSource, "function serviceDay", "\n}\n")}\n` +
   `${sliceBetween(departuresSource, "const jpHolidays", "]);")}\n` +
   `${sliceBetween(departuresSource, "const dowChars", ";")}\n` +
+  `${sliceBetween(departuresSource, "function dowColorClass", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function poiMatchKey", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function isDutyDay", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyDayKeys", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyDateRelation", "\n}\n")}\n` +
+  `${sliceBetween(poiSource, "function dutyDateParts", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyDateLabel", "\n}\n")}\n` +
+  `${sliceBetween(poiSource, "function dutyDowColorClass", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyHeading", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutySubjectMatches", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyPlaceFor", "\n}\n")}\n` +
-  "return { isDutyDay, dutyDateRelation, dutyDateLabel, dutyHeading, dutySubjectMatches, dutyPlaceFor };",
+  "return { isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutySubjectMatches, dutyPlaceFor };",
 );
 const {
-  isDutyDay, dutyDateRelation, dutyDateLabel, dutyHeading, dutySubjectMatches, dutyPlaceFor,
+  isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutySubjectMatches, dutyPlaceFor,
 } = clientFactory(9 * 3600, 86400);
 
 {
@@ -349,6 +353,16 @@ const {
   } finally {
     Date.now = realNow;
   }
+}
+
+{
+  // 見出しの曜日の色分けは、帯・曜日ラベルと同じ対応にする
+  // （日曜=赤系、祝日=赤系、土曜=青系、平日=無色。祝日は土曜より優先）。
+  assert.equal(dutyDowColorClass("2026-12-06"), "dow-sun", "日曜は赤系");
+  assert.equal(dutyDowColorClass("2026-11-23"), "dow-holiday", "平日の祝日も赤系");
+  assert.equal(dutyDowColorClass("2025-05-03"), "dow-holiday", "土曜の祝日は赤系が優先");
+  assert.equal(dutyDowColorClass("2026-12-05"), "dow-sat", "土曜は青系");
+  assert.equal(dutyDowColorClass("2026-12-07"), "", "平日は無色");
 }
 
 {
@@ -392,6 +406,9 @@ for (const id of [
 const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
 assert.ok(workerSource.includes('"/api/duty"'), "Worker に /api/duty の経路が無い");
 assert.ok(poiSource.includes('getJson("/api/duty")'), "画面側が /api/duty を引いていない");
+assert.ok(poiSource.includes("dutyHeadingChildren"), "見出しの組み立てが無い");
+assert.ok(poiSource.includes("dutyDowColorClass(dateKey)"),
+  "見出しの曜日の字に色クラスが付いていない");
 const simpleSource = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
 assert.ok(simpleSource.includes("明日あいてる病院"),
   "かんたんモードに前日のボタン文言が無い");

@@ -643,11 +643,26 @@ function dutyDateRelation(dateKey) {
   return dateKey < today ? "past" : "later";
 }
 
-// 「12月6日（日）」の形。曜日の字はヘッダーと同じ dowChars を使う。
-function dutyDateLabel(dateKey) {
+// 対象日の月・日・曜日（月曜はじまりの番号）。日付だけの話なので、
+// 曜日は UTC で求めて端末のタイムゾーンに寄せない。
+function dutyDateParts(dateKey) {
   const [year, month, day] = dateKey.split("-").map(Number);
   const weekday = (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7;
+  return { month, day, weekday };
+}
+
+// 「12月6日（日）」の形。曜日の字はヘッダーと同じ dowChars を使う。
+function dutyDateLabel(dateKey) {
+  const { month, day, weekday } = dutyDateParts(dateKey);
   return `${month}月${day}日（${dowChars[weekday]}）`;
+}
+
+// 対象日の曜日の色クラス。ヘッダーの曜日色分け（dowColorClass）と
+// 同じ規則・同じ祝日表で決める（日曜・祝日=赤系、土曜=青系、平日は
+// クラスなし）。色の値自体は CSS の .dow-* が持ち、ここでは作らない。
+function dutyDowColorClass(dateKey) {
+  const { weekday } = dutyDateParts(dateKey);
+  return dowColorClass({ key: dateKey.replaceAll("-", ""), weekday });
 }
 
 // 当番医ブロックの見出し。当日は「今日」、先の日は日付を明示する。
@@ -655,6 +670,18 @@ function dutyHeading(dateKey) {
   return dutyDateRelation(dateKey) === "today"
     ? "今日の当番医（熊本市）"
     : `${dutyDateLabel(dateKey)}の当番医（熊本市）`;
+}
+
+// 見出しの組み立て（DOMの子要素列）。日付を出す形では曜日の字だけを
+// 色分けした span にし、帯の曜日ラベルと同じ見え方に揃える。
+function dutyHeadingChildren(dateKey) {
+  if (dutyDateRelation(dateKey) === "today") return ["今日の当番医（熊本市）"];
+  const { month, day, weekday } = dutyDateParts(dateKey);
+  return [
+    `${month}月${day}日（`,
+    element("span", dowChars[weekday], dutyDowColorClass(dateKey)),
+    "）の当番医（熊本市）",
+  ];
 }
 
 function loadDutyData() {
@@ -755,12 +782,12 @@ async function showDutyBlock(request) {
   const block = $("duty-block");
   if (!block) return;
   let items;
-  let heading;
+  let dateKey;
   try {
     const duty = await loadDutyData();
     // 対象日が過去のデータ（日付をまたいだキャッシュなど）は出さない。
     if (dutyDateRelation(duty?.date) === "past") return;
-    heading = dutyHeading(duty.date);
+    dateKey = duty.date;
     items = await dutyItems();
   } catch {
     if (request.signal.aborted) return;
@@ -774,7 +801,7 @@ async function showDutyBlock(request) {
   }
   if (request.signal.aborted || !items.length) return;
   block.hidden = false;
-  paintDutyBlock(block, items, heading);
+  paintDutyBlock(block, items, dateKey);
 }
 
 function hideDutyBlock() {
@@ -782,16 +809,18 @@ function hideDutyBlock() {
   if (block) block.hidden = true;
 }
 
-function paintDutyBlock(block, items, heading) {
+function paintDutyBlock(block, items, dateKey) {
   block.replaceChildren();
-  block.append(element("p", heading, "duty-heading"));
+  const heading = element("p", undefined, "duty-heading");
+  heading.append(...dutyHeadingChildren(dateKey));
+  block.append(heading);
   block.append(element("p",
     "当番医は変更になることがあります。受診前に電話で確認してください。", "duty-caution"));
   const chips = element("div", undefined, "duty-chips");
   for (const filter of dutySubjectFilters) {
     const chip = button(filter.label, () => {
       dutySubjectFilter = filter.key;
-      paintDutyBlock(block, items, heading);
+      paintDutyBlock(block, items, dateKey);
     }, dutySubjectFilter === filter.key ? "true" : "false");
     chip.classList.add("chip");
     chips.append(chip);
