@@ -323,6 +323,17 @@ function nearestStopLabel(place) {
 // 地名・施設名の検索ヘルパー。Nominatim の利用ポリシーに沿い、リクエスト
 // 間隔は1秒以上あける（waitPlaceSlot）。Overpass は POST でまとめて問い
 // 合わせ、結果は呼び出し側でキャッシュする。
+
+// オンライン地名検索全体の制限時間を表す signal。個別の問い合わせは
+// それぞれに制限時間を持つが（Nominatim 8秒・Overpass 20秒）、直列に
+// つなぐと合計が約1分になり「検索しています…」のまま固まったように
+// 見えるため、呼び出し側はこの signal を全段に渡して全体を打ち切る。
+// 制限時間で止まったかどうかは、元の signal が無事でこちらだけが
+// abort しているかで判定する。
+function placeSearchSignal(signal, limitMs = 15000) {
+  return anySignal([signal, timeoutSignal(limitMs)]);
+}
+
 async function fetchNominatim(query, signal) {
   const params = new URLSearchParams({
     q: query, format: "jsonv2", limit: "5", countrycodes: "jp", addressdetails: "1",

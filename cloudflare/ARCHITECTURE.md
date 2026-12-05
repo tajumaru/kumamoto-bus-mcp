@@ -180,6 +180,8 @@ Service Worker（`public/sw.js`）は stale-while-revalidate で、キャッシ�
 | test-compat | 機種・ブラウザ互換（新しい JS API のガードなし呼び出しの検出） |
 | test-hogen | 熊本弁の文言（読み上げとかんたんモードの案内文） |
 | test-review3-mid / test-review4-mid | Codex レビュー第3・4弾の指摘の回帰 |
+| test-voiceplace / test-voiceroute | 音声入力の言い回し除去（「〜まで行きたいんですけど」等）と、声で行き方まで一気の流れ・マイクの停止対策 |
+| test-placesearch | 地名検索（オンライン）全体の制限時間（15秒）と時間切れの案内 |
 
 ## 7. 運用フロー
 
