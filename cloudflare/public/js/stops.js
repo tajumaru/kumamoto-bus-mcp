@@ -316,13 +316,18 @@ if (VoiceRecognition) {
   });
 }
 
-$("geo-button").addEventListener("click", () => {
-  if (!data) return;
+// 現在地から近いバス停を拾って「現在地付近のバス停」の一覧を開く。
+// fresh の時はキャッシュ済みの位置を使わず取り直す（一覧側の
+// 「現在地を更新」用）。onSettled は成否によらず終わりに1回呼ぶ
+// （呼び出し側のボタンの状態を戻すため）。
+function locateNearbyStops(fresh, onSettled) {
+  if (!data) { onSettled?.(); return; }
   const status = $("geo-status");
   status.hidden = false;
   if (!navigator.geolocation) {
     status.textContent = "この端末では現在地を使えません。バス停名から探してください。";
     status.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    onSettled?.();
     return;
   }
   status.textContent = "現在地を探しています…";
@@ -343,6 +348,7 @@ $("geo-button").addEventListener("click", () => {
     if (!near.length) {
       status.textContent = "近くにバス停が見つかりませんでした。バス停名からも探せます。";
       status.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      onSettled?.();
       return;
     }
     status.hidden = true;
@@ -359,6 +365,7 @@ $("geo-button").addEventListener("click", () => {
     // 結果はボタンから離れた下のセクションに出るので、見出しが見える
     // 位置まで滑らかにスクロールして「何が起きたか」を伝える。
     $("stop-title").scrollIntoView({ behavior: "smooth", block: "start" });
+    onSettled?.();
   }, error => {
     // 「探しています…」の表示はここで必ず置き換える（残さない）。
     status.textContent = (error && error.code === error.TIMEOUT
@@ -366,6 +373,9 @@ $("geo-button").addEventListener("click", () => {
       : "現在地を取得できませんでした。位置情報の許可を確認してください。")
       + "バス停名からも探せます。";
     status.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, { timeout: 10000, maximumAge: 60000 });
-});
+    onSettled?.();
+  }, { timeout: 10000, maximumAge: fresh ? 0 : 60000 });
+}
+
+$("geo-button").addEventListener("click", () => locateNearbyStops(false));
 
