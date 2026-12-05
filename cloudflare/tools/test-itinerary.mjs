@@ -270,4 +270,18 @@ assert.ok(html.includes("function refreshItineraryLive()"), "refreshItineraryLiv
 assert.ok(html.includes("refreshItineraryLive();"), "renderRealtime から refreshItineraryLive を呼んでいない");
 assert.ok(html.includes("itineraryLiveTripIndex !== null"), "案内の便を取得対象に残す処理が無い");
 
+// --- 所要時間の文言：60分未満は分、60分からは時間に繰り上げる ---
+{
+  const durationFactory = new Function(`${sliceFunction("durationText")}\nreturn { durationText };`);
+  const { durationText } = durationFactory();
+  assert.equal(durationText(59), "約59分", "59分は分のまま");
+  assert.equal(durationText(60), "約1時間", "60分ちょうどは1時間");
+  assert.equal(durationText(61), "約1時間1分", "61分は1時間1分");
+  assert.equal(durationText(120), "約2時間", "120分は2時間ちょうど");
+  assert.equal(durationText(125), "約2時間5分", "125分は2時間5分");
+  assert.equal(durationText(152), "約2時間32分", "152分は2時間32分");
+  assert.equal(durationText(1), "約1分", "最小は約1分");
+  assert.ok(!html.includes("所要 約${"), "所要の旧い分だけの整形が残っている");
+}
+
 console.log("test-itinerary: OK（直通・乗り換え・降りて歩く・徒歩つき直通の手順を検証）");
