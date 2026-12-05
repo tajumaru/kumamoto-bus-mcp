@@ -243,7 +243,10 @@ if (VoiceRecognition) {
   const voiceStatus = $("voice-status");
   voiceButton.hidden = false;
   let voiceRecognition = null;
+  let voiceGuard = null;
   const voiceReset = () => {
+    voiceGuard?.();
+    voiceGuard = null;
     voiceRecognition = null;
     voiceButton.classList.remove("listening");
     voiceButton.setAttribute("aria-pressed", "false");
@@ -251,21 +254,30 @@ if (VoiceRecognition) {
   };
   voiceButton.addEventListener("click", () => {
     if (voiceRecognition) {
+      // 録音中にもう一度押したら止める。end が返らない端末でも表示が
+      // 戻るよう、止める操作はこちらでも行う。
       voiceRecognition.stop();
+      voiceReset();
       return;
     }
     voiceStatus.hidden = true;
     const recognition = new VoiceRecognition();
     voiceRecognition = recognition;
     recognition.lang = "ja-JP";
+    recognition.continuous = false;
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
     recognition.addEventListener("result", event => {
       const text = event.results[0]?.[0]?.transcript?.trim();
-      if (!text) return;
-      const input = $("stop-query");
-      input.value = text;
-      input.dispatchEvent(new Event("input"));
+      if (text) {
+        const input = $("stop-query");
+        input.value = text;
+        input.dispatchEvent(new Event("input"));
+      }
+      // 結果が確定したらその場で止めて表示を戻す（行き先の音声検索と
+      // 同じ。iOS Safari は結果の後も聞き取りが続くことがあるため）。
+      recognition.stop();
+      voiceReset();
     });
     recognition.addEventListener("error", event => {
       // 自分で止めた時（もう一度押した時）はエラー扱いしない。
@@ -290,7 +302,10 @@ if (VoiceRecognition) {
       voiceReset();
       voiceStatus.textContent = "聞き取れませんでした。もう一度お試しください。";
       voiceStatus.hidden = false;
+      return;
     }
+    // 長くても10秒で必ず止める見張り（結果も end も返らない端末向け）。
+    voiceGuard = voiceStopGuard(recognition, voiceReset);
   });
 }
 

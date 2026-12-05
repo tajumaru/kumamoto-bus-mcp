@@ -1276,7 +1276,10 @@ if (PlaceVoiceRecognition && $("place-voice-button") && $("place-voice-status"))
   const placeVoiceStatus = $("place-voice-status");
   placeVoiceButton.hidden = false;
   let placeVoiceRecognition = null;
+  let placeVoiceGuard = null;
   const placeVoiceReset = () => {
+    placeVoiceGuard?.();
+    placeVoiceGuard = null;
     placeVoiceRecognition = null;
     placeVoiceButton.classList.remove("listening");
     placeVoiceButton.setAttribute("aria-pressed", "false");
@@ -1288,13 +1291,17 @@ if (PlaceVoiceRecognition && $("place-voice-button") && $("place-voice-status"))
   };
   placeVoiceButton.addEventListener("click", () => {
     if (placeVoiceRecognition) {
+      // 録音中にもう一度押したら止める。end が返らない端末でも表示が
+      // 戻るよう、止める操作はこちらでも行う。
       placeVoiceRecognition.stop();
+      placeVoiceReset();
       return;
     }
     placeVoiceStatus.hidden = true;
     const recognition = new PlaceVoiceRecognition();
     placeVoiceRecognition = recognition;
     recognition.lang = "ja-JP";
+    recognition.continuous = false;
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
     recognition.addEventListener("result", event => {
@@ -1302,12 +1309,17 @@ if (PlaceVoiceRecognition && $("place-voice-button") && $("place-voice-status"))
       const query = text ? voicePlaceQuery(text) : "";
       if (!query) {
         placeVoiceFail();
-        return;
+      } else {
+        const input = $("place-query");
+        input.value = query;
+        input.dispatchEvent(new Event("input"));
+        $("place-form").dispatchEvent(new Event("submit", { cancelable: true }));
       }
-      const input = $("place-query");
-      input.value = query;
-      input.dispatchEvent(new Event("input"));
-      $("place-form").dispatchEvent(new Event("submit", { cancelable: true }));
+      // 結果が確定したら、端末任せにせずその場で認識を止めて表示を
+      // 戻す（iOS Safari は結果の後も聞き取りが続き、end も返らない
+      // ことがあるため）。
+      recognition.stop();
+      placeVoiceReset();
     });
     recognition.addEventListener("error", event => {
       // 自分で止めた時（もう一度押した時）はエラー扱いしない。
@@ -1330,7 +1342,10 @@ if (PlaceVoiceRecognition && $("place-voice-button") && $("place-voice-status"))
     } catch {
       placeVoiceReset();
       placeVoiceFail();
+      return;
     }
+    // 長くても10秒で必ず止める見張り（結果も end も返らない端末向け）。
+    placeVoiceGuard = voiceStopGuard(recognition, placeVoiceReset);
   });
 }
 
@@ -1381,7 +1396,10 @@ if (PlaceVoiceRecognition && $("route-voice-button") && $("route-voice-status"))
   const routeVoiceStatus = $("route-voice-status");
   routeVoiceButton.hidden = false;
   let routeVoiceRecognition = null;
+  let routeVoiceGuard = null;
   const routeVoiceReset = () => {
+    routeVoiceGuard?.();
+    routeVoiceGuard = null;
     routeVoiceRecognition = null;
     routeVoiceButton.classList.remove("listening");
     routeVoiceButton.setAttribute("aria-pressed", "false");
@@ -1393,13 +1411,16 @@ if (PlaceVoiceRecognition && $("route-voice-button") && $("route-voice-status"))
   };
   routeVoiceButton.addEventListener("click", () => {
     if (routeVoiceRecognition) {
+      // 録音中にもう一度押したら止める（行き先の音声検索と同じ）。
       routeVoiceRecognition.stop();
+      routeVoiceReset();
       return;
     }
     routeVoiceStatus.hidden = true;
     const recognition = new PlaceVoiceRecognition();
     routeVoiceRecognition = recognition;
     recognition.lang = "ja-JP";
+    recognition.continuous = false;
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
     recognition.addEventListener("result", event => {
@@ -1407,9 +1428,13 @@ if (PlaceVoiceRecognition && $("route-voice-button") && $("route-voice-status"))
       const query = text ? voicePlaceQuery(text) : "";
       if (!query) {
         routeVoiceFail();
-        return;
+      } else {
+        void startVoiceRoute(query);
       }
-      void startVoiceRoute(query);
+      // 結果が確定したらその場で止めて表示を戻す（行き先の音声検索と
+      // 同じ。end が返らない端末でも聞き取り状態が続かないように）。
+      recognition.stop();
+      routeVoiceReset();
     });
     recognition.addEventListener("error", event => {
       // 自分で止めた時（もう一度押した時）はエラー扱いしない。
@@ -1432,7 +1457,10 @@ if (PlaceVoiceRecognition && $("route-voice-button") && $("route-voice-status"))
     } catch {
       routeVoiceReset();
       routeVoiceFail();
+      return;
     }
+    // 長くても10秒で必ず止める見張り。
+    routeVoiceGuard = voiceStopGuard(recognition, routeVoiceReset);
   });
 }
 
