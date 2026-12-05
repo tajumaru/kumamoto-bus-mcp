@@ -964,8 +964,45 @@ export class RtStore {
     return new Response(text, { headers: { ...headers, "Content-Type": "application/json" } });
   }
 
+  // 当番医の施設の記憶（/api/duty の Worker 本体から内部的に使う）。
+  // 施設名をキーに `f:` で保存する。書き込みは、覚えている内容と
+  // 名前・住所・電話・座標のどれか1つでも違う施設だけに絞る
+  // （dutyFacilityChanged で判定し、呼び出し側の絞り込みと二重に
+  // 守る）。読み書きの失敗は呼び出し側が従来の取得に倒れる前提で、
+  // ここでは例外をそのまま上げる。
+  async dutyMemoryResponse(request) {
+    if (request.method === "GET") {
+      const stored = await this.state.storage.list({ prefix: "f:" });
+      const facilities = {};
+      for (const record of stored.values()) {
+        if (record?.name) facilities[record.name] = record;
+      }
+      return Response.json({ facilities }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const records = Array.isArray(body?.records) ? body.records : [];
+      const puts = {};
+      let saved = 0;
+      for (const record of records) {
+        if (!record?.name || !record?.address) continue;
+        const key = `f:${record.name}`;
+        const current = await this.state.storage.get(key);
+        if (!dutyFacilityChanged(current, record)) continue;
+        puts[key] = record;
+        saved++;
+      }
+      if (saved) await this.state.storage.put(puts);
+      return Response.json({ saved }, { headers: { "Cache-Control": "no-store" } });
+    }
+    return new Response(null, { status: 405, headers: { Allow: "GET, POST" } });
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/internal/duty-memory") {
+      return this.dutyMemoryResponse(request);
+    }
     if (url.pathname === "/api/visit") {
       // 利用カウントのビーコン。クライアントが送るのは流入元の
       // ホスト名だけで、ここで大区分に丸めてから数える（生の
@@ -1000,6 +1037,12 @@ export class RtStore {
       // 利用カウントも同じく、数えられなければ visits だけ落とす。
       let visits = null;
       try { visits = this.visitsSnapshot(); } catch { /* visits だけ落とす */ }
+      // 当番医の施設の記憶の件数（記憶が効いているかの観測用）。
+      // 数えられなければ dutyFacilities だけ落とす。
+      let dutyFacilities = null;
+      try {
+        dutyFacilities = (await this.state.storage.list({ prefix: "f:" })).size;
+      } catch { /* dutyFacilities だけ落とす */ }
       return Response.json({
         generatedAt: data?.generatedAt ?? null,
         feedAt: data?.feedAt ?? null,
@@ -1009,6 +1052,7 @@ export class RtStore {
         lastErrorAt: this.lastErrorAt,
         usage,
         visits,
+        dutyFacilities,
       }, { headers: { "Cache-Control": "no-store" } });
     }
     // /api/rt の応答回数を数える（利用量の可視化用）。数える処理の
@@ -1766,12 +1810,50 @@ export async function geocodeDutyAddress(fetcher, address) {
   }
 }
 
+// ===== 当番医の施設の記憶 =====
+// 一度当番になった施設の名前・住所・電話・座標を RtStore に覚え、
+// 次に同じ施設が当番になった時は記憶から電話・座標を補い、詳細
+// ページの取得と住所検索を省く。元サイトの作りが変わって電話が
+// 落ちる事故（2026-12-06 朝、当日ページと予定ページで詳細ページの
+// ファイル名が違い、当日分だけ電話が付かなかった）への耐性にもなる。
+// 記憶の読み書きは memory 引数（{ load, save }）越しで、記憶が
+// 壊れていても従来の取得に倒れて応答全体は落とさない。
+// 覚えるのは電話か座標が取れた施設だけ（補えるものの無い施設を
+// 覚えても意味が無い）。キーは施設名。
+export function dutyFacilityRecord(entry) {
+  if (!entry?.name || !entry?.address) return null;
+  const record = { name: entry.name, address: entry.address };
+  if (entry.phone) record.phone = entry.phone;
+  if (Number.isFinite(entry.lat) && Number.isFinite(entry.lon)) {
+    record.lat = entry.lat;
+    record.lon = entry.lon;
+  }
+  return record.phone || record.lat !== undefined ? record : null;
+}
+
+// 覚えている内容と新しく取得した内容の差分判定。名前・住所・電話・
+// 座標のどれか1つでも違えば「変わった」とし、呼び出し側は新しい方で
+// 上書きする。欠けている項目は、両方とも欠けていれば同じとみなす。
+export function dutyFacilityChanged(remembered, current) {
+  if (!remembered || !current) return true;
+  for (const field of ["name", "address", "phone", "lat", "lon"]) {
+    const a = remembered[field] ?? null;
+    const b = current[field] ?? null;
+    if (a !== b) return true;
+  }
+  return false;
+}
+
 // 当番医を集める。今日が当番日なら本日ページの分を、そうでなければ
 // 予定ページの直近の当番日分を返し、返す date はその対象日になる。
 // 医科が取れなければ例外（呼び出し側がエラー応答にする）。歯科は
 // 失敗しても医科だけで返し、dentalOk で知らせる。
 // 日付は既存の jstDateKey（YYYYMMDD）を YYYY-MM-DD に直して使う。
-export async function fetchDutyDoctors(fetcher = fetch, nowMs = Date.now()) {
+// memory（任意）は施設の記憶で、住所が一致する施設には電話・座標を
+// 先に補う。電話が記憶で補えた医科の施設は詳細ページを取りに行か
+// ない（その分お知らせは付かない）。組み立て終わった施設は、
+// 新しい施設か内容が変わった分だけ記憶へ書き戻す。
+export async function fetchDutyDoctors(fetcher = fetch, nowMs = Date.now(), memory = null) {
   const compact = jstDateKey(nowMs);
   const today = `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6, 8)}`;
   const medicalResponse = await fetcher(dutyMedicalUrl, { headers: dutyFetchHeaders });
@@ -1799,16 +1881,38 @@ export async function fetchDutyDoctors(fetcher = fetch, nowMs = Date.now()) {
     }
   } catch { /* 歯科だけ失敗しても医科は返す */ }
   const entries = [...medical, ...dental];
-  const points = await Promise.all(entries.map(entry => geocodeDutyAddress(fetcher, entry.address)));
+  // 施設の記憶を読む。読み取りが失敗しても従来の取得だけで
+  // 組み立てる（記憶は補助であって前提にしない）。
+  let remembered = new Map();
+  if (memory) {
+    try { remembered = (await memory.load()) ?? new Map(); } catch { remembered = new Map(); }
+  }
+  // 住所が一致する施設には、記憶から電話・座標を先に補う。住所が
+  // 変わっている施設は引っ越した可能性があるため補わず、詳細取得と
+  // 住所検索で取り直して新しい内容で上書きする。
+  for (const entry of entries) {
+    const known = remembered.get(entry.name);
+    if (!known || known.address !== entry.address) continue;
+    if (!entry.phone && known.phone) entry.phone = known.phone;
+    if (Number.isFinite(known.lat) && Number.isFinite(known.lon)) {
+      entry.lat = known.lat;
+      entry.lon = known.lon;
+    }
+  }
+  const points = await Promise.all(entries.map(entry =>
+    Number.isFinite(entry.lat) && Number.isFinite(entry.lon)
+      ? null
+      : geocodeDutyAddress(fetcher, entry.address)));
   entries.forEach((entry, index) => {
     if (points[index]) Object.assign(entry, points[index]);
   });
   // 医科の電話番号とお知らせは詳細ページから取る（1日14件ほど。
   // 応答ごと Cache API に入るため、元サイトへの負荷は小さい）。
-  // 詳細の番号（serial）とリンク先（detailPage）は取得専用なので、
-  // 返すデータには残さない。
+  // ただし電話が記憶で補えた施設は詳細を取りに行かない（その分、
+  // お知らせは付かない）。詳細の番号（serial）とリンク先
+  // （detailPage）は取得専用なので、返すデータには残さない。
   const details = await Promise.all(medical.map(entry =>
-    entry.serial ? fetchMedicalDetail(fetcher, entry.serial, entry.detailPage) : null));
+    entry.serial && !entry.phone ? fetchMedicalDetail(fetcher, entry.serial, entry.detailPage) : null));
   medical.forEach((entry, index) => {
     delete entry.serial;
     delete entry.detailPage;
@@ -1817,6 +1921,20 @@ export async function fetchDutyDoctors(fetcher = fetch, nowMs = Date.now()) {
     if (detail.phone) entry.phone = detail.phone;
     if (detail.notice) entry.notice = detail.notice;
   });
+  // 組み立て終わった施設を記憶へ書き戻す。書くのは、新しい施設か、
+  // 覚えている内容と名前・住所・電話・座標のどれか1つでも違う施設
+  // だけ（dutyFacilityChanged で全項目を比べる）。書き込みの失敗で
+  // 応答は落とさない。
+  if (memory) {
+    const changed = [];
+    for (const entry of entries) {
+      const record = dutyFacilityRecord(entry);
+      if (record && dutyFacilityChanged(remembered.get(entry.name), record)) changed.push(record);
+    }
+    if (changed.length) {
+      try { await memory.save(changed); } catch { /* 覚えられなくても応答は返す */ }
+    }
+  }
   return { date, fetchedAt: nowMs, medical, dental, dentalOk };
 }
 
@@ -1827,7 +1945,32 @@ export function dutyMedicalPhonesMissing(payload) {
   return payload.medical.length > 0 && !payload.medical.some(entry => entry.phone);
 }
 
-async function dutyResponse() {
+// 施設の記憶の読み書きを RtStore の内部エンドポイントへつなぐ。
+// バインディングが無い・DO が失敗する時は例外にし、呼び出し側
+// （fetchDutyDoctors）が従来の取得に倒れる。
+function dutyMemory(env) {
+  const stub = env?.RT_STORE?.get(env.RT_STORE.idFromName("global"));
+  if (!stub) return null;
+  const endpoint = "https://rt.internal/internal/duty-memory";
+  return {
+    async load() {
+      const response = await stub.fetch(endpoint);
+      if (!response.ok) throw new Error("当番医の施設の記憶を読めませんでした");
+      const json = await response.json();
+      return new Map(Object.entries(json.facilities ?? {}));
+    },
+    async save(records) {
+      const response = await stub.fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ records }),
+      });
+      if (!response.ok) throw new Error("当番医の施設の記憶を書けませんでした");
+    },
+  };
+}
+
+async function dutyResponse(env) {
   // キャッシュキーは版＋JST の日付で分ける。日付が変わったら新しい
   // 対象日を取り直し、深夜をまたいで前日の対象日を出し続けない。
   const cacheKey = new Request(`https://duty.internal/api/duty/v${dutyCacheVersion}/${jstDateKey(Date.now())}`);
@@ -1838,7 +1981,7 @@ async function dutyResponse() {
   }
   let payload;
   try {
-    payload = await fetchDutyDoctors();
+    payload = await fetchDutyDoctors(fetch, Date.now(), dutyMemory(env));
   } catch {
     return Response.json(
       { error: "当番医情報を取得できませんでした" },
@@ -1857,7 +2000,7 @@ export default {
     const requestUrl = new URL(request.url);
     if (requestUrl.pathname === "/api/duty") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
-      return dutyResponse();
+      return dutyResponse(env);
     }
     if (requestUrl.pathname === "/api/push/key") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
