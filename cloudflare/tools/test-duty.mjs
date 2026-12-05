@@ -915,4 +915,65 @@ try {
   else globalThis.caches = originalCaches;
 }
 
+// --- リセットで当番医ブロックも消えること（2026-12-06 実機報告） ---
+// 当番医ブロックは候補一覧（#places）の外の別要素（#duty-block）に
+// あるため、「行き先から探す」のリセット（resetRouteSearch）が候補や
+// 状態文だけを消しても残ってしまった。リセットは通常の状態に戻す
+// 操作なので、病院カテゴリと一緒にしか出ないブロックも隠すことを、
+// 実物の resetRouteSearch と hideDutyBlock を切り出して固定する。
+{
+  const routeSource = await readFile(new URL("../public/js/route.js", import.meta.url), "utf8");
+  const fakeElement = () => ({
+    value: "", hidden: false, textContent: "", onclick: null,
+    children: [{}],
+    replaceChildren(...nodes) { this.children = nodes; },
+  });
+  const runReset = withDutyBlock => {
+    const ids = [
+      "place-query", "places", "nearby", "nearby-heading", "place-actions",
+      "place-status", "route-panel", "route-origin-form", "route-origin-query",
+      "route-origin-results", "route-origin-status", "route-origin-label",
+      "route-origin-selected", "arrive-by-time",
+    ];
+    if (withDutyBlock) ids.push("duty-block");
+    const elements = Object.fromEntries(ids.map(id => [id, fakeElement()]));
+    if (withDutyBlock) elements["duty-block"].hidden = false; // 表示中
+    elements["place-status"].hidden = false;
+    const factory = new Function(
+      "$", "placeRequest", "setTimeMode", "timeText", "updateRouteResetVisibility",
+      "let routeDestination = { place: {} };\n" +
+      "let routeOrigin = { stop: {} };\n" +
+      "let routeTimeChanged = true;\n" +
+      `${sliceBetween(poiSource, "function hideDutyBlock", "\n}\n")}\n` +
+      `${sliceBetween(routeSource, "function resetRouteSearch", "\n}\n")}\n` +
+      "resetRouteSearch();\n" +
+      "return { routeDestination, routeOrigin, routeTimeChanged };",
+    );
+    const state = factory(
+      id => elements[id],
+      { abort() {} },
+      () => {},
+      () => "06:10",
+      () => {},
+    );
+    return { elements, state };
+  };
+
+  const { elements, state } = runReset(true);
+  assert.equal(elements["duty-block"].hidden, true,
+    "リセットで当番医ブロックが隠れる");
+  assert.equal(elements["places"].children.length, 0,
+    "リセットで候補一覧が空になる（従来どおり）");
+  assert.equal(elements["place-status"].hidden, true,
+    "リセットで状態文が隠れる（従来どおり）");
+  assert.equal(state.routeDestination, null, "リセットで行き先が外れる");
+  assert.equal(state.routeTimeChanged, false, "リセットで時刻変更が戻る");
+
+  // 古い画面との混在で #duty-block が無い時も、リセットが例外で
+  // 止まらないこと（hideDutyBlock の存在確認に依存する）。
+  const without = runReset(false);
+  assert.equal(without.elements["place-status"].hidden, true,
+    "当番医ブロックが無い画面でもリセットが最後まで動く");
+}
+
 console.log("test-duty: ok");
