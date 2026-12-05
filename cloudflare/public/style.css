@@ -500,6 +500,12 @@
   li.boarding .tl-dot { background: var(--primary); }
   li.boarding .tl-name { font-weight: 800; }
   li.passed { opacity: .5; }
+  /* 経由リストの畳み行：通過済みの区間を1行に畳む。タイムラインの
+     縦線は引かず、破線の枠で「タップで開ける行」だと分かる形にする。 */
+  .route-list li.fold-row { padding: .1rem 0 .35rem; }
+  .route-list li.fold-row::before { content: none; }
+  .route-fold { flex: 1; display: flex; align-items: center; width: 100%; text-align: left; font-family: inherit; font-size: .9rem; font-weight: 700; color: var(--muted); background: #f7f3e7; border: 1.5px dashed #c9c2ae; border-radius: .6rem; padding: .55rem .7rem; cursor: pointer; box-shadow: none; }
+  .route-fold .fold-chev { margin-left: auto; font-size: 1rem; }
   /* 停名とチップのまとまり。チップが多い行ではチップが停名の下の行に
      回り込むようにし、停名が1文字ずつ縦に潰れるのを防ぐ。 */
   .tl-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; flex-wrap: wrap; gap: .15rem .6rem; }
