@@ -1817,8 +1817,33 @@ $("place-form").addEventListener("submit", async event => {
     let results = await withLocalDeadline(searchLocalPlaces(query));
     if (request.signal.aborted) return;
     if (results === null) results = [];
-    if (!results.length) results = placeCache.get(query);
-    if (!results) {
+    // 業種の言葉（設計書A1）: 「バーバー」「温泉」のような種類の
+    // 言葉は名前検索では当たらない（当たっても無関係な候補になる）。
+    // 言葉がカテゴリに一致したら、そのカテゴリの一覧（近い順）を
+    // チップと同じ見せ方で出し、地名検索には進まない。店名の完全
+    // 一致があれば、そちらを先に出す（名前で探した人を邪魔しない）。
+    // 材料（中心・カテゴリ一覧）が用意できない時は、完全一致が
+    // ある場合だけ従来の流れに任せる。
+    const categoryMatch = poiCategoryWordMatch(query);
+    let categoryAppendix = null;
+    if (categoryMatch) {
+      const exact = results.filter(place => (place.matchTier ?? 2) === 0);
+      // カテゴリ側の材料も同梱検索と同じ締切で待つ（締切を過ぎたら
+      // 従来の流れに任せる。施設データの読み込みは同じ約束を共有
+      // するため、裏で続いた読み込みは次回の検索で効く）。
+      const appendix = await withLocalDeadline(
+        categoryWordPlaces(categoryMatch.key, request));
+      if (request.signal.aborted) return;
+      if (appendix && (appendix.kind === "list" || appendix.kind === "dutyOnly" ||
+        (appendix.kind !== "aborted" && !exact.length))) {
+        categoryAppendix = { ...appendix, word: categoryMatch.word };
+        results = exact;
+      }
+    }
+    if (!categoryAppendix) {
+      if (!results.length) results = placeCache.get(query);
+    }
+    if (!results && !categoryAppendix) {
       if (performance.now() - placeLastRequest < 1000) {
         status.textContent = "少し待ってから再検索してください。";
         return;
@@ -1859,6 +1884,8 @@ $("place-form").addEventListener("submit", async event => {
       // 場合は、「該当なし」とは言わず再試行できる案内にする
       // （監査ラウンド7・A10。正常な0件とは分ける）。
       if (searchFailed && !results.length) {
+        // 古い検索の失敗で、新しい検索の案内を上書きしない。
+        if (request.signal.aborted) return;
         status.textContent = "地名検索に接続できませんでした。通信状態を確認して、もう一度試してみてください。";
         return;
       }
@@ -1878,6 +1905,37 @@ $("place-form").addEventListener("submit", async event => {
       if (supplement) item.append(element("span", `（${supplement}）`, "place-sub"));
       else if (sub) item.append(element("span", `（${sub}）`, "place-sub"));
       listItem(places, item);
+    }
+    // 業種の言葉（設計書A1）の後半：完全一致（あれば上の通常表示）
+    // の後ろに、カテゴリの一覧をチップと同じ見せ方で足す。中心が
+    // 取れない・施設データが読めない時は、その旨の案内にする
+    // （完全一致がある時はそちらが通常表示で出ている）。
+    if (categoryAppendix) {
+      const { word, kind } = categoryAppendix;
+      if (kind === "noCenter") {
+        status.textContent = "現在地が分からないため、近くの施設を探せませんでした。位置情報を許可するか、地名で検索してください。";
+      } else if (kind === "failed") {
+        status.textContent = "施設データを読み込めませんでした。ページを再読み込みしてください。";
+      } else if (kind === "dutyOnly") {
+        // 当番医だけの日は、チップと同じ案内文にする（当番医
+        // ブロックは表示済み）。
+        status.textContent = "今日は日曜・祝日のため、通常の病院は休診のところがほとんどです。診療している当番医をご覧ください。";
+      } else if (kind === "list") {
+        const rest = mergeCategoryWordResults(display, categoryAppendix.results)
+          .slice(display.length);
+        if (rest.length) {
+          if (display.length) {
+            listItem(places, element("span", `近くの${word}`, "route-heading"));
+          }
+          status.textContent = `${categoryAppendix.centerNote}の近くの${word}です。行き先を選んでください。`;
+          appendPoiCategoryItems(places, rest, (poi, item) => {
+            showNearby(poi);
+            markSelectedPlace(item);
+          });
+        } else if (!display.length) {
+          status.textContent = `${categoryAppendix.centerNote}の半径10km以内に${word}が見つかりませんでした。施設名が分かれば、上の入力欄からも探せます。`;
+        }
+      }
     }
   } catch {
     if (request.signal.aborted) return;
