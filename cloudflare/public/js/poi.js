@@ -531,6 +531,10 @@ async function searchPoiCategory(key) {
   routeOrigin = null;
   const request = beginPlaceSearch();
   status.textContent = "現在地を確認しています…";
+  // 当番医ブロックは病院カテゴリを開いた時だけ出す（他の探し方に
+  // 切り替えたら隠す）。取得は裏で進め、病院の一覧は通常どおり出す。
+  hideDutyBlock();
+  if (key === "hospital") void showDutyBlock(request);
   let center = await currentPosition();
   let centerNote = "現在地";
   if (!center && selection?.stopId) {
@@ -594,5 +598,208 @@ async function searchPoiCategory(key) {
 
 for (const chip of document.querySelectorAll("[data-poi]")) {
   chip.addEventListener("click", () => searchPoiCategory(chip.dataset.poi));
+}
+
+// ===== 休日当番医（熊本市） =====
+// データは Worker の /api/duty（熊本市医師会と熊本県歯科医師会の公開
+// ページを読み解いたもの）。当番がある日（日曜・祝日）だけ、病院
+// カテゴリの先頭（通常モード）と かんたんモードのホームに出す。
+// 日付の判定はヘッダーの曜日色分けと同じ祝日表（jpHolidays）と
+// serviceDay を使い、表を二重に持たない。
+const dutySources = [
+  { label: "熊本市医師会", url: "https://kumamoto-city-medical.com/on_duty.php" },
+  { label: "熊本県歯科医師会", url: "https://www.kuma8020.com/touban/" },
+];
+let dutyDataPromise = null;
+let dutySubjectFilter = "";
+
+function isDutyDay() {
+  const now = Date.now() / 1000;
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const day = serviceDay(midnight);
+  return day.weekday === 6 || jpHolidays.has(day.key);
+}
+
+function loadDutyData() {
+  if (!dutyDataPromise) {
+    // 初回だけ取得して使い回す。失敗したら次回また試せるよう戻す。
+    dutyDataPromise = getJson("/api/duty").catch(error => {
+      dutyDataPromise = null;
+      throw error;
+    });
+  }
+  return dutyDataPromise;
+}
+
+// 科目の絞り込み。主要科目だけに絞り、チップを増やさない。医科の
+// 科目は医師会ページの略号（内・小・外…）で判定し、歯科は種別で見る。
+const dutySubjectFilters = [
+  { key: "", label: "すべて" },
+  { key: "内科", label: "内科" },
+  { key: "小児科", label: "小児科" },
+  { key: "外科", label: "外科" },
+  { key: "歯科", label: "歯科" },
+];
+
+function dutySubjectMatches(entry, filter) {
+  if (!filter) return true;
+  if (filter === "歯科") return entry.kind === "dental";
+  if (entry.kind === "dental") return false;
+  const mark = { "内科": "内", "小児科": "小", "外科": "外" }[filter];
+  return mark ? entry.subject.includes(mark) : true;
+}
+
+// 当番医の施設名を同梱の施設データ（病院カテゴリ）と照合して座標を
+// 得る。緩いキー（poiMatchKey）の完全一致を本命とし、無ければ前方
+// 一致（表記の揺れ）まで許す。歯科医院も病院カテゴリに混ざっている。
+function dutyPlaceFor(entry, poiData) {
+  const needle = poiMatchKey(entry.name);
+  if (!needle) return null;
+  let prefixHit = null;
+  for (const [name, lat, lon, branch] of poiData?.hospital ?? []) {
+    const keys = [poiMatchKey(name)];
+    if (branch) keys.push(poiMatchKey(`${name} ${branch}`));
+    if (keys.includes(needle)) return { name, lat, lon };
+    if (!prefixHit && needle.length >= 4 &&
+      keys.some(key => key.startsWith(needle) || needle.startsWith(key))) {
+      prefixHit = { name, lat, lon };
+    }
+  }
+  return prefixHit;
+}
+
+// 当番医の一覧に座標を付け、現在地が分かれば近い順に並べる（座標が
+// 無い施設は元の順序のまま後ろに残す）。place が null の施設は住所
+// だけの一覧表示になる。座標は同梱データとの名前照合を本命とし、
+// 無ければ Worker が住所から付けた座標（entry.lat/lon）を使う
+// （当番医の小さな診療所は同梱データにほぼ載っていないため）。
+async function dutyItems() {
+  const duty = await loadDutyData();
+  let poiData = null;
+  try { poiData = await loadPoiData(); } catch { poiData = null; }
+  const items = [
+    ...(duty.medical ?? []).map(entry => ({ ...entry, kind: "medical" })),
+    ...(duty.dental ?? []).map(entry => ({ ...entry, kind: "dental" })),
+  ].map(entry => {
+    const place = (poiData ? dutyPlaceFor(entry, poiData) : null) ??
+      (Number.isFinite(entry.lat) && Number.isFinite(entry.lon)
+        ? { name: entry.name, lat: entry.lat, lon: entry.lon } : null);
+    return { entry, place };
+  });
+  const center = lastPosition && Date.now() - lastPosition.at < 300000 ? lastPosition : null;
+  if (center) {
+    for (const item of items) {
+      if (item.place) item.distance = distanceMeters(center.lat, center.lon, item.place);
+    }
+    items.sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity));
+  }
+  return items;
+}
+
+function dutySourceLine() {
+  const line = element("p", "出典：", "duty-source");
+  dutySources.forEach((source, index) => {
+    if (index) line.append("／");
+    const link = element("a", source.label);
+    link.href = source.url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    line.append(link);
+  });
+  return line;
+}
+
+// 当番医ブロック（通常モード）。病院カテゴリを開いた時だけ呼ばれ、
+// 取得の成否に関わらず病院カテゴリ自体は通常どおり使える。取得に
+// 失敗した時は、その旨をブロックに出して正直に伝える。
+async function showDutyBlock(request) {
+  const block = $("duty-block");
+  if (!block || !isDutyDay()) return;
+  let items;
+  try {
+    items = await dutyItems();
+  } catch {
+    if (request.signal.aborted) return;
+    block.replaceChildren(
+      element("p", "今日の当番医（熊本市）", "duty-heading"),
+      element("p", "当番医情報を取得できませんでした。", "duty-note"),
+      dutySourceLine(),
+    );
+    block.hidden = false;
+    return;
+  }
+  if (request.signal.aborted || !items.length) return;
+  block.hidden = false;
+  paintDutyBlock(block, items);
+}
+
+function hideDutyBlock() {
+  const block = $("duty-block");
+  if (block) block.hidden = true;
+}
+
+function paintDutyBlock(block, items) {
+  block.replaceChildren();
+  block.append(element("p", "今日の当番医（熊本市）", "duty-heading"));
+  block.append(element("p",
+    "当番医は変更になることがあります。受診前に電話で確認してください。", "duty-caution"));
+  const chips = element("div", undefined, "duty-chips");
+  for (const filter of dutySubjectFilters) {
+    const chip = button(filter.label, () => {
+      dutySubjectFilter = filter.key;
+      paintDutyBlock(block, items);
+    }, dutySubjectFilter === filter.key ? "true" : "false");
+    chip.classList.add("chip");
+    chips.append(chip);
+  }
+  block.append(chips);
+  const list = element("div", undefined, "duty-list");
+  const shown = items.filter(({ entry }) => dutySubjectMatches(entry, dutySubjectFilter));
+  if (!shown.length) {
+    list.append(element("p", "この科目の当番医はありません。", "duty-note"));
+  }
+  for (const { entry, place, distance } of shown) {
+    list.append(dutyEntryNode(entry, place, distance, false));
+  }
+  block.append(list, dutySourceLine());
+}
+
+// 当番医1件の表示。座標があればボタンにして、通常モードは場所の
+// 流れ（showNearby）、かんたんモードは大きな行き方表示へつなぐ。
+// 座標が無ければ住所だけの静かな表示にする。電話番号（医科は詳細
+// ページ経由、歯科は当番表に記載）があれば電話リンクを添え、
+// 施設からのお知らせがあればその下に出す。
+function dutyEntryNode(entry, place, distance, simple) {
+  const wrap = element("div", undefined, simple ? "simple-duty-entry" : "duty-entry");
+  const sub = [`${entry.subject}・${entry.hours}`];
+  if (Number.isFinite(distance)) sub.push(distanceLabel(distance));
+  sub.push(entry.address);
+  if (place) {
+    const target = { name: entry.name, label: entry.name, display_name: entry.name, lat: place.lat, lon: place.lon };
+    const btn = button("", () => {
+      if (simple) void simpleVoiceShowPlace(target, ++simpleVoiceRequest);
+      else showNearby(target);
+    });
+    btn.append(
+      element("span", entry.name, simple ? "simple-duty-name" : "duty-name"),
+      element("span", sub.join("・"), simple ? "simple-duty-sub" : "duty-sub"),
+    );
+    if (simple) btn.classList.add("simple-duty-open-btn");
+    wrap.append(btn);
+  } else {
+    wrap.append(
+      element("span", entry.name, simple ? "simple-duty-name" : "duty-name"),
+      element("span", sub.join("・"), simple ? "simple-duty-sub" : "duty-sub"),
+    );
+  }
+  if (entry.phone) {
+    const tel = element("a", `電話 ${entry.phone}`, simple ? "simple-duty-tel" : "duty-tel");
+    tel.href = `tel:${entry.phone.replace(/-/g, "")}`;
+    wrap.append(tel);
+  }
+  if (entry.notice) {
+    wrap.append(element("p", entry.notice, simple ? "simple-duty-notice" : "duty-notice"));
+  }
+  return wrap;
 }
 

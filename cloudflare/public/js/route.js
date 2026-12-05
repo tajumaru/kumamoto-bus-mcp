@@ -1227,6 +1227,7 @@ $("place-form").addEventListener("submit", async event => {
   status.hidden = false;
   const places = $("places");
   places.replaceChildren();
+  hideDutyBlock();
   $("nearby").replaceChildren();
   $("nearby-heading").hidden = true;
   $("place-actions").hidden = true;

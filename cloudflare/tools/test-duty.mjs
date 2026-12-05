@@ -1,0 +1,280 @@
+// 休日当番医（熊本市）のテスト。
+// - Worker の解析（parseMedicalDutyHtml / parseDentalDutyHtml）は、
+//   実際の公開ページから抜いた表の断片で検証する（PC用とモバイル用で
+//   同じ表が2回出ること、見出し行を拾わないこと、歯科は熊本市の行と
+//   対象日だけを取ること）
+// - fetchDutyDoctors は取得を差し替えて、医科の失敗は例外、歯科の
+//   失敗は医科だけで返すこと、住所→座標（国土地理院）が付くことを見る
+// - 画面側は isDutyDay（日曜・祝日判定は既存の祝日表と serviceDay を
+//   再利用）、科目の絞り込み、施設名の照合（dutyPlaceFor）を切り出して
+//   検証し、index.html の配線（ブロックと かんたんモードの入口）も見る
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import {
+  parseMedicalDutyHtml, parseDentalDutyHtml, fetchDutyDoctors, parseMedicalDetailHtml,
+} from "../src/worker.js";
+
+// --- 医科ページの断片（実際の schedule.php の表組みそのまま） ---
+const medicalHtml = `
+<h4>■ 中央区 ■</h4>
+<table class="table table-hover">
+  <thead class="table-light">
+    <tr><th class="col-1">No</th><th class="col-3">施設名</th><th class="col-1">科目</th><th class="col-1">診療時間</th><th class="col-6">住所</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th>1</th>
+      <td><a href="detail2.php?serialNo=2666" target="_blank"><h5>みらい小児科クリニック</h5></a></td>
+      <td><h5>小</h5></td>
+      <td>9:00~17:00</td>
+      <td>熊本市中央区新大江1-12-16　</td>
+    </tr><tr>
+      <th>2</th>
+      <td><a href="detail2.php?serialNo=2669" target="_blank"><h5>直海内科クリニック</h5></a></td>
+      <td><h5>内</h5></td>
+      <td>9:00~17:00</td>
+      <td>熊本市中央区本山町78　</td>
+    </tr>
+  </tbody>
+</table>
+<h4>■ 東区 ■</h4>
+<table class="table table-hover">
+  <tbody>
+    <tr>
+      <th>1</th>
+      <td><a href="detail2.php?serialNo=2665" target="_blank"><h5>いんでレディースクリニック</h5></a></td>
+      <td><h5>産・婦</h5></td>
+      <td>9:00~17:00</td>
+      <td>熊本市東区新生2-3-6　</td>
+    </tr>
+  </tbody>
+</table>
+<div class="d-lg-none">
+<h4>■ 中央区 ■</h4>
+<table class="table table-hover">
+  <tbody>
+    <tr>
+      <th>1</th>
+      <td><a href="detail2.php?serialNo=2666" target="_blank"><h5>みらい小児科クリニック</h5></a></td>
+      <td><h5>小</h5></td>
+      <td>9:00~17:00</td>
+      <td>熊本市中央区新大江1-12-16　</td>
+    </tr><tr>
+      <th>2</th>
+      <td><a href="detail2.php?serialNo=2669" target="_blank"><h5>直海内科クリニック</h5></a></td>
+      <td><h5>内</h5></td>
+      <td>9:00~17:00</td>
+      <td>熊本市中央区本山町78　</td>
+    </tr>
+  </tbody>
+</table>
+</div>`;
+
+{
+  const entries = parseMedicalDutyHtml(medicalHtml);
+  assert.equal(entries.length, 3, "PC用とモバイル用の重複は1件に寄せる");
+  assert.deepEqual(entries[0], {
+    ward: "中央区", name: "みらい小児科クリニック", subject: "小",
+    hours: "9:00~17:00", address: "熊本市中央区新大江1-12-16", serial: "2666",
+  });
+  assert.equal(entries[2].ward, "東区");
+  assert.equal(entries[2].subject, "産・婦");
+}
+
+{
+  // 当番制でない日は表が空（見出しだけ）なので0件になる。
+  const empty = parseMedicalDutyHtml(
+    "<p>本日は当番医制ではありません。</p><h4>■ 中央区 ■</h4><table><thead><tr><th>No</th><th>施設名</th><th>科目</th><th>診療時間</th><th>住所</th></tr></thead></table>");
+  assert.deepEqual(empty, []);
+  // 構造が変わって表が無くても例外にせず空を返す。
+  assert.deepEqual(parseMedicalDutyHtml("<html><body>準備中</body></html>"), []);
+}
+
+// --- 歯科ページの断片（実際の kuma8020.com/touban の表組みそのまま） ---
+const dentalHtml = `
+<table><tbody>
+<tr><th colspan="5">2026年12月6日（日）の救急診療</th></tr>
+<tr><td>熊本市</td><td>三隅歯科クリニック</td><td>熊本市東区長嶺南4-11-143</td><td>096-374-6480</td><td>10時〜16時</td></tr>
+<tr><td>熊本市</td><td>中嶋安田歯科医院</td><td>熊本市北区高平3-11-58</td><td>096-223-5071</td><td>18時～23時</td></tr>
+<tr><td>菊池郡市</td><td>中山歯科医院</td><td>菊池市泗水町豊水3514</td><td>0968-38-2401</td><td>10時〜16時</td></tr>
+<tr><th colspan="5">2026年12月13日（日）の救急診療</th></tr>
+<tr><td>熊本市</td><td>みやざき歯科クリニック</td><td>熊本市南区白藤3-2-100</td><td>096-288-4700</td><td>10時〜16時</td></tr>
+</tbody></table>`;
+
+{
+  const entries = parseDentalDutyHtml(dentalHtml, "2026-12-06");
+  assert.equal(entries.length, 2, "対象日の熊本市の行だけを取る");
+  assert.deepEqual(entries[0], {
+    name: "三隅歯科クリニック", subject: "歯科",
+    address: "熊本市東区長嶺南4-11-143", phone: "096-374-6480", hours: "10:00~16:00",
+  });
+  assert.equal(entries[1].hours, "18:00~23:00", "〜と～の両方を ~ にそろえる");
+  assert.deepEqual(parseDentalDutyHtml(dentalHtml, "2026-12-07"), [], "当番の無い日は0件");
+}
+
+// --- 医科の詳細ページの断片（実際の detail2.php の表組みそのまま） ---
+const detailHtml = `
+<table>
+  <thead class="table-light"><tr><th colspan="2">電話番号</th></tr></thead>
+  <tbody><tr><td colspan="2">096-361-3939</td></tr></tbody>
+  <thead class="table-light"><tr><th colspan="2">施設から受診者へのお知らせ</th></tr></thead>
+  <tbody><tr><td colspan="2"><p>予約診療をおこなっています</p>
+<p>当院のホームページで予約方法をご確認ください</p>
+<p><a title="みらい小児科クリニック" href="https://miraiclinic.jp/" target="_blank" rel="noopener">ホームページはこちら</a></p></td></tr></tbody>
+</table>`;
+
+{
+  const detail = parseMedicalDetailHtml(detailHtml);
+  assert.equal(detail.phone, "096-361-3939");
+  assert.equal(detail.notice,
+    "予約診療をおこなっています 当院のホームページで予約方法をご確認ください",
+    "お知らせ末尾のリンク文字は落とす");
+  assert.deepEqual(parseMedicalDetailHtml("<html><body>詳細なし</body></html>"),
+    { phone: "", notice: "" }, "読めない詳細は空で返す");
+  // 元データの空欄表現はお知らせなしとして扱う（実データで確認）。
+  for (const blank of ["施設からのお知らせはありません。", "default_info"]) {
+    const html = `<table><thead><tr><th colspan="2">施設から受診者へのお知らせ</th></tr></thead>` +
+      `<tbody><tr><td colspan="2">${blank}</td></tr></tbody></table>`;
+    assert.equal(parseMedicalDetailHtml(html).notice, "", `空欄表現「${blank}」は出さない`);
+  }
+}
+
+// --- fetchDutyDoctors（取得を差し替え） ---
+const sundayMs = Date.UTC(2026, 11, 6, 1, 0, 0); // JST 2026-12-06 10:00
+function mockFetcher({ medicalOk = true, dentalOk = true } = {}) {
+  return async url => {
+    const target = String(url);
+    if (target.includes("detail2.php")) {
+      // serialNo=2666 の施設だけ詳細（電話・お知らせ）がある体にする。
+      return target.includes("serialNo=2666")
+        ? { ok: true, text: async () => detailHtml }
+        : { ok: true, text: async () => "<html><body>詳細なし</body></html>" };
+    }
+    if (target.includes("kumamoto-city-medical")) {
+      return medicalOk
+        ? { ok: true, text: async () => medicalHtml }
+        : { ok: false, status: 503, text: async () => "" };
+    }
+    if (target.includes("kuma8020")) {
+      if (!dentalOk) throw new Error("network");
+      return { ok: true, text: async () => dentalHtml };
+    }
+    if (target.includes("msearch.gsi.go.jp")) {
+      return { ok: true, json: async () => [{ geometry: { coordinates: [130.73, 32.79] } }] };
+    }
+    throw new Error(`想定外の取得: ${target}`);
+  };
+}
+
+{
+  const result = await fetchDutyDoctors(mockFetcher(), sundayMs);
+  assert.equal(result.date, "2026-12-06");
+  assert.equal(result.medical.length, 3);
+  assert.equal(result.dental.length, 2);
+  assert.equal(result.dentalOk, true);
+  assert.equal(result.medical[0].lat, 32.79, "住所から座標が付く");
+  assert.equal(result.medical[0].lon, 130.73);
+  assert.equal(result.dental[1].lat, 32.79);
+  assert.equal(result.medical[0].phone, "096-361-3939", "詳細ページから電話番号が付く");
+  assert.ok(result.medical[0].notice.includes("予約診療"), "詳細ページからお知らせが付く");
+  assert.ok(!("serial" in result.medical[0]), "詳細の番号は返すデータに残さない");
+  assert.equal(result.medical[1].phone, undefined, "詳細が読めない施設は電話なしのまま");
+}
+
+{
+  const result = await fetchDutyDoctors(mockFetcher({ dentalOk: false }), sundayMs);
+  assert.equal(result.dentalOk, false, "歯科の失敗は dentalOk で知らせる");
+  assert.deepEqual(result.dental, []);
+  assert.equal(result.medical.length, 3, "歯科が失敗しても医科は返す");
+}
+
+await assert.rejects(
+  () => fetchDutyDoctors(mockFetcher({ medicalOk: false }), sundayMs),
+  "医科が取れなければ例外にする",
+);
+
+// --- 画面側の関数（poi.js / departures.js / core.js から切り出し） ---
+const poiSource = await readFile(new URL("../public/js/poi.js", import.meta.url), "utf8");
+const departuresSource = await readFile(new URL("../public/js/departures.js", import.meta.url), "utf8");
+const coreSource = await readFile(new URL("../public/js/core.js", import.meta.url), "utf8");
+
+function sliceBetween(source, startMark, endMark) {
+  const start = source.indexOf(startMark);
+  assert.ok(start >= 0, `${startMark} が無い`);
+  const end = source.indexOf(endMark, start);
+  assert.ok(end >= 0, `${endMark} が無い`);
+  return source.slice(start, end + endMark.length);
+}
+
+const clientFactory = new Function(
+  "jst", "daySeconds",
+  `${sliceBetween(coreSource, "const dakutenFold", "dakutenFold[ch]);")}\n` +
+  `${sliceBetween(departuresSource, "function serviceDay", "\n}\n")}\n` +
+  `${sliceBetween(departuresSource, "const jpHolidays", "]);")}\n` +
+  `${sliceBetween(poiSource, "function poiMatchKey", "\n}\n")}\n` +
+  `${sliceBetween(poiSource, "function isDutyDay", "\n}\n")}\n` +
+  `${sliceBetween(poiSource, "function dutySubjectMatches", "\n}\n")}\n` +
+  `${sliceBetween(poiSource, "function dutyPlaceFor", "\n}\n")}\n` +
+  "return { isDutyDay, dutySubjectMatches, dutyPlaceFor };",
+);
+const { isDutyDay, dutySubjectMatches, dutyPlaceFor } = clientFactory(9 * 3600, 86400);
+
+{
+  const realNow = Date.now;
+  try {
+    Date.now = () => Date.UTC(2026, 11, 5, 15, 0, 0); // JST 2026-12-06（日）
+    assert.equal(isDutyDay(), true, "日曜は当番日");
+    Date.now = () => Date.UTC(2026, 11, 4, 15, 0, 0); // JST 2026-12-05（土・祝日でない）
+    assert.equal(isDutyDay(), false, "土曜は当番日でない");
+    Date.now = () => Date.UTC(2026, 10, 22, 15, 0, 0); // JST 2026-11-23（月・勤労感謝の日）
+    assert.equal(isDutyDay(), true, "平日の祝日も当番日");
+    Date.now = () => Date.UTC(2026, 11, 6, 15, 0, 0); // JST 2026-12-07（月）
+    assert.equal(isDutyDay(), false, "月曜は当番日でない");
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+{
+  const medical = { kind: "medical", subject: "内・小" };
+  const dental = { kind: "dental", subject: "歯科" };
+  assert.equal(dutySubjectMatches(medical, ""), true);
+  assert.equal(dutySubjectMatches(medical, "内科"), true);
+  assert.equal(dutySubjectMatches(medical, "小児科"), true);
+  assert.equal(dutySubjectMatches(medical, "外科"), false);
+  assert.equal(dutySubjectMatches(medical, "歯科"), false);
+  assert.equal(dutySubjectMatches(dental, "歯科"), true);
+  assert.equal(dutySubjectMatches(dental, "内科"), false);
+  assert.equal(dutySubjectMatches({ kind: "medical", subject: "整" }, "外科"), false,
+    "整形外科の略号「整」は外科に含めない");
+}
+
+{
+  const poiData = {
+    hospital: [
+      ["みらい小児科クリニック", 32.798, 130.730, undefined, undefined],
+      ["城間クリニック", 32.8, 130.7, undefined, undefined],
+    ],
+  };
+  assert.deepEqual(
+    dutyPlaceFor({ name: "みらい小児科クリニック" }, poiData),
+    { name: "みらい小児科クリニック", lat: 32.798, lon: 130.730 },
+    "完全一致で座標が得られる",
+  );
+  assert.equal(dutyPlaceFor({ name: "無いクリニック" }, poiData), null);
+  assert.equal(dutyPlaceFor({ name: "みらい小児科クリニック" }, null), null);
+}
+
+// --- 配線（index.html / worker の経路） ---
+const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+for (const id of [
+  "duty-block", "simple-duty", "simple-duty-open", "simple-duty-view",
+  "simple-duty-back", "simple-duty-title", "simple-duty-message", "simple-duty-list",
+]) {
+  assert.ok(pageHtml.includes(`id="${id}"`), `index.html に #${id} が無い`);
+}
+const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
+assert.ok(workerSource.includes('"/api/duty"'), "Worker に /api/duty の経路が無い");
+assert.ok(poiSource.includes('getJson("/api/duty")'), "画面側が /api/duty を引いていない");
+
+console.log("test-duty: ok");

@@ -355,6 +355,21 @@
   .place-favs { flex-wrap: wrap; gap: .35rem; margin-top: .6rem; align-items: center; }
   .place-favs-label { font-size: .82rem; color: var(--muted); }
   .place-fav-chip { padding: .28rem .5rem; font-size: .82rem; white-space: nowrap; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  /* 休日当番医ブロック：病院カテゴリの先頭に出す。当番がある日だけ
+     表示し、病院の一覧とは分けて見せる。 */
+  #duty-block { background: var(--warn); border: 1px solid var(--line); border-radius: 14px; padding: .7rem .8rem; margin-top: .6rem; }
+  .duty-heading { font-weight: 800; font-size: 1.02rem; margin: 0 0 .3rem; }
+  .duty-caution { font-size: .88rem; font-weight: 700; margin: 0 0 .5rem; }
+  .duty-note { font-size: .9rem; margin: .3rem 0; }
+  .duty-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .5rem; }
+  .duty-list { display: flex; flex-direction: column; gap: .45rem; }
+  .duty-entry { display: flex; flex-direction: column; gap: .15rem; }
+  .duty-entry button { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; padding: .55rem .7rem; }
+  .duty-name { font-weight: 700; }
+  .duty-sub { font-size: .85rem; color: var(--muted); }
+  .duty-tel { font-size: .88rem; font-weight: 700; }
+  .duty-notice { font-size: .85rem; color: var(--muted); margin: .1rem 0 0; line-height: 1.5; }
+  .duty-source { font-size: .8rem; color: var(--muted); margin: .55rem 0 0; }
   /* 選んだ場所への操作（☆登録と地図）：候補の直下に場所名と並べて出し、
      どの場所への操作か分かるようにする。アイコンはバス停ヘッダーと同格。 */
   .place-actions { display: flex; align-items: center; gap: .35rem; margin-top: .55rem; }
@@ -579,4 +594,15 @@
   .simple-stop-voice-status { font-size: 1.3rem; font-weight: 800; line-height: 1.5; }
   .simple-voice-message { font-size: 1.35rem; font-weight: 800; line-height: 1.5; }
   .simple-voice-sub { display: block; font-size: 1.1rem; font-weight: 700; color: var(--muted); margin-top: .2rem; }
+  /* かんたんモードの当番医：ホームの大きなボタンと、大きな文字の
+     一覧。当番がある日（日曜・祝日）だけ出す。 */
+  .simple-duty-btn { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; background: var(--warn); }
+  .simple-duty-message { font-size: 1.35rem; font-weight: 800; line-height: 1.5; }
+  .simple-duty-entry { margin: .6rem 0; }
+  .simple-duty-open-btn { display: block; width: 100%; text-align: left; padding: 1.1rem 1.2rem; border-radius: 1rem; }
+  .simple-duty-name { display: block; font-size: 1.4rem; font-weight: 800; }
+  .simple-duty-sub { display: block; font-size: 1.15rem; font-weight: 700; color: var(--muted); margin-top: .25rem; line-height: 1.5; }
+  .simple-duty-tel { display: inline-block; font-size: 1.25rem; font-weight: 800; margin-top: .4rem; }
+  .simple-duty-notice { font-size: 1.1rem; font-weight: 700; color: var(--muted); line-height: 1.6; margin: .4rem 0 0; }
+  .simple-duty-caution { font-size: 1.2rem; font-weight: 700; line-height: 1.6; margin-top: 1rem; }
   [hidden] { display: none !important; }
