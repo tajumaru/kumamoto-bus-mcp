@@ -84,7 +84,8 @@
 | 経路 | 実体 | 備考 |
 |---|---|---|
 | `GET /api/rt` | RtStore | 運行情報スナップショット。`?trips=id,…`（最大300件）で便を絞る、`?alerts=1` でお知らせのみ。ETag / 304 対応。古い場合は `X-RT-Stale` |
-| `GET /api/diag` | RtStore | 診断専用（画面には出さない）。`{generatedAt, feedAt, trips, lastSuccessAt, lastError, lastErrorAt, usage}` |
+| `GET /api/diag` | RtStore | 診断専用（画面には出さない）。`{generatedAt, feedAt, trips, lastSuccessAt, lastError, lastErrorAt, usage, visits}` |
+| `POST /api/visit` | RtStore | 利用カウントのビーコン。流入元のホスト名を受けて大区分に丸めて数えるだけ（204、書き込みなし） |
 | `GET /api/push/key` | Worker 本体 | VAPID 公開鍵の有無（`enabled`） |
 | `POST/DELETE /api/push/subscribe` | PushStore | 購読の登録・解除 |
 | `GET /api/timetable-recovery` | Worker 本体 | 時刻表本体（`/data.json`）を SW キャッシュを通さず `no-store` で返す復旧口 |
@@ -100,6 +101,7 @@ GTFS-RT の復号は手書きの protobuf リーダー（`Reader` / `decodeFeed`
 - **引き継ぎ**: 新しい統合から消えた便は、前回分から `lastSeen` が150秒以内のものだけ引き継ぐ（`mergeWithPrevious`）。運行を終えた便は自然に消える。
 - **保存の絞り（無料枠対策）**: Durable Objects 無料枠は書き込み10万行/日。保存は**最大5分に1回・変わった便だけ**（`persist()`）。キーは `meta`（お知らせ・generatedAt・feedAt・usage 確定値）、`t:<便ID>`（便ごと。スナップショット一括では値の上限を超えるため）、`d:<便ID>`（遅れ傾向）、`trendmeta`（傾向の総数）。保存が失敗しても応答は続け、`lastError` に残して `/api/diag` で見えるようにする。
 - **利用量カウンター**: `usageBase`（persist の `meta` に相乗り保存した確定値）＋ `usagePending`（メモリ上の増分）の二層。利用量のためだけの書き込みは作らない。日付は UTC（無料枠のリセット境界＝09:00 JST に一致）。
+- **利用カウント（visits）**: 「1日に何人くらい・どこから来たか」だけを見る集計。個人は追わない（IP・UA・Cookie・指紋類は扱わず、クライアントが送るのも流入元のホスト名だけで、サーバーは `classifyReferrerHost` で大区分に丸めてから数え、生のホスト名は保存しない）。usage と同じ二層（`visitsBase`＋`visitsPending`、persist の `meta` 相乗り）で、ビーコンのためだけの書き込みは作らない。日付は JST、保持は直近90暦日（`VISITS_KEEP_DAYS`）。読み出しは `/api/diag` の `visits` のみ（管理画面は作らない）。
 
 ### 鮮度の判定
 

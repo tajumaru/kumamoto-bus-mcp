@@ -432,6 +432,61 @@ export function trendForDisplay(record, todayKey) {
 export const USAGE_REQUESTS_LIMIT = 100000;
 export const USAGE_ROWS_WRITTEN_LIMIT = 100000;
 
+// --- 利用カウント ---
+// 「1日に何人くらい使ったか」と「どこから来たか」だけを見る集計。
+// 個人は絶対に追わない：記録するのは JST の日付ごとの起動回数と、
+// 流入元ホストを大区分（下の classifyReferrerHost）に丸めた内訳だけ。
+// IP アドレス・ユーザーエージェント・Cookie・指紋類は一切扱わない
+// （クライアントが送るのも流入元のホスト名だけで、サーバーは区分に
+// 変換してから数え、生のホスト名は保存しない）。
+// 蓄積は usage と同じ二層（確定値 visitsBase＋メモリ上の増分
+// visitsPending）で、保存は persist() の meta への相乗りだけ。
+// ビーコン（/api/visit）のためだけの書き込みは作らない。
+export const VISITS_KEEP_DAYS = 90;
+
+// 流入元ホストを大区分へ丸める。返るのは固定の区分名だけ。
+export function classifyReferrerHost(host) {
+  const h = String(host ?? "").trim().toLowerCase();
+  if (!h) return "direct";
+  if (h === "norukuma.com" || h.endsWith(".norukuma.com")
+    || h === "kumamoto-bus.tajumaru.workers.dev") return "self";
+  if (h === "threads.net" || h.endsWith(".threads.net")) return "threads";
+  if (h === "x.com" || h.endsWith(".x.com") || h === "t.co"
+    || h === "twitter.com" || h.endsWith(".twitter.com")) return "x";
+  if (h === "instagram.com" || h.endsWith(".instagram.com")) return "instagram";
+  if (h === "facebook.com" || h.endsWith(".facebook.com")) return "facebook";
+  if (h === "line.me" || h.endsWith(".line.me")) return "line";
+  if (h.includes("google.") || h.endsWith("bing.com") || h.includes("yahoo.")
+    || h.includes("duckduckgo") || h === "search.brave.com") return "search";
+  return "other";
+}
+
+// 保持の窓（直近 VISITS_KEEP_DAYS 暦日）より前の日を落とす。
+export function pruneVisitDays(days, todayKey) {
+  const start = trendDateKeyBefore(todayKey, VISITS_KEEP_DAYS - 1);
+  const kept = {};
+  for (const [key, day] of Object.entries(days ?? {})) {
+    if (/^\d{8}$/.test(key) && key >= start && day) kept[key] = day;
+  }
+  return kept;
+}
+
+// 2つの日次集計（確定値と増分など）を合算する。
+export function mergeVisitDays(a, b) {
+  const merged = {};
+  for (const source of [a, b]) {
+    for (const [key, day] of Object.entries(source ?? {})) {
+      if (!day) continue;
+      const target = merged[key] ?? (merged[key] = { total: 0, refs: {} });
+      target.total += day.total ?? 0;
+      for (const [bucket, n] of Object.entries(day.refs ?? {})) {
+        target.refs[bucket] = (target.refs[bucket] ?? 0) + n;
+      }
+    }
+  }
+  return merged;
+}
+
 // フィード自体の古さの判定。loadFeed が「新鮮」とみなす上限（120秒）を、
 // 全フィードのヘッダー時刻の最新（feedAt）から測った年齢が超えていたら、
 // 取り込み自体は成功していても上流が古いスナップショットを返し続けて
@@ -478,6 +533,13 @@ export class RtStore {
     // だけの書き込みは作らない。
     this.usageBase = null;
     this.usagePending = 0;
+    // 利用カウント（日次集計＋流入元の大区分）。usage と同じく、
+    // 確定値（visitsBase、persist の meta に相乗り保存）と、確定以降に
+    // メモリ上で数えた増分（visitsPending、日付キー→集計）に分けて
+    // 持つ。失われ得るのは最後の persist 以降の増分だけで、誤差は
+    // 最大でも persist 1区間（5分）分に収まる。
+    this.visitsBase = null;
+    this.visitsPending = {};
     // フィードごとの前回成功した取り込み（"slug:type" -> {entries, at}）。
     // 一部の取得が失敗したとき、期限内のものだけ差し戻して使う。
     // メモリ上だけに持ち、保存はしない（再起動直後は空でよい:
@@ -517,6 +579,32 @@ export class RtStore {
       requestsLimit: USAGE_REQUESTS_LIMIT,
       rowsWrittenLimit: USAGE_ROWS_WRITTEN_LIMIT,
     };
+  }
+
+  // 利用カウントの「今日」は JST（利用者の1日）。usage の UTC
+  // （無料枠のリセット境界）とは役割が違うので、こちらは傾向の
+  // 日付キーと同じ JST で数える。
+  visitTodayKey() {
+    return trendDateKey(Math.floor(Date.now() / 1000));
+  }
+
+  // ビーコン1回分を増分として数える。ここでは書き込みをしない
+  // （確定は persist() が meta へ相乗り保存する時に行う）。
+  countVisit(bucket) {
+    const key = this.visitTodayKey();
+    const day = this.visitsPending[key] ?? (this.visitsPending[key] = { total: 0, refs: {} });
+    day.total++;
+    day.refs[bucket] = (day.refs[bucket] ?? 0) + 1;
+  }
+
+  // /api/diag に載せる形。確定値と増分を合算し、保持の窓を適用して
+  // 新しい日付順に返す。
+  visitsSnapshot() {
+    const merged = pruneVisitDays(
+      mergeVisitDays(this.visitsBase, this.visitsPending), this.visitTodayKey());
+    const days = {};
+    for (const key of Object.keys(merged).sort().reverse()) days[key] = merged[key];
+    return { days };
   }
 
   noteError(error) {
@@ -613,6 +701,10 @@ export class RtStore {
           ? { date, rtRequests: meta.usage.rtRequests ?? 0, rowsWritten: meta.usage.rowsWritten ?? 0 }
           : { date, rtRequests: 0, rowsWritten: 0 };
       }
+      // 利用カウントも meta の確定値を visitsBase として戻す（増分
+      // visitsPending とは別に持つので、load() より前に数えた増分が
+      // 上書きで消えることはない）。保持の窓はここでも適用する。
+      this.visitsBase = pruneVisitDays(meta.visits?.days, this.visitTodayKey());
       const entries = await this.state.storage.list({ prefix: "t:" });
       const trips = {};
       const persisted = new Map();
@@ -738,6 +830,14 @@ export class RtStore {
       // 引く。失敗時は増分も dirty も残し、次回の保存で再試行する。
       const totals = this.usageToday();
       const pending = this.usagePending;
+      // 利用カウントも meta に相乗りで保存する（専用の書き込みは
+      // 作らない）。確定値と、ここまでの増分を合算したものを meta へ
+      // 書き、成功したら visitsBase をその値まで進めて、増分からは
+      // 今回確定した分だけを差し引く（保存中に数えた増分は残す）。
+      // 失敗時は確定値も増分もそのまま残し、次回の保存で再試行する。
+      const visitsCaptured = JSON.parse(JSON.stringify(this.visitsPending));
+      const visitsMerged = pruneVisitDays(
+        mergeVisitDays(this.visitsBase, visitsCaptured), this.visitTodayKey());
       let written = 0;
       const putBatched = async entries => {
         for (let i = 0; i < entries.length; i += 128) {
@@ -780,7 +880,8 @@ export class RtStore {
       // 確定点: この meta の put でスナップショットが切り替わる。
       const meta = {
         alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null,
-        usage: null, stagedTrips: stagedIds, deletedTrips: deletedIds,
+        usage: null, visits: { days: visitsMerged },
+        stagedTrips: stagedIds, deletedTrips: deletedIds,
       };
       const committed = {
         date: totals.date,
@@ -823,6 +924,19 @@ export class RtStore {
       this.usageBase = finalUsage;
       // 保存中に数えた増分は差し引かずに残す。
       this.usagePending -= pending;
+      this.visitsBase = visitsMerged;
+      // 利用カウントの増分から、今回確定した分だけを差し引く
+      // （保存中に数えた増分は visitsPending に残っている）。
+      for (const [key, day] of Object.entries(visitsCaptured)) {
+        const left = this.visitsPending[key];
+        if (!left) continue;
+        left.total -= day.total;
+        for (const [bucket, n] of Object.entries(day.refs)) {
+          left.refs[bucket] = (left.refs[bucket] ?? 0) - n;
+          if (left.refs[bucket] <= 0) delete left.refs[bucket];
+        }
+        if (left.total <= 0) delete this.visitsPending[key];
+      }
       this.persistedJson = next;
       this.lastPersistAt = now;
       this.trendDirty.clear();
@@ -852,6 +966,18 @@ export class RtStore {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/visit") {
+      // 利用カウントのビーコン。クライアントが送るのは流入元の
+      // ホスト名だけで、ここで大区分に丸めてから数える（生の
+      // ホスト名は保存しない）。数える処理の例外で応答を落とさず、
+      // 書き込みもしない（確定は persist() の相乗り任せ）。
+      try {
+        const body = await request.json().catch(() => null);
+        const host = typeof body?.ref === "string" ? body.ref.slice(0, 128) : "";
+        this.countVisit(classifyReferrerHost(host));
+      } catch { /* 数えられなくても応答は返す */ }
+      return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+    }
     if (url.pathname === "/api/diag") {
       // DO が再起動（evict）された直後はメモリが空でも、保存済みの
       // 実態を返すため、まず load() で取り込んでから答える。
@@ -871,6 +997,9 @@ export class RtStore {
       // 利用量が数えられなくても diag の既存項目は従来どおり返す。
       let usage = null;
       try { usage = this.usageSnapshot(); } catch { /* usage だけ落とす */ }
+      // 利用カウントも同じく、数えられなければ visits だけ落とす。
+      let visits = null;
+      try { visits = this.visitsSnapshot(); } catch { /* visits だけ落とす */ }
       return Response.json({
         generatedAt: data?.generatedAt ?? null,
         feedAt: data?.feedAt ?? null,
@@ -879,6 +1008,7 @@ export class RtStore {
         lastError: this.lastError,
         lastErrorAt: this.lastErrorAt,
         usage,
+        visits,
       }, { headers: { "Cache-Control": "no-store" } });
     }
     // /api/rt の応答回数を数える（利用量の可視化用）。数える処理の
@@ -1488,6 +1618,11 @@ export default {
       headers.set("Cache-Control", "no-store");
       headers.set("Content-Type", "application/json");
       return new Response(asset.body, { status: 200, headers });
+    }
+    if (requestUrl.pathname === "/api/visit") {
+      if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+      const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
+      return stub.fetch(request);
     }
     if (requestUrl.pathname !== "/api/rt" && requestUrl.pathname !== "/api/diag") return env.ASSETS.fetch(request);
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
