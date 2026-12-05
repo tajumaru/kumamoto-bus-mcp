@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="147">
+<meta name="busdoko-app-version" content="148">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -251,6 +251,9 @@ function splashIsDay(now) {
     <h2>いつものバス停</h2>
     <p class="simple-hint" hidden>長押しで消せます</p>
     <div id="simple-usual"></div>
+    <div id="simple-duty" hidden>
+      <button type="button" class="simple-duty-btn" id="simple-duty-open">今日あいてる病院</button>
+    </div>
     <h2>バス停を探す</h2>
     <form id="simple-form">
       <input id="simple-query" type="search" aria-label="バス停名" placeholder="例：桜町バスターミナル">
@@ -281,6 +284,13 @@ function splashIsDay(now) {
     <p id="simple-voice-message" class="simple-voice-message" role="status"></p>
     <div id="simple-voice-candidates"></div>
     <div id="simple-voice-buses"></div>
+  </section>
+  <section class="simple-view" id="simple-duty-view" hidden>
+    <button type="button" class="simple-back" id="simple-duty-back">← もどる</button>
+    <h2 id="simple-duty-title" tabindex="-1">今日あいてる病院</h2>
+    <p id="simple-duty-message" class="simple-duty-message" role="status"></p>
+    <div id="simple-duty-list"></div>
+    <p class="simple-duty-caution">当番は変わることがあります。行く前に、電話で確認してください。</p>
   </section>
   <section id="usual-section" hidden>
     <div class="row">
@@ -352,6 +362,7 @@ function splashIsDay(now) {
       </div>
     </div>
     <p id="place-status" class="muted" role="status" hidden></p>
+    <div id="duty-block" hidden></div>
     <ul class="results" id="places"></ul>
     <div class="place-actions" id="place-actions" hidden>
       <span class="place-actions-name" id="place-actions-name"></span>

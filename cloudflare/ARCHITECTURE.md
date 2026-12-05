@@ -89,6 +89,7 @@
 | `GET /api/push/key` | Worker 本体 | VAPID 公開鍵の有無（`enabled`） |
 | `POST/DELETE /api/push/subscribe` | PushStore | 購読の登録・解除 |
 | `GET /api/timetable-recovery` | Worker 本体 | 時刻表本体（`/data.json`）を SW キャッシュを通さず `no-store` で返す復旧口 |
+| `GET /api/duty` | Worker 本体 | 休日当番医（熊本市）。熊本市医師会の本日ページと熊本県歯科医師会の当月ページを読み解き、住所→座標（国土地理院の住所検索）を付けて返す。応答は Cache API に3時間。医科が取れない時は 502。県の救急医療情報システムはリンクに県の承諾が要るため使わない |
 | Cron（毎分） | PushStore | Worker の `scheduled` が PushStore の内部経路 `/api/push/run` を叩き、発車◯分前に入った購読へ送信 |
 | 上記以外 | Static Assets | 静的配信 |
 

@@ -7,7 +7,7 @@
 // セクションは hidden のままで、既存画面には一切影響しない。
 const simpleKey = "kumamoto-bus-simple";
 let simpleMode = false;
-let simpleView = "home"; // home | departures | details | voice
+let simpleView = "home"; // home | departures | details | voice | duty
 
 function applySimpleMode(on, save = true) {
   // モードを切り替えたら、聞き取り中の音声認識は止める（監査ラウンド
@@ -25,7 +25,7 @@ function applySimpleMode(on, save = true) {
     renderSimpleViews();
     window.scrollTo({ top: 0 });
   } else {
-    for (const id of ["simple-exit", "simple-home", "simple-departures", "simple-details", "simple-voice"]) {
+    for (const id of ["simple-exit", "simple-home", "simple-departures", "simple-details", "simple-voice", "simple-duty-view"]) {
       $(id).hidden = true;
     }
     window.scrollTo({ top: 0 });
@@ -39,10 +39,12 @@ function renderSimpleViews() {
   $("simple-departures").hidden = simpleView !== "departures";
   $("simple-details").hidden = simpleView !== "details";
   $("simple-voice").hidden = simpleView !== "voice";
+  $("simple-duty-view").hidden = simpleView !== "duty";
   if (simpleView === "home") renderSimpleHome();
   else if (simpleView === "departures") renderSimpleDepartures();
   else if (simpleView === "details") renderSimpleDetails();
   else if (simpleView === "voice") renderSimpleVoice();
+  else if (simpleView === "duty") renderSimpleDuty();
 }
 
 // かんたんホームで削除確認を出しているバス停名（再描画をまたいで保持する）。
@@ -54,6 +56,9 @@ let simpleDeleteConfirm = null;
 function renderSimpleHome() {
   const box = $("simple-usual");
   if (!box) return;
+  // 当番医のボタンは、当番がある日（日曜・祝日）だけ出す。
+  const dutyBox = $("simple-duty");
+  if (dutyBox) dutyBox.hidden = !isDutyDay();
   box.replaceChildren();
   const hint = $("simple-home")?.querySelector(".simple-hint");
   if (!data) {
@@ -762,6 +767,48 @@ if (SimpleStopVoiceRecognition && $("simple-stop-voice-button") && $("simple-sto
   });
 }
 
+// かんたんモードの当番医一覧。大きなボタンの一覧だけを出し、座標が
+// ある施設は声の行き方と同じ大きな行き方表示へつなぐ。取得に失敗
+// したら、その旨を大きな文字で伝える（他の機能には影響しない）。
+let simpleDutyRequest = 0;
+
+async function renderSimpleDuty() {
+  const message = $("simple-duty-message");
+  const list = $("simple-duty-list");
+  if (!message || !list) return;
+  const request = ++simpleDutyRequest;
+  message.textContent = "探しよるよ…";
+  list.replaceChildren();
+  let items;
+  try {
+    items = await dutyItems();
+  } catch {
+    if (request !== simpleDutyRequest || !simpleMode) return;
+    message.textContent = "当番医の情報が取れなかったよ。";
+    return;
+  }
+  if (request !== simpleDutyRequest || !simpleMode) return;
+  if (!items.length) {
+    message.textContent = "今日の当番医は見つからなかったよ。";
+    return;
+  }
+  message.textContent = "行きたい病院を押してね。";
+  for (const { entry, place, distance } of items) {
+    list.append(dutyEntryNode(entry, place, distance, true));
+  }
+}
+
+$("simple-duty-open").addEventListener("click", () => {
+  simpleView = "duty";
+  renderSimpleViews();
+  $("simple-duty-view").scrollIntoView({ block: "start" });
+});
+$("simple-duty-back").addEventListener("click", () => {
+  simpleDutyRequest++;
+  simpleView = "home";
+  renderSimpleViews();
+  window.scrollTo({ top: 0 });
+});
 $("simple-on").addEventListener("click", () => applySimpleMode(true));
 $("simple-off").addEventListener("click", () => applySimpleMode(false));
 $("simple-dep-back").addEventListener("click", () => {

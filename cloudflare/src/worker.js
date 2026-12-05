@@ -1593,9 +1593,210 @@ function filterData(data, url) {
   return { trips, alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null };
 }
 
+// ===== 休日当番医（熊本市） =====
+// 熊本市医師会の当番医ページ（本日の休日当番医）と、熊本県歯科医師会の
+// 休日当番医ページ（当月分）を取得して読み解き、今日の当番医を返す。
+// 県の救急医療情報システムはリンクに県の承諾が要るため使わない。
+// 当番は日替わりだが日中は変わらないため、応答は Cache API に数時間
+// 入れて元サイトへのアクセスを控えめにする。取得や解析が失敗しても
+// この経路だけがエラーを返し、アプリ全体は壊れない。
+const dutyMedicalUrl = "https://kumamoto-city-medical.com/on_duty.php";
+const dutyDentalUrl = "https://www.kuma8020.com/touban/";
+const dutyCacheTtlSeconds = 3 * 3600;
+const dutyFetchHeaders = { "User-Agent": "BusDoko/1.0 (+https://norukuma.com)" };
+
+function dutyCellText(html) {
+  return html
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/[\s　]+/g, " ")
+    .trim();
+}
+
+function dutyRowCells(rowHtml) {
+  return [...rowHtml.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)]
+    .map(match => dutyCellText(match[1]));
+}
+
+// 医師会ページの区ごとの表を読み解く。同じ表が PC 用とモバイル用で
+// 2回出るため、施設名＋住所で重複を落とす。列は No／施設名／科目／
+// 診療時間／住所（本日ページは末尾に待ち時間が付くことがある）。
+// 診療時間の形をしていない行（見出し行など）は捨てる。構造が変わって
+// 表が読めなければ空を返す。
+export function parseMedicalDutyHtml(html) {
+  const entries = [];
+  const seen = new Set();
+  const wards = [...html.matchAll(/■\s*([^■<]+?)\s*■/g)];
+  for (let i = 0; i < wards.length; i++) {
+    const ward = wards[i][1].trim();
+    const segment = html.slice(wards[i].index, wards[i + 1]?.index ?? html.length);
+    for (const row of segment.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)) {
+      const cells = dutyRowCells(row[1]);
+      if (cells.length < 5) continue;
+      const [, name, subject, hours, address] = cells;
+      if (!name || !/^\d{1,2}:\d{2}/.test(hours)) continue;
+      const key = `${name}:${address}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      // 施設名のリンク先（詳細ページ）の番号も拾う。電話番号と
+      // お知らせは詳細ページにしか載っていないため、取得時に使う。
+      const serial = row[1].match(/detail2\.php\?serialNo=(\d+)/)?.[1];
+      entries.push({ ward, name, subject, hours, address, ...(serial ? { serial } : {}) });
+    }
+  }
+  return entries;
+}
+
+// 医科の詳細ページ（detail2.php）から電話番号と「施設から受診者への
+// お知らせ」を読み解く。お知らせ末尾の「ホームページはこちら」は
+// リンク文字なので落とし、長すぎる文は丸める。
+export function parseMedicalDetailHtml(html) {
+  const phoneText = dutyCellText(
+    html.match(/電話番号<\/th>[\s\S]*?<td[^>]*>([\s\S]*?)<\/td>/)?.[1] ?? "");
+  const phone = /^0\d{1,4}-\d{1,4}-\d{4}$/.test(phoneText) ? phoneText : "";
+  let notice = dutyCellText(
+    html.match(/施設から受診者へのお知らせ<\/th>[\s\S]*?<td[^>]*>([\s\S]*?)<\/td>/)?.[1] ?? "");
+  notice = notice.replace(/\s*ホームページはこちら\s*$/, "").trim();
+  // 「お知らせはありません」「default_info」は元データの空欄表現
+  // （実データで確認）。案内として意味が無いので、お知らせなしにする。
+  if (notice === "施設からのお知らせはありません。" || notice === "default_info") notice = "";
+  if (notice.length > 200) notice = `${notice.slice(0, 200)}…`;
+  return { phone, notice };
+}
+
+const dutyDetailUrl = "https://kumamoto-city-medical.com/detail2.php?serialNo=";
+
+// 詳細ページ1件の取得。失敗しても当番そのものは返すため、取れない
+// 施設は null にして呼び出し側で電話・お知らせなしとして扱う。
+export async function fetchMedicalDetail(fetcher, serial) {
+  try {
+    const response = await fetcher(dutyDetailUrl + encodeURIComponent(serial),
+      { headers: dutyFetchHeaders });
+    if (!response?.ok) return null;
+    return parseMedicalDetailHtml(await response.text());
+  } catch {
+    return null;
+  }
+}
+
+// 歯科医師会ページは月単位の表で、日付の見出し行ごとに各地の当番医が
+// 並ぶ。熊本市の行だけを、指定した日付（YYYY-MM-DD）の分返す。
+// 診療時間は「10時〜16時」の形なので「10:00~16:00」に直す。
+export function parseDentalDutyHtml(html, dateKey) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const entries = [];
+  const sections = [...html.matchAll(/<th[^>]*>(\d{4})年(\d{1,2})月(\d{1,2})日[^<]*<\/th>/g)];
+  for (let i = 0; i < sections.length; i++) {
+    const [, y, m, d] = sections[i];
+    if (Number(y) !== year || Number(m) !== month || Number(d) !== day) continue;
+    const segment = html.slice(sections[i].index, sections[i + 1]?.index ?? html.length);
+    for (const row of segment.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)) {
+      const cells = dutyRowCells(row[1]);
+      if (cells.length < 5 || cells[0] !== "熊本市") continue;
+      const [, name, address, phone, hours] = cells;
+      if (!name) continue;
+      entries.push({
+        name, subject: "歯科", address, phone,
+        hours: hours.replace(/(\d{1,2})時/g, "$1:00").replace(/[～〜]/g, "~"),
+      });
+    }
+  }
+  return entries;
+}
+
+// 住所→座標は国土地理院の住所検索を使う。当番医の小さな診療所は
+// 同梱の施設データ（OSM 由来）にほぼ載っていないため、名前照合だけ
+// では行き方へつながらない。取れない住所は座標なしで返し、画面側は
+// 住所だけの一覧表示にする。結果は当番データごと Cache API に入る
+// ため、問い合わせはキャッシュが切れた時だけに限られる。
+const dutyGeocodeUrl = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=";
+
+export async function geocodeDutyAddress(fetcher, address) {
+  try {
+    const response = await fetcher(dutyGeocodeUrl + encodeURIComponent(address),
+      { headers: dutyFetchHeaders });
+    if (!response?.ok) return null;
+    const results = await response.json();
+    const coordinates = results?.[0]?.geometry?.coordinates;
+    if (!Array.isArray(coordinates)) return null;
+    const [lon, lat] = coordinates;
+    return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+  } catch {
+    return null;
+  }
+}
+
+// 今日の当番医を集める。医科が取れなければ例外（呼び出し側がエラー
+// 応答にする）。歯科は失敗しても医科だけで返し、dentalOk で知らせる。
+// 日付は既存の jstDateKey（YYYYMMDD）を YYYY-MM-DD に直して使う。
+export async function fetchDutyDoctors(fetcher = fetch, nowMs = Date.now()) {
+  const compact = jstDateKey(nowMs);
+  const date = `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6, 8)}`;
+  const medicalResponse = await fetcher(dutyMedicalUrl, { headers: dutyFetchHeaders });
+  if (!medicalResponse?.ok) throw new Error("当番医ページを取得できませんでした");
+  const medical = parseMedicalDutyHtml(await medicalResponse.text());
+  let dental = [];
+  let dentalOk = false;
+  try {
+    const dentalResponse = await fetcher(dutyDentalUrl, { headers: dutyFetchHeaders });
+    if (dentalResponse?.ok) {
+      dental = parseDentalDutyHtml(await dentalResponse.text(), date);
+      dentalOk = true;
+    }
+  } catch { /* 歯科だけ失敗しても医科は返す */ }
+  const entries = [...medical, ...dental];
+  const points = await Promise.all(entries.map(entry => geocodeDutyAddress(fetcher, entry.address)));
+  entries.forEach((entry, index) => {
+    if (points[index]) Object.assign(entry, points[index]);
+  });
+  // 医科の電話番号とお知らせは詳細ページから取る（1日14件ほど。
+  // 応答ごと Cache API に入るため、元サイトへの負荷は小さい）。
+  // 詳細の番号（serial）は取得専用なので、返すデータには残さない。
+  const details = await Promise.all(medical.map(entry =>
+    entry.serial ? fetchMedicalDetail(fetcher, entry.serial) : null));
+  medical.forEach((entry, index) => {
+    delete entry.serial;
+    const detail = details[index];
+    if (!detail) return;
+    if (detail.phone) entry.phone = detail.phone;
+    if (detail.notice) entry.notice = detail.notice;
+  });
+  return { date, fetchedAt: nowMs, medical, dental, dentalOk };
+}
+
+async function dutyResponse() {
+  const cacheKey = new Request("https://duty.internal/api/duty");
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  if (cache) {
+    const hit = await cache.match(cacheKey);
+    if (hit) return hit;
+  }
+  let payload;
+  try {
+    payload = await fetchDutyDoctors();
+  } catch {
+    return Response.json(
+      { error: "当番医情報を取得できませんでした" },
+      { status: 502, headers: { "Cache-Control": "no-store" } });
+  }
+  const response = Response.json(payload, {
+    headers: { "Cache-Control": `public, max-age=${dutyCacheTtlSeconds}` },
+  });
+  if (cache) await cache.put(cacheKey, response.clone());
+  return response;
+}
+
 export default {
   async fetch(request, env) {
     const requestUrl = new URL(request.url);
+    if (requestUrl.pathname === "/api/duty") {
+      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      return dutyResponse();
+    }
     if (requestUrl.pathname === "/api/push/key") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       const enabled = pushConfigured(env);
