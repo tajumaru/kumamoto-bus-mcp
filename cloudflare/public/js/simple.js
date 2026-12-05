@@ -586,11 +586,114 @@ async function simpleVoiceShowPlace(place, request) {
     ? []
     : (await transferOptions(originName, destinationIds, now)).slice(0, 1);
   if (request !== simpleVoiceRequest || !simpleMode) return;
-  simpleVoiceResult = { placeLabel, originName, directs, transfers };
+  // 帰りの出発点になる、行き先側のバス停。実際に降りるバス停が
+  // 分かればそれを、便が1本も無ければ行き先の最寄りのバス停を使う。
+  const destStopName = directs[0]?.arrStopName ?? transfers[0]?.arrStopName
+    ?? nearestStopNameWide(Number(place.lat), Number(place.lon));
+  simpleVoiceResult = { placeLabel, originName, directs, transfers, direction: "out", destStopName };
   simpleVoicePhase = "result";
   simpleVoiceMessage = "";
   renderSimpleViews();
   speakSimpleText(buildSimpleVoiceSpeech(placeLabel, originName, directs, transfers));
+}
+
+// バス停名から、その周辺を降車側として扱うためのバス停ID群を作る。
+// 帰りの行き先（行きで乗ったバス停）の解決に使う。到着側の組み立て
+// （simpleVoiceDestinationIds）と同じ顔ぶれにし、座標が取れない時は
+// そのバス停そのものだけに倒す。
+function simpleVoiceStopDestinationIds(stopName) {
+  const ids = stopsByName.get(stopName) ?? [];
+  const stop = data.stops.find(entry => entry.id === ids[0]);
+  if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
+    return simpleVoiceDestinationIds({ lat: stop.lat, lon: stop.lon });
+  }
+  return new Set(ids);
+}
+
+// 帰りの結果の読み上げ文。行きの文（buildSimpleVoiceSpeech）と同じ
+// 言い方（熊本弁）に揃える。
+function buildSimpleReturnSpeech(originName, directs, transfers) {
+  const now = Date.now() / 1000;
+  if (directs.length) {
+    const bus = directs[0];
+    return `帰りのバスは、${originName}から、${speechTimeText(bus.dep)}発、${data.heads[bus.head]}行きばい。${speechCountdownText(bus.dep, now)}。`;
+  }
+  if (transfers.length) {
+    const t = transfers[0];
+    return `帰りは乗り換えがあるよ。${originName}から、${speechTimeText(t.dep1)}発、${data.heads[t.head1]}行きに乗って、${t.transferName}で乗り換えると、${speechTimeText(t.destArrival)}に着くよ。`;
+  }
+  return "帰りのバスは、今日はもうなかよ。";
+}
+
+// 「帰る」を押した時の流れ：行きで降りるバス停（行き先側）から、
+// 行きで乗ったバス停へ戻る旅程を組み立て、同じ大きな表示で出す。
+// 行きの結果は outbound に控えておき、「行きを見る」でそのまま
+// 戻れるようにする。次のバスが無ければ、帰りの文言でその旨を出す。
+async function simpleVoiceShowReturn(request) {
+  const out = simpleVoiceResult;
+  if (!out || out.direction !== "out" || !out.destStopName) return;
+  const returnOriginName = out.destStopName;
+  simpleVoicePhase = "searching";
+  simpleVoiceMessage = "帰りのバスを探しよるよ…";
+  renderSimpleViews();
+  const pending = ensureStopDepartures(stopsByName.get(returnOriginName) ?? []);
+  if (pending) await pending;
+  if (request !== simpleVoiceRequest || !simpleMode) return;
+  const destinationIds = simpleVoiceStopDestinationIds(out.originName);
+  const now = Date.now() / 1000;
+  const directs = directOptions(returnOriginName, destinationIds, now).slice(0, 3);
+  const transfers = directs.length
+    ? []
+    : (await transferOptions(returnOriginName, destinationIds, now)).slice(0, 1);
+  if (request !== simpleVoiceRequest || !simpleMode) return;
+  simpleVoiceResult = {
+    placeLabel: out.originName, originName: returnOriginName, directs, transfers,
+    direction: "back", destStopName: out.originName, outbound: out,
+  };
+  simpleVoicePhase = "result";
+  simpleVoiceMessage = "";
+  renderSimpleViews();
+  speakSimpleText(buildSimpleReturnSpeech(returnOriginName, directs, transfers));
+}
+
+// 帰りの表示から行きへ戻る。行きの結果は組み立て直さず、控えて
+// おいたものをそのまま出す（その場で組み直すと時刻が変わって
+// 見えることがあり、迷わせるため）。
+function simpleVoiceShowOutbound() {
+  const back = simpleVoiceResult;
+  if (!back || back.direction !== "back" || !back.outbound) return;
+  simpleVoiceResult = back.outbound;
+  simpleVoicePhase = "result";
+  simpleVoiceMessage = "";
+  renderSimpleViews();
+  $("simple-voice").scrollIntoView({ block: "start" });
+}
+
+// 結果画面の下に置く大きな行き帰りボタン。行きの表示では「帰る」、
+// 帰りの表示では「行きを見る」を同じ場所に出す。行きの便が1本も
+// 無い時は、降りるバス停を前提にした帰りは出さない。
+function paintSimpleVoiceActions(actionsBox, result) {
+  if (!actionsBox) return;
+  actionsBox.replaceChildren();
+  if (result.direction === "back") {
+    const btn = element("button", "行きを見る", "simple-return-btn");
+    btn.type = "button";
+    btn.addEventListener("click", () => {
+      stopSpeech();
+      simpleVoiceShowOutbound();
+    });
+    actionsBox.append(btn);
+    return;
+  }
+  if (!result.destStopName || (!result.directs.length && !result.transfers.length)) return;
+  const btn = element("button", "帰る", "simple-return-btn");
+  btn.type = "button";
+  btn.addEventListener("click", () => {
+    stopSpeech();
+    void simpleVoiceShowReturn(++simpleVoiceRequest);
+    $("simple-voice").scrollIntoView({ block: "start" });
+  });
+  actionsBox.append(btn);
 }
 
 // かんたん音声の画面：状態（simpleVoicePhase）に応じて、探し中・
@@ -600,9 +703,11 @@ function renderSimpleVoice() {
   const message = $("simple-voice-message");
   const candidatesBox = $("simple-voice-candidates");
   const busesBox = $("simple-voice-buses");
+  const actionsBox = $("simple-voice-actions");
   if (!title || !message || !candidatesBox || !busesBox) return;
   candidatesBox.replaceChildren();
   busesBox.replaceChildren();
+  if (actionsBox) actionsBox.replaceChildren();
   if (simpleVoicePhase === "candidates") {
     title.textContent = "行きたい場所";
     message.textContent = simpleVoiceMessage;
@@ -625,13 +730,15 @@ function renderSimpleVoice() {
   }
   if (simpleVoicePhase === "result" && simpleVoiceResult) {
     const { placeLabel, originName, directs, transfers } = simpleVoiceResult;
-    title.textContent = `${placeLabel}へのバス`;
+    const returning = simpleVoiceResult.direction === "back";
+    title.textContent = returning ? "帰りのバス" : `${placeLabel}へのバス`;
     message.textContent = `${originName}から乗るよ`;
     message.hidden = false;
     const now = Date.now() / 1000;
     if (!directs.length && !transfers.length) {
-      busesBox.append(element("p", "今日はもう、行くバスはなかよ。", "simple-none"));
-      return;
+      busesBox.append(element("p",
+        returning ? "帰りのバスは、今日はもうなかよ。" : "今日はもう、行くバスはなかよ。",
+        "simple-none"));
     }
     for (const bus of directs) {
       const card = element("div", undefined, "simple-bus");
@@ -655,6 +762,7 @@ function renderSimpleVoice() {
       );
       busesBox.append(card);
     }
+    paintSimpleVoiceActions(actionsBox, simpleVoiceResult);
     return;
   }
   title.textContent = "声で行き方を聞く";

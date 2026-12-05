@@ -606,6 +606,10 @@
   .simple-stop-voice-status { font-size: 1.3rem; font-weight: 800; line-height: 1.5; }
   .simple-voice-message { font-size: 1.35rem; font-weight: 800; line-height: 1.5; }
   .simple-voice-sub { display: block; font-size: 1.1rem; font-weight: 700; color: var(--muted); margin-top: .2rem; }
+  /* 行き方結果の下の「帰る」「行きを見る」：結果のカードと同じ
+     大きさの、画面幅いっぱいの大きなボタン。行きと帰りで同じ
+     場所に出し、押し間違えないようにする。 */
+  .simple-return-btn { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .8rem 0; background: var(--warn); }
   /* かんたんモードの当番医：ホームの大きなボタンと、大きな文字の
      一覧。当番がある日（日曜・祝日）だけ出す。 */
   .simple-duty-btn { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; background: var(--warn); }
