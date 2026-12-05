@@ -256,6 +256,45 @@ function ensureStopDeparturesFirst(stopIds, includeSameName = false) {
   return first ? first.then(ok => routes.then(() => ok)) : routes.then(() => true);
 }
 
+// 後追い読み込み（そのバス停の全便分の停車順）の開始を遅らせる
+// （軽量化その2）。バス停を開いた直後は、先行分（直近の発車＋終バス）
+// だけで表示が成り立つため、残りを即座に読み始めると、大きな
+// バスターミナルでは分割ファイルが百数十本・約1MB（圧縮時）一斉に
+// 流れて、スマホの通信量と電池を食う。そこで後追いは「画面が落ち
+// 着いてから」に寄せる：
+// - 下限 2.5 秒までは始めない（アイドル通知が早く来ても待つ）。
+// - 上限 4 秒までには始める（requestIdleCallback があれば、その
+//   間のアイドルでも始める）。
+// - 開始時点で表示中のバス停が変わっていたら、その分は読み始め
+//   ない（今のバス停の後追いは、その表示側が別に予約している）。
+// スクロールは合図にしない：バス停を開く操作自体が表示位置まで
+// 自動でスクロールするため、利用者の意思と見分けがつかない。
+// 読み終えた後の描き直しは呼び出し側の従来どおりの約束に乗る。
+const restLoadMinDelayMs = 2500;
+const restLoadMaxDelayMs = 4000;
+function scheduleRestLoad(run, isCurrent) {
+  let fired = false;
+  const startedAt = Date.now();
+  const start = () => {
+    if (fired) return;
+    fired = true;
+    if (isCurrent()) run();
+  };
+  const fire = () => {
+    if (fired) return;
+    const elapsed = Date.now() - startedAt;
+    if (elapsed < restLoadMinDelayMs) {
+      setTimeout(fire, restLoadMinDelayMs - elapsed);
+      return;
+    }
+    start();
+  };
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(fire, { timeout: restLoadMaxDelayMs });
+  }
+  setTimeout(fire, restLoadMaxDelayMs);
+}
+
 function loadFullTimetable() {
   if (!timetableChunks) return Promise.resolve(true);
   if (fullTimetableRequest) return fullTimetableRequest;

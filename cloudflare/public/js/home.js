@@ -447,7 +447,18 @@ function appendStopCard(box, name, now, editing = false, move = null) {
   if (!editing) titleRow.append(button("消す", () => removeUsual(name)));
   card.append(titleRow);
   if (move) card.append(move);
-  const pending = fullLoaded && !fullLoadFailed && ensureStopDepartures(stopsByName.get(name) ?? [], true);
+  const pending = fullLoaded && !fullLoadFailed && ensureStopDeparturesFirst(stopsByName.get(name) ?? [], true);
+  if (fullLoaded && !fullLoadFailed) {
+    // 後追い（全便分）は画面が落ち着いてから（軽量化その2）。カードは
+    // 先行分（直近の発車＋その日の最後の便）で次の3本と終バス判定が
+    // 成り立ち、残りは届いた時点で描き直す。バス停を開くと自動で
+    // 「いつものバス停」に記録されるため、ここが即読みだと開いた
+    // 直後に全便分が流れていた。
+    scheduleRestLoad(() => {
+      const rest = ensureStopDepartures(stopsByName.get(name) ?? [], true);
+      if (rest) rest.then(() => { renderUsual(); void refreshRealtime(); });
+    }, () => true);
+  }
   if (!fullLoaded || fullLoadFailed || pending) {
     if (!fullLoadFailed) card.append(skeletonRows(2));
     card.append(element("p", fullLoadFailed
@@ -497,7 +508,15 @@ function appendLineCard(box, favorite, now, editing = false, move = null) {
   titleRow.append(title);
   card.append(titleRow);
   if (move) card.append(move);
-  const pending = fullLoaded && !fullLoadFailed && ensureStopDepartures(targetStopIds(favorite) ?? [], true);
+  const pending = fullLoaded && !fullLoadFailed && ensureStopDeparturesFirst(targetStopIds(favorite) ?? [], true);
+  if (fullLoaded && !fullLoadFailed) {
+    // 後追い（全便分）は画面が落ち着いてから（軽量化その2、
+    // appendStopCard と同じ）。
+    scheduleRestLoad(() => {
+      const rest = ensureStopDepartures(targetStopIds(favorite) ?? [], true);
+      if (rest) rest.then(() => { renderUsual(); void refreshRealtime(); });
+    }, () => true);
+  }
   // 路線名・行き先名は路線情報の到着後にだけ出す（未着の間に
   // 欠けたラベルを出さない。到着は pending 側で待って描き直す）。
   if (!pending && fullLoaded && !fullLoadFailed) {
