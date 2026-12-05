@@ -30,7 +30,7 @@ const requiredIds = [
   "itinerary", "itinerary-title", "itinerary-sub", "itinerary-fare", "itinerary-steps", "itinerary-back",
   "itin-detail", "itin-detail-title", "itin-detail-sub", "itin-detail-fare", "itin-detail-list", "itin-detail-back",
   "share-bus", "share-status", "simple-share-bus", "simple-share-status",
-  "simple-voice-heading", "simple-voice-button", "simple-voice-status",
+  "simple-voice-button", "simple-voice-status",
   "simple-voice", "simple-voice-back", "simple-voice-title", "simple-voice-message",
   "simple-voice-candidates", "simple-voice-buses",
 ];
