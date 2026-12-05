@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 124;
+const APP_VERSION = 125;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -153,6 +153,19 @@ function importSettingsFromHash() {
   if (incoming["kumamoto-bus-romaji"]) document.documentElement.dataset.romaji = incoming["kumamoto-bus-romaji"];
 }
 importSettingsFromHash();
+// 音声認識を確実に止めるための見張りタイマー。結果が確定しても、
+// 端末によっては（iOS Safari 等）認識が止まらず end イベントも返ら
+// ないことがあるため、開始時に仕掛けて制限時間を超えたら強制的に
+// 止め、表示を戻す（reset）。戻り値は見張りの解除関数で、通常の
+// 終了時（end・結果確定・再タップ）に呼ぶ。
+function voiceStopGuard(recognition, reset, limitMs = 10000) {
+  const timer = setTimeout(() => {
+    try { recognition.stop(); } catch { /* 既に止まっていれば何もしない */ }
+    reset();
+  }, limitMs);
+  return () => clearTimeout(timer);
+}
+
 const jst = 9 * 3600;
 const daySeconds = 86400;
 // 濁点・半濁点の有無違い（はし/ばし、たさき/たざき）を吸収するため、
