@@ -98,4 +98,21 @@ const disabledCount = (html.match(/chip\.disabled = true/g) ?? []).length;
 assert.equal(disabledCount, 2, "行き先・のりば両方のチップで disabled を付けている");
 assert.match(css, /\.chip:disabled\s*\{[^}]*opacity/, "選べないチップは薄く表示する");
 
+// --- 候補集合と実便集合の一致（監査ラウンド7・A7） ---
+// のりば候補の母数は行き先チップと同じ chipSource（全便モードでは
+// 全便、通常は未来の便）にそろえる。相互絞り込みの母数には
+// 高速・特急・空港の絞り込みも反映する。適用中の絞り込みは、対象が
+// 母数から消えても行ごと消えず、外す手段が残る。
+const departuresJs = scriptParts.join("\n");
+assert.ok(departuresJs.includes("new Set(chipSource.map(pfOf)"),
+  "のりば候補の母数が行き先チップとそろっていない");
+assert.ok(departuresJs.includes(".filter(bus => !expressOnly || routeBadge(bus))"),
+  "相互絞り込みの母数に高速・特急・空港の絞り込みが反映されていない");
+assert.ok(departuresJs.includes("if (expressOnly || pool.some(bus => routeBadge(bus)))"),
+  "高速・特急・空港のトグルが適用中に消える");
+assert.ok(departuresJs.includes("chipRows.childElementCount || activeFilters.length"),
+  "適用中の条件の行がチップ行の有無で消える");
+assert.ok(departuresJs.includes("headFilter !== null && !headRowShown"),
+  "チップ行が出ない適用中条件を外す手段がない");
+
 console.log("test-filternarrow: OK（行き先⇔のりばの相互絞り込み）");
