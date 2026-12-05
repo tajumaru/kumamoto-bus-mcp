@@ -1,17 +1,22 @@
 // 休日当番医（熊本市）のテスト。
-// - Worker の解析（parseMedicalDutyHtml / parseDentalDutyHtml）は、
-//   実際の公開ページから抜いた表の断片で検証する（PC用とモバイル用で
-//   同じ表が2回出ること、見出し行を拾わないこと、歯科は熊本市の行と
-//   対象日だけを取ること）
+// - Worker の解析（parseMedicalDutyHtml / parseDentalDutyHtml /
+//   parseMedicalScheduleHtml）は、実際の公開ページから抜いた表の
+//   断片で検証する（PC用とモバイル用で同じ表が2回出ること、見出し行を
+//   拾わないこと、歯科は熊本市の行と対象日だけを取ること、予定ページは
+//   セレクト先頭の日付と表を取ること）
 // - fetchDutyDoctors は取得を差し替えて、医科の失敗は例外、歯科の
-//   失敗は医科だけで返すこと、住所→座標（国土地理院）が付くことを見る
+//   失敗は医科だけで返すこと、住所→座標（国土地理院）が付くこと、
+//   当番日でない日は予定ページから次の当番日分を返すことを見る
 // - 画面側は isDutyDay（日曜・祝日判定は既存の祝日表と serviceDay を
-//   再利用）、科目の絞り込み、施設名の照合（dutyPlaceFor）を切り出して
-//   検証し、index.html の配線（ブロックと かんたんモードの入口）も見る
+//   再利用）、対象日と今日の関係（dutyDateRelation）と見出し
+//   （dutyHeading）、科目の絞り込み、施設名の照合（dutyPlaceFor）を
+//   切り出して検証し、index.html の配線（ブロックと かんたんモードの
+//   入口）も見る
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   parseMedicalDutyHtml, parseDentalDutyHtml, fetchDutyDoctors, parseMedicalDetailHtml,
+  parseMedicalScheduleHtml,
 } from "../src/worker.js";
 
 // --- 医科ページの断片（実際の schedule.php の表組みそのまま） ---
@@ -88,6 +93,31 @@ const medicalHtml = `
   assert.deepEqual(empty, []);
   // 構造が変わって表が無くても例外にせず空を返す。
   assert.deepEqual(parseMedicalDutyHtml("<html><body>準備中</body></html>"), []);
+}
+
+// --- 予定ページの断片（実際の schedule.php の組みそのまま。
+// 表は本日ページと同じものが続く） ---
+const scheduleHtml = `
+<h3>今後の休日当番医（予定）</h3>
+<h5>2026年12月05日現在</h5>
+<form method="post" action="">
+<select class="form-select form-select-lg" name="search_date" onChange="submit()">
+<option selected value="">
+    2026/12/06&nbsp;日曜日                      </option>
+<option value="12/13/2026">
+    2026/12/13&nbsp;日曜日                        </option>
+</select>
+</form>
+${medicalHtml}`;
+
+{
+  const schedule = parseMedicalScheduleHtml(scheduleHtml);
+  assert.equal(schedule.date, "2026-12-06", "セレクト先頭（選択中）の日が直近の当番日");
+  assert.equal(schedule.entries.length, 3, "予定ページの表も本日ページと同じに読める");
+  assert.equal(schedule.entries[0].serial, "2666", "詳細ページの番号も拾う");
+  // セレクトが無い・壊れている時は date を null にして空を返す。
+  assert.deepEqual(parseMedicalScheduleHtml("<html><body>準備中</body></html>"),
+    { date: null, entries: [] });
 }
 
 // --- 歯科ページの断片（実際の kuma8020.com/touban の表組みそのまま） ---
@@ -193,6 +223,63 @@ await assert.rejects(
   "医科が取れなければ例外にする",
 );
 
+{
+  // 当番日当日は本日ページだけで返し、予定ページは引かない。
+  const fetcher = async url => {
+    if (String(url).includes("schedule.php")) {
+      throw new Error("当日は予定ページを引かない");
+    }
+    return mockFetcher()(url);
+  };
+  const result = await fetchDutyDoctors(fetcher, sundayMs);
+  assert.equal(result.date, "2026-12-06", "当日は当日が対象日");
+  assert.equal(result.medical.length, 3);
+}
+
+// --- 前日（土曜）は予定ページから翌日分を返す ---
+const saturdayMs = Date.UTC(2026, 11, 5, 1, 0, 0); // JST 2026-12-05 10:00（土）
+function mockSaturdayFetcher() {
+  const requested = [];
+  const fetcher = async url => {
+    const target = String(url);
+    requested.push(target);
+    if (target.includes("detail2.php")) {
+      return target.includes("serialNo=2666")
+        ? { ok: true, text: async () => detailHtml }
+        : { ok: true, text: async () => "<html><body>詳細なし</body></html>" };
+    }
+    if (target.includes("schedule.php")) {
+      return { ok: true, text: async () => scheduleHtml };
+    }
+    if (target.includes("kumamoto-city-medical")) {
+      // 土曜の本日ページは当番の表が無い。
+      return { ok: true, text: async () => "<html><body><p>本日は当番医制ではありません。</p></body></html>" };
+    }
+    if (target.includes("kuma8020")) {
+      return { ok: true, text: async () => dentalHtml };
+    }
+    if (target.includes("msearch.gsi.go.jp")) {
+      return { ok: true, json: async () => [{ geometry: { coordinates: [130.73, 32.79] } }] };
+    }
+    throw new Error(`想定外の取得: ${target}`);
+  };
+  fetcher.requested = requested;
+  return fetcher;
+}
+
+{
+  const fetcher = mockSaturdayFetcher();
+  const result = await fetchDutyDoctors(fetcher, saturdayMs);
+  assert.equal(result.date, "2026-12-06", "土曜は翌日の当番日が対象日になる");
+  assert.equal(result.medical.length, 3, "予定ページから翌日分の医科が取れる");
+  assert.equal(result.dental.length, 2, "歯科も翌日分を取る");
+  assert.equal(result.medical[0].phone, "096-361-3939",
+    "予定分でも詳細ページから電話番号が付く");
+  assert.equal(result.medical[0].lat, 32.79, "予定分でも住所から座標が付く");
+  assert.ok(fetcher.requested.some(url => url.includes("schedule.php")),
+    "本日ページが空の時は予定ページを取得する");
+}
+
 // --- 画面側の関数（poi.js / departures.js / core.js から切り出し） ---
 const poiSource = await readFile(new URL("../public/js/poi.js", import.meta.url), "utf8");
 const departuresSource = await readFile(new URL("../public/js/departures.js", import.meta.url), "utf8");
@@ -211,13 +298,20 @@ const clientFactory = new Function(
   `${sliceBetween(coreSource, "const dakutenFold", "dakutenFold[ch]);")}\n` +
   `${sliceBetween(departuresSource, "function serviceDay", "\n}\n")}\n` +
   `${sliceBetween(departuresSource, "const jpHolidays", "]);")}\n` +
+  `${sliceBetween(departuresSource, "const dowChars", ";")}\n` +
   `${sliceBetween(poiSource, "function poiMatchKey", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function isDutyDay", "\n}\n")}\n` +
+  `${sliceBetween(poiSource, "function dutyDayKeys", "\n}\n")}\n` +
+  `${sliceBetween(poiSource, "function dutyDateRelation", "\n}\n")}\n` +
+  `${sliceBetween(poiSource, "function dutyDateLabel", "\n}\n")}\n` +
+  `${sliceBetween(poiSource, "function dutyHeading", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutySubjectMatches", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyPlaceFor", "\n}\n")}\n` +
-  "return { isDutyDay, dutySubjectMatches, dutyPlaceFor };",
+  "return { isDutyDay, dutyDateRelation, dutyDateLabel, dutyHeading, dutySubjectMatches, dutyPlaceFor };",
 );
-const { isDutyDay, dutySubjectMatches, dutyPlaceFor } = clientFactory(9 * 3600, 86400);
+const {
+  isDutyDay, dutyDateRelation, dutyDateLabel, dutyHeading, dutySubjectMatches, dutyPlaceFor,
+} = clientFactory(9 * 3600, 86400);
 
 {
   const realNow = Date.now;
@@ -230,6 +324,28 @@ const { isDutyDay, dutySubjectMatches, dutyPlaceFor } = clientFactory(9 * 3600, 
     assert.equal(isDutyDay(), true, "平日の祝日も当番日");
     Date.now = () => Date.UTC(2026, 11, 6, 15, 0, 0); // JST 2026-12-07（月）
     assert.equal(isDutyDay(), false, "月曜は当番日でない");
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+{
+  // 対象日と今日の関係と、見出しの切り替え（前日から見られる形）。
+  const realNow = Date.now;
+  try {
+    Date.now = () => Date.UTC(2026, 11, 5, 1, 0, 0); // JST 2026-12-05（土）10:00
+    assert.equal(dutyDateRelation("2026-12-05"), "today");
+    assert.equal(dutyDateRelation("2026-12-06"), "tomorrow", "土曜から見た日曜は明日");
+    assert.equal(dutyDateRelation("2026-12-13"), "later");
+    assert.equal(dutyDateRelation("2026-12-04"), "past", "過去日は古いデータとして扱う");
+    assert.equal(dutyDateRelation(undefined), "past");
+    assert.equal(dutyDateLabel("2026-12-06"), "12月6日（日）");
+    assert.equal(dutyHeading("2026-12-06"), "12月6日（日）の当番医（熊本市）",
+      "当日でなければ日付を明示した見出しになる");
+    assert.equal(dutyHeading("2026-12-05"), "今日の当番医（熊本市）");
+    Date.now = () => Date.UTC(2026, 11, 6, 1, 0, 0); // JST 2026-12-06（日）10:00
+    assert.equal(dutyDateRelation("2026-12-06"), "today", "当日は当日");
+    assert.equal(dutyHeading("2026-12-06"), "今日の当番医（熊本市）");
   } finally {
     Date.now = realNow;
   }
@@ -276,5 +392,10 @@ for (const id of [
 const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
 assert.ok(workerSource.includes('"/api/duty"'), "Worker に /api/duty の経路が無い");
 assert.ok(poiSource.includes('getJson("/api/duty")'), "画面側が /api/duty を引いていない");
+const simpleSource = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
+assert.ok(simpleSource.includes("明日あいてる病院"),
+  "かんたんモードに前日のボタン文言が無い");
+assert.ok(simpleSource.includes("paintSimpleDutyButton"),
+  "かんたんモードの当番医ボタンの出し分けが無い");
 
 console.log("test-duty: ok");

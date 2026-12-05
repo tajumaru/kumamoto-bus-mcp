@@ -1595,12 +1595,15 @@ function filterData(data, url) {
 
 // ===== 休日当番医（熊本市） =====
 // 熊本市医師会の当番医ページ（本日の休日当番医）と、熊本県歯科医師会の
-// 休日当番医ページ（当月分）を取得して読み解き、今日の当番医を返す。
+// 休日当番医ページ（当月分）を取得して読み解き、当番医を返す。今日が
+// 当番日でない時は、医師会の予定ページから直近の当番日分を返し、
+// 前の晩から明日の当番を確認できるようにする（date が対象日）。
 // 県の救急医療情報システムはリンクに県の承諾が要るため使わない。
 // 当番は日替わりだが日中は変わらないため、応答は Cache API に数時間
 // 入れて元サイトへのアクセスを控えめにする。取得や解析が失敗しても
 // この経路だけがエラーを返し、アプリ全体は壊れない。
 const dutyMedicalUrl = "https://kumamoto-city-medical.com/on_duty.php";
+const dutyScheduleUrl = "https://kumamoto-city-medical.com/schedule.php";
 const dutyDentalUrl = "https://www.kuma8020.com/touban/";
 const dutyCacheTtlSeconds = 3 * 3600;
 const dutyFetchHeaders = { "User-Agent": "BusDoko/1.0 (+https://norukuma.com)" };
@@ -1668,6 +1671,20 @@ export function parseMedicalDetailHtml(html) {
   return { phone, notice };
 }
 
+// 医師会の予定ページ（schedule.php）。日付を選ぶセレクトの先頭
+// （selected）の日が、表に出ている直近の当番日。日付はラベルの
+// 「2026/12/06」から読み、表は本日ページと同じ parseMedicalDutyHtml
+// で読み解く。セレクトが読めなければ date は null にする。
+export function parseMedicalScheduleHtml(html) {
+  const select = html.match(/<select[^>]*name="search_date"[^>]*>([\s\S]*?)<\/select>/)?.[1] ?? "";
+  const options = [...select.matchAll(/<option([^>]*)>([\s\S]*?)<\/option>/g)];
+  const chosen = options.find(option => /\bselected\b/.test(option[1])) ?? options[0];
+  const dateMatch = chosen ? dutyCellText(chosen[2]).match(/(\d{4})\/(\d{1,2})\/(\d{1,2})/) : null;
+  if (!dateMatch) return { date: null, entries: [] };
+  const date = `${dateMatch[1]}-${dateMatch[2].padStart(2, "0")}-${dateMatch[3].padStart(2, "0")}`;
+  return { date, entries: parseMedicalDutyHtml(html) };
+}
+
 const dutyDetailUrl = "https://kumamoto-city-medical.com/detail2.php?serialNo=";
 
 // 詳細ページ1件の取得。失敗しても当番そのものは返すため、取れない
@@ -1730,15 +1747,29 @@ export async function geocodeDutyAddress(fetcher, address) {
   }
 }
 
-// 今日の当番医を集める。医科が取れなければ例外（呼び出し側がエラー
-// 応答にする）。歯科は失敗しても医科だけで返し、dentalOk で知らせる。
+// 当番医を集める。今日が当番日なら本日ページの分を、そうでなければ
+// 予定ページの直近の当番日分を返し、返す date はその対象日になる。
+// 医科が取れなければ例外（呼び出し側がエラー応答にする）。歯科は
+// 失敗しても医科だけで返し、dentalOk で知らせる。
 // 日付は既存の jstDateKey（YYYYMMDD）を YYYY-MM-DD に直して使う。
 export async function fetchDutyDoctors(fetcher = fetch, nowMs = Date.now()) {
   const compact = jstDateKey(nowMs);
-  const date = `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6, 8)}`;
+  const today = `${compact.slice(0, 4)}-${compact.slice(4, 6)}-${compact.slice(6, 8)}`;
   const medicalResponse = await fetcher(dutyMedicalUrl, { headers: dutyFetchHeaders });
   if (!medicalResponse?.ok) throw new Error("当番医ページを取得できませんでした");
-  const medical = parseMedicalDutyHtml(await medicalResponse.text());
+  let date = today;
+  let medical = parseMedicalDutyHtml(await medicalResponse.text());
+  if (!medical.length) {
+    // 本日ページに表が無い日は当番日ではない。予定ページから直近の
+    // 当番日分を取る（今日より前の日付しか読めなければ使わない）。
+    const scheduleResponse = await fetcher(dutyScheduleUrl, { headers: dutyFetchHeaders });
+    if (!scheduleResponse?.ok) throw new Error("当番医の予定ページを取得できませんでした");
+    const schedule = parseMedicalScheduleHtml(await scheduleResponse.text());
+    if (schedule.date && schedule.date >= today && schedule.entries.length) {
+      date = schedule.date;
+      medical = schedule.entries;
+    }
+  }
   let dental = [];
   let dentalOk = false;
   try {
@@ -1769,7 +1800,9 @@ export async function fetchDutyDoctors(fetcher = fetch, nowMs = Date.now()) {
 }
 
 async function dutyResponse() {
-  const cacheKey = new Request("https://duty.internal/api/duty");
+  // キャッシュキーは JST の日付で分ける。日付が変わったら新しい
+  // 対象日を取り直し、深夜をまたいで前日の対象日を出し続けない。
+  const cacheKey = new Request(`https://duty.internal/api/duty/${jstDateKey(Date.now())}`);
   const cache = typeof caches !== "undefined" ? caches.default : null;
   if (cache) {
     const hit = await cache.match(cacheKey);

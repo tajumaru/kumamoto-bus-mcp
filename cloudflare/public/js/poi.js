@@ -602,8 +602,9 @@ for (const chip of document.querySelectorAll("[data-poi]")) {
 
 // ===== 休日当番医（熊本市） =====
 // データは Worker の /api/duty（熊本市医師会と熊本県歯科医師会の公開
-// ページを読み解いたもの）。当番がある日（日曜・祝日）だけ、病院
-// カテゴリの先頭（通常モード）と かんたんモードのホームに出す。
+// ページを読み解いたもの）。病院カテゴリの先頭（通常モード）と
+// かんたんモードのホームに出す。対象日は当番日当日か次の当番日で、
+// /api/duty が返した date で見出しを切り替える（前日から見られる）。
 // 日付の判定はヘッダーの曜日色分けと同じ祝日表（jpHolidays）と
 // serviceDay を使い、表を二重に持たない。
 const dutySources = [
@@ -618,6 +619,42 @@ function isDutyDay() {
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
   const day = serviceDay(midnight);
   return day.weekday === 6 || jpHolidays.has(day.key);
+}
+
+// 今日と明日の日付キー（YYYY-MM-DD）。当番医の対象日（/api/duty が
+// 返した date）と比べるために使う。
+function dutyDayKeys() {
+  const now = Date.now() / 1000;
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const dashed = key => `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`;
+  return {
+    today: dashed(serviceDay(midnight).key),
+    tomorrow: dashed(serviceDay(midnight + daySeconds).key),
+  };
+}
+
+// 対象日と今日との関係。"today"（当日）／"tomorrow"（翌日）／
+// "later"（それより先）／"past"（過去＝古いデータ）。
+function dutyDateRelation(dateKey) {
+  if (!dateKey) return "past";
+  const { today, tomorrow } = dutyDayKeys();
+  if (dateKey === today) return "today";
+  if (dateKey === tomorrow) return "tomorrow";
+  return dateKey < today ? "past" : "later";
+}
+
+// 「12月6日（日）」の形。曜日の字はヘッダーと同じ dowChars を使う。
+function dutyDateLabel(dateKey) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const weekday = (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7;
+  return `${month}月${day}日（${dowChars[weekday]}）`;
+}
+
+// 当番医ブロックの見出し。当日は「今日」、先の日は日付を明示する。
+function dutyHeading(dateKey) {
+  return dutyDateRelation(dateKey) === "today"
+    ? "今日の当番医（熊本市）"
+    : `${dutyDateLabel(dateKey)}の当番医（熊本市）`;
 }
 
 function loadDutyData() {
@@ -710,18 +747,25 @@ function dutySourceLine() {
 }
 
 // 当番医ブロック（通常モード）。病院カテゴリを開いた時だけ呼ばれ、
-// 取得の成否に関わらず病院カテゴリ自体は通常どおり使える。取得に
-// 失敗した時は、その旨をブロックに出して正直に伝える。
+// 取得の成否に関わらず病院カテゴリ自体は通常どおり使える。対象日は
+// /api/duty が返した date（当日か次の当番日）で、見出しはその日付に
+// 応じて切り替える。取得に失敗した時は、その旨をブロックに出して
+// 正直に伝える。
 async function showDutyBlock(request) {
   const block = $("duty-block");
-  if (!block || !isDutyDay()) return;
+  if (!block) return;
   let items;
+  let heading;
   try {
+    const duty = await loadDutyData();
+    // 対象日が過去のデータ（日付をまたいだキャッシュなど）は出さない。
+    if (dutyDateRelation(duty?.date) === "past") return;
+    heading = dutyHeading(duty.date);
     items = await dutyItems();
   } catch {
     if (request.signal.aborted) return;
     block.replaceChildren(
-      element("p", "今日の当番医（熊本市）", "duty-heading"),
+      element("p", "当番医（熊本市）", "duty-heading"),
       element("p", "当番医情報を取得できませんでした。", "duty-note"),
       dutySourceLine(),
     );
@@ -730,7 +774,7 @@ async function showDutyBlock(request) {
   }
   if (request.signal.aborted || !items.length) return;
   block.hidden = false;
-  paintDutyBlock(block, items);
+  paintDutyBlock(block, items, heading);
 }
 
 function hideDutyBlock() {
@@ -738,16 +782,16 @@ function hideDutyBlock() {
   if (block) block.hidden = true;
 }
 
-function paintDutyBlock(block, items) {
+function paintDutyBlock(block, items, heading) {
   block.replaceChildren();
-  block.append(element("p", "今日の当番医（熊本市）", "duty-heading"));
+  block.append(element("p", heading, "duty-heading"));
   block.append(element("p",
     "当番医は変更になることがあります。受診前に電話で確認してください。", "duty-caution"));
   const chips = element("div", undefined, "duty-chips");
   for (const filter of dutySubjectFilters) {
     const chip = button(filter.label, () => {
       dutySubjectFilter = filter.key;
-      paintDutyBlock(block, items);
+      paintDutyBlock(block, items, heading);
     }, dutySubjectFilter === filter.key ? "true" : "false");
     chip.classList.add("chip");
     chips.append(chip);

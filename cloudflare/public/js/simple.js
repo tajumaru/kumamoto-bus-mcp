@@ -56,9 +56,8 @@ let simpleDeleteConfirm = null;
 function renderSimpleHome() {
   const box = $("simple-usual");
   if (!box) return;
-  // 当番医のボタンは、当番がある日（日曜・祝日）だけ出す。
-  const dutyBox = $("simple-duty");
-  if (dutyBox) dutyBox.hidden = !isDutyDay();
+  // 当番医のボタンは当番日とその前日だけ出す（対象日で文言も変える）。
+  paintSimpleDutyButton();
   box.replaceChildren();
   const hint = $("simple-home")?.querySelector(".simple-hint");
   if (!data) {
@@ -767,6 +766,30 @@ if (SimpleStopVoiceRecognition && $("simple-stop-voice-button") && $("simple-sto
   });
 }
 
+// かんたんホームの当番医ボタンの表示と文言。対象日（/api/duty が
+// 返した date）が今日なら「今日あいてる病院」、明日なら「明日
+// あいてる病院」。それ以外の日は出さない（かんたんモードは物を
+// 増やさない）。当日は判定だけですぐ出し、前日は取得できてから出す。
+function paintSimpleDutyButton() {
+  const dutyBox = $("simple-duty");
+  if (!dutyBox) return;
+  if (isDutyDay()) {
+    $("simple-duty-open").textContent = "今日あいてる病院";
+    dutyBox.hidden = false;
+    return;
+  }
+  loadDutyData().then(duty => {
+    const relation = dutyDateRelation(duty?.date);
+    if (relation !== "today" && relation !== "tomorrow") {
+      dutyBox.hidden = true;
+      return;
+    }
+    $("simple-duty-open").textContent =
+      relation === "today" ? "今日あいてる病院" : "明日あいてる病院";
+    dutyBox.hidden = false;
+  }).catch(() => { dutyBox.hidden = true; });
+}
+
 // かんたんモードの当番医一覧。大きなボタンの一覧だけを出し、座標が
 // ある施設は声の行き方と同じ大きな行き方表示へつなぐ。取得に失敗
 // したら、その旨を大きな文字で伝える（他の機能には影響しない）。
@@ -788,8 +811,16 @@ async function renderSimpleDuty() {
     return;
   }
   if (request !== simpleDutyRequest || !simpleMode) return;
+  // 対象日が明日なら、題と文言も明日に合わせる。
+  const duty = await loadDutyData().catch(() => null);
+  if (request !== simpleDutyRequest || !simpleMode) return;
+  const tomorrow = dutyDateRelation(duty?.date) === "tomorrow";
+  const title = $("simple-duty-title");
+  if (title) title.textContent = tomorrow ? "明日あいてる病院" : "今日あいてる病院";
   if (!items.length) {
-    message.textContent = "今日の当番医は見つからなかったよ。";
+    message.textContent = tomorrow
+      ? "明日の当番医は見つからなかったよ。"
+      : "今日の当番医は見つからなかったよ。";
     return;
   }
   message.textContent = "行きたい病院を押してね。";
