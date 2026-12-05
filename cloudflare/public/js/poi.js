@@ -713,15 +713,14 @@ function dutySubjectMatches(entry, filter) {
   return mark ? entry.subject.includes(mark) : true;
 }
 
-// 地図に出す当番医：科目の絞り込みに合い、座標がある施設だけ。
-// 座標が無い施設は地図には出さず、一覧だけに出す。地図は通常
-// モードのみ（かんたんモードには設計原則により入れない：ピンの
-// タップや地図の移動は「声や大きなボタンで完結」の基準に合わず、
-// 一覧の大きな施設名ボタンから行き方へ進む流れで足りる）。
-function dutyMapItems(items, filter) {
-  return items.filter(({ entry, place }) =>
-    dutySubjectMatches(entry, filter) &&
-    place && Number.isFinite(place.lat) && Number.isFinite(place.lon));
+// 地図に出せる当番医か：座標がある施設だけ。座標が無い施設は
+// 地図には出さず、一覧だけに出す。地図は通常モードのカードの
+// 地図バッチから1施設ずつ開く（ブロック一括のボタンは置かない）。
+// かんたんモードには設計原則により入れない：ピンのタップや地図
+// の移動は「声や大きなボタンで完結」の基準に合わず、一覧の大きな
+// 施設名ボタンから行き方へ進む流れで足りる。
+function dutyMappable(place) {
+  return Boolean(place) && Number.isFinite(place.lat) && Number.isFinite(place.lon);
 }
 
 // 当番医の施設名を同梱の施設データ（病院カテゴリ）と照合して座標を
@@ -837,12 +836,6 @@ function paintDutyBlock(block, items, dateKey) {
     chips.append(chip);
   }
   block.append(chips);
-  const mapItems = dutyMapItems(items, dutySubjectFilter);
-  if (mapItems.length) {
-    const mapButton = button("地図で見る", () => openDutyMap(mapItems));
-    mapButton.classList.add("duty-map-open");
-    block.append(mapButton);
-  }
   const list = element("div", undefined, "duty-list");
   const shown = items.filter(({ entry }) => dutySubjectMatches(entry, dutySubjectFilter));
   if (!shown.length) {
@@ -861,6 +854,8 @@ function paintDutyBlock(block, items, dateKey) {
 // 施設からのお知らせがあればその下に出す。両モードとも施設名・
 // 科目・時間・距離・住所・お知らせ・電話を1枚のカードにまとめ、
 // 電話はカード内のボタンにする（承認済みプレビュー準拠）。
+// 通常モードは施設名の横に地図バッチも置き、その施設だけを地図
+// で見られる（ブロック一括の地図ボタンは置かない）。
 // かんたんモードは同じカードの考え方で、文字とボタンを大きくする。
 function dutyEntryNode(entry, place, distance, simple) {
   const wrap = element("div", undefined, simple ? "simple-duty-entry" : "duty-entry");
@@ -880,8 +875,28 @@ function dutyEntryNode(entry, place, distance, simple) {
       else showNearby(target);
     });
     btn.append(...head);
-    if (simple) btn.classList.add("simple-duty-open-btn");
-    wrap.append(btn);
+    if (simple) {
+      btn.classList.add("simple-duty-open-btn");
+      wrap.append(btn);
+    } else if (dutyMappable(place)) {
+      // 通常モードは施設名の横に地図バッチ（.icon-btn）を置き、その
+      // 施設だけを地図に出す。バッチは見出しボタンと兄弟にして
+      // （ボタンの中にボタンは入れられない）、伝播も止めるので、
+      // カード全体のタップ＝行き方の挙動は壊れない。
+      const row = element("div", undefined, "duty-head-row");
+      row.append(btn);
+      const mapBtn = button("", event => {
+        event.stopPropagation();
+        openDutyMap([{ entry, place }]);
+      });
+      mapBtn.classList.add("icon-btn", "duty-map-btn");
+      mapBtn.setAttribute("aria-label", `${entry.name}の地図を見る`);
+      mapBtn.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>';
+      row.append(mapBtn);
+      wrap.append(row);
+    } else {
+      wrap.append(btn);
+    }
   } else {
     wrap.append(...head);
   }
