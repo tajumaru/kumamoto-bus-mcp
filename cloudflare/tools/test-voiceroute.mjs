@@ -77,20 +77,22 @@ function makeHarness(localResults) {
   };
   const harnessFactory = new Function(
     "$", "searchLocalPlaces", "showNearby",
+    "let placeRequest;\n" +
+    sliceFunction("beginPlaceSearch") +
     sliceFunction("placeShortLabel") +
     sliceFunction("placeLabelOf") +
     sliceFunction("distanceMeters") +
     sliceFunction("dedupePlaces") +
     sliceFunction("voiceRoutePick") +
     sliceFunction("startVoiceRoute") +
-    "\nreturn { startVoiceRoute };",
+    "\nreturn { startVoiceRoute, beginPlaceSearch };",
   );
-  const { startVoiceRoute: run } = harnessFactory(
+  const { startVoiceRoute: run, beginPlaceSearch } = harnessFactory(
     id => elements[id],
-    async () => localResults,
+    async query => typeof localResults === "function" ? localResults(query) : localResults,
     placeArg => { calls.shown.push(placeArg); },
   );
-  return { calls, elements, run };
+  return { calls, elements, run, beginPlaceSearch };
 }
 
 // 定まる場合：候補タップなしでそのまま行き方（showNearby）へ進み、
@@ -121,6 +123,37 @@ function makeHarness(localResults) {
   assert.equal(calls.submitted, 1, "同梱候補が無くても通常検索に落とす");
 }
 
+// --- 世代管理（監査ラウンド7・A3）：古い声の結果が後から選ばれない ---
+// 続けて2回声で検索し、2回目を先に解決すると、1回目の結果は
+// 遅れて届いても行き方にも候補表示にも出ない。
+{
+  const deferred = {};
+  const { calls, run } = makeHarness(query => new Promise(resolve => { deferred[query] = resolve; }));
+  const targetA = place("熊本城", 0);
+  const targetB = place("桜町", 0);
+  const runA = run("熊本城");
+  const runB = run("桜町");
+  deferred["桜町"]([targetB]);
+  await runB;
+  assert.deepEqual(calls.shown, [targetB], "新しい声の結果が選ばれる");
+  deferred["熊本城"]([targetA]);
+  await runA;
+  assert.deepEqual(calls.shown, [targetB], "古い声の結果が後から選ばれない");
+  assert.equal(calls.submitted, 0, "古い声の結果が候補表示も発火させない");
+}
+// 待機中にリセットや手入力の検索（＝新しい世代の開始）が割り込むと、
+// 声の結果は行き方にも候補表示にも出ない。
+{
+  const deferred = {};
+  const { calls, run, beginPlaceSearch } = makeHarness(query => new Promise(resolve => { deferred[query] = resolve; }));
+  const pending = run("熊本城");
+  beginPlaceSearch();
+  deferred["熊本城"]([place("熊本城", 0)]);
+  await pending;
+  assert.equal(calls.shown.length, 0, "割り込まれた声の結果は行き方に出ない");
+  assert.equal(calls.submitted, 0, "割り込まれた声の結果は候補表示も発火させない");
+}
+
 // --- 画面と配線の存在 ---
 assert.ok(pageHtml.includes('id="route-voice-button"'), "声で行き方を聞くボタンが index.html にない");
 assert.ok(pageHtml.includes('id="route-voice-status"'), "声で行き方の状態表示が index.html にない");
@@ -141,4 +174,4 @@ assert.ok(html.includes("void startVoiceRoute(query)"), "認識結果が一気�
 // 許可拒否の時は行き先の音声検索と同じ案内にする。
 assert.ok(html.includes('routeVoiceStatus.textContent = "音声入力の許可が必要です'), "許可拒否時の案内がない");
 
-console.log("test-voiceroute: OK（判定9パターン＋流れ3パターン＋配線）");
+console.log("test-voiceroute: OK（判定9パターン＋流れ3パターン＋世代管理2パターン＋配線）");

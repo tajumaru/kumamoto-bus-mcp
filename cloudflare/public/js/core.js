@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 128;
+const APP_VERSION = 129;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -164,6 +164,31 @@ function voiceStopGuard(recognition, reset, limitMs = 10000) {
     reset();
   }, limitMs);
   return () => clearTimeout(timer);
+}
+
+// 音声認識の所有権は3つの入口（バス停検索・行き先検索・声で行き方）で
+// 共有する（監査ラウンド7・A2）。別の入口で聞き取りを始めたら前の
+// 認識を止め、かんたんモードへの切替でも止める。所有権を持つ側は
+// 自分の終了時に releaseVoiceSession で手放す。
+let voiceSessionOwner = null;
+function claimVoiceSession(stop) {
+  if (voiceSessionOwner) {
+    const previous = voiceSessionOwner;
+    voiceSessionOwner = null;
+    try { previous.stop(); } catch { /* 止められなくても所有権は移す */ }
+  }
+  const owner = { stop };
+  voiceSessionOwner = owner;
+  return owner;
+}
+function releaseVoiceSession(owner) {
+  if (voiceSessionOwner === owner) voiceSessionOwner = null;
+}
+function stopVoiceSession() {
+  if (!voiceSessionOwner) return;
+  const owner = voiceSessionOwner;
+  voiceSessionOwner = null;
+  try { owner.stop(); } catch { /* 表示の復帰は所有者側の終了処理に任せる */ }
 }
 
 const jst = 9 * 3600;
@@ -335,6 +360,18 @@ let map, routeLine, routeCasing, routePassedLine, routeLatLngs, routeStopsLayer,
 let placeRequest;
 let placeLastRequest = -Infinity;
 const placeCache = new Map();
+
+// 地名検索の「現在の世代」を開始する。前の検索（フォーム送信・カテゴリ
+// 検索・声で行き方）がまだ待機中なら中断し、新しい世代を返す。待機から
+// 戻った処理は、自分の世代が中断されていないかを確認してから画面を
+// 触る（監査ラウンド7・A3：声で行き方だけがこの世代管理の外にあり、
+// 古い行き先が後から選ばれることがあった）。
+function beginPlaceSearch() {
+  placeRequest?.abort();
+  const request = new AbortController();
+  placeRequest = request;
+  return request;
+}
 
 function element(tag, content, className) {
   const node = document.createElement(tag);
