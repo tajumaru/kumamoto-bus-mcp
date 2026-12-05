@@ -1,7 +1,8 @@
 // かんたんモードの「バス停を探す」の声入力のテスト。音声認識その
 // ものは自動テストできないため、認識後の解決を検証する：声で聞いた
 // 語から開くバス停が定まるか（定まらなければ大きな候補ボタンへ）、
-// 候補の絞り方、そして画面と配線の存在。
+// 候補の絞り方、そして画面と配線の存在。声の入口はこのマイク1つに
+// 統一され、バス停に定まらなければ行き方の流れへつながる。
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -102,18 +103,22 @@ assert.ok(formAt >= 0 && searchBtnAt > formAt && micAt > searchBtnAt && micAt < 
 // マイクはアイコンボタン（.icon-btn のバッチ）で、フォームを送信しない。
 assert.ok(pageHtml.includes('type="button" id="simple-stop-voice-button" class="icon-btn"'),
   "マイクが .icon-btn のボタンになっていない");
-// 大きな声ボタン（行き方）はそのまま残っている（別の入口）。
-assert.ok(pageHtml.includes('id="simple-voice-button"'), "大きな声ボタン（行き方）が消えている");
+// 大きな声ボタン（行き方）は撤去され、声の入口はこのマイク1つ。
+assert.ok(!pageHtml.includes('id="simple-voice-button"'), "大きな声ボタンが残っている");
+assert.ok(!html.includes("simple-voice-button"), "大きな声ボタンへの参照が残っている");
 // 起動時の有効化リストにマイクが入っている。
-assert.ok(html.includes('"simple-voice-button", "simple-stop-voice-button", "stop-query"'),
+assert.ok(html.includes('"simple-stop-voice-button", "stop-query"'),
   "起動時の有効化リストにマイクがない");
 // 認識の規律は共通部品に乗り、かんたん側で独自実装しない。
 assert.ok(simpleJs.includes("claimVoiceSession("), "音声セッションの所有権を使っていない");
 assert.ok(simpleJs.includes("voiceStopGuard(recognition"), "10秒の見張りを使っていない");
 assert.ok(simpleJs.includes("recognition.continuous = false"), "continuous が明示されていない");
-// 認識結果はバス停として解決し、定まればかんたん表示を開く。
+// 認識結果は統合解決（バス停→場所の順）に渡る。
+assert.ok(simpleJs.includes("void startSimpleVoiceUnified(text)"), "声の語が統合解決に接続していない");
 assert.ok(simpleJs.includes("simpleStopVoiceChoice(text)"), "声の語がバス停の解決に接続していない");
-assert.ok(simpleJs.includes("simpleOpenStop(pick.name)"), "定まったバス停を開いていない");
+assert.ok(simpleJs.includes("simpleOpenStop(stopChoice.pick.name)"), "定まったバス停を開いていない");
+// バス停に定まらなければ、行き方の流れへつなぐ。
+assert.ok(simpleJs.includes("startSimpleVoiceRoute(voicePlaceQuery(text) || text)"), "行き方の流れに接続していない");
 // 候補が複数の時は通常の候補ボタン（大きなボタン）に流す。
 assert.ok(simpleJs.includes("renderSimpleResults()"), "候補ボタンの表示に接続していない");
 // 許可拒否の時は「聞き取れなかった」とは言わず、許可へ案内する。
