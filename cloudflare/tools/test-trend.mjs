@@ -115,8 +115,8 @@ assert.equal(progressBody.trends, undefined, "蓄積途中・条件未達の便�
 assert.deepEqual(progressBody.trendProgress, { "kumabus:T4": { days: 2 } },
   "観測2日の便は trendProgress に日数だけ付く（5日・平均不足の T2 と記録の無い T3 には付かない）");
 
-// 保存の間引き：5分以内の persist では新しい蓄積は書かれず、
-// 窓を過ぎた persist でまとめて書かれる。
+// 保存の間引き：persist の窓（5分）と傾向の保存間隔（約1時間）の
+// 両方を過ぎた persist でまとめて書かれる。
 await store.recordTrends(snapshot("20261206", {
   "kumabus:T1": { delay: 600, stops: {}, date: "20261206" },
 }));
@@ -127,8 +127,14 @@ assert.deepEqual(
 store.lastPersistAt = 0;
 await store.persist({ trips: {}, alerts: [], generatedAt: jstMidnight });
 assert.deepEqual(
+  summarizeTrend(storage.map.get("d:kumabus:T1")), { days: 5, avg: 600 },
+  "persist の窓を過ぎても傾向の保存間隔内なら傾向は書かない");
+store.lastPersistAt = 0;
+store.lastTrendPersistAt = 0;
+await store.persist({ trips: {}, alerts: [], generatedAt: jstMidnight });
+assert.deepEqual(
   summarizeTrend(storage.map.get("d:kumabus:T1")), { days: 6, avg: 600 },
-  "窓を過ぎた persist で新しい蓄積が書かれる");
+  "傾向の保存間隔を過ぎた persist で新しい蓄積が書かれる");
 
 // --- キー総数の上限 ---
 const cappedStorage = new FakeStorage();
