@@ -1109,7 +1109,11 @@ function routeSearchDirty() {
 }
 
 function updateRouteResetVisibility() {
-  $("route-reset").hidden = !routeSearchDirty();
+  // 古い画面との混在でリセットボタンが無い時は出し分けだけ休む
+  // （監査ラウンド7・A9。ここで例外が出ると監視経由で繰り返し止まる）。
+  const resetButton = $("route-reset");
+  if (!resetButton) return;
+  resetButton.hidden = !routeSearchDirty();
 }
 
 function resetRouteSearch() {
@@ -1142,8 +1146,12 @@ function resetRouteSearch() {
   updateRouteResetVisibility();
 }
 
-$("route-reset").addEventListener("click", resetRouteSearch);
-$("itinerary-back").addEventListener("click", () => {
+// 任意要素の配線はすべて存在確認とセットにする（監査ラウンド7・A9）。
+// 古い画面との混在で要素が無い時にここで例外が出ると、後ろにある
+// 行き先検索（place-form）の中核配線まで到達しなくなるため、まず
+// 中核機能を成立させ、任意機能は要素がある時だけ配線する。
+$("route-reset")?.addEventListener("click", resetRouteSearch);
+$("itinerary-back")?.addEventListener("click", () => {
   $("itinerary").hidden = true;
   const detailSection = $("itin-detail");
   if (detailSection) detailSection.hidden = true;
@@ -1155,16 +1163,17 @@ $("itin-detail-back")?.addEventListener("click", closeItineraryDetail);
 // 古い画面との混在でボタンが無い時は配線だけ休む（この行で例外が出ると、
 // 後ろにある行き先検索の配線まで止まってしまう）。
 $("detail-back-itinerary")?.addEventListener("click", returnToItinerary);
-$("place-query").addEventListener("input", updateRouteResetVisibility);
-$("time-mode-depart").addEventListener("click", updateRouteResetVisibility);
-$("time-mode-arrive").addEventListener("click", updateRouteResetVisibility);
+$("place-query")?.addEventListener("input", updateRouteResetVisibility);
+$("time-mode-depart")?.addEventListener("click", updateRouteResetVisibility);
+$("time-mode-arrive")?.addEventListener("click", updateRouteResetVisibility);
 // 候補・近くのバス停・出発地パネル・状態文は検索や選択のたびに変わる。
 // 各処理に呼び出しを散らさず、変わり目を監視して出し分けに追随させる。
+// 監視対象も要素があるものだけにする（A9）。
 const routeResetObserver = new MutationObserver(updateRouteResetVisibility);
-routeResetObserver.observe($("places"), { childList: true });
-routeResetObserver.observe($("nearby"), { childList: true });
-routeResetObserver.observe($("route-panel"), { attributes: true, attributeFilter: ["hidden"] });
-routeResetObserver.observe($("place-status"), {
+if ($("places")) routeResetObserver.observe($("places"), { childList: true });
+if ($("nearby")) routeResetObserver.observe($("nearby"), { childList: true });
+if ($("route-panel")) routeResetObserver.observe($("route-panel"), { attributes: true, attributeFilter: ["hidden"] });
+if ($("place-status")) routeResetObserver.observe($("place-status"), {
   attributes: true, attributeFilter: ["hidden"],
   childList: true, characterData: true, subtree: true,
 });
@@ -1192,9 +1201,7 @@ $("place-form").addEventListener("submit", async event => {
   $("route-panel").hidden = true;
   routeDestination = null;
   routeOrigin = null;
-  placeRequest?.abort();
-  const request = new AbortController();
-  placeRequest = request;
+  const request = beginPlaceSearch();
   // オンライン地名検索全体の制限時間。Nominatim（最大8秒）→施設名の
   // 探し直し→Overpass（最大20秒×2か所）を素通しすると、「地名を
   // 検索しています…」が最長で約1分続き、固まったように見える
@@ -1320,13 +1327,22 @@ if (PlaceVoiceRecognition && $("place-voice-button") && $("place-voice-status"))
   placeVoiceButton.hidden = false;
   let placeVoiceRecognition = null;
   let placeVoiceGuard = null;
+  let placeVoiceOwner = null;
   const placeVoiceReset = () => {
     placeVoiceGuard?.();
     placeVoiceGuard = null;
     placeVoiceRecognition = null;
+    releaseVoiceSession(placeVoiceOwner);
+    placeVoiceOwner = null;
     placeVoiceButton.classList.remove("listening");
     placeVoiceButton.setAttribute("aria-pressed", "false");
     placeVoiceButton.textContent = "音声で検索";
+  };
+  // そのセッションの認識でなければ何もしない終了処理（監査ラウンド7・
+  // A2。バス停検索の endVoice と同じ作法）。
+  const endPlaceVoice = recognition => {
+    if (placeVoiceRecognition !== recognition) return;
+    placeVoiceReset();
   };
   const placeVoiceFail = () => {
     placeVoiceStatus.textContent = "聞き取れませんでした。もう一度お試しください。";
@@ -1343,11 +1359,18 @@ if (PlaceVoiceRecognition && $("place-voice-button") && $("place-voice-status"))
     placeVoiceStatus.hidden = true;
     const recognition = new PlaceVoiceRecognition();
     placeVoiceRecognition = recognition;
+    // 他の入口で聞き取り中なら、そちらを止めてから始める（A2）。
+    placeVoiceOwner = claimVoiceSession(() => {
+      try { recognition.stop(); } catch { /* 既に止まっていれば何もしない */ }
+      endPlaceVoice(recognition);
+    });
     recognition.lang = "ja-JP";
     recognition.continuous = false;
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
     recognition.addEventListener("result", event => {
+      // 古いセッションの結果が遅れて届いても検索に使わない（A2）。
+      if (placeVoiceRecognition !== recognition) return;
       const text = event.results[0]?.[0]?.transcript?.trim();
       const query = text ? voicePlaceQuery(text) : "";
       if (!query) {
@@ -1365,6 +1388,8 @@ if (PlaceVoiceRecognition && $("place-voice-button") && $("place-voice-status"))
       placeVoiceReset();
     });
     recognition.addEventListener("error", event => {
+      // 古いセッションのエラーで状態表示を書き換えない（A2）。
+      if (placeVoiceRecognition !== recognition) return;
       // 自分で止めた時（もう一度押した時）はエラー扱いしない。
       if (event.error === "aborted") return;
       // 許可が無い時は、言い方を変えても解決しない。「聞き取れな
@@ -1376,7 +1401,7 @@ if (PlaceVoiceRecognition && $("place-voice-button") && $("place-voice-status"))
       }
       placeVoiceFail();
     });
-    recognition.addEventListener("end", placeVoiceReset);
+    recognition.addEventListener("end", () => endPlaceVoice(recognition));
     placeVoiceButton.classList.add("listening");
     placeVoiceButton.setAttribute("aria-pressed", "true");
     placeVoiceButton.textContent = "聞き取り中…";
@@ -1388,7 +1413,8 @@ if (PlaceVoiceRecognition && $("place-voice-button") && $("place-voice-status"))
       return;
     }
     // 長くても10秒で必ず止める見張り（結果も end も返らない端末向け）。
-    placeVoiceGuard = voiceStopGuard(recognition, placeVoiceReset);
+    // 見張りの終了もそのセッションだけに効かせる（A2）。
+    placeVoiceGuard = voiceStopGuard(recognition, () => endPlaceVoice(recognition));
   });
 }
 
@@ -1413,6 +1439,10 @@ function voiceRoutePick(results) {
 // に落ちる）。定まらなければ検索欄に語を入れて通常の検索（フォーム
 // 送信）を発火させ、候補から選んでもらう従来の流れに落とす。
 async function startVoiceRoute(query) {
+  // 検索の世代をフォーム送信・カテゴリ検索と揃える（監査ラウンド7・
+  // A3）。待機中に別の検索やリセットが入ったら、この声の結果は
+  // 画面に出さない（古い行き先が後から選ばれるのを防ぐ）。
+  const request = beginPlaceSearch();
   const input = $("place-query");
   input.value = query;
   input.dispatchEvent(new Event("input"));
@@ -1422,6 +1452,7 @@ async function startVoiceRoute(query) {
   } catch {
     results = [];
   }
+  if (request.signal.aborted) return;
   const pick = voiceRoutePick(results);
   if (pick) {
     showNearby(pick);
@@ -1440,13 +1471,22 @@ if (PlaceVoiceRecognition && $("route-voice-button") && $("route-voice-status"))
   routeVoiceButton.hidden = false;
   let routeVoiceRecognition = null;
   let routeVoiceGuard = null;
+  let routeVoiceOwner = null;
   const routeVoiceReset = () => {
     routeVoiceGuard?.();
     routeVoiceGuard = null;
     routeVoiceRecognition = null;
+    releaseVoiceSession(routeVoiceOwner);
+    routeVoiceOwner = null;
     routeVoiceButton.classList.remove("listening");
     routeVoiceButton.setAttribute("aria-pressed", "false");
     routeVoiceButton.textContent = "声で行き方を聞く（現在地から）";
+  };
+  // そのセッションの認識でなければ何もしない終了処理（監査ラウンド7・
+  // A2。行き先検索の endPlaceVoice と同じ作法）。
+  const endRouteVoice = recognition => {
+    if (routeVoiceRecognition !== recognition) return;
+    routeVoiceReset();
   };
   const routeVoiceFail = () => {
     routeVoiceStatus.textContent = "聞き取れませんでした。もう一度お試しください。";
@@ -1462,11 +1502,18 @@ if (PlaceVoiceRecognition && $("route-voice-button") && $("route-voice-status"))
     routeVoiceStatus.hidden = true;
     const recognition = new PlaceVoiceRecognition();
     routeVoiceRecognition = recognition;
+    // 他の入口で聞き取り中なら、そちらを止めてから始める（A2）。
+    routeVoiceOwner = claimVoiceSession(() => {
+      try { recognition.stop(); } catch { /* 既に止まっていれば何もしない */ }
+      endRouteVoice(recognition);
+    });
     recognition.lang = "ja-JP";
     recognition.continuous = false;
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
     recognition.addEventListener("result", event => {
+      // 古いセッションの結果が遅れて届いても行き方に使わない（A2）。
+      if (routeVoiceRecognition !== recognition) return;
       const text = event.results[0]?.[0]?.transcript?.trim();
       const query = text ? voicePlaceQuery(text) : "";
       if (!query) {
@@ -1480,6 +1527,8 @@ if (PlaceVoiceRecognition && $("route-voice-button") && $("route-voice-status"))
       routeVoiceReset();
     });
     recognition.addEventListener("error", event => {
+      // 古いセッションのエラーで状態表示を書き換えない（A2）。
+      if (routeVoiceRecognition !== recognition) return;
       // 自分で止めた時（もう一度押した時）はエラー扱いしない。
       if (event.error === "aborted") return;
       // 許可が無い時は、行き先の音声検索と同じく許可か文字入力へ案内
@@ -1491,7 +1540,7 @@ if (PlaceVoiceRecognition && $("route-voice-button") && $("route-voice-status"))
       }
       routeVoiceFail();
     });
-    recognition.addEventListener("end", routeVoiceReset);
+    recognition.addEventListener("end", () => endRouteVoice(recognition));
     routeVoiceButton.classList.add("listening");
     routeVoiceButton.setAttribute("aria-pressed", "true");
     routeVoiceButton.textContent = "聞き取り中…";
@@ -1502,8 +1551,9 @@ if (PlaceVoiceRecognition && $("route-voice-button") && $("route-voice-status"))
       routeVoiceFail();
       return;
     }
-    // 長くても10秒で必ず止める見張り。
-    routeVoiceGuard = voiceStopGuard(recognition, routeVoiceReset);
+    // 長くても10秒で必ず止める見張り。見張りの終了もそのセッション
+    // だけに効かせる（A2）。
+    routeVoiceGuard = voiceStopGuard(recognition, () => endRouteVoice(recognition));
   });
 }
 

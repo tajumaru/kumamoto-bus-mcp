@@ -118,9 +118,14 @@ assert.ok(sliceFunction("voiceStopGuard").includes("limitMs = 10000"),
 }
 // 3つの音声ブロック（バス停・行き先・声で行き方）すべてに、見張りの
 // セット／continuous の明示／結果確定時の stop が入っていること。
-for (const resetName of ["voiceReset", "placeVoiceReset", "routeVoiceReset"]) {
-  assert.ok(html.includes(`voiceStopGuard(recognition, ${resetName})`),
-    `${resetName} に見張りがセットされていない`);
+// 見張りと end の終了処理は、そのセッション専用の end○○ 経由にする
+// （監査ラウンド7・A2。共通のリセットを直接渡すと、古いセッションの
+// 遅延イベントが新しい聞き取りの見張りまで消してしまう）。
+for (const endName of ["endVoice", "endPlaceVoice", "endRouteVoice"]) {
+  assert.ok(html.includes(`voiceStopGuard(recognition, () => ${endName}(recognition))`),
+    `${endName} に見張りがセットされていない`);
+  assert.ok(html.includes(`addEventListener("end", () => ${endName}(recognition))`),
+    `${endName} に end の配線がない`);
 }
 assert.ok((html.match(/recognition\.continuous = false;/g) ?? []).length >= 3,
   "continuous = false の明示が3ブロック分ない");

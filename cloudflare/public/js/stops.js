@@ -244,13 +244,23 @@ if (VoiceRecognition) {
   voiceButton.hidden = false;
   let voiceRecognition = null;
   let voiceGuard = null;
+  let voiceOwner = null;
   const voiceReset = () => {
     voiceGuard?.();
     voiceGuard = null;
     voiceRecognition = null;
+    releaseVoiceSession(voiceOwner);
+    voiceOwner = null;
     voiceButton.classList.remove("listening");
     voiceButton.setAttribute("aria-pressed", "false");
     voiceButton.textContent = "音声で検索";
+  };
+  // そのセッションの認識でなければ何もしない終了処理（監査ラウンド7・
+  // A2）。古いセッションの遅延イベントが、新しい聞き取りの見張りや
+  // 表示まで消してしまわないようにする。
+  const endVoice = recognition => {
+    if (voiceRecognition !== recognition) return;
+    voiceReset();
   };
   voiceButton.addEventListener("click", () => {
     if (voiceRecognition) {
@@ -263,11 +273,18 @@ if (VoiceRecognition) {
     voiceStatus.hidden = true;
     const recognition = new VoiceRecognition();
     voiceRecognition = recognition;
+    // 他の入口で聞き取り中なら、そちらを止めてから始める（A2）。
+    voiceOwner = claimVoiceSession(() => {
+      try { recognition.stop(); } catch { /* 既に止まっていれば何もしない */ }
+      endVoice(recognition);
+    });
     recognition.lang = "ja-JP";
     recognition.continuous = false;
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
     recognition.addEventListener("result", event => {
+      // 古いセッションの結果が遅れて届いても検索欄を書き換えない（A2）。
+      if (voiceRecognition !== recognition) return;
       const text = event.results[0]?.[0]?.transcript?.trim();
       if (text) {
         const input = $("stop-query");
@@ -280,6 +297,8 @@ if (VoiceRecognition) {
       voiceReset();
     });
     recognition.addEventListener("error", event => {
+      // 古いセッションのエラーで状態表示を書き換えない（A2）。
+      if (voiceRecognition !== recognition) return;
       // 自分で止めた時（もう一度押した時）はエラー扱いしない。
       if (event.error === "aborted") return;
       // 許可が無い時は「聞き取れなかった」とは言わず、許可か文字
@@ -292,7 +311,7 @@ if (VoiceRecognition) {
       voiceStatus.textContent = "聞き取れませんでした。もう一度お試しください。";
       voiceStatus.hidden = false;
     });
-    recognition.addEventListener("end", voiceReset);
+    recognition.addEventListener("end", () => endVoice(recognition));
     voiceButton.classList.add("listening");
     voiceButton.setAttribute("aria-pressed", "true");
     voiceButton.textContent = "聞き取り中…";
@@ -305,7 +324,8 @@ if (VoiceRecognition) {
       return;
     }
     // 長くても10秒で必ず止める見張り（結果も end も返らない端末向け）。
-    voiceGuard = voiceStopGuard(recognition, voiceReset);
+    // 見張りの終了もそのセッションだけに効かせる（A2）。
+    voiceGuard = voiceStopGuard(recognition, () => endVoice(recognition));
   });
 }
 

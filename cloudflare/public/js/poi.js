@@ -482,9 +482,7 @@ async function searchPoiCategory(key) {
   $("route-panel").hidden = true;
   routeDestination = null;
   routeOrigin = null;
-  placeRequest?.abort();
-  const request = new AbortController();
-  placeRequest = request;
+  const request = beginPlaceSearch();
   status.textContent = "現在地を確認しています…";
   let center = await currentPosition();
   let centerNote = "現在地";

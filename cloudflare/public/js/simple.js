@@ -10,6 +10,10 @@ let simpleMode = false;
 let simpleView = "home"; // home | departures | details
 
 function applySimpleMode(on, save = true) {
+  // モードを切り替えたら、聞き取り中の音声認識は止める（監査ラウンド
+  // 7・A2。認識だけが残って、止まったはずの発話が後から検索に使われ
+  // るのを防ぐ）。
+  stopVoiceSession();
   simpleMode = on;
   document.documentElement.dataset.simple = on ? "on" : "off";
   document.body.classList.toggle("simple-mode", on);
