@@ -483,6 +483,9 @@
      下に押し出されないようにする。 */
   .place-map-title { font-weight: 800; font-size: 1.05rem; margin: 0; flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   #place-map { height: min(68vh, 34rem); height: min(68dvh, 34rem); min-height: 18rem; border-radius: .65rem; }
+  #place-map-pick-bar { margin-top: .65rem; }
+  #place-map-nearest { margin: 0 0 .5rem; }
+  #place-map-confirm { width: 100%; min-height: 44px; background: var(--accent); color: #26251f; font-weight: 800; }
   /* 行き先：黒地＋金の縁のしずくピン（先端が場所の座標）の上に、
      同じ配色の「行き先」バッジを重ねる。バッジの文字は長い施設名でも
      1行で省略する（名前折り返しの統一ルール）。 */

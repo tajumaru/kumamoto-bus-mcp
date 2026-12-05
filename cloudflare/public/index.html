@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="177">
+<meta name="busdoko-app-version" content="178">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -332,6 +332,11 @@ function splashIsDay(now) {
         <button class="bar-go">検索</button>
       </div>
     </form>
+    <button type="button" id="place-map-pick" class="row" style="width: 100%; margin-top: .5rem" aria-haspopup="dialog">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="var(--accent)" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>
+      <span>地図から選ぶ</span>
+      <small style="margin-left: auto">名前が分からないとき</small>
+    </button>
     <p id="place-voice-status" class="muted" role="status" hidden></p>
     <div class="route-voice-row">
       <button type="button" id="route-voice-button" aria-pressed="false" disabled hidden>声で行き方を聞く（現在地から）</button>
@@ -584,7 +589,7 @@ function splashIsDay(now) {
   <p class="footer-simple">データ：バスきたくまさん（熊本県バス協会）・各事業者（熊本バス GTFS <a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）／地図 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></p>
 </footer>
 <button id="to-top" type="button" aria-label="トップへ戻る" hidden>↑</button>
-<div id="place-map-modal" class="place-map-modal" role="dialog" aria-modal="true" aria-label="行き先の地図" hidden>
+<div id="place-map-modal" class="place-map-modal" role="dialog" aria-modal="true" aria-labelledby="place-map-title" hidden>
   <div class="place-map-box">
     <div class="place-map-head">
       <p id="place-map-title" class="place-map-title"></p>
@@ -592,6 +597,10 @@ function splashIsDay(now) {
     </div>
     <div id="place-map" aria-label="行き先と最寄りバス停の地図"></div>
     <p id="place-map-status" class="muted" role="status" hidden></p>
+    <div id="place-map-pick-bar" hidden>
+      <p id="place-map-nearest" class="muted" role="status"></p>
+      <button type="button" id="place-map-confirm" disabled>ここを行き先にする</button>
+    </div>
   </div>
 </div>
 <script src="/js/core.js"></script>
