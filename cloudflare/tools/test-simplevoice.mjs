@@ -57,6 +57,9 @@ function makeHarness(overrides = {}) {
     speakSimpleText: text => { calls.spoken.push(text); },
     timeText: () => "8:05",
     voicePlaceQuery: overrides.voicePlaceQuery ?? (text => text),
+    // 業種ワード（設計書A1）は既定では無効にし、ケース側で有効化する。
+    poiCategoryKeyForQuery: overrides.poiCategoryKeyForQuery ?? (() => null),
+    categoryWordCandidates: overrides.categoryWordCandidates ?? (async () => []),
     simpleStopVoiceChoice: overrides.simpleStopVoiceChoice ?? (() => ({ pick: null, candidates: [] })),
     simpleOpenStop: name => { calls.openedStops.push(name); },
   };
@@ -68,6 +71,7 @@ function makeHarness(overrides = {}) {
     sliceFunction("placeShortLabel") +
     sliceFunction("placeLabelOf") +
     sliceFunction("distanceMeters") +
+    sliceFunction("mergeCategoryWordResults") +
     sliceFunction("dedupePlaces") +
     sliceFunction("voiceRoutePick") +
     sliceFunction("speechTimeText") +
@@ -257,6 +261,44 @@ const routeStopsByName = new Map([["目的地前", ["s:d1"]]]);
   assert.equal(state.phase, "message");
   assert.ok(state.message.includes("「そらとぶバス」は見つからなかったよ"), state.message);
   assert.ok(calls.spoken.includes(state.message), "見つからない案内も読み上げる");
+}
+// 業種の言葉（設計書A1）：「近くの温泉」の声でカテゴリ一覧が大きな
+// 候補ボタンになる。自動確定はせず、必ず選んでもらう。
+{
+  const onsenA = place("日帰り温泉の宿", undefined, 32.8010, 130.7010);
+  const onsenB = place("山の湯", undefined, 32.8050, 130.7050);
+  const { api } = makeHarness({
+    searchLocalPlaces: async () => [],
+    poiCategoryKeyForQuery: query => (query === "近くの温泉" ? "onsen" : null),
+    categoryWordCandidates: async key => (key === "onsen" ? [onsenA, onsenB] : []),
+  });
+  api.setData(routeData, routeStopsByName);
+  await api.startSimpleVoiceRoute("近くの温泉");
+  await flush();
+  const state = api.state();
+  assert.equal(state.phase, "candidates", "業種の言葉は候補ボタンになる");
+  assert.deepEqual(state.candidates, [onsenA, onsenB], "カテゴリ一覧が近い順のまま候補になる");
+  assert.equal(state.result, null, "カテゴリ候補では自動で行き方へ進まない");
+}
+// 業種の言葉でも、店名の完全一致があればそちらが自動確定する
+// （名前で探した人を邪魔しない）。
+{
+  const exact = place("湯らっくす", 0, 32.8000, 130.7000);
+  const { api } = makeHarness({
+    searchLocalPlaces: async () => [exact],
+    poiCategoryKeyForQuery: () => "onsen",
+    categoryWordCandidates: async () => [place("山の湯", undefined, 32.8050, 130.7050)],
+    currentPosition: async () => null,
+    usualNames: () => ["いつものバス停"],
+    directOptions: () => [],
+    transferOptions: async () => [],
+  });
+  api.setData(routeData, routeStopsByName);
+  await api.startSimpleVoiceRoute("温泉");
+  await flush();
+  const state = api.state();
+  assert.equal(state.phase, "result", "完全一致があればカテゴリ候補より先に確定する");
+  assert.equal(state.result.placeLabel, "湯らっくす");
 }
 // 出発地が決まらない場合：行き方は組み立てず、理由を出す。
 {
