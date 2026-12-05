@@ -362,13 +362,19 @@
   .duty-caution { font-size: .88rem; font-weight: 700; margin: 0 0 .5rem; }
   .duty-note { font-size: .9rem; margin: .3rem 0; }
   .duty-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .5rem; }
-  .duty-list { display: flex; flex-direction: column; gap: .45rem; }
-  .duty-entry { display: flex; flex-direction: column; gap: .15rem; }
-  .duty-entry button { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; padding: .55rem .7rem; }
-  .duty-name { font-weight: 700; }
-  .duty-sub { font-size: .85rem; color: var(--muted); }
-  .duty-tel { font-size: .88rem; font-weight: 700; }
-  .duty-notice { font-size: .85rem; color: var(--muted); margin: .1rem 0 0; line-height: 1.5; }
+  .duty-list { display: flex; flex-direction: column; gap: .75rem; }
+  /* 施設カード：白地に他の画面のカード並みの角丸（14px）で、名前・
+     科目・時間・距離・住所・お知らせ・電話を1枚に収める。名前まわり
+     は素通しのボタン（押すと場所の流れへ）、電話はカード内の黒い
+     ボタンにする（承認済みプレビュー準拠）。 */
+  .duty-entry { display: flex; flex-direction: column; background: white; border-radius: 14px; padding: .875rem 1rem; box-shadow: 0 1px 3px rgba(60, 50, 20, .12); }
+  .duty-entry button { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none; color: inherit; }
+  .duty-entry button:hover { background: transparent; }
+  .duty-name { font-weight: 800; font-size: 1.05rem; }
+  .duty-sub { font-size: .9rem; color: var(--muted); line-height: 1.55; }
+  .duty-addr { font-size: .9rem; color: var(--muted); line-height: 1.55; }
+  .duty-tel { display: flex; align-items: center; justify-content: center; margin-top: .65rem; background: var(--primary); color: var(--primary-ink); border-radius: 10px; padding: .7rem; font-size: 1rem; font-weight: 700; text-decoration: none; }
+  .duty-notice { font-size: .88rem; color: var(--muted); margin: .45rem 0 0; line-height: 1.55; }
   .duty-source { font-size: .8rem; color: var(--muted); margin: .55rem 0 0; }
   /* 選んだ場所への操作（☆登録と地図）：候補の直下に場所名と並べて出し、
      どの場所への操作か分かるようにする。アイコンはバス停ヘッダーと同格。 */

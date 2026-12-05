@@ -812,37 +812,45 @@ function paintDutyBlock(block, items, heading) {
 // 流れ（showNearby）、かんたんモードは大きな行き方表示へつなぐ。
 // 座標が無ければ住所だけの静かな表示にする。電話番号（医科は詳細
 // ページ経由、歯科は当番表に記載）があれば電話リンクを添え、
-// 施設からのお知らせがあればその下に出す。
+// 施設からのお知らせがあればその下に出す。通常モードは施設名・
+// 科目・時間・距離・住所・お知らせ・電話を1枚のカードにまとめ、
+// 電話はカード内のボタンにする（承認済みプレビュー準拠）。
+// かんたんモードは従来の大きな文字の組み立てのまま。
 function dutyEntryNode(entry, place, distance, simple) {
   const wrap = element("div", undefined, simple ? "simple-duty-entry" : "duty-entry");
   const sub = [`${entry.subject}・${entry.hours}`];
   if (Number.isFinite(distance)) sub.push(distanceLabel(distance));
-  sub.push(entry.address);
+  const head = [element("span", entry.name, simple ? "simple-duty-name" : "duty-name")];
+  if (simple) {
+    head.push(element("span", [...sub, entry.address].join("・"), "simple-duty-sub"));
+  } else {
+    head.push(element("span", sub.join("・"), "duty-sub"));
+    head.push(element("span", entry.address, "duty-addr"));
+  }
   if (place) {
     const target = { name: entry.name, label: entry.name, display_name: entry.name, lat: place.lat, lon: place.lon };
     const btn = button("", () => {
       if (simple) void simpleVoiceShowPlace(target, ++simpleVoiceRequest);
       else showNearby(target);
     });
-    btn.append(
-      element("span", entry.name, simple ? "simple-duty-name" : "duty-name"),
-      element("span", sub.join("・"), simple ? "simple-duty-sub" : "duty-sub"),
-    );
+    btn.append(...head);
     if (simple) btn.classList.add("simple-duty-open-btn");
     wrap.append(btn);
   } else {
-    wrap.append(
-      element("span", entry.name, simple ? "simple-duty-name" : "duty-name"),
-      element("span", sub.join("・"), simple ? "simple-duty-sub" : "duty-sub"),
-    );
+    wrap.append(...head);
   }
-  if (entry.phone) {
-    const tel = element("a", `電話 ${entry.phone}`, simple ? "simple-duty-tel" : "duty-tel");
-    tel.href = `tel:${entry.phone.replace(/-/g, "")}`;
-    wrap.append(tel);
-  }
-  if (entry.notice) {
-    wrap.append(element("p", entry.notice, simple ? "simple-duty-notice" : "duty-notice"));
+  const tel = entry.phone ? (() => {
+    const link = element("a", simple ? `電話 ${entry.phone}` : `電話する ${entry.phone}`,
+      simple ? "simple-duty-tel" : "duty-tel");
+    link.href = `tel:${entry.phone.replace(/-/g, "")}`;
+    return link;
+  })() : null;
+  const notice = entry.notice
+    ? element("p", entry.notice, simple ? "simple-duty-notice" : "duty-notice") : null;
+  // 通常モードのカード内は「お知らせ→電話ボタン」の順（プレビュー
+  // 準拠）。かんたんモードは従来どおり「電話→お知らせ」。
+  for (const node of simple ? [tel, notice] : [notice, tel]) {
+    if (node) wrap.append(node);
   }
   return wrap;
 }
