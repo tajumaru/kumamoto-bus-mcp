@@ -30,7 +30,9 @@ const minCountLine = homeJs.split("\n").find(line => line.startsWith("const usua
 assert.ok(minCountLine, "usualDisplayMinCount の定義が home.js にない");
 
 // 名前一覧の組み立てだけを、状態を差し替えて評価するハーネス。
-function makeHarness({ favorites = [], usualStops = [] } = {}) {
+// 自動学習分の並びは orderedUsualStops（手動順 usualOrder）が決める
+// ため、それも実物を切り出して使う。
+function makeHarness({ favorites = [], usualStops = [], usualOrder = [] } = {}) {
   const stopsById = new Map();
   const stopsByName = new Map();
   for (const name of ["バス停A", "バス停B", "バス停C", "バス停D", "バス停E"]) {
@@ -39,16 +41,17 @@ function makeHarness({ favorites = [], usualStops = [] } = {}) {
     stopsByName.set(name, [id]);
   }
   const factory = new Function(
-    "favorites", "usualStops", "stopsById", "stopsByName",
+    "favorites", "usualStops", "usualOrder", "stopsById", "stopsByName",
     `"use strict";\n${minCountLine}\n` +
     sliceFunction(homeJs, "favoriteSelection") +
     sliceFunction(homeJs, "sameFavorite") +
+    sliceFunction(homeJs, "orderedUsualStops") +
     sliceFunction(homeJs, "usualNameList") +
     sliceFunction(homeJs, "usualNames") +
     sliceFunction(homeJs, "usualNamesAll") +
     "\nreturn { usualNames, usualNamesAll };",
   );
-  return factory(favorites, usualStops, stopsById, stopsByName);
+  return factory(favorites, usualStops, usualOrder, stopsById, stopsByName);
 }
 
 const learned = (name, count) => ({ name, count, last: count });
@@ -72,6 +75,16 @@ const learned = (name, count) => ({ name, count, last: count });
     "1回だけ開いたバス停は表示用に出ない");
   assert.deepEqual(usualNamesAll(), ["バス停A", "バス停B", "バス停C"],
     "内部参照用は1回だけのバス停も含む（記録全体）");
+}
+
+// --- 自動学習分の手動順（編集モードの並べ替え）が名前一覧にも効く ---
+{
+  const { usualNames } = makeHarness({
+    usualStops: [learned("バス停A", 5), learned("バス停B", 4)],
+    usualOrder: ["バス停B", "バス停A"],
+  });
+  assert.deepEqual(usualNames(), ["バス停B", "バス停A"],
+    "自動学習分は手動順（usualOrder）の並びで出る");
 }
 
 // --- ☆ と自動学習の両方に同じバス停がある場合は1回だけ（☆ 側の位置） ---
