@@ -612,6 +612,256 @@ async function shareItinerary() {
   await shareTextOrCopy(text, $(onDetail ? "itin-detail-share-status" : "itinerary-share-status"));
 }
 
+// --- 案内の地図（「地図で見る」） ---
+// 案内画面には文字の手順しか無く、徒歩は「徒歩 約○分」の文言だけ
+// だった。旅程全体（乗る・降りるバス停と目的地のピン、バス区間の線、
+// 徒歩区間の線）を、場所の地図と同じモーダルで見られるようにする。
+// バス区間の線は、時刻表データに路線形状が無いためバス停の座標列で
+// 代用する（詳細画面の地図と同じ前提）。徒歩区間の線は OSRM の徒歩
+// プロファイルで道なりに引き、取れない時は直線の破線に倒して、
+// その旨をモーダル内の状態表示で伝える。
+
+// バス停名から座標を引く（同名の最初の1件）。座標が無ければ null。
+function itineraryStopPoint(name) {
+  for (const id of stopsByName.get(name) ?? []) {
+    const stop = stopsById.get(id);
+    if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) return [stop.lat, stop.lon];
+  }
+  return null;
+}
+
+// 旅程を地図に出す要素の並びに組み立てる。戻り値は
+// { pins, busLines, walks }。pins は { lat, lon, role, name } で
+// role は "board"（乗る）／"alight"（降りる）／"dest"（目的地）。
+// 乗り換えバス停は降車と乗車の両方に出るが、ピンは1つに寄せ、
+// 役割は乗車を優先する。busLines は区間ごとの座標列（乗車→降車）。
+// walks は { from, to, origin } で、origin は出発側の徒歩（始点は
+// 現在地で、開く時に埋まるため from は null のまま返す）。
+// 区間の便が復元できない時は、バス停名から引いた座標でピンを打ち、
+// 線は乗車→降車の直線にする（全体の時刻表と同じく、材料が無い
+// 区間も落とさず出す）。
+function itineraryMapModel(kind, item, walk, now) {
+  const steps = itineraryGuideSteps(kind, item, walk, now);
+  const pinsByName = new Map();
+  const addPin = (point, role, name) => {
+    if (!point || !name) return;
+    const existing = pinsByName.get(name);
+    if (existing && !(existing.role === "alight" && role === "board")) return;
+    pinsByName.set(name, { lat: point[0], lon: point[1], role, name });
+  };
+  const busLines = [];
+  const walks = [];
+  const place = routeDestination?.place;
+  const placeLat = Number(place?.lat);
+  const placeLon = Number(place?.lon);
+  const destPoint = Number.isFinite(placeLat) && Number.isFinite(placeLon)
+    ? [placeLat, placeLon] : null;
+  const destName = place ? placeShortLabel(place).main : null;
+  let pending = null;
+  let sawLeg = false;
+  let lastAlightPoint = null;
+  const closeSegment = alightStep => {
+    const leg = pending;
+    pending = null;
+    if (!leg) return;
+    const bus = itineraryLegBus(leg);
+    let points = [];
+    if (bus) {
+      const calls = data.trips[bus.index] ?? [];
+      // 降りる停留所の位置は、乗車位置より後ろで最初に同名になる停車。
+      // 見つからなければ終点を降車位置とする（全体の時刻表と同じ）。
+      let alightPosition = calls.length - 1;
+      for (let position = bus.position + 1; position < calls.length; position++) {
+        if (data.stops[calls[position][0]].name === alightStep.alightName) {
+          alightPosition = position;
+          break;
+        }
+      }
+      for (let position = bus.position; position <= alightPosition && position < calls.length; position++) {
+        const stop = data.stops[calls[position][0]];
+        if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
+          points.push([stop.lat, stop.lon]);
+        }
+      }
+    }
+    let boardPoint = points.length ? points[0] : null;
+    let alightPoint = points.length ? points[points.length - 1] : null;
+    if (!boardPoint) boardPoint = itineraryStopPoint(leg.boardName);
+    if (!alightPoint) alightPoint = itineraryStopPoint(alightStep.alightName);
+    if (boardPoint && alightPoint && points.length < 2) points = [boardPoint, alightPoint];
+    if (boardPoint) addPin(boardPoint, "board", leg.boardName);
+    if (alightPoint) addPin(alightPoint, "alight", alightStep.alightName);
+    if (points.length >= 2) busLines.push(points);
+    lastAlightPoint = alightPoint;
+  };
+  for (const step of steps) {
+    if (step.leg) {
+      pending = step.leg;
+      sawLeg = true;
+      continue;
+    }
+    if (step.alightName && pending) {
+      closeSegment(step);
+      // 「降りて歩く」形の降車行：ここから目的地までが徒歩区間。
+      if (step.walk && destPoint && lastAlightPoint) {
+        walks.push({ from: lastAlightPoint, to: destPoint, origin: false });
+      }
+      continue;
+    }
+    if (step.divider === "walk") {
+      if (!sawLeg) {
+        // 出発側の徒歩。終点（乗るバス停）は区間を閉じた後に埋める。
+        walks.push({ from: null, to: null, origin: true });
+      } else if (destPoint && lastAlightPoint) {
+        walks.push({ from: lastAlightPoint, to: destPoint, origin: false });
+      }
+    }
+  }
+  if (pending) closeSegment({ alightName: null });
+  const pins = [...pinsByName.values()];
+  const firstBoard = pins.find(pin => pin.role === "board");
+  for (const walkSeg of walks) {
+    if (walkSeg.origin) {
+      walkSeg.to = firstBoard ? [firstBoard.lat, firstBoard.lon] : null;
+    }
+  }
+  const keptWalks = walks.filter(walkSeg => walkSeg.to);
+  if (destPoint && keptWalks.some(walkSeg => !walkSeg.origin)) {
+    pins.push({ lat: destPoint[0], lon: destPoint[1], role: "dest", name: destName ?? "行き先" });
+  }
+  return { pins, busLines, walks: keptWalks };
+}
+
+// 徒歩区間の道なりを OSRM の徒歩プロファイルで引く。詳細画面の
+// 地図（自動車プロファイル）と同じ流儀で、失敗・空応答は null。
+async function fetchWalkRouteLatLngs(from, to) {
+  try {
+    const response = await fetch(
+      `https://router.project-osrm.org/route/v1/foot/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson`,
+      { signal: timeoutSignal(8000) });
+    if (!response.ok) return null;
+    const result = await response.json();
+    const geometry = result.routes?.[0]?.geometry?.coordinates;
+    if (!geometry?.length) return null;
+    return geometry.map(([lon, lat]) => [lat, lon]);
+  } catch {
+    return null;
+  }
+}
+
+// 徒歩区間の線を決める。道なりが取れたらその座標列（road: true）、
+// 取れなければ始点→終点の直線（road: false）。始点が無い（出発側の
+// 徒歩で現在地がまだ無い）時は null（線を引かない）。
+async function resolveWalkLatLngs(walkSeg, fetchRoute = fetchWalkRouteLatLngs) {
+  if (!walkSeg.from || !walkSeg.to) return null;
+  const road = await fetchRoute(walkSeg.from, walkSeg.to);
+  return road?.length >= 2
+    ? { latlngs: road, road: true }
+    : { latlngs: [walkSeg.from, walkSeg.to], road: false };
+}
+
+// 徒歩の線の見た目：道なりは実線、直線は破線にして、見た目でも
+// 区別できるようにする。色はバス区間（青）と分ける。
+function walkLineOptions(road) {
+  return road
+    ? { color: "#dd7e00", weight: 5, opacity: 0.95 }
+    : { color: "#dd7e00", weight: 4, opacity: 0.9, dashArray: "6 8" };
+}
+
+// 案内の「地図で見る」。場所の地図・当番医の地図と同じモーダルと
+// 地図インスタンスを使い回し、レイヤーだけ差し替える。徒歩の線は
+// 道なりの取得を待ってから重ねる（閉じたり別の地図に切り替わった
+// 後の応答は、レイヤーの同一性で見分けて捨てる）。
+async function openItineraryMap() {
+  if (!currentItinerary) return;
+  const { kind, item, walk } = currentItinerary;
+  $("place-map-title").textContent = "行き方の地図";
+  const status = $("place-map-status");
+  status.hidden = true;
+  status.textContent = "";
+  $("place-map-modal").hidden = false;
+  document.body.style.overflow = "hidden";
+  if (!await ensureLeaflet()) {
+    status.hidden = false;
+    status.textContent = "地図を読み込めませんでした。";
+    return;
+  }
+  // 読み込み中に閉じられていたら、隠れた要素で地図を作らない。
+  if ($("place-map-modal").hidden) return;
+  await ensureGeo();
+  if ($("place-map-modal").hidden) return;
+  const model = itineraryMapModel(kind, item, walk, Date.now() / 1000);
+  if (!model.pins.length && !model.busLines.length) {
+    status.hidden = false;
+    status.textContent = "地図に出せる情報がありませんでした。";
+    return;
+  }
+  if (!placeMap) {
+    placeMap = L.map("place-map");
+    placeMapTileLayer().addTo(placeMap);
+  }
+  placeMapLayer?.remove();
+  const group = L.layerGroup();
+  const bounds = [];
+  for (const points of model.busLines) {
+    // 詳細画面の地図と同じく、白い縁取りを下に敷いて青の実線にする。
+    L.polyline(points, { color: "#ffffff", weight: 9, opacity: 0.85 }).addTo(group);
+    L.polyline(points, { color: "#0b5fff", weight: 5 }).addTo(group);
+    bounds.push(...points);
+  }
+  for (const pin of model.pins) {
+    bounds.push([pin.lat, pin.lon]);
+    if (pin.role === "dest") {
+      L.marker([pin.lat, pin.lon], {
+        icon: L.divIcon({
+          className: "",
+          html: '<div class="place-pin-wrap"><span class="place-pin">行き先</span><span class="place-pin-mark"></span></div>',
+          iconSize: [40, 54],
+          iconAnchor: [20, 54],
+        }),
+      }).addTo(group).bindTooltip(element("span", pin.name),
+        { permanent: true, direction: "bottom", offset: [0, 8], className: "stop-label" });
+    } else {
+      L.marker([pin.lat, pin.lon], {
+        icon: stopPinIcon(pin.role === "board" ? "boarding" : "end"),
+      }).addTo(group).bindTooltip(element("span", pin.name),
+        { permanent: true, direction: "top", offset: [0, pin.role === "board" ? -13 : -11], className: "stop-label" });
+    }
+  }
+  for (const walkSeg of model.walks) {
+    if (walkSeg.from && walkSeg.to) bounds.push(walkSeg.from, walkSeg.to);
+  }
+  placeMapLayer = group.addTo(placeMap);
+  placeMap.invalidateSize();
+  if (bounds.length) {
+    placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
+  }
+  const drawWalk = async walkSeg => {
+    const resolved = await resolveWalkLatLngs(walkSeg);
+    if (!resolved || placeMapLayer !== group || $("place-map-modal").hidden) return;
+    L.polyline(resolved.latlngs, walkLineOptions(resolved.road)).addTo(group);
+    if (!resolved.road) {
+      status.hidden = false;
+      status.textContent = "徒歩の道なりを取得できないため、直線で表示しています。";
+    }
+  };
+  for (const walkSeg of model.walks) {
+    if (!walkSeg.origin) void drawWalk(walkSeg);
+  }
+  // 出発側の徒歩は、始点の現在地が取れてから線を引く（取れない・
+  // 許可されない時は静かに引かない。場所の地図の現在地と同じ流儀）。
+  const originWalk = model.walks.find(walkSeg => walkSeg.origin);
+  if (originWalk) {
+    void currentPosition().then(position => {
+      if (!position || placeMapLayer !== group || $("place-map-modal").hidden) return;
+      L.marker([position.lat, position.lon], { icon: mePinIcon() })
+        .addTo(group).bindTooltip("現在地", { direction: "top", offset: [0, -10], className: "stop-label" });
+      originWalk.from = [position.lat, position.lon];
+      void drawWalk(originWalk);
+    });
+  }
+}
+
 // 案内の手順（itineraryGuideSteps）を、乗り換え込みの時刻表の行に
 // 展開する。各バス区間は、乗るバス停から降りるバス停までの経由を
 // すべて並べ、区間の間には乗り換え・徒歩の区切り行を挟む。
@@ -1267,6 +1517,8 @@ $("itin-detail-back")?.addEventListener("click", closeItineraryDetail);
 // 同じ旅程を送る。ボタンが無い画面との混在時は配線だけ休む。
 $("share-itinerary")?.addEventListener("click", shareItinerary);
 $("share-itin-detail")?.addEventListener("click", shareItinerary);
+$("itinerary-map-open")?.addEventListener("click", openItineraryMap);
+$("itin-detail-map-open")?.addEventListener("click", openItineraryMap);
 // 古い画面との混在でボタンが無い時は配線だけ休む（この行で例外が出ると、
 // 後ろにある行き先検索の配線まで止まってしまう）。
 $("detail-back-itinerary")?.addEventListener("click", returnToItinerary);
