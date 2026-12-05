@@ -495,6 +495,31 @@ function isFeedStale(data) {
   return Boolean(data?.feedAt) && Date.now() / 1000 - data.feedAt > 120;
 }
 
+// 永続化の差分判定に使う便の「変わらない部分」の JSON。lastSeen・
+// feedAt・delayAt は取り込みのたびに進み、vehicle は走行中ほぼ毎回
+// 動くため、これらだけが変わった便を毎回書き直すと書き込み行数の
+// 大半が中身の変わらない便で埋まる（2026-12-06 の実測では、5分間隔
+// の2スナップショット間で変化した便の約1/4が時刻と車両位置だけの
+// 変化だった）。保存済みスナップショットは復旧用の控えで、時刻と
+// 車両位置は控えの時点のもので十分に整合する（復元後の鮮度判定は
+// 従来どおり delayAt 等を見るが、保存自体が最大5分に1回なので
+// 実用上の差は無い）。中身（delay・stops・sequence・date）が変わった
+// 便は、その時点の全体（時刻・車両込み）を従来どおり保存する。
+// persist() の差分判定と load() の控え再構築で同じ形を使うこと。
+export function persistedTripForm(trip) {
+  if (!trip || typeof trip !== "object") return JSON.stringify(trip);
+  const { lastSeen, feedAt, delayAt, vehicle, ...rest } = trip;
+  return JSON.stringify(rest);
+}
+
+// 遅れ傾向の保存間隔。傾向は14日分の統計で、サンプル自体は
+// refresh のたびにメモリ上で積み上がる。保存まで毎回（最大5分に
+// 1回の persist ごと）全件書き直すと、便本体と同規模の書き込みが
+// もう一式発生する。保存を約1時間に1回へ間引いても、失われ得る
+// のは実体が入れ替わった時の最大1時間分のサンプルだけで、表示
+// （観測日数と平均遅れ）への影響は誤差の範囲に収まる。
+export const TREND_PERSIST_INTERVAL_MS = 55 * 60 * 1000;
+
 export class RtStore {
   constructor(state, env) {
     this.state = state;
@@ -522,6 +547,10 @@ export class RtStore {
     this.trendCount = null;
     this.trendDirty = new Set();
     this.trendMetaDirty = false;
+    // 傾向を最後に保存した時刻。TREND_PERSIST_INTERVAL_MS に1回だけ
+    // 保存する（trendDirty は保存するまで貯め続ける）。実体の
+    // 生まれ変わり直後は 0 なので、最初の persist で必ず保存する。
+    this.lastTrendPersistAt = 0;
     // 今日の利用量（/api/rt の応答回数と、persist() が書いた行数）。
     // 最後に保存できた確定値（usageBase）と、確定以降にメモリ上で
     // 数えた応答回数の増分（usagePending）を分けて持つ。実体が
@@ -718,7 +747,7 @@ export class RtStore {
         if (Number.isFinite(trip?.lastSeen) && Number.isFinite(meta.generatedAt)
           && trip.lastSeen > meta.generatedAt) continue;
         trips[key.slice(2)] = trip;
-        persisted.set(key.slice(2), JSON.stringify(trip));
+        persisted.set(key.slice(2), persistedTripForm(trip));
       }
       // 段階保存の重ね合わせ（監査ラウンド7・A8）。確定済みの便は
       // まず段階キー（n:）に書かれ、meta の stagedTrips がその一覧を
@@ -741,7 +770,7 @@ export class RtStore {
           if (Number.isFinite(trip?.lastSeen) && Number.isFinite(meta.generatedAt)
             && trip.lastSeen > meta.generatedAt) continue;
           trips[id] = trip;
-          persisted.set(id, JSON.stringify(trip));
+          persisted.set(id, persistedTripForm(trip));
         }
       }
       this.stagedIds = stagedIds.filter(id => !deletedIds.has(id));
@@ -804,8 +833,11 @@ export class RtStore {
 
   // 保存は最大5分に1回、変わった便だけ。失敗しても例外にしない
   // （メモリから応答できる）。失敗は lastError に残して /api/diag で見える。
-  // 遅れ傾向の記録も同じタイミング・同じ put で保存する（相乗り）。
-  // 保存できなかった分は trendDirty に残り、次回の保存で再試行する。
+  // 遅れ傾向の記録も同じ put に相乗りさせるが、保存自体は約1時間に
+  // 1回だけ（TREND_PERSIST_INTERVAL_MS）。保存できなかった分は
+  // trendDirty に残り、次回の保存で再試行する。
+  // 便の差分判定は時刻・車両位置を除いた形（persistedTripForm）で
+  // 行い、それらだけが動いた便は書き直さない。
   //
   // 書き込みは段階方式（監査ラウンド7・A8）。旧方式は本キー（t:）を
   // その場で上書きしてから meta を確定印として書いていたため、
@@ -854,7 +886,9 @@ export class RtStore {
       const next = new Map();
       const stagePuts = {};
       for (const [id, trip] of Object.entries(data.trips)) {
-        const json = JSON.stringify(trip);
+        // 差分判定は時刻・車両位置を除いた形で行う（persistedTripForm）。
+        // 保存する値そのものは従来どおり便の全体。
+        const json = persistedTripForm(trip);
         next.set(id, json);
         if (!this.persistedJson || this.persistedJson.get(id) !== json) stagePuts[`n:${id}`] = trip;
       }
@@ -862,13 +896,18 @@ export class RtStore {
         ? [...this.persistedJson.keys()].filter(id => !next.has(id))
         : [];
       // 傾向は累積統計で世代の確定とは独立しているため、従来どおり
-      // 本キーへ直接書く（相乗りは維持）。
+      // 本キーへ直接書く（相乗りは維持）。ただし保存は
+      // TREND_PERSIST_INTERVAL_MS に1回だけに間引き、それ以外の
+      // persist では trendDirty を貯めたままにする。
+      const trendDue = now - this.lastTrendPersistAt >= TREND_PERSIST_INTERVAL_MS;
       const trendPuts = {};
-      for (const id of this.trendDirty) {
-        const record = this.trends.get(id);
-        if (record) trendPuts[`d:${id}`] = record;
+      if (trendDue) {
+        for (const id of this.trendDirty) {
+          const record = this.trends.get(id);
+          if (record) trendPuts[`d:${id}`] = record;
+        }
+        if (this.trendMetaDirty && this.trendCount != null) trendPuts.trendmeta = { count: this.trendCount };
       }
-      if (this.trendMetaDirty && this.trendCount != null) trendPuts.trendmeta = { count: this.trendCount };
       // 前回の昇格残りと今回分を合わせる（片付け損ねても次で直る）。
       const stagedIds = [...new Set([
         ...this.stagedIds,
@@ -939,8 +978,11 @@ export class RtStore {
       }
       this.persistedJson = next;
       this.lastPersistAt = now;
-      this.trendDirty.clear();
-      this.trendMetaDirty = false;
+      if (trendDue) {
+        this.lastTrendPersistAt = now;
+        this.trendDirty.clear();
+        this.trendMetaDirty = false;
+      }
       this.stagedIds = [];
       this.deletedIds = [];
     } catch (error) {
