@@ -503,6 +503,8 @@
   .tl-chip.end { background: transparent; color: var(--muted); border: 1.5px solid var(--muted); }
   .tl-chip.fare { background: transparent; color: var(--muted); border: 1.5px solid var(--muted); }
   .tl-chip.nodrop { background: transparent; color: var(--muted); border: 1.5px solid var(--muted); }
+  /* 「乗ってから約○分」：停名の下の行に回り込む、小さく薄い添え書き。 */
+  .tl-ride { flex: 0 0 100%; font-size: .78rem; color: var(--muted); }
   li.now .tl-dot { background: #b7481d; border-color: #b7481d; }
   li.now .tl-name { font-weight: 800; }
   .tl-chip.now { background: #b7481d; }

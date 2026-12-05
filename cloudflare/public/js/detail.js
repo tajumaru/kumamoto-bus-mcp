@@ -174,6 +174,14 @@ function tripEnRouteBySchedule(bus, now = Date.now() / 1000) {
   return now >= firstDeparture && now <= lastArrival;
 }
 
+// 乗車バス停からその停までの「乗ってから約○分」の文言。予測時刻
+// 同士で引くので、運行情報の遅れは両方に同じだけ乗り、差は「乗って
+// いる時間」のままになる。60分以上は durationText の形（約1時間／
+// 約1時間○分）に寄せる。
+function rideTimeLabel(boardingPredicted, predicted) {
+  return `乗ってから${durationText((predicted - boardingPredicted) / 60)}`;
+}
+
 function updateDetails() {
   if (!activeBus) return;
   renderDetailTrend(activeBus);
@@ -181,6 +189,8 @@ function updateDetails() {
   list.replaceChildren();
   const live = currentTrip(activeBus);
   const calls = data.trips[activeBus.index];
+  // 「乗ってから約○分」の起点は、乗車バス停の予測時刻（遅れ込み）。
+  const boardingCall = estimate(activeBus, activeBus.position, false, live);
   const at = eventPosition(activeBus, live);
   const alightTarget = alightTargetOf(activeBus);
   const summary = $("now-summary");
@@ -257,6 +267,12 @@ function updateDetails() {
     } else if (position > activeBus.position && (at < 0 || position > at)
         && !callAllowsDrop(calls[position])) {
       main.append(element("span", "降車できません", "tl-chip nodrop"));
+    }
+    // 乗車バス停より後ろの停には、停名の下に「乗ってから約○分」を
+    // 小さく添える（あと何分乗るかが一目で分かるように）。乗車バス停
+    // 自体と、それより前には付けない。
+    if (position > activeBus.position) {
+      main.append(element("span", rideTimeLabel(boardingCall.predicted, call.predicted), "tl-ride"));
     }
     list.append(item);
   }
