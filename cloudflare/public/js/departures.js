@@ -762,7 +762,8 @@ function visibleFilterKeys(keys, selected, expanded) {
   return expanded ? ordered : ordered.slice(0, FILTER_CHIP_LIMIT);
 }
 
-let departureRenderGeneration = 0;
+// 発車案内の描画の世代（共通部品 core.js の makeGenerationGuard）。
+const departureRenderGuard = makeGenerationGuard();
 // 行き先の絞り込み：終点がその行き先の便だけでなく、途中でその
 // バス停に停まる便も残す。終点は桜町バスターミナルでも、水道町に
 // 停まる便は水道町まで乗れるため（利用者の指摘で追加）。
@@ -889,7 +890,7 @@ function appendServiceBadges(row, bus, last, first) {
 function renderDepartures() {
   if (!selection) return;
   kickTripMap();
-  const generation = ++departureRenderGeneration;
+  const generation = departureRenderGuard.next();
   const stop = stopsById.get(selection.stopId);
   const origin = stop ? { stopId: stop.id } : { stopName: selection.stopName };
   const actions = $("stop-actions");
@@ -926,18 +927,21 @@ function renderDepartures() {
     const beginRest = () => {
       const rest = ensureStopDepartures(targetIds, true);
       if (rest) rest.then(() => {
-        if (selection === target && generation === departureRenderGeneration) {
+        if (selection === target && departureRenderGuard.isCurrent(generation)) {
           renderDepartures();
           void refreshRealtime();
         }
       });
     };
     const armRest = () => scheduleRestLoad(beginRest,
-      () => selection === target && generation === departureRenderGeneration);
+      () => selection === target && departureRenderGuard.isCurrent(generation));
     if (pending) pending.then(armRest, armRest);
     else armRest();
   }
-  renderPushAction(actions, fullLoaded && !fullLoadFailed && !pending);
+  // ベルは通知側（push.js）が組み立てて返し、置くのは見出しアイコン列の
+  // 所有者であるここ（描画の所有権。ARCHITECTURE.md 参照）。
+  const pushBell = renderPushAction(actions, fullLoaded && !fullLoadFailed && !pending);
+  if (pushBell) headIcons.append(pushBell);
   if (selection.route !== undefined || selection.head !== undefined) {
     actions.append(button("すべての路線", () => selectStop({ ...origin, destinations: selection.destinations })));
   }
@@ -947,17 +951,18 @@ function renderDepartures() {
   }
   paintRtStatus(true);
   // paintRtStatus は予測の鮮度が切り替わった時に renderDepartures を
-  // 呼び戻す（相互再入）。その場合は新しい世代が画面を描き終えて
-  // いるので、この世代の描画はここで打ち切る。続行すると、呼び戻し
-  // 側が付けた見出しアイコン（読み上げ）や操作ブロック（「本日の
-  // 全便を見る」・「絞り込み」）の上から古い世代がもう一度付けて、
-  // 二重に出る（2026-12-06 実機で確認）。
-  if (generation !== departureRenderGeneration) return;
+  // 呼び戻す（相互再入）。その場合は新しい世代が画面を描き終えている
+  // ので、この世代の描画はここで打ち切る。続行すると、新しい世代が
+  // 付けた見出しアイコン（読み上げ）や操作ブロック（「本日の全便を
+  // 見る」・「絞り込み」）の上から古い世代がもう一度付けて二重に出る
+  // （2026-12-06 実機で確認。回帰テストは
+  // tools/test-departures-reentry.mjs）。
+  if (!departureRenderGuard.isCurrent(generation) || selection !== target) return;
   list.replaceChildren();
   if (!fullLoaded || fullLoadFailed || pending) {
     if (!fullLoadFailed) list.append(skeletonCard(), skeletonCard(), skeletonCard());
     if (pending) pending.then(() => {
-      if (selection === target && generation === departureRenderGeneration) {
+      if (selection === target && departureRenderGuard.isCurrent(generation)) {
         renderDepartures();
         void refreshRealtime();
       }

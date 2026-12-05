@@ -93,7 +93,9 @@ const factory = new Function(
     sliceLine("let rtFreshPainted"),
     sliceLine("const FILTER_CHIP_LIMIT"),
     sliceFunction("visibleFilterKeys"),
-    sliceLine("let departureRenderGeneration"),
+    // 世代管理は共通部品（core.js の makeGenerationGuard）に一本化された
+    sliceFunction("makeGenerationGuard"),
+    sliceLine("const departureRenderGuard"),
     // 状態とスタブ
     "let selection = null;",
     "let fullLoaded = true;",

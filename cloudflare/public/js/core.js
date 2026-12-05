@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 164;
+const APP_VERSION = 165;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -189,6 +189,21 @@ function stopVoiceSession() {
   const owner = voiceSessionOwner;
   voiceSessionOwner = null;
   try { owner.stop(); } catch { /* 表示の復帰は所有者側の終了処理に任せる */ }
+}
+
+// 描画の世代管理（共通部品）。描画を始める側が next() で番号を取り、
+// 非同期の待ち・then・再入しうる呼び出しを跨いだ後ろで DOM に足す前には、
+// isCurrent(番号) で「まだ自分の描画が最新か」を確かめる。古い世代が
+// 新しい世代の画面へ後付けすると、同じ部品が二重に出る（2026-12-06 の
+// 発車案内の二重表示が実例）。約束ごとの全体は ARCHITECTURE.md の
+// 「描画の所有権と世代管理」に書く。
+function makeGenerationGuard() {
+  let current = 0;
+  return {
+    next: () => ++current,
+    isCurrent: token => token === current,
+    invalidate: () => { current += 1; },
+  };
 }
 
 const jst = 9 * 3600;

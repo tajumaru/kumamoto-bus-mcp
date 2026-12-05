@@ -48,6 +48,14 @@
 
 状態の置き場: お気に入り・設定・指紋などは localStorage（キーは `kumamoto-bus-` 接頭辞）。バス停やお気に入りを開いた状態は URL に同期され、共有リンクで再現できる。
 
+### 描画の所有権と世代管理
+
+描画まわりの事故（同じ部品が二重に出る・古い結果が新しい画面を上書きする）を防ぐための約束。新しい描画や後付けを足す時はこの節に従う。
+
+- **容器には所有者が1ついる**。`replaceChildren()` で初期化するファイルがその容器の所有者で、並び順も所有者が決める。他ファイルの部品（例：push.js のベル）を容器に入れたい時は、部品側が要素を**組み立てて返し**、所有者が置く。所有者でないファイルが容器へ直接 `append` しない（`#stop-head-icons` は departures.js が所有し、ベルは `renderPushAction` が返したものを departures.js が置く）。
+- **待ちを跨いだら世代を確認する**。描画の途中で `await` / `then` / 再入しうる呼び出し（`paintRtStatus` は鮮度切替で `renderDepartures` を呼び戻す）を跨いだ後ろで DOM に足す時は、必ず世代がまだ最新か確かめてから足す。世代は共通部品 `makeGenerationGuard`（core.js）で作り、`next()` で番号を取り、`isCurrent(番号)` で照合する。ファイルごとに変数名や形をばらけさせない。
+- **実例（2026-12-06）**：`renderDepartures` が `paintRtStatus(true)` の後ろに世代チェックなしで操作ブロックと読み上げボタンを足していたため、鮮度切替の再入で両方が二重に出た（実機）。回帰は `tools/test-departures-reentry.mjs` が再入を再現して個数で固定している。新しい描画関数を作る時も、再入・遅延完了で二重にならないかをこの形でテストに残す。
+
 ### 絵素材（月＋城）の正本ルール
 
 くま耳の月＋熊本城の絵には**正本が1つ**ある。採用アイコンの元絵（`icon-bearmoon-castle`）が正本で、他の場所の月＋城はすべてこの正本から作る。生成物は `public/icon-*-v4.png`。v4 では下部のバスだけをヘッダー帯の新しい正面バス（`#bus-front`）の画風に差し替えた（元絵は `icon-busfix-1600.png`、作業素材は `~/workspace/your_files/busdoko-icon-busfix/` に保管）。月＋城のピクセルは v3 から無変更（機械検証で差分0）。旧 v3 のファイルは削除済みで、もう正本ではない。
@@ -240,6 +248,7 @@ Service Worker（`public/sw.js`）は stale-while-revalidate で、キャッシ�
 | test-recovery | 復旧口 `/api/timetable-recovery`（キャッシュを通さず no-store で返る） |
 | test-realtime | 端末側の予測の鮮度（feedAt 基準の有効期限） |
 | test-rtpaint | paintRtStatus と renderDepartures の相互再入（鮮度切替時の無限再帰の回帰） |
+| test-departures-reentry | renderDepartures の再入で見出しアイコン・操作ブロックが二重にならないこと（世代チェックの回帰） |
 | test-datanotice | 時刻表更新のお知らせと期限日表示（groups 未着時の誤判定の回帰） |
 | test-capacity | 時刻表キャッシュの掃除（版に紐づく大きなファイルの一本化） |
 | test-search | バス停検索（ローマ字→かな変換と並び） |
