@@ -154,8 +154,15 @@ async function start() {
   selectStop({ stopId: linkParam("stop"), stopName: linkParam("name"), route: linkParam("route"),
     head: linkParam("head") }, false);
   if (!selection) void refreshRealtime();
-  setInterval(refreshRealtime, 30000);
-  setInterval(() => paintRtStatus(), 1000);
+  syncRtPolling();
+  // 1秒周期で状態文を描き直しつつ、取得周期（詳細30秒／それ以外60秒）
+  // の切り替えもここで追従させる。裏画面では取得自体が止まる
+  // （refreshRealtime の document.hidden 判定）ため、張り替えだけが
+  // 回っていても電池への影響はない。
+  setInterval(() => {
+    paintRtStatus();
+    syncRtPolling();
+  }, 1000);
   // route-map（アラートと路線の対応づけ）は小さいので、この時点で
   // 読み始める。trip-map は発車表示を初めて開く時まで読み始めない
   // （kickTripMap）。fares はここでも読まない（詳細画面で読む）。

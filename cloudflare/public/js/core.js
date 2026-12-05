@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 132;
+const APP_VERSION = 133;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -335,6 +335,10 @@ function rtStatusText() {
 let rtPainted = "";
 let rtFreshPainted = null;
 function paintRtStatus(force = false) {
+  // 裏画面では描き直しても見えず電池の無駄になるため何もしない。
+  // 表に戻れば1秒周期の呼び出しがその場で描き直す（鮮度フラグも
+  // その時に進むため、裏で止まっていた間の切り替わりも拾える）。
+  if (document.hidden) return;
   const el = $("bus-status");
   if (!el) return;
   // 予測の鮮度が切れた（または戻った）ら、状態文だけでなく発車表示も
