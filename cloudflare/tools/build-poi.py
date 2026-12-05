@@ -73,6 +73,20 @@ Overpass を叩くので、時間がかかってもよい（リトライあり�
       の収録自体が県域で0件のため、EXTRA_PLACES で補う。
 - 名前（name タグ）のある施設だけを収録する。座標は node はそのまま、
   way / relation は中心点（out center）。小数5桁（約1m）に丸める。
+- 県境フィルタ：BBOX は矩形のため福岡・佐賀・長崎・大分・宮崎の施設も
+  混ざる（実測で約3割）。生成時に熊本県の境界ポリゴン（Nominatim から
+  取得）を引いて県外を落とす。境界の簡略化で県内の施設を誤って落と
+  さないよう、境界から PREFECTURE_BUFFER_M 以内は県内側に倒す。境界を
+  取得できない時はフィルタなし（従来どおり BBOX のみ）で生成を続け、
+  週次再生成を止めない。
+- 汎用名の除外：名前が「体育館」「納骨堂」「Supermarket」のような汎用
+  語だけの施設（固有名を欠き、OSM 側で建物の部分や種別だけが名前にな
+  っているもの）は GENERIC_NAMES で生成時に落とす。完全一致だけを
+  対象にする保守的な判定で、正規の施設名を巻き込まない。
+- 読みの自動補完：漢字を含まない名前（カタカナ・英字のみ）は従来読み
+  が付かず、英字名はひらがなで探せなかった。fallback_yomi でカタカナ
+  はひらがな化、英字は単語辞書とローマ字変換で読みを作る。変換しきれ
+  ない名前は無理に埋めない（誤った読みを量産しない）。
 - 出力は {カテゴリ: [[名前, 緯度, 経度, 店舗名?, 読み?], ...]} の軽い
   形式。店舗名（branch タグ）があれば4要素目、漢字を含む名前には
   読み（ひらがな、add-yomi.py と同じ生成）を5要素目に付け、端末側が
@@ -93,6 +107,7 @@ import math
 import re
 import sys
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -228,11 +243,355 @@ def make_entry(name, lat, lon, branch=""):
         yomi = (yomi.replace("けんぽくびょういん", "けんほくびょういん")
                     .replace("すいぜんじじょうしゅその", "すいぜんじじょうしゅえん")
                     .replace("ゖ", "か"))
+        # pykakasi は英字部分をそのまま残す（「Aこーぷ」等）。英字の
+        # 読みも補って、ひらがなで探せるようにする。
+        yomi = _fill_latin_in_yomi(yomi)
+    if not yomi:
+        # 漢字を含まない名前（カタカナ・英字のみ）は pykakasi の対象外で
+        # 読みが付かなかった。機械変換で補う（名前・店舗名とも変換し
+        # きれた場合だけ付ける）。
+        name_yomi = fallback_yomi(name)
+        branch_yomi = fallback_yomi(branch) if branch else ""
+        if name_yomi and (not branch or branch_yomi):
+            yomi = name_yomi + branch_yomi
     if branch or yomi:
         entry.append(branch)
     if yomi:
         entry.append(yomi)
     return entry
+
+
+# --- 読みの自動補完（漢字を含まない名前用） ---
+# 英字の単語→読みの辞書。チェーン名や施設種別など、読みが確定できる
+# 単語だけを載せる。ここに無い単語はローマ字として解釈を試み、それも
+# できなければ読み自体を付けない。
+LATIN_WORD_YOMI = {
+    # 単独で立つ英字1文字はアルファベットの読みで読む（Aコープ等）。
+    "a": "えー", "b": "びー", "c": "しー", "d": "でぃー", "e": "いー",
+    "f": "えふ", "g": "じー", "h": "えいち", "i": "あい", "j": "じぇー",
+    "k": "けー", "l": "える", "m": "えむ", "n": "えぬ", "o": "おー",
+    "p": "ぴー", "q": "きゅー", "r": "あーる", "s": "えす", "t": "てぃー",
+    "u": "ゆー", "v": "ぶい", "w": "だぶりゅー", "x": "えっくす",
+    "y": "わい", "z": "ぜっと",
+    "ace": "えーす", "asia": "あじあ", "barber": "ばーばー",
+    "bath": "ばす", "beauty": "びゅーてぃ", "bell": "べる",
+    "bird": "ばーど", "coffee": "こーひー", "cracker": "くらっかー",
+    "direx": "だいれっくす", "dormy": "どーみー", "field": "ふぃーるど",
+    "former": "ふぉーまー", "gym": "じむ", "hope": "ほーぷ",
+    "hostel": "ほすてる", "hot": "ほっと", "leon": "れおん",
+    "little": "りとる", "lookout": "るっくあうと", "lukka": "るっか",
+    "natural": "なちゅらる", "office": "おふぃす", "one": "わん",
+    "park": "ぱーく",
+    "playing": "ぷれいんぐ", "post": "ぽすと", "premium": "ぷれみあむ",
+    "spa": "すぱ", "the": "ざ", "yen": "えん",
+    "bloom": "ぶるーむ", "bridge": "ぶりっじ", "center": "せんたー",
+    "centre": "せんたー", "city": "してぃ", "clinic": "くりにっく",
+    "core": "こあ", "cosmos": "こすもす", "cut": "かっと",
+    "daily": "でいりー", "design": "でざいん", "doll": "どーる",
+    "elementary": "えれめんたりー", "eleven": "いれぶん",
+    "family": "ふぁみりー", "foodway": "ふーどうぇい", "foot": "ふっと",
+    "gal": "ぎゃる", "garden": "がーでん", "general": "じぇねらる",
+    "goodday": "ぐっでい", "grand": "ぐらんど", "grocery": "ぐろっさりー",
+    "guest": "げすと", "hair": "へあ", "hall": "ほーる",
+    "hospital": "ほすぴたる", "hotel": "ほてる", "house": "はうす",
+    "inn": "いん", "la": "ら", "ladies": "れでぃーす",
+    "lawson": "ろーそん", "make": "めいく", "mall": "もーる",
+    "mart": "まーと", "maxvalu": "まっくすばりゅ", "merci": "めるしー",
+    "new": "にゅー", "pension": "ぺんしょん", "plaza": "ぷらざ",
+    "price": "ぷらいす", "promart": "ぷろまーと", "reganet": "れがねっと",
+    "resort": "りぞーと", "room": "るーむ", "royal": "ろいやる",
+    "salon": "さろん", "sauna": "さうな", "school": "すくーる",
+    "seria": "せりあ", "seven": "せぶん", "shop": "しょっぷ",
+    "shopping": "しょっぴんぐ", "spring": "すぷりんぐ",
+    "station": "すてーしょん", "store": "すとあ", "street": "すとりーと",
+    "supermarket": "すーぱーまーけっと", "tourist": "つーりすと",
+    "tower": "たわー", "you": "ゆー", "ymca": "わいえむしーえー",
+}
+# 名前全体がチェーン名など決まった読みになるもの（小文字・空白正規化
+# した名前で引く）。
+NAME_YOMI_OVERRIDES = {
+    "7-eleven": "せぶんいれぶん",
+    "7 eleven": "せぶんいれぶん",
+    "7/11": "せぶんいれぶん",
+    "familymart": "ふぁみりーまーと",
+    "family mart": "ふぁみりーまーと",
+    "y shop": "わいしょっぷ",
+    "a-price": "えーぷらいす",
+}
+_DIGIT_YOMI = {"0": "ぜろ", "1": "いち", "2": "に", "3": "さん",
+               "4": "よん", "5": "ご", "6": "ろく", "7": "なな",
+               "8": "はち", "9": "きゅう"}
+# ローマ字（ヘボン式＋訓令式の代表形）の3文字・2文字音節。
+_ROMAJI_LONG = {
+    "sha": "しゃ", "shu": "しゅ", "sho": "しょ", "sya": "しゃ",
+    "syu": "しゅ", "syo": "しょ", "cha": "ちゃ", "chu": "ちゅ",
+    "cho": "ちょ", "tya": "ちゃ", "tyu": "ちゅ", "tyo": "ちょ",
+    "ja": "じゃ", "ju": "じゅ", "jo": "じょ", "jya": "じゃ",
+    "jyu": "じゅ", "jyo": "じょ", "zya": "じゃ", "zyu": "じゅ",
+    "zyo": "じょ", "kya": "きゃ", "kyu": "きゅ", "kyo": "きょ",
+    "gya": "ぎゃ", "gyu": "ぎゅ", "gyo": "ぎょ", "nya": "にゃ",
+    "nyu": "にゅ", "nyo": "にょ", "hya": "ひゃ", "hyu": "ひゅ",
+    "hyo": "ひょ", "bya": "びゃ", "byu": "びゅ", "byo": "びょ",
+    "pya": "ぴゃ", "pyu": "ぴゅ", "pyo": "ぴょ", "mya": "みゃ",
+    "myu": "みゅ", "myo": "みょ", "rya": "りゃ", "ryu": "りゅ",
+    "ryo": "りょ", "shi": "し", "chi": "ち", "tsu": "つ",
+}
+_ROMAJI_TWO = {
+    "ka": "か", "ki": "き", "ku": "く", "ke": "け", "ko": "こ",
+    "sa": "さ", "si": "し", "su": "す", "se": "せ", "so": "そ",
+    "ta": "た", "ti": "ち", "tu": "つ", "te": "て", "to": "と",
+    "na": "な", "ni": "に", "nu": "ぬ", "ne": "ね", "no": "の",
+    "ha": "は", "hi": "ひ", "hu": "ふ", "he": "へ", "ho": "ほ",
+    "ma": "ま", "mi": "み", "mu": "む", "me": "め", "mo": "も",
+    "ya": "や", "yu": "ゆ", "yo": "よ",
+    "ra": "ら", "ri": "り", "ru": "る", "re": "れ", "ro": "ろ",
+    "wa": "わ", "wi": "ゐ", "we": "ゑ", "wo": "を",
+    "ga": "が", "gi": "ぎ", "gu": "ぐ", "ge": "げ", "go": "ご",
+    "za": "ざ", "zi": "じ", "zu": "ず", "ze": "ぜ", "zo": "ぞ",
+    "da": "だ", "di": "ぢ", "du": "づ", "de": "で", "do": "ど",
+    "ba": "ば", "bi": "び", "bu": "ぶ", "be": "べ", "bo": "ぼ",
+    "pa": "ぱ", "pi": "ぴ", "pu": "ぷ", "pe": "ぺ", "po": "ぽ",
+    "ji": "じ", "fu": "ふ",
+}
+_ROMAJI_ONE = {"a": "あ", "i": "い", "u": "う", "e": "え", "o": "お"}
+
+
+def _romaji_yomi(token):
+    """ローマ字1単語をかなに変換する。解釈できなければ None。"""
+    out = []
+    i = 0
+    while i < len(token):
+        ch = token[i]
+        # 促音（同じ子音の重なり、または tch）
+        if ch not in "aiueon" and i + 1 < len(token) and token[i + 1] == ch:
+            out.append("っ")
+            i += 1
+            continue
+        if token[i:i + 3] == "tch":
+            out.append("っ")
+            i += 1
+            continue
+        three = token[i:i + 3]
+        if three in _ROMAJI_LONG:
+            out.append(_ROMAJI_LONG[three])
+            i += 3
+            continue
+        two = token[i:i + 2]
+        if two in _ROMAJI_LONG:  # ja / ju / jo など2文字の拗音
+            out.append(_ROMAJI_LONG[two])
+            i += 2
+            continue
+        if ch == "n" or ch == "m":
+            # 次が母音・y の時は na 行として下で処理する。それ以外は撥音。
+            nxt = token[i + 1] if i + 1 < len(token) else ""
+            if ch == "m" and nxt in "bmp":
+                out.append("ん")
+                i += 1
+                continue
+            if ch == "n" and nxt and nxt not in "aiueoy":
+                out.append("ん")
+                i += 1
+                continue
+            if ch == "n" and not nxt:
+                out.append("ん")
+                i += 1
+                continue
+        if two in _ROMAJI_TWO:
+            out.append(_ROMAJI_TWO[two])
+            i += 2
+            continue
+        if ch in _ROMAJI_ONE:
+            out.append(_ROMAJI_ONE[ch])
+            i += 1
+            continue
+        return None
+    return "".join(out)
+
+
+def _latin_token_yomi(token, depth=0):
+    """英字1単語の読み。辞書→ローマ字→複合語の分割の順に試す。"""
+    if token in LATIN_WORD_YOMI:
+        return LATIN_WORD_YOMI[token]
+    if len(token) == 1:
+        return None  # 辞書に無い1文字の英字は読みを決めない
+    yomi = _romaji_yomi(token)
+    if yomi is not None:
+        return yomi
+    if depth < 2:
+        # Nomurahair（のむら＋hair）のような複合語は分割して試す。
+        for cut in range(2, len(token) - 1):
+            head = _latin_token_yomi(token[:cut], depth + 1)
+            if head is None:
+                continue
+            tail = _latin_token_yomi(token[cut:], depth + 1)
+            if tail is not None:
+                return head + tail
+    return None
+
+
+def _fill_latin_in_yomi(yomi):
+    """読みの中に英字が残っている部分に、英字の読みを補う。
+
+    pykakasi は英字を変換せずそのまま返すため、「Aコープ」の読みが
+    「Aこーぷ」になり、ひらがなで探せなかった。変換できる英字列だけ
+    を置き換え、できないもの（SRED 等）はそのまま残す。
+    """
+    def repl(match):
+        token = unicodedata.normalize("NFKC", match.group(0)).lower()
+        converted = _latin_token_yomi(token)
+        return converted if converted is not None else match.group(0)
+    return re.sub(r"[A-Za-zＡ-Ｚａ-ｚ]+", repl, yomi)
+
+
+def fallback_yomi(text):
+    """漢字を含まない名前・店舗名の読みを機械生成する。
+
+    カタカナはひらがなに、英字は LATIN_WORD_YOMI とローマ字変換で、
+    数字は1桁の場合だけ読む。空白・記号は落とす（端末側の照合キーでも
+    落とされる）。変換しきれない英字単語が1つでもあれば読み自体を
+    付けない（空文字を返す）。漢字を含む文字列は対象外（空文字）。
+    """
+    if not text:
+        return ""
+    if any("\u4e00" <= ch <= "\u9fff" for ch in text):
+        return ""
+    # 全角英数字・半角カタカナを正規化してから変換する。
+    text = unicodedata.normalize("NFKC", text)
+    override = NAME_YOMI_OVERRIDES.get(
+        re.sub(r"[\s　]+", " ", text.strip().lower()))
+    if override:
+        return override
+    parts = []
+    segment_re = r"[A-Za-z]+|\d+|[ぁ-ゖァ-ヶー]+|[^A-Za-z0-9ぁ-ゖァ-ヶー]+"
+    for match in re.finditer(segment_re, text):
+        segment = match.group(0)
+        first = segment[0]
+        if first.isascii() and first.isalpha():
+            yomi = _latin_token_yomi(segment.lower())
+            if yomi is None:
+                return ""
+            parts.append(yomi)
+        elif first.isdigit():
+            # 数字は1桁だけ読む。多桁は「200円」のような価格や型番で、
+            # 桁読みすると明らかに誤った読みになるため埋めない。
+            if len(segment) > 1:
+                return ""
+            parts.append(_DIGIT_YOMI[segment])
+        elif any("\u30a1" <= c <= "\u30f6" or "\u3041" <= c <= "\u3096"
+                 for c in segment):
+            parts.append("".join(
+                chr(ord(c) - 0x60) if "\u30a1" <= c <= "\u30f6" else c
+                for c in segment))
+        # それ以外（空白・記号）は落とす
+    return "".join(parts)
+
+
+# --- 汎用名の除外 ---
+# 名前が汎用語だけの施設（建物の部分や種別だけが名前になっているもの）。
+# 空白を除いた完全一致だけで判定する保守的なリストで、正規の施設名
+# （「元湯」「足湯」のような短い固有名を含む）を巻き込まない。
+GENERIC_NAMES = {
+    "病院", "庁舎", "大ホール", "小ホール", "体育館",
+    "バッティングセンター", "プール", "神社", "納骨堂", "公民館",
+    "supermarket", "grocerystore",
+}
+
+
+def is_generic_name(name):
+    """名前が汎用語だけなら True（生成から落とす）。"""
+    stripped = re.sub(r"[\s　]+", "", name)
+    if len(stripped) == 1 and stripped.isascii() and stripped.isalpha():
+        return True  # 「Y」のような1文字だけの名前は固有名ではない
+    return stripped.lower() in GENERIC_NAMES
+
+
+# --- 熊本県境フィルタ ---
+# 境界からこの距離（m）以内なら県内側に倒す。Nominatim のポリゴンは
+# 簡略化されているため、境界近くの県内施設を誤って落とさないための余裕。
+PREFECTURE_BUFFER_M = 300
+# main が取得して入れる [(lat, lon), ...] のリング列。None はフィルタなし。
+PREFECTURE_RINGS = None
+# 生成時に落とした件数の集計（main が表示する）。
+DROP_COUNTS = {"outside": 0, "generic": 0}
+
+
+def fetch_prefecture_rings():
+    """熊本県の境界ポリゴン（外周リング列）を Nominatim から取得する。
+
+    取得できない・形が想定外の時は None を返し、県境フィルタなしで
+    生成を続ける（週次再生成を止めないため）。穴（内側の除外域）は
+    無視し、残す側に倒す。
+    """
+    query = urllib.parse.urlencode({
+        "q": "熊本県", "format": "jsonv2", "polygon_geojson": 1,
+        "polygon_threshold": 0.002, "limit": 1,
+    })
+    request = urllib.request.Request(
+        f"https://nominatim.openstreetmap.org/search?{query}",
+        headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            results = json.load(response)
+        geojson = results[0]["geojson"]
+        if geojson["type"] == "Polygon":
+            polygons = [geojson["coordinates"]]
+        elif geojson["type"] == "MultiPolygon":
+            polygons = geojson["coordinates"]
+        else:
+            raise ValueError(f"想定外の geojson 型: {geojson['type']}")
+        return [[(lat, lon) for lon, lat in polygon[0]]
+                for polygon in polygons]
+    except Exception as error:  # noqa: BLE001 - フィルタは任意なので続行
+        print(f"  警告: 熊本県の境界を取得できず、県境フィルタなしで"
+              f"生成します: {error}", file=sys.stderr)
+        return None
+
+
+def _point_in_ring(lat, lon, ring):
+    inside = False
+    j = len(ring) - 1
+    for i, (y1, x1) in enumerate(ring):
+        y2, x2 = ring[j]
+        if (y1 > lat) != (y2 > lat) and \
+                lon < (x2 - x1) * (lat - y1) / (y2 - y1) + x1:
+            inside = not inside
+        j = i
+    return inside
+
+
+def _distance_to_ring_m(lat, lon, ring):
+    """点とリング各辺の最短距離（m）。等距円筒近似。"""
+    kx = 111320 * math.cos(math.radians(lat))
+    ky = 111320
+    px, py = lon * kx, lat * ky
+    best = math.inf
+    j = len(ring) - 1
+    for i, (y1, x1) in enumerate(ring):
+        y2, x2 = ring[j]
+        ax, ay = x1 * kx, y1 * ky
+        bx, by = x2 * kx, y2 * ky
+        dx, dy = bx - ax, by - ay
+        length2 = dx * dx + dy * dy
+        t = 0 if length2 == 0 else max(0, min(1,
+            ((px - ax) * dx + (py - ay) * dy) / length2))
+        cx, cy = ax + t * dx, ay + t * dy
+        best = min(best, math.hypot(px - cx, py - cy))
+        j = i
+    return best
+
+
+def in_prefecture(lat, lon):
+    """熊本県内（境界から PREFECTURE_BUFFER_M 以内を含む）なら True。
+
+    境界が未取得（PREFECTURE_RINGS が None）の時は常に True。
+    """
+    if PREFECTURE_RINGS is None:
+        return True
+    for ring in PREFECTURE_RINGS:
+        if _point_in_ring(lat, lon, ring):
+            return True
+    return any(_distance_to_ring_m(lat, lon, ring) <= PREFECTURE_BUFFER_M
+               for ring in PREFECTURE_RINGS)
 
 
 ENDPOINTS = [
@@ -345,7 +704,13 @@ def classify_parks(elements, places):
         name = re.split(r"[;；]", name)[0].strip()
         if not name:
             continue
+        if is_generic_name(name):
+            DROP_COUNTS["generic"] += 1
+            continue
         name = NAME_OVERRIDES.get(name, name)
+        if not in_prefecture(lat, lon):
+            DROP_COUNTS["outside"] += 1
+            continue
         branch = (tags.get("branch") or "").strip()
         entry = tuple(make_entry(name, lat, lon, branch))
         places["park"][entry] = list(entry)
@@ -377,6 +742,9 @@ def classify(elements, places):
         name = re.split(r"[;；]", name)[0].strip()
         if not name:
             continue
+        if is_generic_name(name):
+            DROP_COUNTS["generic"] += 1
+            continue
         name = NAME_OVERRIDES.get(name, name)
         lat = element.get("lat")
         lon = element.get("lon")
@@ -395,6 +763,11 @@ def classify(elements, places):
         # 収録範囲は BBOX 内に揃える。
         south, west, north, east = BBOX
         if not (south <= entry[1] <= north and west <= entry[2] <= east):
+            continue
+        # 矩形の BBOX では県外（福岡・佐賀・長崎・大分・宮崎）も入る
+        # ため、熊本県の境界ポリゴンでも落とす。
+        if not in_prefecture(entry[1], entry[2]):
+            DROP_COUNTS["outside"] += 1
             continue
         # social_facility は高齢者向けと分かるものだけ community に
         # 入れる（_senior_welfare）。他のルールには影響させない。
@@ -450,8 +823,14 @@ def dedupe(entries):
 
 
 def main():
+    global PREFECTURE_RINGS
     default_out = Path(__file__).resolve().parent.parent / "public" / "poi.json"
     out_path = Path(sys.argv[1]) if len(sys.argv) > 1 else default_out
+    PREFECTURE_RINGS = fetch_prefecture_rings()
+    if PREFECTURE_RINGS is not None:
+        vertices = sum(len(ring) for ring in PREFECTURE_RINGS)
+        print(f"熊本県の境界を取得（リング {len(PREFECTURE_RINGS)} 本、"
+              f"頂点 {vertices} 点）", file=sys.stderr)
     places = {category: {} for category in CATEGORIES}
     tile_list = list(tiles())
     for index, tile in enumerate(tile_list, 1):
@@ -480,6 +859,8 @@ def main():
     )
     total = sum(len(entries) for entries in result.values())
     print(f"書き出し完了: {out_path}（合計 {total} 件）", file=sys.stderr)
+    print(f"  除外: 県外 {DROP_COUNTS['outside']} 件、"
+          f"汎用名 {DROP_COUNTS['generic']} 件", file=sys.stderr)
 
 
 if __name__ == "__main__":
