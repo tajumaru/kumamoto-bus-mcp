@@ -280,7 +280,7 @@ const routeFactory = new Function(
   `const ensureTimesForStops = () => null, ensureTripsFor = () => null, routesAtStops = () => null, fullLoadFailed = false;
 ${sliceFunction("distanceMeters")}\n${sliceFunction("callAllowsDrop")}\n${routeSource}\n` +
   `${sliceFunction("arriveByOptions")}\n${sliceFunction("directOptions")}\n` +
-  `${sliceFunction("transferWalkOption")}\nasync ${sliceFunction("collectRouteCards")}\n` +
+  `${sliceFunction("transferWalkOption")}\n${sliceFunction("destWalkMinutes")}\nasync ${sliceFunction("collectRouteCards")}\n` +
   "const ensureStopDepartures = () => null;" +
   "return { collectRouteCards: (...args) => collectRouteCards(...args, routeDestination, () => true) };",
 );
@@ -526,6 +526,26 @@ const walkPlace = { lat: 32.8058, lon: 130.7 };
     "乗り換えカードの代わりに歩く案が出る");
   assert.ok(!cards.some(card => card.node.destArrival === at(712)),
     "乗り換えカードは出ない");
+}
+
+// --- collectRouteCards：行き先が場所なら、徒歩圏の名簿に無いバス停
+// でも座標から徒歩分を常時埋める（A0）。名簿（500m以内）頼みだった
+// 頃は、本命の組み合わせ（marks なし）で降りるバス停に徒歩が付かず、
+// 案内がバス停で終わっていた ---
+{
+  const env = makeRouteEnv(walkStops, [
+    [[0, 600], [2, 610]],   // 0: 直通（目的地 10:10 着）
+  ], {
+    "o": { 0: [[600, 0, 0, 0]] },
+    "x": {},
+    "d": {},
+  }, new Map(), { lat: 32.8038, lon: 130.7 });
+  const cards = (await env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {}))
+    .filter(card => card.arr < at(1440)); // 翌日分の直通は対象外
+  assert.equal(cards.length, 1);
+  // 目的地のバス停（32.8058）から場所（32.8038）までは直線約222m。
+  assert.equal(cards[0].node.walkDestMinutes, 3,
+    "名簿に無いバス停でも座標から徒歩3分が埋まる");
 }
 
 console.log("test-route: OK");
