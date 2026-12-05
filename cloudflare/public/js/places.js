@@ -6,6 +6,16 @@ function distanceMeters(lat, lon, stop) {
   return 12742000 * Math.asin(Math.min(1, Math.sqrt(distance)));
 }
 
+function nearestMapPickStop(stops, lat, lon) {
+  let nearest = null;
+  for (const stop of stops) {
+    if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) continue;
+    const distance = distanceMeters(lat, lon, stop);
+    if (!nearest || distance < nearest.distance) nearest = { stop, distance };
+  }
+  return nearest;
+}
+
 // 「お気に入りの場所」: 行き先として選んだ施設・地名を ☆ で登録し、
 // 行き先から探すの先頭に小さく並べる。押すとその場所を選び直した
 // 状態（近くのバス停と行き方）になる。保存はバス停のお気に入りと
@@ -179,11 +189,101 @@ function showNearby(place) {
 // とは別インスタンスで、タイルはそちらと同じ OSM 標準に揃える。
 // 初期化は初めて開く時まで遅らせる（隠れた要素で作ると表示が崩れる）。
 let placeMap, placeMapLayer;
+let activeMapPick;
+const mapPickName = "地図で選んだ場所";
 
 function placeMapTileLayer() {
   return L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+  });
+}
+
+async function openMapPick(trigger, previous) {
+  const modal = $("place-map-modal");
+  const bar = $("place-map-pick-bar");
+  if (!bar || !modal.hidden) return;
+  const status = $("place-map-status");
+  const nearestLabel = $("place-map-nearest");
+  const confirm = $("place-map-confirm");
+  const close = $("place-map-close");
+  $("place-map-title").textContent = "行き先を地図で選ぶ";
+  status.hidden = true;
+  status.textContent = "";
+  nearestLabel.textContent = "地図を読み込んでいます…";
+  confirm.disabled = true;
+  bar.hidden = false;
+  close.textContent = "やめる";
+  modal.hidden = false;
+  document.body.style.overflow = "hidden";
+  close.focus();
+
+  const pick = { trigger };
+  activeMapPick = pick;
+  const ready = await ensureLeaflet();
+  if (activeMapPick !== pick) return;
+  if (!ready) {
+    nearestLabel.textContent = "地図を読み込めませんでした。";
+    return;
+  }
+
+  if (!placeMap) {
+    placeMap = L.map("place-map");
+    placeMapTileLayer().addTo(placeMap);
+  }
+  placeMapLayer?.remove();
+  const group = L.layerGroup();
+  const initial = previous ? [Number(previous.lat), Number(previous.lon)] : [32.8032, 130.7058];
+  const marker = L.marker(initial, {
+    draggable: true,
+    title: mapPickName,
+    icon: L.divIcon({
+      className: "",
+      html: '<svg width="30" height="40" viewBox="0 0 34 44" aria-hidden="true"><path d="M17 1a16 16 0 0 0-16 16c0 11.5 16 26 16 26s16-14.5 16-26A16 16 0 0 0 17 1z" fill="var(--accent)" stroke="#26251f" stroke-width="1.5"/><circle cx="17" cy="16.5" r="6.5" fill="#26251f"/></svg>',
+      iconSize: [30, 40],
+      iconAnchor: [15, 39],
+    }),
+  }).addTo(group);
+
+  placeMap.invalidateSize({ pan: false });
+  if (previous) placeMap.setView(initial, 16);
+  else placeMap.fitBounds([[32.789, 130.688], [32.805, 130.707]], { padding: [20, 24], maxZoom: 16 });
+  placeMapLayer = group.addTo(placeMap);
+
+  const updateNearest = () => {
+    const { lat, lng } = marker.getLatLng();
+    const nearest = nearestMapPickStop(data?.stops ?? [], lat, lng);
+    const label = nearest
+      ? `最寄りのバス停：${nearest.stop.name}（約${Math.round(nearest.distance)}m）`
+      : "バス停の位置情報を利用できません。";
+    if (nearestLabel.textContent !== label) nearestLabel.textContent = label;
+    confirm.disabled = !nearest;
+    pick.place = nearest ? { name: mapPickName, lat, lon: lng } : null;
+  };
+  let mapChanged = false;
+  const markChanged = () => { mapChanged = true; };
+  const movePin = event => {
+    markChanged();
+    marker.setLatLng(event.latlng);
+  };
+  marker.on("dragstart", markChanged).on("move", updateNearest);
+  placeMap.on("click", movePin).on("movestart", markChanged);
+  pick.cleanup = () => {
+    placeMap.off("click", movePin).off("movestart", markChanged);
+    group.remove();
+  };
+  updateNearest();
+  // 起動時に読み込みが始まっている場合は、その座標が入った後に表示を更新する。
+  void geoPromise?.then(() => {
+    if (activeMapPick === pick) updateNearest();
+  });
+  void currentPosition().then(position => {
+    if (!position || activeMapPick !== pick) return;
+    const { lat, lon } = position;
+    L.marker([lat, lon], { icon: mePinIcon(), interactive: false, keyboard: false }).addTo(group);
+    if (previous || mapChanged) return;
+    placeMap.setView([lat, lon], 16);
+    marker.setLatLng([lat - Math.sign(lat || 1) * 0.0005, lon]);
   });
 }
 
@@ -194,6 +294,7 @@ async function openPlaceMap() {
   const lat = Number(place.lat);
   const lon = Number(place.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+  if (place.name === mapPickName) return openMapPick($("place-map-open"), place);
   $("place-map-title").textContent = `${placeLabelOf(place)} の地図`;
   const status = $("place-map-status");
   status.hidden = true;
@@ -334,8 +435,24 @@ async function openDutyMap(mapItems) {
 function closePlaceMap() {
   $("place-map-modal").hidden = true;
   document.body.style.overflow = "";
+  const pick = activeMapPick;
+  if (!pick) return;
+  activeMapPick = null;
+  pick.cleanup?.();
+  $("place-map-pick-bar").hidden = true;
+  $("place-map-close").textContent = "閉じる";
+  pick.trigger.focus();
 }
 
+$("place-map-pick")?.addEventListener("click", event => {
+  void openMapPick(event.currentTarget);
+});
+$("place-map-confirm")?.addEventListener("click", () => {
+  const place = activeMapPick?.place;
+  if (!place) return;
+  closePlaceMap();
+  showNearby(place);
+});
 $("place-map-open").addEventListener("click", openPlaceMap);
 $("place-map-close").addEventListener("click", closePlaceMap);
 $("place-map-modal").addEventListener("click", event => {
