@@ -487,6 +487,11 @@
   .place-pin-mark::after { content: ""; position: absolute; top: 6px; right: 6px; bottom: 6px; left: 6px; inset: 6px; border-radius: 50%; background: var(--accent); }
   .route-list { list-style: none; padding: 0; margin: 0; }
   .route-list li { display: flex; align-items: flex-start; gap: .6rem; padding: .38rem 0; position: relative; }
+  /* 詳細を開いた時に「今ここ／ここから乗車」の行へ寄せる位置。
+     追従する帯（セクションと同じ 3.6rem）の下に、対象の少し上
+     （2行ほど）が見えるよう余分を足す。対象は #route-list だけ
+     （行き方案内のリストには効かせない）。 */
+  #route-list li { scroll-margin-top: calc(3.6rem + env(safe-area-inset-top, 0px) + 4.5rem); }
   .route-list li::before { content: ""; position: absolute; left: calc(4.4rem - 1.5px); top: 0; bottom: 0; width: 3px; background: var(--line); }
   .route-list li:first-child::before { top: 55%; }
   .route-list li:last-child::before { bottom: 55%; }
