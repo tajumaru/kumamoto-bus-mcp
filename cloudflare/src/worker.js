@@ -498,6 +498,8 @@ function isFeedStale(data) {
 export class RtStore {
   constructor(state, env) {
     this.state = state;
+    this.assets = env?.ASSETS;
+    this.sankoTimetable = null;
     this.data = null;
     this.loading = null;
     // 永続化の節約（Durable Objects 無料枠の書き込み行数対策）：
@@ -659,7 +661,7 @@ export class RtStore {
   // 混ぜる。詳細画面が「記録中」と出すためで、表示条件（閾値）は
   // trends 側と変えていない。記録の無い便には何も付けない。
   async withTrends(data, url) {
-    const body = filterData(data, url);
+    const body = await filterData(data, url, () => this.sankoTimetableIds(url));
     const wanted = url.searchParams.get("trips");
     if (!wanted) return body;
     const trends = {};
@@ -682,6 +684,24 @@ export class RtStore {
     if (Object.keys(trends).length) body.trends = trends;
     if (Object.keys(trendProgress).length) body.trendProgress = trendProgress;
     return body;
+  }
+
+  async sankoTimetableIds(url) {
+    if (!this.assets) return null;
+    const pending = this.sankoTimetable ??= (async () => {
+      const response = await this.assets.fetch(new Request(new URL("/trip-map.json", url)));
+      if (!response.ok) throw new Error(`trip-map.json: HTTP ${response.status}`);
+      const map = await response.json();
+      const rows = Array.isArray(map) ? map : map.entries;
+      return uniqueSankoIds(rows.flatMap(row => row.map(([id]) => id)));
+    })();
+    try {
+      return await pending;
+    } catch {
+      // 対応表が読めない間は完全一致だけで返し、次の要求で再試行する。
+      if (this.sankoTimetable === pending) this.sankoTimetable = null;
+      return null;
+    }
   }
 
   async load() {
@@ -1622,7 +1642,20 @@ function etagMatches(header, etag) {
 // Clients only need realtime data for the trips on screen. Filtering here
 // keeps each 30-second poll small: no filter = everything (legacy),
 // ?alerts=1 = alerts only, ?trips=id,id = just those trips plus alerts.
-function filterData(data, url) {
+function sankoBaseId(id) {
+  return /^sankobus:.+_\d{8}$/.test(id) ? id.slice(0, -9) : null;
+}
+
+function uniqueSankoIds(ids) {
+  const unique = new Map();
+  for (const id of new Set(ids)) {
+    const base = sankoBaseId(id);
+    if (base !== null) unique.set(base, unique.has(base) ? null : id);
+  }
+  return unique;
+}
+
+async function filterData(data, url, loadSankoTimetable) {
   if (url.searchParams.has("alerts")) {
     return { trips: {}, alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null };
   }
@@ -1631,8 +1664,22 @@ function filterData(data, url) {
   const keys = new Set(wanted.split(",").filter(Boolean).slice(0, 300));
   if (!keys.size) return data;
   const trips = {};
+  let timetableIds;
+  let liveIds;
   for (const key of keys) {
-    if (Object.hasOwn(data.trips, key)) trips[key] = data.trips[key];
+    if (Object.hasOwn(data.trips, key)) {
+      trips[key] = data.trips[key];
+      continue;
+    }
+    const base = sankoBaseId(key);
+    if (base === null) continue;
+    if (timetableIds === undefined) timetableIds = await loadSankoTimetable();
+    // 時刻表と実時間情報の両方で候補が一つに絞れる時だけ、
+    // 画面が要求した番号で返す。保存済みの便番号はそのまま使う。
+    if (timetableIds?.get(base) !== key) continue;
+    liveIds ??= uniqueSankoIds(Object.keys(data.trips));
+    const id = liveIds.get(base);
+    if (id) trips[key] = data.trips[id];
   }
   return { trips, alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null };
 }

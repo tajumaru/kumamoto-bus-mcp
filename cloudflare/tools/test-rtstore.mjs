@@ -575,3 +575,47 @@ try {
 } finally {
   globalThis.fetch = realFetch;
 }
+
+// 産交だけ、時刻表と実時間情報の両方で候補が一つなら日付違いを補う。
+{
+  const key = base => `sankobus:${base}_20261201`;
+  const updated = base => `sankobus:${base}_20261204`;
+  const entries = ["unique", "exact", "ambiguous-live", "ambiguous-table"]
+    .map(base => [[key(base), []]]);
+  entries.push([[updated("ambiguous-table"), []]]);
+  let reads = 0;
+  const store = new RtStore({ storage: new FakeStorage() }, {
+    ASSETS: { async fetch(request) {
+      assert.equal(new URL(request.url).pathname, "/trip-map.json");
+      if (++reads === 1) return new Response(null, { status: 503 });
+      return Response.json({ entries });
+    } },
+  });
+  const trips = {
+    [updated("unique")]: { delay: 1 },
+    [key("exact")]: { delay: 2 },
+    [updated("exact")]: { delay: 3 },
+    [updated("ambiguous-live")]: { delay: 4 },
+    "sankobus:ambiguous-live_20261205": { delay: 5 },
+    "sankobus:ambiguous-table_20261205": { delay: 6 },
+    [updated("unknown")]: { delay: 7 },
+    "kumabus:unique_20261204": { delay: 8 },
+  };
+  const url = new URL("https://rt.internal/api/rt");
+  const request = new Request(url);
+  const data = { trips, alerts: [] };
+  const response = async () => (await (await store.rtResponse(request, data, url, false)).json()).trips;
+  assert.deepEqual(await response(), trips);
+  assert.equal(reads, 0);
+  url.searchParams.set("trips", [
+    key("unique"), key("exact"), key("ambiguous-live"), key("ambiguous-table"),
+    key("unknown"), "kumabus:unique_20261201", "kumabus:unique_20261204",
+  ].join(","));
+  const exact = { [key("exact")]: trips[key("exact")], "kumabus:unique_20261204": trips["kumabus:unique_20261204"] };
+  assert.deepEqual(await response(), exact);
+  const expected = { ...exact, [key("unique")]: trips[updated("unique")] };
+  assert.deepEqual(await response(), expected);
+  assert.deepEqual(await response(), expected);
+  assert.equal(reads, 2);
+  console.log("test-rtstore: OK（産交の便番号照合）");
+}
