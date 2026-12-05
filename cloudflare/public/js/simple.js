@@ -161,6 +161,19 @@ function simpleSearchStops(query) {
   return [...new Map(results.map(({ entry }) => [entry.stop.name, entry.stop])).values()];
 }
 
+// 声で聞いた語から開くバス停を決める。文字検索と同じ照合
+// （simpleSearchStops）で候補を出し、候補が1件だけ、または名前が
+// 完全に一致するバス停が1件だけならそれを開く。どちらでもなければ
+// 候補ボタンの一覧で選んでもらう（黙って決めない）。
+function simpleStopVoiceChoice(query) {
+  const stops = simpleSearchStops(normalize(query));
+  if (stops.length === 1) return { pick: stops[0], candidates: [] };
+  const wanted = normalize(query);
+  const exact = stops.filter(stop => normalize(stop.name) === wanted);
+  if (exact.length === 1) return { pick: exact[0], candidates: [] };
+  return { pick: null, candidates: stops.slice(0, 8) };
+}
+
 function renderSimpleResults() {
   const box = $("simple-results");
   box.replaceChildren();
@@ -703,6 +716,123 @@ if (SimpleVoiceRecognition && $("simple-voice-button") && $("simple-voice-status
     // 長くても10秒で必ず止める見張り。見張りの終了もその
     // セッションだけに効かせる。
     activeGuard = voiceStopGuard(recognition, () => endSimpleVoice(recognition));
+  });
+}
+
+// かんたんモードの「バス停を探す」の声入力：検索ボタンの横の
+// マイク（.icon-btn のバッチ）からバス停名を話すと、そのバス停の
+// かんたん発車表示が開く。大きな声ボタン（行き方）とは別の入口で、
+// 認識の開始・停止の規律は共通部品（claimVoiceSession /
+// voiceStopGuard）に乗る。候補が複数ある時は、検索欄に聞き取った
+// 語を入れて通常の候補ボタン（大きなボタン）で選んでもらう。
+// 対応していない端末ではボタン自体を出さない。
+const SimpleStopVoiceRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SimpleStopVoiceRecognition && $("simple-stop-voice-button") && $("simple-stop-voice-status")) {
+  const stopVoiceButton = $("simple-stop-voice-button");
+  const stopVoiceStatus = $("simple-stop-voice-status");
+  stopVoiceButton.hidden = false;
+  let stopVoiceRecognition = null;
+  let stopVoiceGuard = null;
+  let stopVoiceOwner = null;
+  const stopVoiceReset = () => {
+    stopVoiceGuard?.();
+    stopVoiceGuard = null;
+    stopVoiceRecognition = null;
+    releaseVoiceSession(stopVoiceOwner);
+    stopVoiceOwner = null;
+    stopVoiceButton.classList.remove("listening");
+    stopVoiceButton.setAttribute("aria-pressed", "false");
+  };
+  // そのセッションの認識でなければ何もしない終了処理（他の入口と
+  // 同じ作法）。
+  const endStopVoice = recognition => {
+    if (stopVoiceRecognition !== recognition) return;
+    stopVoiceReset();
+  };
+  const stopVoiceFail = () => {
+    stopVoiceStatus.textContent = "聞き取れなかったよ。もう一度、ボタンを押して話してね。";
+    stopVoiceStatus.hidden = false;
+  };
+  stopVoiceButton.addEventListener("click", () => {
+    if (stopVoiceRecognition) {
+      // 録音中にもう一度押したら止める。end が返らない端末でも
+      // 表示が戻るよう、止める操作はこちらでも行う。
+      stopVoiceRecognition.stop();
+      stopVoiceReset();
+      return;
+    }
+    stopSpeech();
+    stopVoiceStatus.hidden = true;
+    const recognition = new SimpleStopVoiceRecognition();
+    stopVoiceRecognition = recognition;
+    // 他の入口で聞き取り中なら、そちらを止めてから始める。
+    stopVoiceOwner = claimVoiceSession(() => {
+      try { recognition.stop(); } catch { /* 既に止まっていれば何もしない */ }
+      endStopVoice(recognition);
+    });
+    recognition.lang = "ja-JP";
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.addEventListener("result", event => {
+      // 古いセッションの結果が遅れて届いてもバス停の解決に使わない。
+      if (stopVoiceRecognition !== recognition) return;
+      const text = event.results[0]?.[0]?.transcript?.trim();
+      if (!text) {
+        stopVoiceFail();
+      } else if (!data) {
+        stopVoiceStatus.textContent = "時刻表を読み込み中だよ。少し待ってから、もう一度試してね。";
+        stopVoiceStatus.hidden = false;
+      } else {
+        // 聞き取った語は検索欄にも残し、候補ボタンや文字での
+        // 直しがそのまま続けられるようにする。
+        $("simple-query").value = text;
+        const { pick, candidates } = simpleStopVoiceChoice(text);
+        if (pick) {
+          stopVoiceStatus.hidden = true;
+          simpleOpenStop(pick.name);
+        } else if (candidates.length) {
+          renderSimpleResults();
+          stopVoiceStatus.textContent = "いくつか見つかったよ。下のボタンを押してね。";
+          stopVoiceStatus.hidden = false;
+        } else {
+          renderSimpleResults();
+          stopVoiceStatus.textContent = `「${text}」のバス停は見つからなかったよ。もう一度言ってみるか、文字で入れてね。`;
+          stopVoiceStatus.hidden = false;
+        }
+      }
+      // 結果が確定したら、端末任せにせずその場で認識を止めて
+      // 表示を戻す。
+      recognition.stop();
+      stopVoiceReset();
+    });
+    recognition.addEventListener("error", event => {
+      // 古いセッションのエラーで状態表示を書き換えない。
+      if (stopVoiceRecognition !== recognition) return;
+      // 自分で止めた時（もう一度押した時）はエラー扱いしない。
+      if (event.error === "aborted") return;
+      // 許可が無い時は、言い方を変えても解決しない。「聞き取れ
+      // なかった」とは言わず、許可へ案内する。
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        stopVoiceStatus.textContent = "マイクの許可がいるよ。端末の設定でマイクを許可してね。";
+        stopVoiceStatus.hidden = false;
+        return;
+      }
+      stopVoiceFail();
+    });
+    recognition.addEventListener("end", () => endStopVoice(recognition));
+    stopVoiceButton.classList.add("listening");
+    stopVoiceButton.setAttribute("aria-pressed", "true");
+    try {
+      recognition.start();
+    } catch {
+      stopVoiceReset();
+      stopVoiceFail();
+      return;
+    }
+    // 長くても10秒で必ず止める見張り。見張りの終了もその
+    // セッションだけに効かせる。
+    stopVoiceGuard = voiceStopGuard(recognition, () => endStopVoice(recognition));
   });
 }
 

@@ -286,7 +286,7 @@ assert.ok(homeAt >= 0 && buttonAt > homeAt && buttonAt < departuresAt,
   "声のボタンがかんたんホームの中にない");
 // 起動時の有効化リストにボタンが入っている（要素が無い旧画面でも
 // 例外にならない形は startup 側の既存ガードに乗る）。
-assert.ok(html.includes('"simple-voice-button", "stop-query"'), "起動時の有効化リストにボタンがない");
+assert.ok(html.includes('"simple-voice-button", "simple-stop-voice-button", "stop-query"'), "起動時の有効化リストにボタンがない");
 // 認識の規律は共通部品に乗り、かんたん側で独自実装しない。
 assert.ok(simpleJs.includes("claimVoiceSession("), "音声セッションの所有権を使っていない");
 assert.ok(simpleJs.includes("voiceStopGuard(recognition"), "10秒の見張りを使っていない");

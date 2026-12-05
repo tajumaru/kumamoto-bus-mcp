@@ -578,6 +578,11 @@
   .simple-voice-btn:hover { background: var(--primary-dark); }
   .simple-voice-btn.listening { background: var(--alert); border-color: var(--alert); color: #fff; animation: voice-pulse 1.2s ease-in-out infinite; }
   .simple-voice-status { font-size: 1.3rem; font-weight: 800; line-height: 1.5; }
+  /* バス停を探す声入力：検索の横のマイク（.icon-btn のバッチ）。
+     聞き取り中は赤くして鼓動させ、押せば止まることが見て分かる。 */
+  #simple-stop-voice-button { flex: none; align-self: center; }
+  #simple-stop-voice-button.listening { color: var(--alert); animation: voice-pulse 1.2s ease-in-out infinite; }
+  .simple-stop-voice-status { font-size: 1.3rem; font-weight: 800; line-height: 1.5; }
   .simple-voice-message { font-size: 1.35rem; font-weight: 800; line-height: 1.5; }
   .simple-voice-sub { display: block; font-size: 1.1rem; font-weight: 700; color: var(--muted); margin-top: .2rem; }
   [hidden] { display: none !important; }

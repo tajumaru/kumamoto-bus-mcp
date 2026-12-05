@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="136">
+<meta name="busdoko-app-version" content="137">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -215,7 +215,9 @@
     <form id="simple-form">
       <input id="simple-query" type="search" aria-label="バス停名" placeholder="例：桜町バスターミナル">
       <button type="submit" class="simple-search-btn">検索</button>
+      <button type="button" id="simple-stop-voice-button" class="icon-btn" aria-label="声でバス停を探す" aria-pressed="false" disabled hidden><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
     </form>
+    <p id="simple-stop-voice-status" class="simple-stop-voice-status" role="status" hidden></p>
     <div id="simple-results"></div>
   </section>
   <section class="simple-view" id="simple-departures" hidden>
