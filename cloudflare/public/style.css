@@ -255,6 +255,20 @@
   .guide-sub { color: var(--muted); font-weight: 650; margin-top: .15rem; }
   .guide-caution { color: var(--alert); font-weight: 800; margin-top: .15rem; }
   .guide-live { color: var(--primary); font-weight: 700; margin-top: .15rem; }
+  /* 案内の「帰りを見る」：入口は案内の一番下に置く幅いっぱいの
+     ボタン1つだけ。時刻の入力は当番医カードと同じ白カードの形で、
+     「探す」は黒い主ボタン。クイック選択は選んだものが黒になる。 */
+  #itinerary-return { margin-top: .8rem; }
+  .return-pill-btn { display: block; width: 100%; font-weight: 700; }
+  .return-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 1px 4px rgba(38, 36, 31, .12); padding: .8rem .9rem; }
+  .return-ask { margin: 0 0 .5rem; font-weight: 700; font-size: 1.05rem; }
+  #itinerary-return-time { display: block; width: 100%; box-sizing: border-box; font-size: 1.5rem; font-weight: 750; text-align: center; font-variant-numeric: tabular-nums; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--surface); color: var(--ink); margin-bottom: .6rem; }
+  .return-search-btn { display: block; width: 100%; background: var(--primary); color: var(--primary-ink); font-weight: 700; }
+  .return-quick-row { margin-top: .6rem; }
+  .return-quick-btn[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); font-weight: 700; }
+  #itinerary-return-note { margin: .6rem 0 0; }
+  .return-cancel-btn { margin-top: .6rem; }
+  #itinerary-return-status { margin: .6rem 0; }
   .guide-leg-link { cursor: pointer; }
   .guide-more { color: var(--primary); font-weight: 700; margin-left: .45rem; white-space: nowrap; }
   ul, ol { padding-left: 1.4rem; }

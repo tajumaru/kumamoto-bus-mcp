@@ -167,7 +167,8 @@ const itinFactory = new Function(
   [itinUrlDecl[0], sliceFunction("routeLineLabel"), sliceFunction("durationText"),
     sliceFunction("dayPrefixOf"), sliceFunction("placeShortLabel"),
     cautionDecl[0], sliceFunction("transferMarginMinutes"), sliceFunction("transferCautionText"),
-    sliceFunction("itineraryGuideSteps"), sliceFunction("buildItineraryShareText")].join("\n") +
+    sliceFunction("itineraryGuideSteps"), sliceFunction("itineraryDestinationOf"),
+    sliceFunction("buildItineraryShareText")].join("\n") +
   "\nreturn { buildItineraryShareText };",
 );
 const itinData = {
