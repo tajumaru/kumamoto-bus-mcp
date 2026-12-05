@@ -110,6 +110,16 @@ function clickableCard(card, action, label) {
   return card;
 }
 
+// 所要時間の文言：60分未満は「約○分」、60分を超えたら時間に繰り上げる
+// （60分ちょうどは「約1時間」、152分は「約2時間32分」）。
+function durationText(minutes) {
+  const total = Math.max(1, Math.round(minutes));
+  if (total < 60) return `約${total}分`;
+  const hours = Math.floor(total / 60);
+  const rest = total % 60;
+  return rest === 0 ? `約${hours}時間` : `約${hours}時間${rest}分`;
+}
+
 // 旅程カード（直通）：発バス停・時刻・路線 → 着バス停・時刻・所要時間。
 function directCard(candidate, now) {
   const card = element("article", undefined, "bus");
@@ -126,7 +136,7 @@ function directCard(candidate, now) {
   bottom.append(
     element("time", `${dayPrefixOf(candidate.arr, now)}${timeText(candidate.arr)}`),
     element("span", `${candidate.arrStopName} 着`, "itin-stop"),
-    element("span", `所要 約${Math.max(1, Math.round((candidate.arr - candidate.dep) / 60))}分`, "itin-total"));
+    element("span", `所要 ${durationText((candidate.arr - candidate.dep) / 60)}`, "itin-total"));
   card.append(bottom);
   if (candidate.walkDestMinutes) {
     card.append(element("p",
@@ -173,7 +183,7 @@ function transferCard(t, now) {
   bottom.append(
     element("time", `${dayPrefixOf(t.destArrival, now)}${timeText(t.destArrival)}`),
     element("span", `${t.arrStopName} 着`, "itin-stop"),
-    element("span", `所要 約${Math.max(1, Math.round((t.destArrival - t.dep1) / 60))}分`, "itin-total"));
+    element("span", `所要 ${durationText((t.destArrival - t.dep1) / 60)}`, "itin-total"));
   card.append(bottom);
   if (t.walkDestMinutes) {
     card.append(element("p",
@@ -230,7 +240,7 @@ function walkTransferCard(t, walk, now) {
   bottom.append(
     element("time", `${dayPrefixOf(walk.total, now)}${timeText(walk.total)}`),
     element("span", "行き先 着", "itin-stop"),
-    element("span", `所要 約${Math.max(1, Math.round((walk.total - t.dep1) / 60))}分`, "itin-total"));
+    element("span", `所要 ${durationText((walk.total - t.dep1) / 60)}`, "itin-total"));
   card.append(bottom);
   return clickableCard(card,
     () => showItinerary("walk", t, walk),
@@ -418,7 +428,7 @@ function showItinerary(kind, item, walk = null) {
   $("itinerary-title").textContent =
     `${item.originName} → ${kind === "walk" ? "行き先" : item.arrStopName} の行き方`;
   $("itinerary-sub").textContent =
-    `所要 約${Math.max(1, Math.round((arrLast - depFirst) / 60))}分${kind === "transfer" ? "・乗り換え1回" : ""}`;
+    `所要 ${durationText((arrLast - depFirst) / 60)}${kind === "transfer" ? "・乗り換え1回" : ""}`;
   const list = $("itinerary-steps");
   list.replaceChildren();
   const fareEl = $("itinerary-fare");
