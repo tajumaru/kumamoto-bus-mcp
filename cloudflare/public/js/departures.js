@@ -946,6 +946,13 @@ function renderDepartures() {
       button("直通の絞り込みを解除", () => selectStop(origin)));
   }
   paintRtStatus(true);
+  // paintRtStatus は予測の鮮度が切り替わった時に renderDepartures を
+  // 呼び戻す（相互再入）。その場合は新しい世代が画面を描き終えて
+  // いるので、この世代の描画はここで打ち切る。続行すると、呼び戻し
+  // 側が付けた見出しアイコン（読み上げ）や操作ブロック（「本日の
+  // 全便を見る」・「絞り込み」）の上から古い世代がもう一度付けて、
+  // 二重に出る（2026-12-06 実機で確認）。
+  if (generation !== departureRenderGeneration) return;
   list.replaceChildren();
   if (!fullLoaded || fullLoadFailed || pending) {
     if (!fullLoadFailed) list.append(skeletonCard(), skeletonCard(), skeletonCard());
