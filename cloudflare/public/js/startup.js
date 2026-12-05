@@ -127,7 +127,7 @@ async function start() {
   // 画面が古い版のままだと、新しい版で足した要素（place-voice-button
   // 等）が無く、ここで例外が出て起動が fullLoaded の手前で止まって
   // しまう（行き方検索が「読み込んでいます…」のまま固まった実例）。
-  for (const id of ["simple-voice-button", "stop-query", "voice-button", "place-query", "place-voice-button", "route-voice-button", "geo-button"]) {
+  for (const id of ["simple-voice-button", "simple-stop-voice-button", "stop-query", "voice-button", "place-query", "place-voice-button", "route-voice-button", "geo-button"]) {
     const input = $(id);
     if (input) input.disabled = false;
   }

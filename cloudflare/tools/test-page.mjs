@@ -31,6 +31,7 @@ const requiredIds = [
   "itin-detail", "itin-detail-title", "itin-detail-sub", "itin-detail-fare", "itin-detail-list", "itin-detail-back",
   "share-bus", "share-status", "simple-share-bus", "simple-share-status",
   "simple-voice-button", "simple-voice-status",
+  "simple-stop-voice-button", "simple-stop-voice-status",
   "simple-voice", "simple-voice-back", "simple-voice-title", "simple-voice-message",
   "simple-voice-candidates", "simple-voice-buses",
 ];
