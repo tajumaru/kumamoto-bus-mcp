@@ -65,6 +65,9 @@ class FakeStorage {
   async get(key) { return this.map.get(key); }
   async put(key, value) { this.map.set(key, value); }
   async delete(key) { this.map.delete(key); }
+  async list({ prefix } = {}) {
+    return new Map([...this.map].filter(([key]) => !prefix || key.startsWith(prefix)));
+  }
 }
 const storage = new FakeStorage();
 const store = new PushStore({ storage }, {}); // 鍵なし env: テスト送信はスキップされる
@@ -131,4 +134,42 @@ assert.deepEqual(json, { enabled: true, publicKey: env.VAPID_PUBLIC_KEY }, "鍵�
     "ベルの開閉状態（aria-expanded）が出ていない");
 }
 
-console.log("test-push: OK（暗号の往復、VAPID署名、PushStore登録/解除、leadMinutes保存、/api/push/key）");
+// --- 定期送信と解除の競合（監査ラウンド7・A5） ---
+// 定期送信の走査中に解除が届いても、書き戻しで購読が復活しない
+// こと。再読込して差分だけを反映するため、送信の裏で消えた記録は
+// 消えたままになる。通常時は送信済みの印が付き、記録は残る。
+{
+  const storage2 = new FakeStorage();
+  const store2 = new PushStore({ storage: storage2 }, env);
+  const now = Date.UTC(2026, 0, 5, 3, 0, 0); // 日本時間の昼
+  const departAt = now + 5 * 60000;
+  const realFetch = globalThis.fetch;
+  try {
+    await store2.subscribe({ subscription, silent: true, stop: { name: "競合テスト", departAt } }, now);
+    assert.equal(storage2.map.size, 1, "前提：購読が1件ある");
+    // 送信の裏で解除が届く状況を、送信 fetch の中で再現する。
+    let interleaved = false;
+    globalThis.fetch = async () => {
+      if (!interleaved) {
+        interleaved = true;
+        await store2.unsubscribe({ endpoint: subscription.endpoint });
+      }
+      return new Response(null, { status: 201 });
+    };
+    const result = await store2.runNotifications(now);
+    assert.equal(result.sent, 1, "送信自体は行われる");
+    assert.equal(storage2.map.size, 0, "走査中に解除された購読は書き戻しで復活しない");
+
+    // 通常時（競合なし）は送信済みの印が付いて記録が残る。
+    await store2.subscribe({ subscription, silent: true, stop: { name: "競合テスト", departAt } }, now);
+    globalThis.fetch = async () => new Response(null, { status: 201 });
+    const result2 = await store2.runNotifications(now);
+    assert.equal(result2.sent, 1, "通常時も送信される");
+    const record2 = [...storage2.map.values()][0];
+    assert.ok(record2?.stops[0]?.sentAt, "通常時は送信済みの印が付く");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+console.log("test-push: OK（暗号の往復、VAPID署名、PushStore登録/解除、leadMinutes保存、/api/push/key、定期送信と解除の競合）");

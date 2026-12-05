@@ -203,7 +203,11 @@ try {
   const store5 = newStore(storage5);
   const res5 = await store5.fetch(rtRequest());
   assert.equal(res5.status, 200, "利用量テストの初回取得は 200");
-  assert.equal(storage5.putCalls, 1, "初回の保存は1回だけ（利用量の相乗りで増えない）");
+  // 段階保存（監査ラウンド7・A8）では、初回の保存は「段階書き込み
+  // →確定 meta→昇格＋最終 meta」の数回に分かれる。利用量のため
+  // だけの put が増えていないことは、rowsWritten と実 put 行数の
+  // 一致（下の assert）で担保する。
+  assert.ok(storage5.putCalls <= 4, "初回の保存は段階保存の数回だけ");
   const diag5 = await (await store5.fetch(diagRequest())).json();
   assert.equal(diag5.usage.date, todayUtc, "usage の日付は今日（UTC）");
   assert.equal(diag5.usage.rtRequests, 1, "/api/rt の応答を数える（diag 自体は数えない）");
@@ -472,7 +476,71 @@ try {
     .every(trip => !Number.isFinite(trip.lastSeen) || trip.lastSeen <= oldGen),
     "復元される便はすべて確定印以前のもの");
 
-  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage、実体の入れ替わりをまたぐ利用量の累計、便ごとの feedAt と一部フィード失敗時の継続、保存の128件分割、diag の取り込み直し、保存の間引き時計、保存の確定は全バッチ成功時のみ）");
+  // 15) 段階保存（監査ラウンド7・A8）: 段階書き込みの失敗では、
+  //     確定済みの便は本キーに残ったまま一切失われない。旧方式は
+  //     本キーをその場で上書きしていたため、途中で失敗すると
+  //     上書き済みの旧便が復元から外れて消えた。
+  const storage15 = new FakeStorage();
+  storage15.enforceLimit = true;
+  globalThis.fetch = async url => {
+    const u = String(url);
+    return feedResponse(u.includes("trip_update") ? tripsFeedMany(1, nowSec) : emptyFeedAt(nowSec));
+  };
+  const store15a = newStore(storage15);
+  await store15a.fetch(rtRequest());
+  assert.equal([...storage15.map.keys()].filter(k => k.startsWith("t:")).length, 4,
+    "前提：4便が本キーに保存される");
+  const oldGen15 = nowSec - 3600;
+  storage15.map.get("meta").generatedAt = oldGen15;
+  for (const [key, trip] of storage15.map) if (key.startsWith("t:")) trip.lastSeen = oldGen15;
+  // 次の保存は、最初の put（段階書き込み）で失敗させる。
+  storage15.failPutCalls = new Set([storage15.putCalls + 1]);
+  globalThis.fetch = async url => {
+    const u = String(url);
+    return feedResponse(u.includes("trip_update") ? tripsFeedMany(60, nowSec) : emptyFeedAt(nowSec));
+  };
+  const store15b = newStore(storage15);
+  await store15b.load();
+  store15b.lastPersistAt = 0;
+  await store15b.refresh();
+  assert.equal(storage15.map.get("meta").generatedAt, oldGen15,
+    "段階書き込みが失敗したら meta（確定印）は前回のまま");
+  const store15c = newStore(storage15);
+  const loaded15 = await store15c.load();
+  assert.equal(Object.keys(loaded15.trips).length, 4,
+    "確定済みの4便は1つも失われずに復元される");
+  assert.ok(Object.values(loaded15.trips).every(trip => trip.lastSeen <= oldGen15),
+    "復元される便はすべて前回の確定分");
+
+  // 16) 昇格の途中状態でも、確定済みは段階の重ね合わせで戻り、
+  //     削除予定の便は実削除前でも復活しない（監査ラウンド7・A8）。
+  const storage16 = new FakeStorage();
+  globalThis.fetch = async url => {
+    const u = String(url);
+    return feedResponse(u.includes("trip_update") ? tripsFeedAt(nowSec) : emptyFeedAt(nowSec));
+  };
+  const store16a = newStore(storage16);
+  await store16a.fetch(rtRequest());
+  const tripIds16 = [...storage16.map.keys()].filter(k => k.startsWith("t:")).map(k => k.slice(2));
+  assert.ok(tripIds16.length >= 2, "前提：複数便が保存される");
+  const meta16 = storage16.map.get("meta");
+  // 1便を「確定済みだが未昇格」の姿にする（段階キーにだけある）。
+  const stagedId = tripIds16[0];
+  storage16.map.set(`n:${stagedId}`, storage16.map.get(`t:${stagedId}`));
+  storage16.map.delete(`t:${stagedId}`);
+  meta16.stagedTrips = [stagedId];
+  // 別の1便を「削除予定だが未実削除」の姿にする。
+  const deletedId = tripIds16[1];
+  meta16.deletedTrips = [deletedId];
+  const store16b = newStore(storage16);
+  const loaded16 = await store16b.load();
+  assert.ok(loaded16.trips[stagedId], "未昇格でも確定済みの便は段階から復元される");
+  assert.ok(!loaded16.trips[deletedId], "削除予定の便は実削除前でも復活しない");
+  assert.deepEqual(new Set(store16b.stagedIds), new Set([stagedId]),
+    "昇格残りが次の保存へ引き継がれる");
+  assert.deepEqual(store16b.deletedIds, [deletedId], "削除予定が次の保存へ引き継がれる");
+
+  console.log("test-rtstore: OK（取り込み、永続化の間引き、書き込み／読み取り失敗でも応答、diag、再起動直後の diag、ETag/304、フィード鮮度 feedAt／X-RT-Stale、利用量 usage、実体の入れ替わりをまたぐ利用量の累計、便ごとの feedAt と一部フィード失敗時の継続、保存の128件分割、diag の取り込み直し、保存の間引き時計、保存の確定は全バッチ成功時のみ、段階保存の失敗時も確定分は無事・昇格途中でも復元）");
 } finally {
   globalThis.fetch = realFetch;
 }

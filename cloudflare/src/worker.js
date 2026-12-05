@@ -451,6 +451,12 @@ export class RtStore {
     // メモリ上の this.data から返すので、保存が失敗しても
     // （上限到達など）表示は止めない。
     this.persistedJson = null;
+    // 段階保存の未昇格分（監査ラウンド7・A8）。確定済みだが、まだ
+    // 段階キー（n:）から本キー（t:）へ移し終わっていない便と、
+    // 確定後に消す便の ID。load() が meta から戻し、persist() の
+    // 昇格で片付ける。
+    this.stagedIds = [];
+    this.deletedIds = [];
     this.lastPersistAt = 0;
     this.lastError = null;
     this.lastErrorAt = null;
@@ -622,6 +628,32 @@ export class RtStore {
         trips[key.slice(2)] = trip;
         persisted.set(key.slice(2), JSON.stringify(trip));
       }
+      // 段階保存の重ね合わせ（監査ラウンド7・A8）。確定済みの便は
+      // まず段階キー（n:）に書かれ、meta の stagedTrips がその一覧を
+      // 持つ。昇格（n:→t:）が終わる前に実体が入れ替わっても、
+      // ここで重ねれば確定済みスナップショットがそのまま戻る。
+      // 一覧に無い段階キーは未確定の残骸として読まない。削除予定
+      // （deletedTrips）の便は、実削除が済んでいなくても戻さない。
+      const deletedIds = new Set(Array.isArray(meta.deletedTrips) ? meta.deletedTrips : []);
+      for (const id of deletedIds) {
+        delete trips[id];
+        persisted.delete(id);
+      }
+      const stagedIds = Array.isArray(meta.stagedTrips) ? meta.stagedTrips : [];
+      if (stagedIds.length) {
+        const stagedSet = new Set(stagedIds);
+        const stagedEntries = await this.state.storage.list({ prefix: "n:" });
+        for (const [key, trip] of stagedEntries) {
+          const id = key.slice(2);
+          if (!stagedSet.has(id) || deletedIds.has(id)) continue;
+          if (Number.isFinite(trip?.lastSeen) && Number.isFinite(meta.generatedAt)
+            && trip.lastSeen > meta.generatedAt) continue;
+          trips[id] = trip;
+          persisted.set(id, JSON.stringify(trip));
+        }
+      }
+      this.stagedIds = stagedIds.filter(id => !deletedIds.has(id));
+      this.deletedIds = [...deletedIds];
       this.persistedJson = persisted;
       // 保存の間引き（最大5分に1回）は「最後に保存できた時刻」から
       // 測る。読み込んだスナップショットは generatedAt の時点で
@@ -682,70 +714,121 @@ export class RtStore {
   // （メモリから応答できる）。失敗は lastError に残して /api/diag で見える。
   // 遅れ傾向の記録も同じタイミング・同じ put で保存する（相乗り）。
   // 保存できなかった分は trendDirty に残り、次回の保存で再試行する。
+  //
+  // 書き込みは段階方式（監査ラウンド7・A8）。旧方式は本キー（t:）を
+  // その場で上書きしてから meta を確定印として書いていたため、
+  // 途中のバッチが失敗すると、上書き済みの旧便が「確定印より新しい
+  // lastSeen」として復元から外れて消え、逆に全 put 成功後の消去
+  // 失敗では、確定済みの meta に対して消したはずの便が残って
+  // 復活した。そこで、変わった便はまず段階キー（n:）へ書き、
+  // meta の put を確定点とする（meta に段階一覧 stagedTrips と
+  // 削除予定 deletedTrips を持たせる）。確定後に段階キーを本キーへ
+  // 昇格し、削除予定を実削除して meta の一覧を片付ける。昇格が
+  // 失敗しても、復元は段階の重ね合わせで確定済みを正しく戻し、
+  // 昇格は次回の保存で再試行する。DO のストレージは put／delete
+  // とも1回に最大128キーまで（Cloudflare の上限）なので、全段を
+  // 128件ずつに分ける（2026-12-03 の保存凍結の原因）。
   async persist(data) {
     const now = Date.now();
     if (this.persistedJson && now - this.lastPersistAt < 300000) return;
     try {
       // 利用量は meta に相乗りで保存する（専用の書き込みは作らない）。
-      // 今回の put で書く行数（キー数、meta 自身を含む）も含めた値を
-      // 確定値として書き、成功したら usageBase をその値まで進めて
-      // 増分を差し引く。失敗時はここへ来ないので増分は残り、次回の
-      // 保存で改めて確定を試みる（書けなかった行数は数えない）。
+      // この保存で実際に書いたキー数を数え、確定値として meta へ
+      // 書く。成功したら usageBase をその値まで進めて増分を差し
+      // 引く。失敗時は増分も dirty も残し、次回の保存で再試行する。
       const totals = this.usageToday();
       const pending = this.usagePending;
-      const meta = {
-        alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null,
-        usage: null,
+      let written = 0;
+      const putBatched = async entries => {
+        for (let i = 0; i < entries.length; i += 128) {
+          const chunk = Object.fromEntries(entries.slice(i, i + 128));
+          await this.state.storage.put(chunk);
+          written += Object.keys(chunk).length;
+        }
       };
-      const puts = {};
+      const deleteBatched = async keys => {
+        for (let i = 0; i < keys.length; i += 128) {
+          await this.state.storage.delete(keys.slice(i, i + 128));
+        }
+      };
       const next = new Map();
+      const stagePuts = {};
       for (const [id, trip] of Object.entries(data.trips)) {
         const json = JSON.stringify(trip);
         next.set(id, json);
-        if (!this.persistedJson || this.persistedJson.get(id) !== json) puts[`t:${id}`] = trip;
+        if (!this.persistedJson || this.persistedJson.get(id) !== json) stagePuts[`n:${id}`] = trip;
       }
+      const gone = this.persistedJson
+        ? [...this.persistedJson.keys()].filter(id => !next.has(id))
+        : [];
+      // 傾向は累積統計で世代の確定とは独立しているため、従来どおり
+      // 本キーへ直接書く（相乗りは維持）。
+      const trendPuts = {};
       for (const id of this.trendDirty) {
         const record = this.trends.get(id);
-        if (record) puts[`d:${id}`] = record;
+        if (record) trendPuts[`d:${id}`] = record;
       }
-      if (this.trendMetaDirty && this.trendCount != null) puts.trendmeta = { count: this.trendCount };
-      // meta は確定印として最後に置く（監査ラウンド6・A7）。128件ずつ
-      // のバッチ分割では meta が最終バッチに入るため、途中のバッチが
-      // 失敗したら meta は前回のまま残り、保存は「確定しなかった」
-      // ことになる。meta が先頭にあった旧実装では、2バッチ目の失敗
-      // でも新しい generatedAt だけが先に確定し、一部の便が欠けた
-      // 状態を新しいスナップショットとして復元してしまった。
-      puts.meta = meta;
+      if (this.trendMetaDirty && this.trendCount != null) trendPuts.trendmeta = { count: this.trendCount };
+      // 前回の昇格残りと今回分を合わせる（片付け損ねても次で直る）。
+      const stagedIds = [...new Set([
+        ...this.stagedIds,
+        ...Object.keys(stagePuts).map(key => key.slice(2)),
+      ])];
+      const deletedIds = [...new Set([...this.deletedIds, ...gone])];
+      // 段階書き込み（本キーはまだ触らない）。
+      await putBatched([...Object.entries(trendPuts), ...Object.entries(stagePuts)]);
+      // 確定点: この meta の put でスナップショットが切り替わる。
+      const meta = {
+        alerts: data.alerts, generatedAt: data.generatedAt, feedAt: data.feedAt ?? null,
+        usage: null, stagedTrips: stagedIds, deletedTrips: deletedIds,
+      };
       const committed = {
         date: totals.date,
         rtRequests: totals.rtRequests,
-        rowsWritten: totals.rowsWritten + Object.keys(puts).length,
+        rowsWritten: totals.rowsWritten + written + 1,
       };
       meta.usage = committed;
-      // DO のストレージは put／delete とも1回に最大128キーまで
-      // （Cloudflare の上限）。便＋傾向が128件を超える保存は一括では
-      // 必ず失敗し、保存が止まったままメモリだけが進んでしまう
-      // （2026-12-03 18:16 で保存が凍った障害の原因）。128件ずつに
-      // 分けて書き、消去も同じく分ける。確定値や保存済み印は、
-      // 書き込みと消去が全部成功してから進める（途中で失敗したら
-      // 増分も dirty も残し、次回の保存で丸ごと再試行する）。
-      const putEntries = Object.entries(puts);
-      for (let i = 0; i < putEntries.length; i += 128) {
-        await this.state.storage.put(Object.fromEntries(putEntries.slice(i, i + 128)));
+      await this.state.storage.put({ meta });
+      written += 1;
+      this.stagedIds = stagedIds;
+      this.deletedIds = deletedIds;
+      // 昇格: 段階キーを本キーへ移し、meta の一覧を片付けた最終形を
+      // 同じ put で書く。ここで失敗しても確定は済んでおり、復元は
+      // 重ね合わせで正しく戻る（メモリ側の印は成功時のみ進める）。
+      // 段階キーの消去は最後に行い、失敗しても残骸は復元時に
+      // 一覧外として無視される。
+      const stagedSet = new Set(stagedIds);
+      const deletedSet = new Set(deletedIds);
+      const stagedEntries = stagedIds.length
+        ? await this.state.storage.list({ prefix: "n:" })
+        : new Map();
+      const promotePuts = {};
+      for (const [key, trip] of stagedEntries) {
+        const id = key.slice(2);
+        if (stagedSet.has(id) && !deletedSet.has(id)) promotePuts[`t:${id}`] = trip;
       }
-      if (this.persistedJson) {
-        const gone = [...this.persistedJson.keys()].filter(id => !next.has(id)).map(id => `t:${id}`);
-        for (let i = 0; i < gone.length; i += 128) {
-          await this.state.storage.delete(gone.slice(i, i + 128));
-        }
-      }
-      this.usageBase = committed;
+      const promoteEntries = Object.entries(promotePuts);
+      const finalUsage = {
+        date: totals.date,
+        rtRequests: totals.rtRequests,
+        rowsWritten: totals.rowsWritten + written + promoteEntries.length + 1,
+      };
+      await putBatched([...promoteEntries,
+        ["meta", { ...meta, stagedTrips: [], deletedTrips: [], usage: finalUsage }]]);
+      const removeKeys = [...new Set([
+        ...stagedIds.map(id => `n:${id}`),
+        ...deletedIds.flatMap(id => [`t:${id}`, `n:${id}`]),
+      ])];
+      if (removeKeys.length) await deleteBatched(removeKeys);
+      this.usageBase = finalUsage;
       // 保存中に数えた増分は差し引かずに残す。
       this.usagePending -= pending;
       this.persistedJson = next;
       this.lastPersistAt = now;
       this.trendDirty.clear();
       this.trendMetaDirty = false;
+      this.stagedIds = [];
+      this.deletedIds = [];
     } catch (error) {
       this.noteError(error);
     }
@@ -1229,7 +1312,13 @@ export class PushStore {
       }
     } catch { rtTrips = null; } // RT が取れなければ時刻表の予定で判定する
     const entries = await this.state.storage.list({ prefix: "s:" });
+    const watchLabel = watch => JSON.stringify({ name: watch.name ?? null, id: watch.id ?? null });
     for (const [key, record] of entries) {
+      // 走査開始時点の便の姿。書き戻しの直前に再読込した記録と
+      // 見比べ、走査中に変わっていない便だけを処理結果で差し替える
+      // （監査ラウンド7・A5）。
+      const originalJson = new Map((record.stops ?? []).map(
+        watch => [watchLabel(watch), JSON.stringify(watch)]));
       let changed = false;
       let dead = false;
       const kept = [];
@@ -1280,8 +1369,33 @@ export class PushStore {
         await this.state.storage.delete(key);
         if (dead) result.dropped++;
       } else if (changed) {
-        record.stops = kept;
-        await this.state.storage.put(key, record);
+        // 書き戻し直前に再読込し、走査中に届いた解除・追加を古い
+        // 走査結果で上書きしない（監査ラウンド7・A5）。再読込した
+        // 記録で「走査時点の姿のまま」残っている便だけを処理結果
+        // （送信済みの印・毎日の前進・掃除）に差し替え、走査中に
+        // 変わった便と新規の便はそのまま残す。記録自体が消えて
+        // いたら、解除済みの購読を復活させない。
+        const fresh = await this.state.storage.get(key);
+        if (fresh) {
+          const keptByLabel = new Map(kept.map(watch => [watchLabel(watch), watch]));
+          const merged = [];
+          for (const stop of fresh.stops ?? []) {
+            const label = watchLabel(stop);
+            if (originalJson.get(label) !== JSON.stringify(stop)) {
+              merged.push(stop);
+              continue;
+            }
+            const done = keptByLabel.get(label);
+            if (done) merged.push(done);
+            // 処理で落とした便（done が無い）はそのまま落とす。
+          }
+          if (!merged.length) {
+            await this.state.storage.delete(key);
+          } else {
+            fresh.stops = merged;
+            await this.state.storage.put(key, fresh);
+          }
+        }
       }
     }
     return result;
