@@ -1223,7 +1223,7 @@ function renderDepartures() {
     headIcons.append(speechBtn);
   }
   if (fullday) {
-    renderFullday(fullday, last, first, now);
+    renderFullday(fullday, last, first, now, generation, target);
     return;
   }
   const today = upcoming.filter(bus => bus.scheduled < midnight + daySeconds);
@@ -1317,7 +1317,7 @@ function renderDepartures() {
 // 目立たせる。並びは時刻表らしく定刻基準で、過ぎた／次の判定は
 // 予測時刻（遅れ込み）で行う。行は通常の発車カードと同じく
 // タップで経由表示に進める。
-function renderFullday(fullday, last, first, now) {
+function renderFullday(fullday, last, first, now, generation, target) {
   const list = $("buses");
   const stop = stopsById.get(selection.stopId);
   const rows = fullday.buses
@@ -1325,12 +1325,8 @@ function renderFullday(fullday, last, first, now) {
       busMatchesHeadFilter(bus) &&
       (platformFilter === null || (stopsById.get(bus.stopId)?.pf ?? "") === platformFilter))
     .sort((a, b) => a.scheduled - b.scheduled || a.predicted - b.predicted);
-  list.append(element("p", rows.length
-    ? `本日の全便（${rows.length}本・定刻順）`
-    : "本日の便はありません。", "muted"));
-  const nextIndex = rows.findIndex(bus => bus.predicted >= now);
-  rows.forEach((bus, i) => {
-    const card = element("article", undefined, "bus");
+  const buildCard = (bus, i) => {
+    const card = element("article", undefined, "bus fd-card");
     const row = element("div", undefined, "row");
     row.append(element("time", timeText(bus.scheduled)));
     const { routeName, via, chainOnly } = routeParts(bus);
@@ -1351,8 +1347,73 @@ function renderFullday(fullday, last, first, now) {
     }
     clickableCard(card, () => showBus(bus),
       `${timeText(bus.scheduled)}発 ${data.heads[bus.head]}行きの経由を見る`);
-    list.append(card);
-  });
+    return card;
+  };
+  const header = element("p", rows.length
+    ? `本日の全便（${rows.length}本・定刻順）`
+    : "本日の便はありません。", "muted");
+  const nextIndex = rows.findIndex(bus => bus.predicted >= now);
+  // カードは断片に組み立ててから一括で差し込む（1枚ずつ実リストへ
+  // append すると、その都度レイアウトが走って重くなる）。さらに
+  // 枚数が多い時は「次のバス」の前後だけを先に描き、残りを
+  // フレームに分けて足す（桜町バスターミナル＝1,363枚で、全部を
+  // 一度に組み立てると約550ms の長いタスクになり画面が固まる）。
+  // カードには content-visibility も付けて画面外の描画を省く
+  // （fd-card の CSS）。
+  const SYNC_LIMIT = 240;
+  if (rows.length <= SYNC_LIMIT) {
+    const fragment = document.createDocumentFragment();
+    fragment.append(header);
+    rows.forEach((bus, i) => fragment.append(buildCard(bus, i)));
+    list.append(fragment);
+    return;
+  }
+  const focus = nextIndex >= 0 ? nextIndex : rows.length - 1;
+  const winStart = Math.max(0, focus - 20);
+  const winEnd = Math.min(rows.length, focus + 40);
+  const fragment = document.createDocumentFragment();
+  fragment.append(header);
+  let anchor = null;
+  for (let i = winStart; i < winEnd; i++) {
+    const card = buildCard(rows[i], i);
+    if (!anchor) anchor = card;
+    fragment.append(card);
+  }
+  list.append(fragment);
+  // 残りはフレームに分けて足す。後ろ（winEnd〜）を先に足し、前に
+  // 残った分（0〜winStart）はアンカーの前へ順に差し込む。描画の
+  // 世代が進むか、別のバス停へ移るか、アンカーが消えたら打ち切る
+  // （新しい世代の描画がリストを作り直している）。
+  const CHUNK = 200;
+  const alive = () => departureRenderGuard.isCurrent(generation)
+    && selection === target && anchor && list.contains(anchor);
+  const schedule = cb => (typeof requestAnimationFrame === "function"
+    ? requestAnimationFrame(cb) : setTimeout(cb, 0));
+  let tail = winEnd;
+  let head = winStart;
+  let insertPoint = anchor;
+  const step = () => {
+    if (!alive()) return;
+    if (tail < rows.length) {
+      const frag = document.createDocumentFragment();
+      const until = Math.min(rows.length, tail + CHUNK);
+      for (; tail < until; tail++) frag.append(buildCard(rows[tail], tail));
+      list.append(frag);
+      schedule(step);
+      return;
+    }
+    if (head > 0) {
+      const frag = document.createDocumentFragment();
+      const from = Math.max(0, head - CHUNK);
+      for (let i = from; i < head; i++) frag.append(buildCard(rows[i], i));
+      head = from;
+      const firstCard = frag.firstChild;
+      list.insertBefore(frag, insertPoint);
+      insertPoint = firstCard;
+      schedule(step);
+    }
+  };
+  schedule(step);
 }
 
 

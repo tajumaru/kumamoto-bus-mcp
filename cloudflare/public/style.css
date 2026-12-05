@@ -420,6 +420,11 @@
   .bus.fd-passed { background: #f0ebdd; }
   .bus.fd-passed time, .bus.fd-passed .dest { color: var(--muted); }
   .bus.fd-next { background: var(--hover); }
+  /* 全便カードは1,000枚を超えることがあるため、画面外のカードは
+     描画を省く（content-visibility）。高さの見積もりは実測の中央値
+     （経由ありカードで約100px）。auto を付けて、実描画したカードは
+     実寸を覚えるようにする。 */
+  .bus.fd-card { content-visibility: auto; contain-intrinsic-size: auto 100px; }
   .fd-next-tag { flex: none; margin-left: auto; white-space: nowrap; font-weight: 800; color: #b7481d; }
   .go { color: var(--accent); font-weight: 700; margin-left: auto; white-space: nowrap; }
   .bus time { font-size: 1.3rem; font-weight: 750; }
