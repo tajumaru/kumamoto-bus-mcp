@@ -22,6 +22,14 @@ function sliceFunction(name) {
   return html.slice(start, html.indexOf("\n}\n", start) + 3);
 }
 
+// itineraryGuideSteps が使う乗り換え注意の判定（departures.js 側）も
+// 一緒に切り出す。
+function cautionParts() {
+  const decl = /const TRANSFER_CAUTION_MARGIN_MINUTES = \d+;/.exec(html);
+  assert.ok(decl, "TRANSFER_CAUTION_MARGIN_MINUTES が無い");
+  return `${decl[0]}\n${sliceFunction("transferMarginMinutes")}\n${sliceFunction("transferCautionText")}\n`;
+}
+
 // 実データからバス停（id・名前・座標）を組み立てる。
 const lite = JSON.parse(await readFile(new URL("../public/stops-lite.json", import.meta.url), "utf8"));
 const geo = JSON.parse(await readFile(new URL("../public/stops-geo.json", import.meta.url), "utf8")).geo;
@@ -42,7 +50,7 @@ const place = { name: josaien[0], lat: josaien[1], lon: josaien[2] };
 const factory = new Function(
   "data", "stopsByName", "stopsById",
   `${sliceFunction("distanceMeters")}\n${sliceFunction("routeLineLabel")}\n` +
-  `${sliceFunction("durationText")}\n${sliceFunction("destWalkMinutes")}\n${sliceFunction("itineraryGuideSteps")}\n` +
+  `${sliceFunction("durationText")}\n${sliceFunction("destWalkMinutes")}\n${cautionParts()}${sliceFunction("itineraryGuideSteps")}\n` +
   "return { destWalkMinutes, itineraryGuideSteps, durationText };",
 );
 const data = {

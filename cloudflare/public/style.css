@@ -220,6 +220,7 @@
   .itin-tag { flex: none; margin-left: auto; white-space: nowrap; font-size: .78rem; font-weight: 800; border-radius: 999px; padding: .08rem .55rem; background: var(--primary); color: var(--primary-ink); }
   .itin-change { margin: .35rem 0 .1rem; color: var(--muted); font-weight: 650; }
   .itin-walk { margin: .3rem 0 0; color: var(--muted); font-size: .9rem; font-weight: 650; }
+  .itin-caution { margin: .3rem 0 0; color: var(--alert); font-weight: 800; }
   /* 徒歩の目安カード：歩いた方が早い時だけ、旅程の一番上に控えめに出す。 */
   .walk-card { border: 1.5px dashed var(--muted); border-radius: 1rem; padding: .6rem .9rem; margin-top: .6rem; color: var(--muted); font-weight: 650; }
   /* 終バスの次善策パネル：今日の便がもう無い時だけ、行き方リストの
@@ -237,7 +238,7 @@
   #itinerary-steps { margin: .8rem 0; }
   #itin-detail-list { margin: .8rem 0; }
   #itinerary-steps .tl-name, #itin-detail-list .tl-name { font-weight: 700; font-size: 1.05rem; }
-  #itinerary-steps .guide-sub, #itinerary-steps .guide-live, #itin-detail-list .guide-sub { flex: 1 1 100%; }
+  #itinerary-steps .guide-sub, #itinerary-steps .guide-live, #itinerary-steps .guide-caution, #itin-detail-list .guide-sub, #itin-detail-list .guide-caution { flex: 1 1 100%; }
   #itinerary-steps li.itin-divider .tl-dot, #itin-detail-list li.itin-divider .tl-dot { visibility: hidden; }
   /* 徒歩区間の行は、点の代わりに歩く人のマーク（インラインSVG）を出す。
      区切り行では通常の点は隠れるが、マークは見せる。色は副文と同じ
@@ -252,6 +253,7 @@
   #itinerary-steps li.seg-walk-out::before, #itin-detail-list li.seg-walk-out::before { background-color: transparent; background-image: repeating-linear-gradient(180deg, var(--line) 0, var(--line) 5px, transparent 5px, transparent 10px), linear-gradient(var(--line), var(--line)); background-size: 100% 50%, 100% 50%; background-position: 0 100%, 0 0; background-repeat: no-repeat; }
   #itinerary-steps li.seg-walk-in::before, #itin-detail-list li.seg-walk-in::before { background-color: transparent; background-image: repeating-linear-gradient(180deg, var(--line) 0, var(--line) 5px, transparent 5px, transparent 10px), linear-gradient(var(--line), var(--line)); background-size: 100% 50%, 100% 50%; background-position: 0 0, 0 100%; background-repeat: no-repeat; }
   .guide-sub { color: var(--muted); font-weight: 650; margin-top: .15rem; }
+  .guide-caution { color: var(--alert); font-weight: 800; margin-top: .15rem; }
   .guide-live { color: var(--primary); font-weight: 700; margin-top: .15rem; }
   .guide-leg-link { cursor: pointer; }
   .guide-more { color: var(--primary); font-weight: 700; margin-left: .45rem; white-space: nowrap; }
@@ -583,6 +585,7 @@
   .simple-bus-cd { flex: none; font-size: 1.3rem; font-weight: 800; white-space: nowrap; }
   .simple-bus-dest { flex: 0 0 100%; font-size: 1.4rem; font-weight: 800; margin-top: .3rem; }
   .simple-bus-pos { flex: 0 0 100%; font-size: 1.3rem; font-weight: 800; margin-top: .3rem; }
+  .simple-bus-caution { flex: 0 0 100%; font-size: 1.3rem; font-weight: 800; margin-top: .3rem; color: var(--alert); }
   .simple-none { font-size: 1.25rem; font-weight: 700; }
   .simple-now { font-size: 1.35rem; font-weight: 800; line-height: 1.5; }
   .simple-alight-banner { background: var(--alert); color: #fff; font-weight: 800; font-size: 1.3rem; line-height: 1.5; border-radius: .8rem; padding: .9rem 1rem; }

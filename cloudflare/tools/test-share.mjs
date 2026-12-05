@@ -160,10 +160,13 @@ assert.ok(itinUrlDecl, "ITINERARY_SHARE_URL の宣言が無い");
 const itinClock = new Intl.DateTimeFormat("ja-JP", {
   timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
+const cautionDecl = /const TRANSFER_CAUTION_MARGIN_MINUTES = \d+;/.exec(html);
+assert.ok(cautionDecl, "TRANSFER_CAUTION_MARGIN_MINUTES の宣言が無い");
 const itinFactory = new Function(
   "data", "routeDestination", "timeText", "jst", "daySeconds",
   [itinUrlDecl[0], sliceFunction("routeLineLabel"), sliceFunction("durationText"),
     sliceFunction("dayPrefixOf"), sliceFunction("placeShortLabel"),
+    cautionDecl[0], sliceFunction("transferMarginMinutes"), sliceFunction("transferCautionText"),
     sliceFunction("itineraryGuideSteps"), sliceFunction("buildItineraryShareText")].join("\n") +
   "\nreturn { buildItineraryShareText };",
 );
