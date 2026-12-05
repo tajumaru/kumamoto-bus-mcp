@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="134">
+<meta name="busdoko-app-version" content="135">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -360,7 +360,9 @@
     <div id="detail-bus" class="detail-bus" data-state="wait" hidden>
       <svg viewBox="0 0 320 96" aria-hidden="true">
         <defs>
-          <clipPath id="db-win-clip"><rect x="110" y="38" width="36" height="30" rx="3"/></clipPath>
+          <clipPath id="db-win-clip"><rect x="109" y="30" width="39" height="23"/></clipPath>
+          <clipPath id="db-body-clip"><path d="M54 79 L54 33 Q54 15 72 15 L256 15 Q289 15 293 41 L294 79 Z"/></clipPath>
+          <clipPath id="db-band-clip"><rect x="64" y="30" width="182" height="23" rx="4"/></clipPath>
           <!-- 動物は30×30の全身シルエット：丸い頭＋耳＋小さな体＋両足。
                体と足は3種共通で、頭（耳）としっぽだけ種別に変える。 -->
           <g id="animal-bear" fill="#2a2822">
@@ -393,38 +395,66 @@
           </g>
         </defs>
         <rect x="8" y="87" width="304" height="2.5" fill="#d8d2bd"/>
-        <rect x="56" y="20" width="236" height="58" rx="10" fill="#0a8cc9"/>
-        <!-- 天井は白のままだとカードのクリーム色（--surface）に同化して消えるため、
-             少し灰色寄りの面＋細い輪郭線で屋根の形が読めるようにする。 -->
-        <path d="M56 30 A10 10 0 0 1 66 20 H282 A10 10 0 0 1 292 30 V34 H56 Z" fill="#eae8e0" stroke="#8f8a7c" stroke-width="1.4"/>
-        <rect x="228" y="23" width="52" height="13" rx="2" fill="#0a0a0a"/>
-        <text x="254" y="32.8" text-anchor="middle" font-family="'Courier New', monospace" font-size="8.5" font-weight="bold" fill="#ff9a1f">バスどこ？</text>
-        <g fill="#c4e2ef">
-          <rect x="66" y="38" width="36" height="30" rx="3"/>
-          <rect x="110" y="38" width="36" height="30" rx="3"/>
-          <rect x="154" y="38" width="36" height="30" rx="3"/>
-          <rect x="198" y="38" width="36" height="30" rx="3"/>
+        <!-- 車体はスプラッシュ／ヘッダーと同じ洗練バスの画風（2026-12-05 採用
+             試作が正本）：白＋青の2トーン、窓は濃紺ガラスの一帯。 -->
+        <path d="M54 79 L54 33 Q54 15 72 15 L256 15 Q289 15 293 41 L294 79 Z" fill="#f4f6f7" stroke="#b9b2a0" stroke-width="1"/>
+        <g clip-path="url(#db-body-clip)">
+          <rect x="54" y="55" width="240" height="24" fill="#1f9be0"/>
+          <path d="M40 79 L150 55 L198 55 L106 79 Z" fill="#ffffff" opacity=".25"/>
         </g>
+        <rect x="224" y="17" width="54" height="12" rx="2.5" fill="#101216"/>
+        <text x="251" y="26.2" text-anchor="middle" font-size="8.5" font-weight="700" fill="#ffb02e" font-family="'Hiragino Maru Gothic ProN','Hiragino Sans',sans-serif">バスどこ？</text>
+        <rect x="64" y="30" width="182" height="23" rx="4" fill="#17364e"/>
+        <g clip-path="url(#db-band-clip)">
+          <path d="M88 30 L146 30 L116 53 L72 53 Z" fill="#9fd4ef" opacity=".22"/>
+          <path d="M182 30 L208 30 L188 53 L170 53 Z" fill="#9fd4ef" opacity=".12"/>
+        </g>
+        <!-- 動物は新しい窓帯（2枚目の窓）に合わせて縮小して座らせる。
+             手を振る腕は動物と同じ縮小グループの中に置き、回転だけを
+             .db-wave-arm 側で持つ（位置の transform と競合させない）。 -->
         <g id="db-animal-wrap" clip-path="url(#db-win-clip)">
-          <g transform="translate(113,38)"><use data-animal href="#animal-bear"/></g>
-          <g transform="translate(134,57.5)"><g class="db-wave-arm">
-            <path d="M0 0 L6 -12" stroke="#2a2822" stroke-width="4.5" stroke-linecap="round" fill="none"/>
-            <circle cx="6.5" cy="-13.5" r="3.2" fill="#2a2822"/>
-          </g></g>
+          <g transform="translate(118,31.5) scale(0.72)">
+            <use data-animal href="#animal-bear"/>
+            <g transform="translate(21,19.5)"><g class="db-wave-arm">
+              <path d="M0 0 L6 -12" stroke="#2a2822" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+              <circle cx="6.5" cy="-13.5" r="3.2" fill="#2a2822"/>
+            </g></g>
+          </g>
         </g>
-        <g fill="none" stroke="#0a6ea8" stroke-width="1.5">
-          <rect x="66" y="38" width="36" height="30" rx="3"/>
-          <rect x="110" y="38" width="36" height="30" rx="3"/>
-          <rect x="154" y="38" width="36" height="30" rx="3"/>
-          <rect x="198" y="38" width="36" height="30" rx="3"/>
+        <g fill="#0d2233">
+          <rect x="106" y="30" width="3" height="23"/>
+          <rect x="148" y="30" width="3" height="23"/>
+          <rect x="190" y="30" width="3" height="23"/>
         </g>
-        <rect x="252" y="40" width="28" height="38" fill="#a8d4ea" stroke="#0a6ea8" stroke-width="1.5"/>
-        <g transform="translate(250,44)"><g id="db-animal-out"><use data-animal href="#animal-bear"/></g></g>
-        <rect x="65" y="68.5" width="9" height="9" rx="2" fill="#004b93"/>
-        <text x="69.5" y="75.2" text-anchor="middle" font-size="6.8" fill="#ffffff">♿</text>
-        <circle cx="287" cy="70" r="4" fill="#ffe98a"/>
-        <circle cx="94" cy="78" r="9" fill="#33322e"/><circle cx="94" cy="78" r="4" fill="#d8d2bd"/>
-        <circle cx="240" cy="78" r="9" fill="#33322e"/><circle cx="240" cy="78" r="4" fill="#d8d2bd"/>
+        <path d="M284 30 L292 40 L293 53 L284 53 Z" fill="#17364e"/>
+        <rect x="254" y="30" width="28" height="23" fill="#17364e"/>
+        <g clip-path="url(#db-body-clip)"><rect x="254" y="30" width="28" height="49" fill="none" stroke="#0b5d88" stroke-width="1.3"/></g>
+        <line x1="268" y1="30" x2="268" y2="79" stroke="#0b5d88" stroke-width="1" opacity=".55"/>
+        <g transform="translate(257.5,33) scale(0.72)"><g id="db-animal-out"><use data-animal href="#animal-bear"/></g></g>
+        <rect x="289" y="24" width="6.5" height="13" rx="3" fill="#e8edef" stroke="#b9c4ca" stroke-width="1.1"/>
+        <circle cx="289" cy="68" r="3.6" fill="#fdf6d8" stroke="#aeb9bf" stroke-width="1.2"/>
+        <rect x="288" y="57" width="5" height="3.4" rx="1.6" fill="#ff9a3d"/>
+        <rect x="54.5" y="60" width="3.4" height="7" rx="1.6" fill="#d84a35"/>
+        <rect x="63" y="63" width="10" height="10" rx="2" fill="#004b93"/>
+        <text x="68" y="70.6" text-anchor="middle" font-size="7.5" fill="#ffffff">♿</text>
+        <path d="M86 79 A14 14 0 0 1 114 79 Z" fill="#10151a"/>
+        <path d="M222 79 A14 14 0 0 1 250 79 Z" fill="#10151a"/>
+        <g>
+          <circle cx="100" cy="77" r="12" fill="#14171a"/>
+          <circle cx="100" cy="77" r="10.8" fill="none" stroke="#262b30" stroke-width="1.6"/>
+          <circle cx="100" cy="77" r="6.8" fill="#c9d3da"/>
+          <circle cx="100" cy="77" r="6.8" fill="none" stroke="#7c8890" stroke-width="1.1"/>
+          <g fill="#7c8890"><circle cx="104.1" cy="77" r="0.85"/><circle cx="102.05" cy="80.55" r="0.85"/><circle cx="97.95" cy="80.55" r="0.85"/><circle cx="95.9" cy="77" r="0.85"/><circle cx="97.95" cy="73.45" r="0.85"/><circle cx="102.05" cy="73.45" r="0.85"/></g>
+          <circle cx="100" cy="77" r="2.3" fill="#8b979e"/>
+        </g>
+        <g>
+          <circle cx="236" cy="77" r="12" fill="#14171a"/>
+          <circle cx="236" cy="77" r="10.8" fill="none" stroke="#262b30" stroke-width="1.6"/>
+          <circle cx="236" cy="77" r="6.8" fill="#c9d3da"/>
+          <circle cx="236" cy="77" r="6.8" fill="none" stroke="#7c8890" stroke-width="1.1"/>
+          <g fill="#7c8890"><circle cx="240.1" cy="77" r="0.85"/><circle cx="238.05" cy="80.55" r="0.85"/><circle cx="233.95" cy="80.55" r="0.85"/><circle cx="231.9" cy="77" r="0.85"/><circle cx="233.95" cy="73.45" r="0.85"/><circle cx="238.05" cy="73.45" r="0.85"/></g>
+          <circle cx="236" cy="77" r="2.3" fill="#8b979e"/>
+        </g>
       </svg>
     </div>
     <p id="now-summary" class="now-summary" hidden></p>
