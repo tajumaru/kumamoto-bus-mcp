@@ -28,7 +28,9 @@ const requiredIds = [
   "departures", "stop-title", "stop-actions", "bus-status", "buses",
   "details", "detail-title", "detail-icons", "detail-back-row", "detail-back-itinerary", "detail-trend", "detail-status", "map-toggle", "map", "route-list", "detail-bus",
   "itinerary", "itinerary-title", "itinerary-sub", "itinerary-fare", "itinerary-steps", "itinerary-back",
+  "itinerary-icons", "share-itinerary", "itinerary-share-status",
   "itin-detail", "itin-detail-title", "itin-detail-sub", "itin-detail-fare", "itin-detail-list", "itin-detail-back",
+  "itin-detail-icons", "share-itin-detail", "itin-detail-share-status",
   "share-bus", "share-status", "simple-share-bus", "simple-share-status",
   "simple-stop-voice-button", "simple-stop-voice-status",
   "simple-voice", "simple-voice-back", "simple-voice-title", "simple-voice-message",
@@ -51,6 +53,12 @@ assert.match(html, /id="share-bus" class="icon-btn share-icon" aria-label="家�
   "詳細画面の共有はアイコンボタンになっている");
 assert.ok(!html.includes("<button type=\"button\" id=\"share-bus\">家族に送る</button>"),
   "詳細画面に大きな文字ボタン「家族に送る」が残っていない");
+// 行き方案内と全体の時刻表の「旅程を送る」も、見出し横のアイコン
+// ボタンで揃える（詳細画面の共有と同じ流儀）。
+assert.match(html, /id="share-itinerary" class="icon-btn share-icon" aria-label="旅程を送る"/,
+  "案内の共有はアイコンボタンになっている");
+assert.match(html, /id="share-itin-detail" class="icon-btn share-icon" aria-label="旅程を送る"/,
+  "全体の時刻表の共有はアイコンボタンになっている");
 // 段階2: スタイルは style.css へ分離し、<head> の link で読み込む（インライン <style> は残さない）。
 assert.ok(html.includes('<link rel="stylesheet" href="/style.css">'), "style.css の <link> がない");
 assert.ok(!html.includes("<style"), "インライン <style> が残っている");

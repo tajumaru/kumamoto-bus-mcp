@@ -140,13 +140,117 @@ check(
 
 // --- 共有シートの起動失敗時の扱い（監査第6弾・A5） ---
 // キャンセル（AbortError）以外の失敗は握りつぶさず、コピーの手段へ
-// 進むこと。shareBusStatus の中での並びで確認する。
+// 進むこと。共通の流れ（shareTextOrCopy）の中での並びで確認する。
+// 「家族に送る」はこの共通の流れに文章を渡すだけになっていること。
 {
-  const shareSource = sliceFunction("shareBusStatus");
+  const shareSource = sliceFunction("shareTextOrCopy");
   const abortAt = shareSource.indexOf('error?.name === "AbortError"');
   assert.ok(abortAt >= 0, "共有の失敗でキャンセルとそれ以外を分けていない");
   const copyAt = shareSource.indexOf("navigator.clipboard.writeText", abortAt);
   assert.ok(copyAt > abortAt, "キャンセル以外の失敗の後にコピーへ進む流れがない");
+  assert.ok(sliceFunction("shareBusStatus").includes("shareTextOrCopy("),
+    "「家族に送る」が共通の共有の流れを使っていない");
 }
 
-console.log("test-share: OK（共有文章 9 パターン）");
+// --- 行き方案内の「旅程を送る」共有文章（buildItineraryShareText） ---
+// 材料は案内の手順（itineraryGuideSteps）そのもの。直通・乗り換え・
+// 降りて歩くの各形で、到着時刻と目的地が文章に入ることを固定する。
+const itinUrlDecl = /const ITINERARY_SHARE_URL = "[^"]+";/.exec(html);
+assert.ok(itinUrlDecl, "ITINERARY_SHARE_URL の宣言が無い");
+const itinClock = new Intl.DateTimeFormat("ja-JP", {
+  timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+const itinFactory = new Function(
+  "data", "routeDestination", "timeText", "jst", "daySeconds",
+  [itinUrlDecl[0], sliceFunction("routeLineLabel"), sliceFunction("durationText"),
+    sliceFunction("dayPrefixOf"), sliceFunction("placeShortLabel"),
+    sliceFunction("itineraryGuideSteps"), sliceFunction("buildItineraryShareText")].join("\n") +
+  "\nreturn { buildItineraryShareText };",
+);
+const itinData = {
+  routes: ["H1-1：桜町バスターミナル", "C1-2：菊池プラザ"],
+  heads: ["桜町バスターミナル", "菊池プラザ"],
+};
+const itinDestination = { place: null };
+const { buildItineraryShareText } = itinFactory(
+  itinData, itinDestination, seconds => itinClock.format(seconds * 1000), 9 * 3600, 86400);
+const ITIN_URL_LINE = "Kumamoto BusDoko https://norukuma.com";
+const day1 = 1767193200; // 2026-01-01 00:00 JST
+const at = (h, m) => day1 + (h * 60 + m) * 60;
+
+function checkItin(kind, item, walk, place, expectedLines, label) {
+  itinDestination.place = place;
+  const text = buildItineraryShareText(kind, item, walk, at(21, 0));
+  assert.equal(text, [...expectedLines, ITIN_URL_LINE].join("\n"), label);
+  assert.ok(!/NaN|undefined|null/.test(text), `${label}: 壊れた文字列が混ざっていない`);
+}
+
+// 乗り換え＋徒歩締め（実例：上保田窪 → 菊南病院、通町筋で乗り換え）。
+checkItin("transfer", {
+  originName: "上保田窪", dep1: at(21, 58), route1: 0, head1: 0, index1: 7,
+  transferName: "通町筋", transferIds: ["x"], arrTransfer: at(22, 14),
+  transferPfFrom: "", transferPfTo: "",
+  dep2: at(23, 4), route2: 1, head2: 1, index2: 9, wait: 50 * 60,
+  destArrival: at(23, 25), arrStopName: "須屋西",
+  transferWalkMinutes: 1, walkDestMinutes: 3,
+}, null, { name: "菊南病院" }, [
+  "上保田窪 → 菊南病院 の行き方",
+  "21:58 上保田窪 発（H1-1 ／ 桜町バスターミナル行き）",
+  "22:14 通町筋 着",
+  "通町筋で乗り換え（待ち約50分・のりば間 徒歩 約1分）",
+  "23:04 通町筋 発（C1-2 ／ 菊池プラザ行き）",
+  "23:25 須屋西 着",
+  "須屋西から徒歩 約3分",
+  "23:28 菊南病院 着",
+  "所要 約1時間30分・乗り換え1回",
+], "乗り換え＋徒歩締めは到着時刻と目的地で締める");
+
+// 直通＋徒歩締め（行き先は場所）。
+checkItin("direct", {
+  originName: "上保田窪", dep: at(19, 57), arr: at(20, 21), route: 0, head: 0, index: 5,
+  arrStopName: "桜町バスターミナル", walkDestMinutes: 4,
+}, null, { name: "桜の馬場城彩苑" }, [
+  "上保田窪 → 桜の馬場城彩苑 の行き方",
+  "19:57 上保田窪 発（H1-1 ／ 桜町バスターミナル行き）",
+  "20:21 桜町バスターミナル 着",
+  "桜町バスターミナルから徒歩 約4分",
+  "20:25 桜の馬場城彩苑 着",
+  "所要 約28分",
+], "直通＋徒歩締めは場所への到着まで書く");
+
+// 直通・徒歩なし（行き先はバス停そのもの）。
+checkItin("direct", {
+  originName: "上保田窪", dep: at(19, 57), arr: at(20, 21), route: 0, head: 0, index: 5,
+  arrStopName: "水道町",
+}, null, null, [
+  "上保田窪 → 水道町 の行き方",
+  "19:57 上保田窪 発（H1-1 ／ 桜町バスターミナル行き）",
+  "20:21 水道町 着",
+  "所要 約24分",
+], "徒歩が無ければ降車バス停が到着になる");
+
+// 降りて歩く形（乗り換え地点から目的地まで徒歩）。
+checkItin("walk", {
+  originName: "上保田窪", dep1: at(21, 58), route1: 0, head1: 0, index1: 7,
+  transferName: "須屋西", transferIds: ["y"],
+}, { arr1: at(22, 20), total: at(22, 23), walkMinutes: 3, distance: 240 },
+{ name: "菊南病院" }, [
+  "上保田窪 → 菊南病院 の行き方",
+  "21:58 上保田窪 発（H1-1 ／ 桜町バスターミナル行き）",
+  "22:20 須屋西で降りる",
+  "菊南病院まで徒歩 約3分（約240m）",
+  "22:23 菊南病院 着",
+  "所要 約25分",
+], "降りて歩く形も目的地への到着で締める");
+
+// 配線：案内と全体の時刻表の両方のボタンが、同じ shareItinerary を呼ぶ。
+assert.ok(html.includes('$("share-itinerary")?.addEventListener("click", shareItinerary)'),
+  "案内の共有ボタンの配線が無い");
+assert.ok(html.includes('$("share-itin-detail")?.addEventListener("click", shareItinerary)'),
+  "全体の時刻表の共有ボタンの配線が無い");
+assert.ok(sliceFunction("shareItinerary").includes("buildItineraryShareText("),
+  "shareItinerary が旅程の共有文章を組み立てていない");
+assert.ok(sliceFunction("shareItinerary").includes("shareTextOrCopy("),
+  "shareItinerary が共通の共有の流れを使っていない");
+
+console.log("test-share: OK（共有文章 9 パターン＋旅程の共有文章 4 パターン）");
