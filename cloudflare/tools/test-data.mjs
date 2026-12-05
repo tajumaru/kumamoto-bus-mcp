@@ -250,5 +250,44 @@ for (const [category, landmark] of [
   assert.ok(poi[category].some(([name]) => name === landmark),
     `poi.${category} に ${landmark} がある`);
 }
+// 名前違いの重複除け（build-poi.py の dedupe_by_name）の固定：正式名と
+// 略称で二重登録された施設は1件に寄っていること。判定は生成側と揃える
+// （同カテゴリ・50m以内・短い名前が長い名前の先頭か末尾に一致し、残りに
+// 「店」を含まない）。誤爆ガードの代表例として、複合施設そのものと
+// 入居店舗は両方残ること。
+const poiDistanceM = (a, b) => {
+  const lat1 = a[1] * Math.PI / 180, lon1 = a[2] * Math.PI / 180;
+  const lat2 = b[1] * Math.PI / 180, lon2 = b[2] * Math.PI / 180;
+  const x = (lon2 - lon1) * Math.cos((lat1 + lat2) / 2);
+  return 6371000 * Math.hypot(x, lat2 - lat1);
+};
+const poiContainment = (nameA, nameB) => {
+  if (nameA === nameB || nameA.length === nameB.length) return false;
+  const [short, long] = nameA.length < nameB.length ? [nameA, nameB] : [nameB, nameA];
+  if (short.length < 3) return false;
+  let rest;
+  if (long.startsWith(short)) rest = long.slice(short.length);
+  else if (long.endsWith(short)) rest = long.slice(0, -short.length);
+  else return false;
+  return !rest.includes("店");
+};
+assert.deepEqual(
+  poi.hospital.filter(([name]) => name.includes("高野病院")).map(([name]) => name),
+  ["高野会高野病院"],
+  "poi.hospital の高野病院は正式名の1件だけ");
+const daisoTazaki = poi.supermarket.find(([name]) => name === "ダイソー イオンタウン熊本田崎店");
+assert.ok(daisoTazaki, "poi.supermarket に ダイソー イオンタウン熊本田崎店 がある");
+assert.ok(poi.supermarket.some((entry) => entry[0] === "イオン" && poiDistanceM(entry, daisoTazaki) <= 50),
+  "ダイソーと同じ複合施設の イオン も別エントリで残る");
+for (const category of poiCategories) {
+  const entries = poi[category];
+  for (let i = 0; i < entries.length; i++) {
+    for (let j = i + 1; j < entries.length; j++) {
+      assert.ok(
+        !(poiDistanceM(entries[i], entries[j]) <= 50 && poiContainment(entries[i][0], entries[j][0])),
+        `poi.${category} に名前違いの近接重複が残っている: ${entries[i][0]} / ${entries[j][0]}`);
+    }
+  }
+}
 
 console.log(`test-data: OK（バス停 ${stops.length} 件、便 ${trips.length} 件、times ${rowCount} 行の参照整合性、施設 ${poiTotal} 件を確認）`);

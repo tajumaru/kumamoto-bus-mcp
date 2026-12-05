@@ -96,7 +96,11 @@ Overpass を叩くので、時間がかかってもよい（リトライあり�
   （週次再生成の差分が安定するよう決定的な並びにする）。さらに
   同名で座標が 100m 以内の近接重複（同じ店舗が建物の way と入口の
   node など複数要素で登録され、中心点がずれて別エントリになる
-  ケース）も dedupe() で1件に寄せる。
+  ケース）も dedupe() で1件に寄せる。さらに、正式名（法人名つき）と
+  略称で二重登録された名前違いの重複は、50m 以内で名前が含み合う
+  ペアを dedupe_by_name() で1件に寄せる（代表は正式名側を基本とし、
+  手水舎・分校などの付属物が付いた名前では本体側を残す。含み合いの
+  形と誤爆ガードは _containment_pair を参照）。
 
 使い方:
     python3 build-poi.py [出力先]
@@ -822,6 +826,112 @@ def dedupe(entries):
     return kept
 
 
+# 名前違いの重複を寄せる距離（m）。同名の dedupe（100m）より狭く取る。
+# 名前が違う以上は別施設の紛れ込みを避けるため、同じ敷地内と言い切れる
+# 範囲に限る。
+NAME_DEDUPE_RADIUS_M = 50
+# 含み判定にかける短い名前の最小長。短すぎる名前は無関係な施設名にも
+# 埋まってしまうため対象にしない。
+NAME_DEDUPE_MIN_NAME = 3
+
+
+def _containment_pair(name_a, name_b):
+    """名前違いの含み合いを判定し、(短い名前, 長い名前) を返す。
+
+    含み合いとみなさなければ None。誤爆を避けるため、素朴な部分一致
+    ではなく次の形だけを同一施設の表記ゆれとみなす：
+    - 短い名前が長い名前の先頭か末尾に一致する。法人名・自治体名の
+      前置（高野会高野病院、市立の付いた学校名）や、境内施設・分校
+      などの後置はこの形になる。
+    - 短い名前を取り除いた残りに「店」が含まれない。複合施設の名前を
+      含む別店舗（例：「イオンタウン熊本田崎店」を含む「ダイソー
+      イオンタウン熊本田崎店」）を、施設そのものと取り違えないため。
+    中間に埋まっているだけの名前（例：複合施設内のテナント名に現れる
+    施設名そのもの）は、別施設として残す。
+    """
+    if name_a == name_b or len(name_a) == len(name_b):
+        return None
+    short, long = ((name_a, name_b) if len(name_a) < len(name_b)
+                   else (name_b, name_a))
+    if len(short) < NAME_DEDUPE_MIN_NAME:
+        return None
+    if long.startswith(short):
+        rest = long[len(short):]
+    elif long.endswith(short):
+        rest = long[:-len(short)]
+    else:
+        return None
+    if "店" in rest:
+        return None
+    return short, long
+
+
+def dedupe_by_name(entries):
+    """名前は違うが同一施設とみられる近接エントリを1件に寄せる。
+
+    OSM では同じ施設が正式名（法人名つき）と略称で二重に登録される
+    ことがある（例：高野会高野病院と高野病院が 33m）。同名しか見ない
+    dedupe() では寄せられないため、同一カテゴリ内で座標が
+    NAME_DEDUPE_RADIUS_M 以内かつ名前が含み合う（_containment_pair）
+    エントリ同士をグループにし、代表を1件残す。代表は、最も短い名前
+    （本体）を起点に、その名前を末尾に含む長い名前（法人名・自治体名
+    の前置つき＝正式名側）があればそちらにする。後置の付属物（手水舎・
+    分校・境内の建物など）の方向には伸ばさない（本体が代表になる）。
+    branch はグループ内のものがあれば引き継ぐ（表示が詳しい方を残す
+    dedupe() の流儀に合わせる）。代表の決定は決定的にし、並びは入力順
+    を保つ。
+    """
+    parent = list(range(len(entries)))
+
+    def find(index):
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    for i in range(len(entries)):
+        for j in range(i + 1, len(entries)):
+            if _distance_m(entries[i], entries[j]) > NAME_DEDUPE_RADIUS_M:
+                continue
+            if _containment_pair(entries[i][0], entries[j][0]) is None:
+                continue
+            root_i, root_j = find(i), find(j)
+            if root_i != root_j:
+                parent[root_j] = root_i
+
+    groups = {}
+    for i in range(len(entries)):
+        groups.setdefault(find(i), []).append(i)
+
+    dropped = set()
+    result = list(entries)
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        shortest = min(members, key=lambda i: (len(entries[i][0]),
+                                               entries[i][0], entries[i][1],
+                                               entries[i][2]))
+        base_name = entries[shortest][0]
+        head = max((i for i in members if entries[i][0].endswith(base_name)),
+                   key=lambda i: (len(entries[i][0]), entries[i][0],
+                                  entries[i][1], entries[i][2]))
+        entry = list(result[head])
+        head_branch = entry[3] if len(entry) > 3 else ""
+        if not head_branch:
+            for i in members:
+                if i == head:
+                    continue
+                branch = entries[i][3] if len(entries[i]) > 3 else ""
+                if branch:
+                    while len(entry) <= 3:
+                        entry.append("")
+                    entry[3] = branch
+                    break
+        result[head] = entry
+        dropped.update(i for i in members if i != head)
+    return [entry for i, entry in enumerate(result) if i not in dropped]
+
+
 def main():
     global PREFECTURE_RINGS
     default_out = Path(__file__).resolve().parent.parent / "public" / "poi.json"
@@ -843,7 +953,11 @@ def main():
         places[category][entry] = list(entry)
     result = {}
     for category in CATEGORIES:
-        entries = dedupe([places[category][key] for key in sorted(places[category])])
+        raw = [places[category][key] for key in sorted(places[category])]
+        entries = dedupe_by_name(dedupe(raw))
+        if len(entries) < len(raw):
+            print(f"  {category}: 重複除けで {len(raw) - len(entries)} 件寄せた",
+                  file=sys.stderr)
         if not entries and category in STRICT_CATEGORIES:
             raise RuntimeError(f"{category} が0件でした（取得失敗の疑い）")
         if not entries:
