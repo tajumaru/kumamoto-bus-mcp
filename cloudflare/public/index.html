@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="144">
+<meta name="busdoko-app-version" content="145">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -23,14 +23,55 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="BusDoko">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<script>try { document.documentElement.dataset.font = localStorage.getItem("kumamoto-bus-font") || "normal"; document.documentElement.dataset.romaji = localStorage.getItem("kumamoto-bus-romaji") || "off"; document.documentElement.dataset.simple = localStorage.getItem("kumamoto-bus-simple") === "on" ? "on" : "off"; const splashHour = new Date().getHours(); document.documentElement.dataset.splash = splashHour >= 6 && splashHour < 18 ? "day" : "night"; } catch (e) { document.documentElement.dataset.font = "normal"; document.documentElement.dataset.romaji = "off"; document.documentElement.dataset.simple = "off"; document.documentElement.dataset.splash = "night"; }</script>
+<script>
+// スプラッシュの昼夜は、熊本（緯度32.8039・経度130.7079）の実際の
+// 日の出・日の入りで決める。太陽計算の近似式（Almanac for Computers の
+// 方式）で端末のローカル日付から計算するので、通信なしでも動く。
+// 返り値は端末のローカル時刻の「0時からの分数」。計算できない時は
+// NaN を返し、判定側で固定時刻（6:00–17:59を昼）に倒す。
+function splashSunMinutes(date, sunrise) {
+  const rad = Math.PI / 180;
+  const dayOfYear = Math.floor((date - new Date(date.getFullYear(), 0, 0)) / 86400000);
+  const lngHour = 130.7079 / 15;
+  const t = dayOfYear + ((sunrise ? 6 : 18) - lngHour) / 24;
+  const meanAnomaly = 0.9856 * t - 3.289;
+  let trueLong = meanAnomaly + 1.916 * Math.sin(meanAnomaly * rad) + 0.020 * Math.sin(2 * meanAnomaly * rad) + 282.634;
+  trueLong = ((trueLong % 360) + 360) % 360;
+  let rightAsc = Math.atan(0.91764 * Math.tan(trueLong * rad)) / rad;
+  rightAsc = ((rightAsc % 360) + 360) % 360;
+  rightAsc += Math.floor(trueLong / 90) * 90 - Math.floor(rightAsc / 90) * 90;
+  rightAsc /= 15;
+  const sinDec = 0.39782 * Math.sin(trueLong * rad);
+  const cosDec = Math.cos(Math.asin(sinDec));
+  const cosH = (Math.cos(90.833 * rad) - sinDec * Math.sin(32.8039 * rad)) / (cosDec * Math.cos(32.8039 * rad));
+  if (!(cosH >= -1 && cosH <= 1)) return NaN;
+  let hourAngle = Math.acos(cosH) / rad;
+  if (sunrise) hourAngle = 360 - hourAngle;
+  hourAngle /= 15;
+  const localHour = hourAngle + rightAsc - 0.06571 * t - 6.622 - lngHour - date.getTimezoneOffset() / 60;
+  return ((localHour % 24) + 24) % 24 * 60;
+}
+function splashIsDay(now) {
+  try {
+    const sunrise = splashSunMinutes(now, true);
+    const sunset = splashSunMinutes(now, false);
+    if (!Number.isFinite(sunrise) || !Number.isFinite(sunset)) throw new Error("sun");
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    return minutes >= sunrise && minutes < sunset;
+  } catch (e) {
+    const hour = now.getHours();
+    return hour >= 6 && hour < 18;
+  }
+}
+</script>
+<script>try { document.documentElement.dataset.font = localStorage.getItem("kumamoto-bus-font") || "normal"; document.documentElement.dataset.romaji = localStorage.getItem("kumamoto-bus-romaji") || "off"; document.documentElement.dataset.simple = localStorage.getItem("kumamoto-bus-simple") === "on" ? "on" : "off"; document.documentElement.dataset.splash = splashIsDay(new Date()) ? "day" : "night"; } catch (e) { document.documentElement.dataset.font = "normal"; document.documentElement.dataset.romaji = "off"; document.documentElement.dataset.simple = "off"; document.documentElement.dataset.splash = "night"; }</script>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div class="startup-splash" aria-hidden="true">
   <!-- 月＋城／太陽＋城は採用アイコンから切り出した画像そのものを使う。
        SVG で描き直すと形がずれるため、正本の画像で統一する。
-       昼（6:00–17:59）は太陽版・白ベース、夜は月版・黒ベース。
+       昼（熊本の日の出〜日の入り）は太陽版・白ベース、夜は月版・黒ベース。
        使わない方の画像まで読み込まないよう、img は1枚だけ置き、
        <head> のスクリプトが dataset.splash に入れた値で src を決める。 -->
   <div class="startup-art">
