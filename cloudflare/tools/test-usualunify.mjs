@@ -98,14 +98,22 @@ const learned = (name, count) => ({ name, count, last: count });
     "☆ 兼・自動学習（1回）のバス停は ☆ の位置に1回だけ出る");
 }
 
-// --- 上限3件：☆ が優先し、自動学習分は残りの枠だけ ---
+// --- 件数の枠：☆ は全件、自動学習分は別枠で最大3件（#283 の形） ---
 {
   const { usualNames } = makeHarness({
     favorites: ["バス停D", "バス停E"],
     usualStops: [learned("バス停A", 9), learned("バス停B", 8), learned("バス停C", 7)],
   });
-  assert.deepEqual(usualNames(), ["バス停D", "バス停E", "バス停A"],
-    "上限3件のうち ☆ が先に埋まり、自動学習分は残り枠だけ");
+  assert.deepEqual(usualNames(), ["バス停D", "バス停E", "バス停A", "バス停B", "バス停C"],
+    "☆ は件数上限なしで全部出て、自動学習分はその後ろに最大3件");
+}
+{
+  const { usualNames } = makeHarness({
+    favorites: ["バス停D"],
+    usualStops: [learned("バス停A", 9), learned("バス停B", 8), learned("バス停C", 7), learned("バス停E", 6)],
+  });
+  assert.deepEqual(usualNames(), ["バス停D", "バス停A", "バス停B", "バス停C"],
+    "自動学習分だけは別枠の最大3件で止まる");
 }
 
 // --- 路線お気に入りは名前一覧に出ない（カード側の扱いは従来どおり） ---
