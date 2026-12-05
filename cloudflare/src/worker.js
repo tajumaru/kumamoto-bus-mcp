@@ -1650,6 +1650,14 @@ const dutyMedicalUrl = "https://kumamoto-city-medical.com/on_duty.php";
 const dutyScheduleUrl = "https://kumamoto-city-medical.com/schedule.php";
 const dutyDentalUrl = "https://www.kuma8020.com/touban/";
 const dutyCacheTtlSeconds = 3 * 3600;
+// キャッシュキーの版。応答の作りを変えたら上げて、古い作りの応答を
+// 二度と引かないようにする（2026-12-06: 電話の付け方を直す #284 の
+// 前に作られた電話なし応答が、日付だけのキーで残り続けて本番の
+// 一部拠点で配信され続けた）。
+const dutyCacheVersion = 2;
+// 劣化応答（医科が取れているのに電話が1件も無い）用の短い TTL。
+// 劣化応答は Cache API に入れず、この短さで返して取り直しを促す。
+const dutyDegradedTtlSeconds = 300;
 const dutyFetchHeaders = { "User-Agent": "BusDoko/1.0 (+https://norukuma.com)" };
 
 function dutyCellText(html) {
@@ -1930,6 +1938,13 @@ export async function fetchDutyDoctors(fetcher = fetch, nowMs = Date.now(), memo
   return { date, fetchedAt: nowMs, medical, dental, dentalOk };
 }
 
+// 医科が取れているのに電話が1件も無い応答は劣化応答。詳細ページの
+// 取得が軒並みこけた時にできて、これを長い TTL でキャッシュすると
+// 電話なしのまま配信され続ける（2026-12-06 に実際に起きた）。
+export function dutyMedicalPhonesMissing(payload) {
+  return payload.medical.length > 0 && !payload.medical.some(entry => entry.phone);
+}
+
 // 施設の記憶の読み書きを RtStore の内部エンドポイントへつなぐ。
 // バインディングが無い・DO が失敗する時は例外にし、呼び出し側
 // （fetchDutyDoctors）が従来の取得に倒れる。
@@ -1956,9 +1971,9 @@ function dutyMemory(env) {
 }
 
 async function dutyResponse(env) {
-  // キャッシュキーは JST の日付で分ける。日付が変わったら新しい
+  // キャッシュキーは版＋JST の日付で分ける。日付が変わったら新しい
   // 対象日を取り直し、深夜をまたいで前日の対象日を出し続けない。
-  const cacheKey = new Request(`https://duty.internal/api/duty/${jstDateKey(Date.now())}`);
+  const cacheKey = new Request(`https://duty.internal/api/duty/v${dutyCacheVersion}/${jstDateKey(Date.now())}`);
   const cache = typeof caches !== "undefined" ? caches.default : null;
   if (cache) {
     const hit = await cache.match(cacheKey);
@@ -1972,10 +1987,11 @@ async function dutyResponse(env) {
       { error: "当番医情報を取得できませんでした" },
       { status: 502, headers: { "Cache-Control": "no-store" } });
   }
+  const degraded = dutyMedicalPhonesMissing(payload);
   const response = Response.json(payload, {
-    headers: { "Cache-Control": `public, max-age=${dutyCacheTtlSeconds}` },
+    headers: { "Cache-Control": `public, max-age=${degraded ? dutyDegradedTtlSeconds : dutyCacheTtlSeconds}` },
   });
-  if (cache) await cache.put(cacheKey, response.clone());
+  if (cache && !degraded) await cache.put(cacheKey, response.clone());
   return response;
 }
 
