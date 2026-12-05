@@ -239,6 +239,12 @@
   #itinerary-steps .tl-name, #itin-detail-list .tl-name { font-weight: 700; font-size: 1.05rem; }
   #itinerary-steps .guide-sub, #itinerary-steps .guide-live, #itin-detail-list .guide-sub { flex: 1 1 100%; }
   #itinerary-steps li.itin-divider .tl-dot, #itin-detail-list li.itin-divider .tl-dot { visibility: hidden; }
+  /* 徒歩区間の行は、点の代わりに歩く人のマーク（インラインSVG）を出す。
+     区切り行では通常の点は隠れるが、マークは見せる。色は副文と同じ
+     muted に寄せ、線の中心に重なるよう少し左へ寄せる。 */
+  .tl-dot.tl-walk { border: none; background: none; border-radius: 0; margin-top: .1rem; color: var(--muted); }
+  #itinerary-steps li.itin-divider .tl-dot.tl-walk, #itin-detail-list li.itin-divider .tl-dot.tl-walk { visibility: visible; }
+  .tl-dot.tl-walk svg { display: block; width: 1.15rem; height: 1.15rem; margin-left: -.18rem; }
   #itinerary-steps li.itin-break::before, #itin-detail-list li.itin-break::before { display: none; }
   #itinerary-steps li.itin-walk::before, #itin-detail-list li.itin-walk::before { background: repeating-linear-gradient(180deg, var(--line) 0, var(--line) 5px, transparent 5px, transparent 10px); }
   #itinerary-steps li.line-end::before, #itin-detail-list li.line-end::before { bottom: 55%; }

@@ -281,6 +281,7 @@ function itineraryLegBus(leg) {
 // { time（絶対秒・無ければ null）, head, sub, leg（バス区間・無ければ null）,
 //   stop（タイムラインの点を打つ行か）, divider（点の無い行の種類:
 //   "walk" = 徒歩・"break" = 乗り換え、無ければ null）,
+//   walk（徒歩区間を担う行か。点の位置に歩く人のマークを出す）,
 //   link（この step から次の step への区間の種類: "bus" / "walk" / "break"） }。
 // 文言と情報は、旅程カードが既に持っているものだけから作る。
 function itineraryGuideSteps(kind, item, walk, now) {
@@ -295,7 +296,7 @@ function itineraryGuideSteps(kind, item, walk, now) {
   if (item.walkOriginMinutes) {
     steps.push({ time: null, head: `${item.originName}まで歩く`,
       sub: `現在地から徒歩 約${item.walkOriginMinutes}分`, leg: null,
-      stop: false, divider: "walk", link: "walk" });
+      stop: false, divider: "walk", walk: true, link: "walk" });
   }
   if (kind === "direct") {
     board(item.dep, item.originName, item.route, item.head,
@@ -307,7 +308,7 @@ function itineraryGuideSteps(kind, item, walk, now) {
     if (kind === "walk") {
       steps.push({ time: walk.arr1, head: `${item.transferName}で降りる`,
         sub: `行き先まで徒歩 約${walk.walkMinutes}分（約${Math.round(walk.distance)}m）`, leg: null,
-        stop: true, divider: null, link: "walk", alightName: item.transferName });
+        stop: true, divider: null, walk: true, link: "walk", alightName: item.transferName });
       steps.push({ time: walk.total, head: "行き先 着", sub: "到着です", leg: null,
         stop: true, divider: null, link: null });
       return steps;
@@ -326,7 +327,7 @@ function itineraryGuideSteps(kind, item, walk, now) {
   if (item.walkDestMinutes) {
     steps.push({ time: null, head: "行き先まで歩く",
       sub: `${item.arrStopName}から徒歩 約${item.walkDestMinutes}分`, leg: null,
-      stop: false, divider: "walk", link: "walk" });
+      stop: false, divider: "walk", walk: true, link: "walk" });
     // 案内はバス停で終わらせず、目的地への到着で締める（"walk" 種別と
     // 同じ形）。到着時刻は降車時刻に徒歩分を足したもの。
     steps.push({ time: (kind === "direct" ? item.arr : item.destArrival) + item.walkDestMinutes * 60,
@@ -416,6 +417,18 @@ function returnToItinerary() {
   $("itinerary-title").focus();
 }
 
+// 徒歩区間の行で、タイムラインの点の代わりに出す「歩く人」の
+// ピクトグラム（インラインSVG）。色は currentColor で、周りの文字と
+// 同じ系色に CSS 側（.tl-walk）で寄せる。絵文字は使わない。
+const WALK_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13" cy="4.2" r="1.8"/><path d="M12.7 6.3 11.2 11.8 13.8 15.2 15.2 20.2"/><path d="M11.2 11.8 8.6 14.8 6.9 18.9"/><path d="M12.7 6.8 15.4 10l2.4-.8"/><path d="M12.7 6.8 9.8 9.8 7.4 8.6"/></svg>';
+
+// タイムラインの点の要素。徒歩区間の行では点でなく歩く人のマークにする。
+function timelineDot(walk) {
+  const dot = element("span", undefined, walk ? "tl-dot tl-walk" : "tl-dot");
+  if (walk) dot.innerHTML = WALK_ICON_SVG;
+  return dot;
+}
+
 // 旅程カードを選んだ時に開く案内画面。選んだ旅程そのものを、詳細画面の
 // 経由タイムラインと同じ見た目（時刻・点・縦線）で示し、各バスの区間
 // からは既存の詳細画面へ進める。最初のバスは、今の運行状況（今ここ）が
@@ -474,7 +487,7 @@ function showItinerary(kind, item, walk = null) {
     }
     const prefix = step.time !== null ? dayPrefixOf(step.time, now) : "";
     li.append(element("time", step.time !== null ? timeText(step.time) : ""));
-    li.append(element("span", undefined, "tl-dot"));
+    li.append(timelineDot(step.walk));
     const main = element("span", undefined, "tl-main");
     main.append(element("span", `${prefix}${step.head}`, "tl-name"));
     let subEl = null;
@@ -545,7 +558,7 @@ let currentItinerary = null;
 // 案内の手順（itineraryGuideSteps）を、乗り換え込みの時刻表の行に
 // 展開する。各バス区間は、乗るバス停から降りるバス停までの経由を
 // すべて並べ、区間の間には乗り換え・徒歩の区切り行を挟む。
-// 戻り値は { rows, legs }。rows は { time, title, sub, row, link } の
+// 戻り値は { rows, legs }。rows は { time, title, sub, row, link, walk } の
 // 並びで、row は "board"（乗車）／"stop"（経由）／"alight"（降車）／
 // "divider"（乗り換え・徒歩の区切り）／"dest"（徒歩の到着）。
 // link はその行から次の行への区間の種類（"bus"／"walk"／"break"）で、
@@ -579,7 +592,7 @@ function itineraryDetailPlan(kind, item, walk) {
         });
       }
     }
-    rows.push({ time: alightStep.time, title: alightStep.head, sub: alightStep.sub, row: "alight", link: alightStep.link });
+    rows.push({ time: alightStep.time, title: alightStep.head, sub: alightStep.sub, row: "alight", link: alightStep.link, walk: alightStep.walk });
   };
   for (const step of steps) {
     if (step.leg) {
@@ -587,7 +600,7 @@ function itineraryDetailPlan(kind, item, walk) {
     } else if (step.alightName && pending) {
       closeSegment(step);
     } else if (!step.stop) {
-      rows.push({ time: null, title: step.head, sub: step.sub, row: "divider", link: step.link, divider: step.divider });
+      rows.push({ time: null, title: step.head, sub: step.sub, row: "divider", link: step.link, divider: step.divider, walk: step.walk });
     } else {
       rows.push({ time: step.time, title: step.head, sub: step.sub, row: "dest", link: step.link });
     }
@@ -658,7 +671,7 @@ function showItineraryDetail() {
     }
     const prefix = row.time !== null ? dayPrefixOf(row.time, now) : "";
     li.append(element("time", row.time !== null ? timeText(row.time) : ""));
-    li.append(element("span", undefined, "tl-dot"));
+    li.append(timelineDot(row.walk));
     const main = element("span", undefined, "tl-main");
     main.append(element("span", `${prefix}${row.title}`, "tl-name"));
     if (row.sub) main.append(element("span", row.sub, "guide-sub"));
