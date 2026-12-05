@@ -10,7 +10,7 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v127";
+const CACHE_NAME = "busdoko-v128";
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
@@ -42,6 +42,11 @@ self.addEventListener("install", event => {
     // 起動用 JS が無くアプリが開けなくなる恐れがあった。
     const appCache = await caches.open(CACHE_NAME);
     try {
+      // トップページの HTML も先読みに含める（監査ラウンド7・A1）。
+      // HTML が新キャッシュに無いと、更新直後にオフラインで開き直した
+      // 端末は旧キャッシュ（activate で削除済み）にも新キャッシュにも
+      // 起動画面が無く、保存済みの時刻表があっても起動できない。
+      await appCache.add(new Request("/", { cache: "reload" }));
       await appCache.add(new Request("/style.css", { cache: "reload" }));
       for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js", "/js/stops.js", "/js/departures.js", "/js/detail.js", "/js/map.js", "/js/places.js", "/js/route.js", "/js/poi.js", "/js/realtime.js", "/js/data.js", "/js/startup.js"]) {
         await appCache.add(new Request(path, { cache: "reload" }));
