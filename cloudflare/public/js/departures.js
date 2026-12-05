@@ -949,6 +949,21 @@ function renderDepartures() {
     actions.append(element("span", "行き先付近に停まる直通バス", "muted"),
       button("直通の絞り込みを解除", () => selectStop(origin)));
   }
+  if (selection.distances) {
+    // 現在地付近の一覧は開いた瞬間の位置で固定されるので、移動した
+    // 後に位置を取り直して作り直せる導線を1つだけ置く（自動追跡は
+    // 電池の都合でしない）。成功すれば selectStop が描き直す。失敗
+    // した時は案内文が上の検索欄に出るので、このボタンだけ元の
+    // 状態に戻す（別の画面へ移っていたら何もしない）。
+    const refreshBtn = button("現在地を更新", () => {
+      refreshBtn.disabled = true;
+      refreshBtn.textContent = "現在地を探しています…";
+      locateNearbyStops(true, () => {
+        if (selection === target) renderDepartures();
+      });
+    });
+    actions.append(refreshBtn);
+  }
   paintRtStatus(true);
   // paintRtStatus は予測の鮮度が切り替わった時に renderDepartures を
   // 呼び戻す（相互再入）。その場合は新しい世代が画面を描き終えている
