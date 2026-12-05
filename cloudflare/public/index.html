@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="122">
+<meta name="busdoko-app-version" content="123">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -60,11 +60,41 @@
       <circle cx="284" cy="95" r="5" fill="#ffe98a"/>
       <rect x="250" y="91" width="20" height="6" rx="3" fill="#0b5d88"/>
     </g>
+    <!-- ヘッダー帯専用の新しい正面バス（2026-12-05 採用試作が正本）。
+         スプラッシュの #sanko-bus とは別部品として持ち、帯だけ差し替える。 -->
+    <g id="bus-front">
+      <rect x="8" y="60" width="15" height="32" rx="6" fill="#e8edef" stroke="#b9c4ca" stroke-width="1.5"/>
+      <rect x="317" y="60" width="15" height="32" rx="6" fill="#e8edef" stroke="#b9c4ca" stroke-width="1.5"/>
+      <path d="M30 268 L30 88 Q30 22 94 18 L246 18 Q310 22 310 88 L310 268 Z" fill="#f4f6f7"/>
+      <clipPath id="fb-body"><path d="M30 268 L30 88 Q30 22 94 18 L246 18 Q310 22 310 88 L310 268 Z"/></clipPath>
+      <g clip-path="url(#fb-body)">
+        <rect x="30" y="158" width="280" height="110" fill="#1f9be0"/>
+      </g>
+      <rect x="58" y="34" width="224" height="38" rx="6" fill="#101216"/>
+      <text x="170" y="61" font-size="20" fill="#ffb02e" text-anchor="middle" font-weight="700" font-family="'Hiragino Maru Gothic ProN','Hiragino Sans',sans-serif">バスどこ？</text>
+      <path d="M58 86 L282 86 Q288 86 288 92 L288 146 Q288 152 282 152 L58 152 Q52 152 52 146 L52 92 Q52 86 58 86 Z" fill="#17364e"/>
+      <clipPath id="fb-glass"><path d="M58 86 L282 86 Q288 86 288 92 L288 146 Q288 152 282 152 L58 152 Q52 152 52 146 L52 92 Q52 86 58 86 Z"/></clipPath>
+      <g clip-path="url(#fb-glass)">
+        <path d="M92 86 L146 86 L104 152 L68 152 Z" fill="#9fd4ef" opacity=".22"/>
+        <path d="M196 86 L222 86 L196 152 L178 152 Z" fill="#9fd4ef" opacity=".12"/>
+      </g>
+      <rect x="167" y="86" width="6" height="66" fill="#0d2233"/>
+      <g stroke="#0a1a28" stroke-width="4" stroke-linecap="round">
+        <line x1="146" y1="148" x2="118" y2="104"/>
+        <line x1="194" y1="148" x2="222" y2="104"/>
+      </g>
+      <rect x="46" y="192" width="48" height="27" rx="7" fill="#fdf6d8" stroke="#aeb9bf" stroke-width="2"/>
+      <rect x="246" y="192" width="48" height="27" rx="7" fill="#fdf6d8" stroke="#aeb9bf" stroke-width="2"/>
+      <rect x="48" y="224" width="20" height="8" rx="3" fill="#ff9a3d"/>
+      <rect x="272" y="224" width="20" height="8" rx="3" fill="#ff9a3d"/>
+      <rect x="145" y="230" width="50" height="22" rx="3" fill="#1d5c38"/>
+      <text x="170" y="246" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="sans-serif">16-07</text>
+    </g>
 </svg>
 <div class="led">
   <div class="led-art" aria-hidden="true">
     <img class="led-castle-img" src="/castle-moon-v1.png" alt="">
-    <svg class="led-bus" viewBox="196 24 116 86"><use href="#sanko-bus"/></svg>
+    <svg class="led-bus" viewBox="0 10 340 262"><use href="#bus-front"/></svg>
   </div>
   <div class="led-text">
     <h1 class="led-title">くまもとバスどこ？</h1>
