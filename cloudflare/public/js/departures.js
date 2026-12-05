@@ -955,7 +955,9 @@ function renderDepartures() {
   actions.append(subActions);
   const filters = element("div", undefined, "filters");
   const pool = fullday ? fullday.buses : matches;
-  if (pool.some(bus => routeBadge(bus))) {
+  // 適用中は、対象の便が母数から消えてもトグル自体は出し続ける
+  // （監査ラウンド7・A7。行が消えると外す手段がなくなる）。
+  if (expressOnly || pool.some(bus => routeBadge(bus))) {
     const toggle = button("高速・特急・空港のみ", () => { expressOnly = !expressOnly; renderDepartures(); });
     toggle.setAttribute("aria-pressed", String(expressOnly));
     toggle.classList.add("chip", "small");
@@ -976,14 +978,21 @@ function renderDepartures() {
   const headKeys = [...new Set(chipSource.map(bus => String(bus.head)))];
   if (headFilter !== null && !headKeys.includes(headFilter)) headFilter = null;
   // のりばの候補は先に確定させる（行き先との相互絞り込みで使うため）。
+  // 母数は行き先チップと同じ chipSource にそろえる（監査ラウンド7・
+  // A7。全便モードで行き先は全便から作るのに、のりばだけ未来の便
+  // から作ると、過ぎた便しかないのりばが候補から抜け落ちる）。
   const pfOf = busPlatform;
-  const pfKeys = [...new Set(upcomingAll.map(pfOf).filter(pf => pf !== ""))]
+  const pfKeys = [...new Set(chipSource.map(pfOf).filter(pf => pf !== ""))]
     .sort((a, b) => a.localeCompare(b, "ja", { numeric: true }));
   if (platformFilter !== null && !pfKeys.includes(platformFilter)) platformFilter = null;
   // 候補の相互絞り込み：一方を選んだら、もう一方は実際に組み合わせが
   // ある候補だけを選べるようにする（0件になる組み合わせを選ばせない）。
   // 判定の母数は、画面で実際に絞り込みが効く便の集合にそろえる。
-  const filterPool = fullday ? fullday.buses : upcomingAll;
+  // 高速・特急・空港の絞り込みも母数に反映する（監査ラウンド7・
+  // A7。反映しないと、高速便の無い行き先・のりばが選べてしまい、
+  // 選ぶと0件になる）。
+  const filterPool = (fullday ? fullday.buses : upcomingAll)
+    .filter(bus => !expressOnly || routeBadge(bus));
   // 両方選ばれているのに組み合わせが無くなった状態（時刻の経過で便が
   // 出発した等）は、のりば側を外して一貫させる。
   if (headFilter !== null && platformFilter !== null &&
@@ -1004,7 +1013,9 @@ function renderDepartures() {
   // 折りたたみ式の絞り込み（A案・採用）: チップの行は chipRows に集め、最後に
   // 「絞り込み」1行の後ろへ開いた時だけ差し込む。
   const chipRows = element("div", undefined, "chip-rows");
-  if (headKeys.length >= 2) {
+  const headRowShown = headKeys.length >= 2;
+  const platformRowShown = pfKeys.length >= 2;
+  if (headRowShown) {
     const row = element("div", undefined, "row");
     row.append(element("span", "行き先で絞る", "filter-label"));
     for (const key of visibleFilterKeys(orderedHeadKeys, headFilter, headChipsExpanded)) {
@@ -1033,7 +1044,7 @@ function renderDepartures() {
   // のりばチップ：同名バス停に複数ののりば（pf）があり、それぞれから
   // 発車がある時にだけ並べる。pf を持つ発車が1種類だけのバス停や、
   // pf が無いバス停では出さない（pfKeys は上の相互絞り込みで確定済み）。
-  if (pfKeys.length >= 2) {
+  if (platformRowShown) {
     const row = element("div", undefined, "row");
     row.append(element("span", "のりばで絞る", "filter-label"));
     for (const key of visibleFilterKeys(orderedPfKeys, platformFilter, platformChipsExpanded)) {
@@ -1061,21 +1072,37 @@ function renderDepartures() {
   }
   // 絞り込み: チップ群がある時は、まず「絞り込み＋現在の条件」の1行だけを
   // 出す。タップで開き、条件を選ぶと畳む（もう一度タップすれば開ける）。
-  if (chipRows.childElementCount) {
+  // 適用中の条件がある時は、チップ行が出ない状況（候補が1つ以下に
+  // 減った等）でも条件の行は出し続ける（監査ラウンド7・A7。行ごと
+  // 消えると、絞り込みが効いたまま外せなくなる）。
+  const activeFilters = [];
+  if (headFilter !== null) activeFilters.push(`行き先：${data.heads[headFilter]}行き`);
+  if (platformFilter !== null) activeFilters.push(`${platformFilter}のりば`);
+  if (chipRows.childElementCount || activeFilters.length) {
     const summary = element("div", undefined, "row filter-summary-row");
-    const toggle = button(filtersOpen ? "絞り込みを閉じる" : "絞り込み", () => {
-      filtersOpen = !filtersOpen;
-      renderDepartures();
-    });
-    toggle.classList.add("chip", "small");
-    toggle.setAttribute("aria-expanded", String(filtersOpen));
-    summary.append(toggle);
-    const active = [];
-    if (headFilter !== null) active.push(`行き先：${data.heads[headFilter]}行き`);
-    if (platformFilter !== null) active.push(`${platformFilter}のりば`);
-    summary.append(element("span", active.length ? active.join("／") : "条件なし", "filter-current"));
+    if (chipRows.childElementCount) {
+      const toggle = button(filtersOpen ? "絞り込みを閉じる" : "絞り込み", () => {
+        filtersOpen = !filtersOpen;
+        renderDepartures();
+      });
+      toggle.classList.add("chip", "small");
+      toggle.setAttribute("aria-expanded", String(filtersOpen));
+      summary.append(toggle);
+    }
+    summary.append(element("span", activeFilters.length ? activeFilters.join("／") : "条件なし", "filter-current"));
+    // 適用中の条件のチップ行が出ていない時は、ここから外せるように
+    // する（チップ行がある時は従来どおりチップの再タップで外す）。
+    if ((headFilter !== null && !headRowShown) || (platformFilter !== null && !platformRowShown)) {
+      const clear = button("絞り込みを解除", () => {
+        headFilter = null;
+        platformFilter = null;
+        renderDepartures();
+      });
+      clear.classList.add("chip", "small");
+      summary.append(clear);
+    }
     filters.append(summary);
-    if (filtersOpen) filters.append(chipRows);
+    if (filtersOpen && chipRows.childElementCount) filters.append(chipRows);
   }
   if (filters.childElementCount) actions.append(filters);
   const upcoming = upcomingAll.filter(bus =>
