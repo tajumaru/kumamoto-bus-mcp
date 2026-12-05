@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """採用アイコン（くま耳の月＋熊本城）から、月＋城の部分だけを切り出して
-透過 PNG を作る。ヘッダー帯とスプラッシュの絵はこの画像を使うことで、
+透過画像を作る。ヘッダー帯とスプラッシュの絵はこの画像を使うことで、
 アイコンと全く同じ城の形になる（SVG の描き直しはしない）。
+配信は WebP（q95）が正で、出力パスが .webp なら WebP で保存する。
 
 切り分け方:
   - 強い金の画素（月）と、暖色の暗い画素（城のシルエット）を「壁」とし、
@@ -18,7 +19,7 @@ from PIL import Image
 from scipy import ndimage
 
 SRC = sys.argv[1] if len(sys.argv) > 1 else "icon-bearmoon-castle.png"
-OUT = sys.argv[2] if len(sys.argv) > 2 else "castle-moon-v1.png"
+OUT = sys.argv[2] if len(sys.argv) > 2 else "castle-moon-v1.webp"
 
 # 切り出し範囲（1600x1600 のアイコン基準）: 月の外接＋余白。
 # 下端はバスの屋根（白）にかかる直前で切る。城の裾と月の下部は
@@ -49,5 +50,9 @@ rgba = np.dstack([a, (alpha * 255).astype(np.uint8)]).astype(np.uint8)
 out = Image.fromarray(rgba, "RGBA")
 out = out.resize((OUT_WIDTH, round(out.height * OUT_WIDTH / out.width)),
                  Image.LANCZOS)
-out.save(OUT, optimize=True)
+if OUT.lower().endswith(".webp"):
+    # 配信側と同じ変換条件（q95・method 6）で保存する。
+    out.save(OUT, "WEBP", quality=95, method=6)
+else:
+    out.save(OUT, optimize=True)
 print(f"wrote {OUT}: {out.size}")
