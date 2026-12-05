@@ -2,6 +2,14 @@ name = "kumamoto-bus"
 main = "src/worker.js"
 compatibility_date = "2026-12-01"
 
+# 独自ドメイン norukuma.com を本番 Worker へ接続する。
+# プレビュー（kumamoto-bus-dev）には付けないこと：bus-preview.yml は
+# routes を除いた設定でデプロイする（そのまま付けるとドメインが
+# プレビュー側へ移ってしまうため）。
+routes = [
+  { pattern = "norukuma.com", custom_domain = true },
+]
+
 [assets]
 directory = "./public"
 binding = "ASSETS"
