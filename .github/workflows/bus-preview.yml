@@ -39,7 +39,19 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx -y wrangler@latest deploy --name kumamoto-bus-dev
+        run: |
+          # wrangler.toml の routes（本番用カスタムドメイン norukuma.com）を
+          # プレビュー Worker に付けるとドメインがプレビュー側へ移ってしまうため、
+          # routes を除いた設定ファイルでデプロイする。
+          python3 - <<'PY'
+          import re
+          src = open("wrangler.toml", encoding="utf-8").read()
+          stripped = re.sub(r"routes\s*=\s*\[.*?\]\n", "", src, flags=re.S, count=1)
+          assert stripped != src, "routes block not found in wrangler.toml"
+          assert "custom_domain" not in stripped, "custom_domain still present"
+          open("wrangler.preview.toml", "w", encoding="utf-8").write(stripped)
+          PY
+          npx -y wrangler@latest deploy --name kumamoto-bus-dev --config wrangler.preview.toml
       - name: PR にプレビュー URL をコメント
         if: steps.secrets-check.outputs.ready == 'true'
         uses: actions/github-script@v7
