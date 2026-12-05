@@ -569,4 +569,11 @@
   /* かんたん詳細の「家族に送る」：降車ボタンと並んでも押せる大きなボタンにする。 */
   .simple-share-btn { display: block; width: 100%; font-size: 1.3rem; font-weight: 800; padding: 1rem; border-radius: 1rem; margin: .7rem 0; }
   .simple-share-status { font-size: 1.2rem; font-weight: 700; line-height: 1.5; }
+  /* かんたんモードの音声アシスタント：大きなマイクボタンと、結果の大きな表示。 */
+  .simple-voice-btn { display: block; width: 100%; font-size: 1.5rem; font-weight: 900; padding: 1.2rem 1rem; border-radius: 1rem; margin: .5rem 0; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+  .simple-voice-btn:hover { background: var(--primary-dark); }
+  .simple-voice-btn.listening { background: var(--alert); border-color: var(--alert); color: #fff; animation: voice-pulse 1.2s ease-in-out infinite; }
+  .simple-voice-status { font-size: 1.3rem; font-weight: 800; line-height: 1.5; }
+  .simple-voice-message { font-size: 1.35rem; font-weight: 800; line-height: 1.5; }
+  .simple-voice-sub { display: block; font-size: 1.1rem; font-weight: 700; color: var(--muted); margin-top: .2rem; }
   [hidden] { display: none !important; }
