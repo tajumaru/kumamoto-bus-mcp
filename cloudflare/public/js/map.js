@@ -194,8 +194,6 @@ function showMyLocation(request) {
   }, () => {}, { timeout: 10000, maximumAge: 60000 });
 }
 
-const mapTileKey = "kumamoto-bus-map-tile";
-
 // 地図ライブラリ（Leaflet）は起動時には読まず、「地図を見る」を開いた
 // 時だけ自前ホストのものを読み込む（外部CDNへの依存もなくなる）。
 // 読み込みは一度だけ行い、結果（成功・失敗とも）を共有する。
@@ -251,36 +249,13 @@ async function loadMap(bus, request) {
   $("map").hidden = false;
   if (!map) {
     map = L.map("map");
-    // 地理院タイルは標準／淡色／写真を切り替えられる。淡色は色数が少なく、
-    // 青い路線ラインが埋もれにくい。選択は次回も維持する。
-    // 路線ラインやマーカーはタイルとは別レイヤーなので、切替の影響を受けない。
-    const tileAttribution = '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
-    const tileLayers = {
-      std: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
-        maxZoom: 18, attribution: tileAttribution,
-      }),
-      pale: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
-        maxZoom: 18, attribution: tileAttribution,
-      }),
-      photo: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
-        maxZoom: 18,
-        attribution: '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル（航空写真）</a>',
-      }),
-    };
-    let tileKey = "std";
-    try { tileKey = localStorage.getItem(mapTileKey) || "std"; } catch { /* 読めない環境では標準 */ }
-    if (!tileLayers[tileKey]) tileKey = "std";
-    tileLayers[tileKey].addTo(map);
-    // 切替パネルは畳んだ状態（小さなアイコン）で出し、バス停ラベルなどの
-    // 地図の内容に重ならないようにする。切り替えたい時だけタップで開く。
-    L.control.layers(
-      { "標準": tileLayers.std, "淡色": tileLayers.pale, "写真": tileLayers.photo },
-      null, { collapsed: true },
-    ).addTo(map);
-    map.on("baselayerchange", event => {
-      const key = Object.keys(tileLayers).find(name => tileLayers[name] === event.layer);
-      if (key) { try { localStorage.setItem(mapTileKey, key); } catch { /* 保存できない環境では切り替えだけ行う */ } }
-    });
+    // タイルは OSM 標準。色が淡く道路と川が読み取りやすいため、
+    // 青い路線ラインやマーカーが埋もれにくい。
+    // 路線ラインやマーカーはタイルとは別レイヤーなので影響を受けない。
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+    }).addTo(map);
   }
   removeRoute();
   routeLatLngs = points;

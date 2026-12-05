@@ -176,24 +176,15 @@ function showNearby(place) {
 }
 
 // 行き先の場所そのものを見る地図ポップアップ。詳細画面の地図（#map）
-// とは別インスタンスで、タイルの種類と保存済みの選択はそちらと揃える。
+// とは別インスタンスで、タイルはそちらと同じ OSM 標準に揃える。
 // 初期化は初めて開く時まで遅らせる（隠れた要素で作ると表示が崩れる）。
 let placeMap, placeMapLayer;
 
-function placeMapTileLayers() {
-  const tileAttribution = '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>';
-  return {
-    std: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
-      maxZoom: 18, attribution: tileAttribution,
-    }),
-    pale: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
-      maxZoom: 18, attribution: tileAttribution,
-    }),
-    photo: L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
-      maxZoom: 18,
-      attribution: '© <a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル（航空写真）</a>',
-    }),
-  };
+function placeMapTileLayer() {
+  return L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+  });
 }
 
 async function openPlaceMap() {
@@ -220,19 +211,7 @@ async function openPlaceMap() {
   if ($("place-map-modal").hidden) return;
   if (!placeMap) {
     placeMap = L.map("place-map");
-    const tileLayers = placeMapTileLayers();
-    let tileKey = "std";
-    try { tileKey = localStorage.getItem(mapTileKey) || "std"; } catch { /* 読めない環境では標準 */ }
-    if (!tileLayers[tileKey]) tileKey = "std";
-    tileLayers[tileKey].addTo(placeMap);
-    L.control.layers(
-      { "標準": tileLayers.std, "淡色": tileLayers.pale, "写真": tileLayers.photo },
-      null, { collapsed: true },
-    ).addTo(placeMap);
-    placeMap.on("baselayerchange", event => {
-      const key = Object.keys(tileLayers).find(name => tileLayers[name] === event.layer);
-      if (key) { try { localStorage.setItem(mapTileKey, key); } catch { /* 保存できない環境では切り替えだけ行う */ } }
-    });
+    placeMapTileLayer().addTo(placeMap);
   }
   placeMapLayer?.remove();
   const group = L.layerGroup();
