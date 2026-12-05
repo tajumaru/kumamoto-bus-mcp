@@ -27,3 +27,6 @@
 
 /castle-moon-v1.png
   Cache-Control: public, max-age=2592000, immutable
+
+/castle-sun-v1.png
+  Cache-Control: public, max-age=2592000, immutable
