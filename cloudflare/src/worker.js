@@ -1647,15 +1647,22 @@ export function parseMedicalDutyHtml(html) {
       seen.add(key);
       // 施設名のリンク先（詳細ページ）の番号も拾う。電話番号と
       // お知らせは詳細ページにしか載っていないため、取得時に使う。
-      const serial = row[1].match(/detail2\.php\?serialNo=(\d+)/)?.[1];
-      entries.push({ ward, name, subject, hours, address, ...(serial ? { serial } : {}) });
+      // 詳細ページのファイル名は経路で違う（本日ページは detail.php、
+      // 予定ページは detail2.php）ため、リンク先のファイル名も一緒に
+      // 拾い、取得時にそのまま使う。
+      const detailLink = row[1].match(/(detail2?\.php)\?serialNo=(\d+)/);
+      const serial = detailLink?.[2];
+      entries.push({
+        ward, name, subject, hours, address,
+        ...(serial ? { serial, detailPage: detailLink[1] } : {}),
+      });
     }
   }
   return entries;
 }
 
-// 医科の詳細ページ（detail2.php）から電話番号と「施設から受診者への
-// お知らせ」を読み解く。お知らせ末尾の「ホームページはこちら」は
+// 医科の詳細ページ（detail.php / detail2.php、表組みは同じ）から
+// 電話番号と「施設から受診者へのお知らせ」を読み解く。お知らせ末尾の「ホームページはこちら」は
 // リンク文字なので落とし、長すぎる文は丸める。
 export function parseMedicalDetailHtml(html) {
   const phoneText = dutyCellText(
@@ -1685,13 +1692,17 @@ export function parseMedicalScheduleHtml(html) {
   return { date, entries: parseMedicalDutyHtml(html) };
 }
 
-const dutyDetailUrl = "https://kumamoto-city-medical.com/detail2.php?serialNo=";
+const dutySiteBase = "https://kumamoto-city-medical.com/";
 
-// 詳細ページ1件の取得。失敗しても当番そのものは返すため、取れない
+// 詳細ページ1件の取得。詳細ページのファイル名は一覧側のリンクに
+// 合わせる（本日ページ経由は detail.php、予定ページ経由は
+// detail2.php）。失敗しても当番そのものは返すため、取れない
 // 施設は null にして呼び出し側で電話・お知らせなしとして扱う。
-export async function fetchMedicalDetail(fetcher, serial) {
+export async function fetchMedicalDetail(fetcher, serial, detailPage = "detail2.php") {
   try {
-    const response = await fetcher(dutyDetailUrl + encodeURIComponent(serial),
+    const page = detailPage === "detail.php" ? "detail.php" : "detail2.php";
+    const response = await fetcher(
+      `${dutySiteBase}${page}?serialNo=${encodeURIComponent(serial)}`,
       { headers: dutyFetchHeaders });
     if (!response?.ok) return null;
     return parseMedicalDetailHtml(await response.text());
@@ -1786,11 +1797,13 @@ export async function fetchDutyDoctors(fetcher = fetch, nowMs = Date.now()) {
   });
   // 医科の電話番号とお知らせは詳細ページから取る（1日14件ほど。
   // 応答ごと Cache API に入るため、元サイトへの負荷は小さい）。
-  // 詳細の番号（serial）は取得専用なので、返すデータには残さない。
+  // 詳細の番号（serial）とリンク先（detailPage）は取得専用なので、
+  // 返すデータには残さない。
   const details = await Promise.all(medical.map(entry =>
-    entry.serial ? fetchMedicalDetail(fetcher, entry.serial) : null));
+    entry.serial ? fetchMedicalDetail(fetcher, entry.serial, entry.detailPage) : null));
   medical.forEach((entry, index) => {
     delete entry.serial;
+    delete entry.detailPage;
     const detail = details[index];
     if (!detail) return;
     if (detail.phone) entry.phone = detail.phone;

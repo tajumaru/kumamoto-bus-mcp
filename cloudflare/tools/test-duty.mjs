@@ -7,6 +7,8 @@
 // - fetchDutyDoctors は取得を差し替えて、医科の失敗は例外、歯科の
 //   失敗は医科だけで返すこと、住所→座標（国土地理院）が付くこと、
 //   当番日でない日は予定ページから次の当番日分を返すことを見る
+// - 詳細ページのリンクは経路で違う（本日ページ=detail.php、予定
+//   ページ=detail2.php）ので、両経路で電話が付くことも見る
 // - 画面側は isDutyDay（日曜・祝日判定は既存の祝日表と serviceDay を
 //   再利用）、対象日と今日の関係（dutyDateRelation）と見出し
 //   （dutyHeading）、見出しの曜日の色分け（dutyDowColorClass、帯と
@@ -81,7 +83,8 @@ const medicalHtml = `
   assert.equal(entries.length, 3, "PC用とモバイル用の重複は1件に寄せる");
   assert.deepEqual(entries[0], {
     ward: "中央区", name: "みらい小児科クリニック", subject: "小",
-    hours: "9:00~17:00", address: "熊本市中央区新大江1-12-16", serial: "2666",
+    hours: "9:00~17:00", address: "熊本市中央区新大江1-12-16",
+    serial: "2666", detailPage: "detail2.php",
   });
   assert.equal(entries[2].ward, "東区");
   assert.equal(entries[2].subject, "産・婦");
@@ -116,6 +119,8 @@ ${medicalHtml}`;
   assert.equal(schedule.date, "2026-12-06", "セレクト先頭（選択中）の日が直近の当番日");
   assert.equal(schedule.entries.length, 3, "予定ページの表も本日ページと同じに読める");
   assert.equal(schedule.entries[0].serial, "2666", "詳細ページの番号も拾う");
+  assert.equal(schedule.entries[0].detailPage, "detail2.php",
+    "予定ページの詳細リンクは detail2.php");
   // セレクトが無い・壊れている時は date を null にして空を返す。
   assert.deepEqual(parseMedicalScheduleHtml("<html><body>準備中</body></html>"),
     { date: null, entries: [] });
@@ -279,6 +284,86 @@ function mockSaturdayFetcher() {
   assert.equal(result.medical[0].lat, 32.79, "予定分でも住所から座標が付く");
   assert.ok(fetcher.requested.some(url => url.includes("schedule.php")),
     "本日ページが空の時は予定ページを取得する");
+}
+
+// --- 当日（本日ページ経由）は詳細リンクが detail.php になる ---
+// 実際の on_duty.php の表組みそのまま（末尾に待ち時間の列が付き、
+// 施設名のリンクは detail2.php でなく detail.php を指す）。
+const todayHtml = `
+<h4>■ 中央区 ■</h4>
+<table class="table table-hover">
+  <thead class="table-light">
+    <tr><th class="col-1">No</th><th class="col-3">施設名</th><th class="col-1">科目</th><th class="col-1">診療時間</th><th class="col-3">住所</th><th class="col-3">待ち時間（あくまで目安です）</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th>1</th>
+      <td><a href="detail.php?serialNo=2666" target="_blank"><h5>みらい小児科クリニック</h5></a></td>
+      <td><h5>小</h5></td>
+      <td>9:00~17:00</td>
+      <td>熊本市中央区新大江1-12-16　</td>
+      <td>&nbsp;当院のホームページよりご予約ください</td>
+    </tr><tr>
+      <th>2</th>
+      <td><a href="detail.php?serialNo=2669" target="_blank"><h5>直海内科クリニック</h5></a></td>
+      <td><h5>内</h5></td>
+      <td>9:00~17:00</td>
+      <td>熊本市中央区本山町78　</td>
+      <td>&nbsp;現在待ち時間は表示しておりません</td>
+    </tr>
+  </tbody>
+</table>`;
+
+{
+  const entries = parseMedicalDutyHtml(todayHtml);
+  assert.equal(entries.length, 2, "本日ページの表（待ち時間の列つき）も読める");
+  assert.equal(entries[0].serial, "2666", "本日ページでも詳細の番号を拾う");
+  assert.equal(entries[0].detailPage, "detail.php",
+    "本日ページの詳細リンクは detail.php");
+}
+
+function mockTodayFetcher() {
+  const requested = [];
+  const fetcher = async url => {
+    const target = String(url);
+    requested.push(target);
+    if (/detail2?\.php/.test(target)) {
+      return target.includes("serialNo=2666")
+        ? { ok: true, text: async () => detailHtml }
+        : { ok: true, text: async () => "<html><body>詳細なし</body></html>" };
+    }
+    if (target.includes("on_duty.php")) {
+      return { ok: true, text: async () => todayHtml };
+    }
+    if (target.includes("kuma8020")) {
+      return { ok: true, text: async () => dentalHtml };
+    }
+    if (target.includes("msearch.gsi.go.jp")) {
+      return { ok: true, json: async () => [{ geometry: { coordinates: [130.73, 32.79] } }] };
+    }
+    throw new Error(`想定外の取得: ${target}`);
+  };
+  fetcher.requested = requested;
+  return fetcher;
+}
+
+{
+  const fetcher = mockTodayFetcher();
+  const result = await fetchDutyDoctors(fetcher, sundayMs);
+  assert.equal(result.date, "2026-12-06");
+  assert.equal(result.medical.length, 2);
+  assert.equal(result.medical[0].phone, "096-361-3939",
+    "当日分でも詳細ページ（detail.php）から電話番号が付く");
+  assert.ok(result.medical[0].notice.includes("予約診療"),
+    "当日分でも詳細ページからお知らせが付く");
+  assert.equal(result.medical[1].phone, undefined,
+    "詳細が読めない施設は電話なしのまま（応答全体は落とさない）");
+  assert.ok(fetcher.requested.some(url => url.includes("detail.php?serialNo=2666")),
+    "詳細は本日ページのリンク先（detail.php）を取りに行く");
+  assert.ok(!fetcher.requested.some(url => url.includes("detail2.php")),
+    "当日分で detail2.php は取りに行かない");
+  assert.ok(!("serial" in result.medical[0]) && !("detailPage" in result.medical[0]),
+    "詳細の番号とリンク先は返すデータに残さない");
 }
 
 // --- 画面側の関数（poi.js / departures.js / core.js から切り出し） ---
