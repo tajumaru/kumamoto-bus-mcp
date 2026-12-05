@@ -249,3 +249,25 @@ if ("serviceWorker" in navigator) {
   if (document.readyState === "complete") registerServiceWorker();
   else window.addEventListener("load", registerServiceWorker);
 }
+
+// 利用カウントのビーコン。個人は追わない：送るのは流入元（直前の
+// ページ）のホスト名だけで、サーバー側も日次集計と流入元の大区分
+// しか残さない（IP・UA・Cookie は一切送らないし残らない）。
+// 同一セッションで多重に数えないよう sessionStorage に印を付け、
+// 送信に失敗しても起動には一切影響させない。
+function sendVisitBeacon() {
+  try {
+    const key = "kumamoto-bus-visit-counted";
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, "1");
+    let host = "";
+    try { host = document.referrer ? new URL(document.referrer).hostname : ""; } catch { host = ""; }
+    fetch("/api/visit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: host }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch { /* 数えられなくても通常動作は続ける */ }
+}
+sendVisitBeacon();
