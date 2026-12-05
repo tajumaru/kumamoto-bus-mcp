@@ -1286,7 +1286,10 @@ if (PlaceVoiceRecognition && $("place-voice-button") && $("place-voice-status"))
   const placeVoiceStatus = $("place-voice-status");
   placeVoiceButton.hidden = false;
   let placeVoiceRecognition = null;
+  let placeVoiceGuard = null;
   const placeVoiceReset = () => {
+    placeVoiceGuard?.();
+    placeVoiceGuard = null;
     placeVoiceRecognition = null;
     placeVoiceButton.classList.remove("listening");
     placeVoiceButton.setAttribute("aria-pressed", "false");
@@ -1298,13 +1301,17 @@ if (PlaceVoiceRecognition && $("place-voice-button") && $("place-voice-status"))
   };
   placeVoiceButton.addEventListener("click", () => {
     if (placeVoiceRecognition) {
+      // 録音中にもう一度押したら止める。end が返らない端末でも表示が
+      // 戻るよう、止める操作はこちらでも行う。
       placeVoiceRecognition.stop();
+      placeVoiceReset();
       return;
     }
     placeVoiceStatus.hidden = true;
     const recognition = new PlaceVoiceRecognition();
     placeVoiceRecognition = recognition;
     recognition.lang = "ja-JP";
+    recognition.continuous = false;
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
     recognition.addEventListener("result", event => {
@@ -1312,12 +1319,17 @@ if (PlaceVoiceRecognition && $("place-voice-button") && $("place-voice-status"))
       const query = text ? voicePlaceQuery(text) : "";
       if (!query) {
         placeVoiceFail();
-        return;
+      } else {
+        const input = $("place-query");
+        input.value = query;
+        input.dispatchEvent(new Event("input"));
+        $("place-form").dispatchEvent(new Event("submit", { cancelable: true }));
       }
-      const input = $("place-query");
-      input.value = query;
-      input.dispatchEvent(new Event("input"));
-      $("place-form").dispatchEvent(new Event("submit", { cancelable: true }));
+      // 結果が確定したら、端末任せにせずその場で認識を止めて表示を
+      // 戻す（iOS Safari は結果の後も聞き取りが続き、end も返らない
+      // ことがあるため）。
+      recognition.stop();
+      placeVoiceReset();
     });
     recognition.addEventListener("error", event => {
       // 自分で止めた時（もう一度押した時）はエラー扱いしない。
@@ -1340,7 +1352,125 @@ if (PlaceVoiceRecognition && $("place-voice-button") && $("place-voice-status"))
     } catch {
       placeVoiceReset();
       placeVoiceFail();
+      return;
     }
+    // 長くても10秒で必ず止める見張り（結果も end も返らない端末向け）。
+    placeVoiceGuard = voiceStopGuard(recognition, placeVoiceReset);
+  });
+}
+
+// 声で行き方まで一気に：同梱候補（searchLocalPlaces）の中で、行き先が
+// 1か所に定まる時だけ、その場所を返して候補タップを省略できるように
+// する。条件は「最良の一致が強い（完全・前方＝段0・1）」かつ「同じ段の
+// 候補が重複をまとめた後に1つだけ」。部分一致（段2）だけの時や、同名
+// の別店舗など同段の候補が複数ある時は定まらない（null）とし、通常の
+// 候補表示に落とす（黙って別の場所へ案内しない）。
+function voiceRoutePick(results) {
+  const display = dedupePlaces(results);
+  if (!display.length) return null;
+  const topTier = display[0].matchTier ?? 2;
+  if (topTier > 1) return null;
+  const rivals = display.filter(place => (place.matchTier ?? 2) <= topTier);
+  return rivals.length === 1 ? display[0] : null;
+}
+
+// 声で聞いた行き先から行き方まで進める。同梱候補で定まれば showNearby
+// でそのまま行き方を出す（出発地は showNearby が現在地＝GPS の最寄り
+// バス停で自動設定し、現在地が取れない時は出発地をバス停名で選ぶ案内
+// に落ちる）。定まらなければ検索欄に語を入れて通常の検索（フォーム
+// 送信）を発火させ、候補から選んでもらう従来の流れに落とす。
+async function startVoiceRoute(query) {
+  const input = $("place-query");
+  input.value = query;
+  input.dispatchEvent(new Event("input"));
+  let results = [];
+  try {
+    results = await searchLocalPlaces(query);
+  } catch {
+    results = [];
+  }
+  const pick = voiceRoutePick(results);
+  if (pick) {
+    showNearby(pick);
+    return;
+  }
+  $("place-form").dispatchEvent(new Event("submit", { cancelable: true }));
+}
+
+// 声で行き方を聞く入口：行き先フォームの音声検索（PR #192）と同じ
+// 作法で、対応環境でのみボタンを出し、聞き取り中はもう一度押すと
+// 止まる。認識できたら言い回しを落とし（voicePlaceQuery）、現在地を
+// 出発地にして行き方まで一気に出す（startVoiceRoute）。
+if (PlaceVoiceRecognition && $("route-voice-button") && $("route-voice-status")) {
+  const routeVoiceButton = $("route-voice-button");
+  const routeVoiceStatus = $("route-voice-status");
+  routeVoiceButton.hidden = false;
+  let routeVoiceRecognition = null;
+  let routeVoiceGuard = null;
+  const routeVoiceReset = () => {
+    routeVoiceGuard?.();
+    routeVoiceGuard = null;
+    routeVoiceRecognition = null;
+    routeVoiceButton.classList.remove("listening");
+    routeVoiceButton.setAttribute("aria-pressed", "false");
+    routeVoiceButton.textContent = "声で行き方を聞く（現在地から）";
+  };
+  const routeVoiceFail = () => {
+    routeVoiceStatus.textContent = "聞き取れませんでした。もう一度お試しください。";
+    routeVoiceStatus.hidden = false;
+  };
+  routeVoiceButton.addEventListener("click", () => {
+    if (routeVoiceRecognition) {
+      // 録音中にもう一度押したら止める（行き先の音声検索と同じ）。
+      routeVoiceRecognition.stop();
+      routeVoiceReset();
+      return;
+    }
+    routeVoiceStatus.hidden = true;
+    const recognition = new PlaceVoiceRecognition();
+    routeVoiceRecognition = recognition;
+    recognition.lang = "ja-JP";
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.addEventListener("result", event => {
+      const text = event.results[0]?.[0]?.transcript?.trim();
+      const query = text ? voicePlaceQuery(text) : "";
+      if (!query) {
+        routeVoiceFail();
+      } else {
+        void startVoiceRoute(query);
+      }
+      // 結果が確定したらその場で止めて表示を戻す（行き先の音声検索と
+      // 同じ。end が返らない端末でも聞き取り状態が続かないように）。
+      recognition.stop();
+      routeVoiceReset();
+    });
+    recognition.addEventListener("error", event => {
+      // 自分で止めた時（もう一度押した時）はエラー扱いしない。
+      if (event.error === "aborted") return;
+      // 許可が無い時は、行き先の音声検索と同じく許可か文字入力へ案内
+      // する（監査第6弾・B2 と同じ線引き）。
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        routeVoiceStatus.textContent = "音声入力の許可が必要です。端末の設定でマイクを許可するか、文字で入力してください。";
+        routeVoiceStatus.hidden = false;
+        return;
+      }
+      routeVoiceFail();
+    });
+    recognition.addEventListener("end", routeVoiceReset);
+    routeVoiceButton.classList.add("listening");
+    routeVoiceButton.setAttribute("aria-pressed", "true");
+    routeVoiceButton.textContent = "聞き取り中…";
+    try {
+      recognition.start();
+    } catch {
+      routeVoiceReset();
+      routeVoiceFail();
+      return;
+    }
+    // 長くても10秒で必ず止める見張り。
+    routeVoiceGuard = voiceStopGuard(recognition, routeVoiceReset);
   });
 }
 

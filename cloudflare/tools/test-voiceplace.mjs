@@ -68,4 +68,64 @@ assert.ok(html.includes("window.SpeechRecognition || window.webkitSpeechRecognit
 assert.ok(html.includes("音声入力の許可が必要です"), "許可拒否時の案内文がない");
 assert.ok(html.includes('event.error === "not-allowed"'), "許可拒否（not-allowed）の分岐がない");
 
-console.log(`test-voiceplace: OK（言い回し除去 ${cases.length} パターン＋配線）`);
+// --- マイクが止まらない不具合の対策（実機報告） ---
+// 原因：結果が確定しても認識を止めておらず、表示のリセットを end
+// イベントだけに頼っていた。iOS Safari では結果の後も聞き取りが
+// 続き、end も返らないことがあるため、聞き取り状態が続いた。
+// 対策は3点：①結果が確定したらその場で stop＋リセット、②録音中の
+// 再タップで stop＋リセット、③voiceStopGuard の見張りで10秒以内に
+// 必ず stop＋リセット。
+const guardFactory = new Function(sliceFunction("voiceStopGuard") + "\nreturn { voiceStopGuard };");
+const { voiceStopGuard } = guardFactory();
+assert.ok(sliceFunction("voiceStopGuard").includes("limitMs = 10000"),
+  "見張りの制限時間が10秒でない");
+// 時間切れで必ず止まり、表示も戻る。
+{
+  let stopped = 0, resets = 0;
+  voiceStopGuard({ stop() { stopped++; } }, () => { resets++; }, 20);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(stopped, 1, "見張りが時間切れで認識を止めない");
+  assert.equal(resets, 1, "見張りが時間切れで表示を戻さない");
+}
+// 通常終了で解除したら、その後は止めに来ない。
+{
+  let stopped = 0, resets = 0;
+  const cancel = voiceStopGuard({ stop() { stopped++; } }, () => { resets++; }, 20);
+  cancel();
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(stopped, 0, "解除した見張りが後から止めている");
+  assert.equal(resets, 0, "解除した見張りが後から表示を戻している");
+}
+// stop 自体が例外でも、表示のリセットは必ず呼ばれる。
+{
+  let resets = 0;
+  voiceStopGuard({ stop() { throw new Error("already stopped"); } }, () => { resets++; }, 20);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(resets, 1, "stop の例外で表示が戻らない");
+}
+// 3つの音声ブロック（バス停・行き先・声で行き方）すべてに、見張りの
+// セット／continuous の明示／結果確定時の stop が入っていること。
+for (const resetName of ["voiceReset", "placeVoiceReset", "routeVoiceReset"]) {
+  assert.ok(html.includes(`voiceStopGuard(recognition, ${resetName})`),
+    `${resetName} に見張りがセットされていない`);
+}
+assert.ok((html.match(/recognition\.continuous = false;/g) ?? []).length >= 3,
+  "continuous = false の明示が3ブロック分ない");
+function resultSegment(marker) {
+  const at = html.indexOf(marker);
+  assert.ok(at >= 0, `${marker} が無い`);
+  const resultAt = html.indexOf('addEventListener("result"', at);
+  const errorAt = html.indexOf('addEventListener("error"', resultAt);
+  assert.ok(resultAt >= 0 && errorAt > resultAt, `${marker} の result ハンドラが無い`);
+  return html.slice(resultAt, errorAt);
+}
+for (const marker of ['const voiceButton = $("voice-button")', '$("place-voice-button")', '$("route-voice-button")']) {
+  assert.ok(resultSegment(marker).includes("recognition.stop();"),
+    `${marker} の結果確定時に認識を止めていない`);
+}
+// 録音中の再タップは stop だけでなく表示のリセットまで行うこと。
+assert.match(html, /voiceRecognition\.stop\(\);\s*voiceReset\(\);/, "バス停検索の再タップで表示が戻らない");
+assert.match(html, /placeVoiceRecognition\.stop\(\);\s*placeVoiceReset\(\);/, "行き先検索の再タップで表示が戻らない");
+assert.match(html, /routeVoiceRecognition\.stop\(\);\s*routeVoiceReset\(\);/, "声で行き方の再タップで表示が戻らない");
+
+console.log(`test-voiceplace: OK（言い回し除去 ${cases.length} パターン＋配線＋止める対策）`);
