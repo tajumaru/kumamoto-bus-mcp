@@ -403,6 +403,37 @@ function transferCautionText(wait, walkMinutes) {
   return `乗り換え注意（余裕 約${Math.max(1, Math.floor(margin))}分）`;
 }
 
+// 「現在地から すぐ来るバス」（現在地付近の一覧）専用の徒歩まわり。
+// 徒歩時間は他の表示と同じ物差し（直線距離 ÷ 80m/分、切り上げ・
+// 最低1分）。selection.distances がある一覧だけが対象で、通常の
+// バス停単独の発車案内には一切効かせない。
+function nearbyWalkMinutes(distance) {
+  return Math.max(1, Math.ceil(distance / 80));
+}
+
+// その便に歩いて間に合うか。徒歩時間が発車までの時間を上回る時だけ
+// 「間に合わない」とする（ちょうどは間に合う）。距離が無い便は
+// 判定できないので間に合う側に倒す。
+function nearbyCatchable(bus, distances, now) {
+  const distance = distances?.[bus.stopId];
+  if (distance === undefined) return true;
+  return nearbyWalkMinutes(distance) * 60 <= bus.predicted - now;
+}
+
+// 現在地付近の一覧の並び：間に合う便を時刻順のまま前に、間に合わない
+// 便を後ろに回す（どちらの組の中でも時刻順は保つ）。全便が間に合わ
+// ない場合は元の並びのまま返る（空にはしない）。distances が無い
+// 通常の一覧では渡された並びをそのまま返す。
+function orderNearbyBuses(buses, distances, now) {
+  if (!distances) return buses;
+  const catchable = [];
+  const late = [];
+  for (const bus of buses) {
+    (nearbyCatchable(bus, distances, now) ? catchable : late).push(bus);
+  }
+  return [...catchable, ...late];
+}
+
 async function secondLeg(xStop, arrival, day0, destinationIds, originIds, state, arrivalLimit) {
   const days = [day0, serviceDay(day0.start + daySeconds)];
   const departures = [];
@@ -1167,9 +1198,12 @@ function renderDepartures() {
     if (filtersOpen && chipRows.childElementCount) filters.append(chipRows);
   }
   if (filters.childElementCount) actions.append(filters);
-  const upcoming = upcomingAll.filter(bus =>
+  // 現在地付近の一覧だけ、歩いて間に合わない便を後ろに回す
+  // （selection.distances が無い通常の一覧では並びは変わらない）。
+  const upcoming = orderNearbyBuses(upcomingAll.filter(bus =>
     (!expressOnly || routeBadge(bus)) && busMatchesHeadFilter(bus) &&
-    (platformFilter === null || pfOf(bus) === platformFilter));
+    (platformFilter === null || pfOf(bus) === platformFilter)),
+    selection.distances, now);
   // 読み上げ用に、画面に出ている先頭2本を控える。あと何分は押した
   // 時点で数え直すので、予測時刻と遅れだけを持っておく。
   speechBuses = upcoming.slice(0, 2).map(bus => ({
@@ -1255,10 +1289,15 @@ function renderDepartures() {
       const cardStop = stopsById.get(bus.stopId);
       const label = stopLabel(cardStop);
       const distance = selection.distances?.[bus.stopId];
-      const labelNode = element("p", distance === undefined ? label : `${label}（約${distance}m）`, "muted");
+      const labelNode = element("p", distance === undefined ? label : `${label}（徒歩 約${nearbyWalkMinutes(distance)}分）`, "muted");
       const cardRomaji = romajiNode(cardStop);
       if (cardRomaji) labelNode.append(cardRomaji);
       card.append(labelNode);
+    }
+    // 現在地付近の一覧で、歩くと発車に間に合わない便にはその旨を
+    // 添える（並びは orderNearbyBuses で後ろに回してある）。
+    if (selection.distances && !nearbyCatchable(bus, selection.distances, now)) {
+      card.append(element("small", "歩くと間に合わないかも", "muted"));
     }
     const buttons = element("div", undefined, "row");
     buttons.append(element("span", "経由を見る ›", "go"));
