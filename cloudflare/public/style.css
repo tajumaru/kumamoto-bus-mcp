@@ -40,27 +40,57 @@
   :root[data-font="large"] .led-art { width: 148px; }
   /* 狭い画面ではタイトルとの間隔が詰まるので、絵を一段縮めて月に被せない。 */
   @media (max-width: 400px) { .led-art { width: 150px; } }
-  .startup-splash { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 2000; display: grid; place-items: center;
+  /* スプラッシュ: 上に月（夜）／太陽（昼）＋城、中央にタイトル、
+     下部に産交バスが右奥から走ってきて止まり、最下部に読み込みバー。
+     昼夜は <head> のスクリプトが端末のローカル時刻で dataset.splash に
+     入れる（6:00–17:59 が day、それ以外が night）。表示時間は従来どおり
+     最短1,200ms・上限2,000ms（startup-timeout と startup.js が時計）で、
+     バスの走行は最短の窓（1.2秒）の中に収まる長さにしてある。 */
+  .startup-splash { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 2000; display: flex; flex-direction: column; align-items: center;
     overflow: hidden; pointer-events: none; background: linear-gradient(180deg, #171713, #0b0b0d);
     animation: startup-timeout 2s ease forwards; }
   .startup-splash.is-ready { animation: startup-fade .18s ease forwards; }
-  .startup-castle { position: absolute; bottom: 1.1rem; left: 50%; transform: translateX(-50%);
-    width: min(62vw, 14.5rem, 36vh); }
-  .startup-inner { position: relative; display: flex; flex-direction: column; align-items: center;
-    padding: 0 1.4rem; text-align: center; }
-  .startup-title { color: #f3ead2; font-size: 1.5rem; font-weight: 900; letter-spacing: .05em;
-    margin-top: .7rem; line-height: 1.3; }
-  .startup-sub { color: #c9a227; font: .68rem "Courier New", monospace; letter-spacing: .34em; margin-top: .35rem; }
-  .startup-bar { width: 9.5rem; height: 3px; border-radius: 2px; background: rgba(243,234,210,.22);
-    margin-top: 1.3rem; overflow: hidden; }
+  :root[data-splash="day"] .startup-splash { background: linear-gradient(180deg, #ffffff, #fefaf1 68%, #fdf5df); }
+  .startup-art { position: relative; margin-top: max(2rem, 7vh); width: min(236px, 60vw); }
+  .startup-art img { width: 100%; display: none; }
+  .startup-art .startup-art-moon { display: block; }
+  :root[data-splash="day"] .startup-art .startup-art-moon { display: none; }
+  :root[data-splash="day"] .startup-art .startup-art-sun { display: block; position: relative; }
+  .startup-glow { display: none; }
+  :root[data-splash="day"] .startup-glow { display: block; position: absolute; inset: -16%; border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(255,178,44,.52), rgba(255,178,44,.18) 55%, rgba(255,178,44,0) 78%); }
+  .startup-title { color: #f3ead2; font-size: clamp(1.7rem, 9.4vw, 2.3rem); font-weight: 800; letter-spacing: .02em;
+    margin-top: clamp(1.2rem, 12vh, 7rem); line-height: 1.3; padding: 0 1rem; text-align: center; white-space: nowrap; }
+  :root[data-splash="day"] .startup-title { color: #221f1a; }
+  .startup-sub { color: #c9a227; font: .78rem "Courier New", monospace; letter-spacing: .34em; margin-top: .5rem; }
+  :root[data-splash="day"] .startup-sub { color: #97781a; }
+  .startup-buslane { position: relative; width: 100%; margin-top: auto; }
+  .startup-bus { width: min(344px, 88vw); margin: 0 auto; transform-origin: 50% 100%;
+    animation: startup-arrive 1s cubic-bezier(.25,.7,.3,1) .1s both; }
+  .startup-bus-body { transform-origin: 50% 100%; animation: startup-bob 1s linear .1s both; }
+  .startup-bus svg { display: block; width: 100%; height: auto; }
+  :root[data-splash="day"] .startup-bus svg { filter: drop-shadow(0 3px 5px rgba(84,66,18,.30)); }
+  .startup-bus .wheel { transform-box: fill-box; transform-origin: center;
+    animation: startup-spin 1s cubic-bezier(.25,.7,.3,1) .1s both; }
+  .startup-ground { position: absolute; left: 0; right: 0; bottom: 10%; height: 2px;
+    background: linear-gradient(90deg, rgba(201,162,39,0), rgba(201,162,39,.55) 18%, rgba(201,162,39,.55) 82%, rgba(201,162,39,0)); }
+  :root[data-splash="day"] .startup-ground { background: linear-gradient(90deg, rgba(176,141,32,0), rgba(176,141,32,.65) 18%, rgba(176,141,32,.65) 82%, rgba(176,141,32,0)); }
+  .startup-bar { width: min(180px, 46vw); height: 4px; border-radius: 2px; background: rgba(243,234,210,.22);
+    margin-top: 2.4rem; margin-bottom: 8vh; overflow: hidden; }
+  :root[data-splash="day"] .startup-bar { background: #e8e2d1; }
   .startup-bar::before { content: ""; display: block; height: 100%; border-radius: inherit; background: #c9a227;
     transform-origin: left; animation: startup-fill 1.3s ease both; }
+  :root[data-splash="day"] .startup-bar::before { background: #bd971f; }
   .startup-splash.is-ready .startup-bar::before { animation: none; }
   @keyframes startup-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes startup-arrive { 0% { transform: translateX(55%) scale(.74); } 70% { transform: translateX(1.7%) scale(.985); } 88% { transform: translateX(-.9%) scale(1.004); } 100% { transform: translateX(0) scale(1); } }
+  @keyframes startup-bob { 0%, 100% { transform: translateY(0); } 16% { transform: translateY(-2.5px); } 34% { transform: translateY(0); } 52% { transform: translateY(-2px); } 70% { transform: translateY(0); } 86% { transform: translateY(2.5px); } 94% { transform: translateY(-1px); } }
+  @keyframes startup-spin { from { transform: rotate(0deg); } to { transform: rotate(320deg); } }
   @keyframes startup-fade { to { opacity: 0; visibility: hidden; } }
   @keyframes startup-timeout { 0%, 91% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
   @media (prefers-reduced-motion: reduce) {
     .startup-bar::before { animation: none; }
+    .startup-bus, .startup-bus-body, .startup-bus .wheel { animation: none; }
     .led, .led-title, .led-art, .led-castle-img, .led-bus { transition: none; }
   }
   /* 上余白だけを指定する。margin の一括指定だと、全面背景化で付けた
