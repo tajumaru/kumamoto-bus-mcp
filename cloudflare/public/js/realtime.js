@@ -17,7 +17,11 @@ function currentRtKeys() {
     for (const [id] of tripMap[itineraryLiveTripIndex] ?? []) keys.add(id);
   }
   const collect = (target, limit) => {
-    if (ensureStopDepartures(targetStopIds(target) ?? [])) return;
+    // キー収集は次の数便だけを見るので、先行分で足りる。全便分まで
+    // 即読みすると、バス停を開いた直後（自動で「いつものバス停」に
+    // 記録される）に裏読み込みが一斉に走る（軽量化その2）。残りは
+    // ホームのカード側が後追いで読み、届けば次の収集から反映される。
+    if (ensureStopDeparturesFirst(targetStopIds(target) ?? [])) return;
     const { matches } = matchingBuses(target, now);
     const upcoming = matches.filter(bus => bus.predicted >= now)
       .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, limit);

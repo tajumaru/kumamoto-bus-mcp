@@ -898,8 +898,10 @@ function renderDepartures() {
     ? ensureStopDepartures(targetIds, true)
     : ensureStopDeparturesFirst(targetIds, true));
   if (fullLoaded && !fullLoadFailed && !fulldayMode) {
-    // 後追いは先行分が終わってから始める（帯域を先行分に譲り、
-    // 初回表示までの転送を絞るため）。
+    // 後追いは先行分が終わってから、さらに画面が落ち着くまで
+    // 遅らせて始める（帯域を先行分に譲り、開いた直後の転送を
+    // 絞るため。scheduleRestLoad が下限・上限とスクロール起点を
+    // 見る）。開始時点で別のバス停に移っていたら読み始めない。
     const beginRest = () => {
       const rest = ensureStopDepartures(targetIds, true);
       if (rest) rest.then(() => {
@@ -909,8 +911,10 @@ function renderDepartures() {
         }
       });
     };
-    if (pending) pending.then(beginRest, beginRest);
-    else beginRest();
+    const armRest = () => scheduleRestLoad(beginRest,
+      () => selection === target && generation === departureRenderGeneration);
+    if (pending) pending.then(armRest, armRest);
+    else armRest();
   }
   renderPushAction(actions, fullLoaded && !fullLoadFailed && !pending);
   if (selection.route !== undefined || selection.head !== undefined) {

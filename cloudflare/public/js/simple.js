@@ -242,6 +242,8 @@ function renderSimpleDepartures() {
   const target = selection;
   const pending = fullLoaded && !fullLoadFailed && ensureStopDeparturesFirst(targetStopIds(target) ?? [], true);
   if (fullLoaded && !fullLoadFailed) {
+    // 通常モードと同じく、後追いは画面が落ち着いてから始める
+    // （scheduleRestLoad。開いた直後の転送を絞るため）。
     const beginRest = () => {
       const rest = ensureStopDepartures(targetStopIds(target) ?? [], true);
       if (rest) rest.then(() => {
@@ -251,8 +253,10 @@ function renderSimpleDepartures() {
         }
       });
     };
-    if (pending) pending.then(beginRest, beginRest);
-    else beginRest();
+    const armRest = () => scheduleRestLoad(beginRest,
+      () => selection === target && simpleMode);
+    if (pending) pending.then(armRest, armRest);
+    else armRest();
   }
   if (!fullLoaded || fullLoadFailed || pending) {
     status.textContent = fullLoadFailed
