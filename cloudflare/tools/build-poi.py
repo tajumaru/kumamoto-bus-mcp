@@ -24,6 +24,43 @@ Overpass を叩くので、時間がかかってもよい（リトライあり�
     school:      amenity=school / kindergarten / childcare /
                  university / college
     mall:        shop=mall / department_store / shopping_centre
+    salon:       shop=hairdresser（美容室。名前検索専用の追加分とは
+                 違い、チップ対象として後から加えた）
+  以下のカテゴリはチップには出さず、名前検索でのみ引ける収録分
+  （端末側の searchPoiPlaces は poi.json の全キーを対象にするため、
+  キーを足すだけで名前検索に載る。チップは index.html の data-poi と
+  poi.js の poiCategories が決めるので、そちらに足さなければ画面の
+  カテゴリボタンは増えない）：
+    hotel:       tourism=hotel / motel / hostel / guest_house /
+                 apartment / chalet（旅館・民宿を含む宿泊施設）
+    onsen:       amenity=public_bath（温泉・銭湯・スーパー銭湯）＋
+                 leisure=sauna
+    sightseeing: tourism=attraction / zoo / aquarium / theme_park ＋
+                 leisure=garden（水前寺成趣園などの庭園）＋
+                 historic=castle（熊本城などの城・城跡）
+    airport:     aeroway=aerodrome
+    public:      amenity=townhall（市役所・区役所・町役場・庁舎）＋
+                 office=government（税務署など国の機関を含む）＋
+                 amenity=courthouse（裁判所）
+    cinema:      amenity=cinema / theatre（映画館・劇場）
+    museum:      amenity=library（図書館）＋ tourism=museum
+                 （美術館・博物館）
+    park:        leisure=park のうち大きなものだけ。node は小さな
+                 児童公園が大半のため way / relation だけを別クエリ
+                 （out bb）で取り、bbox の面積が
+                 PARK_MIN_BBOX_AREA_M2 以上のものに限る
+    sports:      leisure=stadium / sports_centre / sports_hall
+                 （スタジアム・体育館）
+    worship:     amenity=place_of_worship（神社・寺院・教会）
+    cemetery:    landuse=cemetery ＋ amenity=grave_yard（霊園・墓地）
+    community:   amenity=community_centre（公民館・コミュニティ
+                 センター）＋ amenity=social_facility のうち高齢者向け
+                 と分かるもの（老人福祉センター等。介護事業所や古い
+                 一括インポートの別種施設まで含むため、classify で
+                 social_facility:for と名前から絞る）
+    postoffice:  amenity=post_office（郵便局）
+    market:      amenity=marketplace（市場。商店街は OSM に独立した
+                 タグが無く単独では収録できないため対象外）
 - 例外の手当て（OSM 側のタグ付けが実態とずれている主要施設）：
     * サクラマチ熊本は shop=mall で収録できるが、name が英字表記
       （SAKURA MACHI Kumamoto）しかないため、NAME_OVERRIDES で日本語の
@@ -49,6 +86,7 @@ Overpass を叩くので、時間がかかってもよい（リトライあり�
 """
 import json
 import math
+import re
 import sys
 import time
 import urllib.parse
@@ -78,13 +116,63 @@ TAG_RULES = [
     ("mall", "shop", "mall"),
     ("mall", "shop", "department_store"),
     ("mall", "shop", "shopping_centre"),
+    ("salon", "shop", "hairdresser"),
+    # ここから先は名前検索専用の収録分（チップには出さない）。
+    ("hotel", "tourism", "hotel"),
+    ("hotel", "tourism", "motel"),
+    ("hotel", "tourism", "hostel"),
+    ("hotel", "tourism", "guest_house"),
+    ("hotel", "tourism", "apartment"),
+    ("hotel", "tourism", "chalet"),
+    ("onsen", "amenity", "public_bath"),
+    ("onsen", "leisure", "sauna"),
+    ("sightseeing", "tourism", "attraction"),
+    ("sightseeing", "leisure", "garden"),
+    ("sightseeing", "tourism", "zoo"),
+    ("sightseeing", "tourism", "aquarium"),
+    ("sightseeing", "tourism", "theme_park"),
+    ("sightseeing", "historic", "castle"),
+    ("airport", "aeroway", "aerodrome"),
+    ("public", "amenity", "townhall"),
+    ("public", "office", "government"),
+    ("public", "amenity", "courthouse"),
+    ("cinema", "amenity", "cinema"),
+    ("cinema", "amenity", "theatre"),
+    ("museum", "amenity", "library"),
+    ("museum", "tourism", "museum"),
+    ("sports", "leisure", "stadium"),
+    ("sports", "leisure", "sports_centre"),
+    ("sports", "leisure", "sports_hall"),
+    ("worship", "amenity", "place_of_worship"),
+    ("cemetery", "landuse", "cemetery"),
+    ("cemetery", "amenity", "grave_yard"),
+    ("community", "amenity", "community_centre"),
+    ("community", "amenity", "social_facility"),
+    ("postoffice", "amenity", "post_office"),
+    ("market", "amenity", "marketplace"),
 ]
-CATEGORIES = ["hospital", "supermarket", "convenience", "pharmacy", "station", "school", "mall"]
+CATEGORIES = ["hospital", "supermarket", "convenience", "pharmacy", "station", "school", "mall",
+              "salon",
+              "hotel", "onsen", "sightseeing", "airport", "public", "cinema", "museum", "park",
+              "sports", "worship", "cemetery", "community", "postoffice", "market"]
+# 0件＝取得失敗として生成を止めるカテゴリ（チップ分）。名前検索
+# 専用の追加分は、種類によっては正当に0件になりうるため止めない
+# （build-poi.py の main 側の扱いと、test-data.mjs の下限を揃える）。
+STRICT_CATEGORIES = ["hospital", "supermarket", "convenience", "pharmacy",
+                     "station", "school", "mall", "salon"]
+
+# 大きな公園だけを収録するための bbox 面積の下限（m2）。leisure=park は
+# 小さな児童公園まで含めると数千件になり、名前検索の候補を埋めて
+# しまうため、way / relation の bbox が 1ha 以上のものに限る。
+PARK_MIN_BBOX_AREA_M2 = 10000
 
 # OSM の name が英字表記しかない主要施設の表示名の置き換え（キー=OSM の
 # name、値=利用者が探す日本語の通称）。
 NAME_OVERRIDES = {
     "SAKURA MACHI Kumamoto": "サクラマチ熊本",
+    # 正式名称は「阿蘇くまもと空港」。OSM の name は旧称の「熊本空港」の
+    # ままなので置き換える（「熊本空港」での検索は部分一致で当たる）。
+    "熊本空港": "阿蘇くまもと空港",
 }
 
 # OSM に施設として収録されていない主要施設の補完（カテゴリ, 名前, 緯度,
@@ -92,6 +180,10 @@ NAME_OVERRIDES = {
 EXTRA_PLACES = [
     # JR熊本駅ビル内の商業施設。OSM では建物名（JR熊本駅ビル）しかない。
     ("mall", "アミュプラザ熊本", 32.78881, 130.68857),
+    # 熊本市中央区本荘町722の温浴施設（サウナの聖地として全国区）。
+    # OSM には施設として未収録（2026-12-05 に name / name:ja で確認）。
+    # 座標は NAVITIME 等の公開情報による。
+    ("onsen", "湯らっくす", 32.78526, 130.70221),
 ]
 
 # 読みの生成はバス停と同じ add-yomi.py の to_yomi を使う（上書き辞書も
@@ -121,8 +213,11 @@ def make_entry(name, lat, lon, branch=""):
     if to_yomi is not None and any("\u4e00" <= ch <= "\u9fff" for ch in name + branch):
         yomi = to_yomi(name) + (to_yomi(branch) if branch else "")
         # 機械生成の読み違いのうち、実在の固有名詞として確定しているもの
-        # だけを直す（県北病院は「けんほく」が正式。ヶは「か」と読む）。
-        yomi = yomi.replace("けんぽくびょういん", "けんほくびょういん").replace("ゖ", "か")
+        # だけを直す（県北病院は「けんほく」が正式。ヶは「か」と読む。
+        # 水前寺成趣園は「じょうしゅえん」が正式で「その」ではない）。
+        yomi = (yomi.replace("けんぽくびょういん", "けんほくびょういん")
+                    .replace("すいぜんじじょうしゅその", "すいぜんじじょうしゅえん")
+                    .replace("ゖ", "か"))
     if branch or yomi:
         entry.append(branch)
     if yomi:
@@ -132,9 +227,11 @@ def make_entry(name, lat, lon, branch=""):
 
 ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
-    "https://overpass.osm.ch/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
 ]
+# overpass.osm.ch（スイス向け）は日本をカバーしておらず、熊本の範囲でも
+# HTTP 200 で0件を返すため候補から外した（0件を成功と確定すると、
+# 施設が欠けたまま生成が通ってしまう。Codex レビュー 2026-12-05）。
 USER_AGENT = "KumamotoBusDoko poi builder (https://github.com/tajumaru/kumamoto-bus-mcp)"
 REQUEST_TIMEOUT = 180  # ビルド時なので長めに待つ
 ATTEMPTS_PER_ENDPOINT = 3
@@ -160,9 +257,22 @@ def build_query(tile):
     return f"[out:json][timeout:120];({sets});out center;"
 
 
-def fetch_tile(tile):
-    """1タイル分を Overpass から取る。エンドポイント×リトライで粘る。"""
-    body = urllib.parse.urlencode({"data": build_query(tile)}).encode()
+def build_park_query(tile):
+    """大きな公園専用クエリ。面積で絞るため out bb で bounds を取る。
+
+    中心点は Overpass の out center（bbox の中心）と一致するよう、
+    bounds の中心を classify_parks で使う。
+    """
+    south, west, north, east = tile
+    bbox = f"{south:.5f},{west:.5f},{north:.5f},{east:.5f}"
+    return (f'[out:json][timeout:120];'
+            f'(way["leisure"="park"]({bbox});relation["leisure"="park"]({bbox}););'
+            f'out bb;')
+
+
+def fetch_query(query):
+    """Overpass へ1クエリを投げる。エンドポイント×リトライで粘る。"""
+    body = urllib.parse.urlencode({"data": query}).encode()
     last_error = None
     for endpoint in ENDPOINTS:
         for attempt in range(ATTEMPTS_PER_ENDPOINT):
@@ -177,8 +287,15 @@ def fetch_tile(tile):
                 )
                 with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
                     payload = json.load(response)
-                if "elements" not in payload:
+                if not isinstance(payload.get("elements"), list):
                     raise ValueError("elements を含まない応答")
+                # Overpass はタイムアウト等を実行時エラーでも HTTP 200 と
+                # remark で返し、要素が空・途中までのことがある。部分失敗を
+                # 成功として確定しないよう、remark のエラーはタイル失敗
+                # として再試行する（Codex レビュー 2026-12-05）。
+                remark = str(payload.get("remark") or "")
+                if "error" in remark.lower():
+                    raise ValueError(f"Overpass の実行時エラー: {remark}")
                 return payload["elements"]
             except Exception as error:  # noqa: BLE001 - ビルド時は広く拾って再試行
                 last_error = error
@@ -187,11 +304,67 @@ def fetch_tile(tile):
     raise RuntimeError(f"Overpass から取得できませんでした: {last_error}")
 
 
+def fetch_tile(tile):
+    """1タイル分（公園以外）を Overpass から取る。"""
+    return fetch_query(build_query(tile))
+
+
+def classify_parks(elements, places):
+    """公園専用の振り分け。bbox の面積が下限以上の way / relation だけ。
+
+    out bb の bounds から中心点（out center と同じ bbox 中心）と
+    概算面積を求める。小さな児童公園はここで落とす。
+    """
+    south_b, west_b, north_b, east_b = BBOX
+    for element in elements:
+        tags = element.get("tags") or {}
+        if tags.get("leisure") != "park":
+            continue
+        name = (tags.get("name") or "").strip()
+        bounds = element.get("bounds") or {}
+        if not name or "minlat" not in bounds:
+            continue
+        lat = (bounds["minlat"] + bounds["maxlat"]) / 2
+        lon = (bounds["minlon"] + bounds["maxlon"]) / 2
+        if not (south_b <= lat <= north_b and west_b <= lon <= east_b):
+            continue
+        height_m = (bounds["maxlat"] - bounds["minlat"]) * 111320
+        width_m = (bounds["maxlon"] - bounds["minlon"]) * 111320 * math.cos(math.radians(lat))
+        if height_m * width_m < PARK_MIN_BBOX_AREA_M2:
+            continue
+        name = re.split(r"[;；]", name)[0].strip()
+        if not name:
+            continue
+        name = NAME_OVERRIDES.get(name, name)
+        branch = (tags.get("branch") or "").strip()
+        entry = tuple(make_entry(name, lat, lon, branch))
+        places["park"][entry] = list(entry)
+
+
+def _senior_welfare(tags, name):
+    """amenity=social_facility が高齢者向けの福祉施設かどうか。
+
+    老人福祉センター・老人憩の家などを拾うための目安。
+    social_facility は介護事業所の事務所や、国土数値情報（KSJ2）の
+    古い一括インポートで別種の施設（児童遊園など）まで含むため、
+    そのまま全件を入れると名前検索の候補がノイズだらけになる。
+    """
+    if "senior" in (tags.get("social_facility:for") or ""):
+        return True
+    return any(word in name for word in ("老人", "福祉センター", "憩の家", "高齢者"))
+
+
 def classify(elements, places):
     """要素をタグでカテゴリに振り分け、places[カテゴリ] に貯める。"""
     for element in elements:
         tags = element.get("tags") or {}
         name = tags.get("name", "").strip()
+        if not name:
+            continue
+        # name に「;」で複数の名前が詰め込まれたタグ付けが散見される
+        # （例「さかもと温泉;いこいの家」）。表示と照合を素直にするため
+        # 先頭の名前だけを採用する。
+        name = re.split(r"[;；]", name)[0].strip()
         if not name:
             continue
         name = NAME_OVERRIDES.get(name, name)
@@ -213,7 +386,14 @@ def classify(elements, places):
         south, west, north, east = BBOX
         if not (south <= entry[1] <= north and west <= entry[2] <= east):
             continue
+        # social_facility は高齢者向けと分かるものだけ community に
+        # 入れる（_senior_welfare）。他のルールには影響させない。
+        skip_rules = set()
+        if tags.get("amenity") == "social_facility" and not _senior_welfare(tags, name):
+            skip_rules.add(("amenity", "social_facility"))
         for category, key, value in TAG_RULES:
+            if (key, value) in skip_rules:
+                continue
             if tags.get(key) == value:
                 places[category][entry] = list(entry)
 
@@ -267,6 +447,7 @@ def main():
     for index, tile in enumerate(tile_list, 1):
         print(f"タイル {index}/{len(tile_list)} を取得中…", file=sys.stderr)
         classify(fetch_tile(tile), places)
+        classify_parks(fetch_query(build_park_query(tile)), places)
         time.sleep(2)  # Overpass への礼儀としてタイル間に間隔をあける
     for category, name, lat, lon in EXTRA_PLACES:
         entry = tuple(make_entry(name, lat, lon))
@@ -274,8 +455,13 @@ def main():
     result = {}
     for category in CATEGORIES:
         entries = dedupe([places[category][key] for key in sorted(places[category])])
-        if not entries:
+        if not entries and category in STRICT_CATEGORIES:
             raise RuntimeError(f"{category} が0件でした（取得失敗の疑い）")
+        if not entries:
+            # 名前検索専用のカテゴリは、タグ付けの少ない種類が正当に
+            # 0件になりうる。生成全体は止めず、警告だけ出す（空のまま
+            # 混ざっていないかは test-data.mjs の下限チェックが見る）。
+            print(f"  警告: {category} が0件でした", file=sys.stderr)
         result[category] = entries
         print(f"  {category}: {len(entries)} 件", file=sys.stderr)
     out_path.write_text(

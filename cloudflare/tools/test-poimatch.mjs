@@ -100,8 +100,9 @@ assert.ok(marushoku[0].label.includes("上保田窪"),
 
 // --- 3. 候補の label（支店名・最寄りバス停の補足） ---
 const sakuramachi = await searchPoiPlaces("サクラマチ");
-assert.equal(sakuramachi.length, 1, "「サクラマチ」は1件");
-assert.equal(sakuramachi[0].name, "サクラマチ熊本");
+// 郵便局の収録が増え、大牟田桜町郵便局（読みの部分一致）が弱い候補
+// として後ろに付くようになった。先頭は従来どおりサクラマチ熊本。
+assert.equal(sakuramachi[0].name, "サクラマチ熊本", "「サクラマチ」の先頭はサクラマチ熊本");
 assert.equal(sakuramachi[0].label, "サクラマチ熊本（桜町バスターミナル近く）",
   "label に最寄りバス停の補足が入る");
 
@@ -116,4 +117,38 @@ for (const place of [...kumamotoStation, ...sevenPlain, ...marushoku]) {
   assert.equal(place.display_name, place.label, "display_name と label は一致する");
 }
 
-console.log("test-poimatch: OK（表記ゆれ・読み・駅接尾辞／地名つき検索／候補ラベル）");
+// --- 4. 名前検索専用カテゴリ（チップには出さない施設） ---
+const yulax = await searchPoiPlaces("ゆらっくす");
+assert.ok(yulax.some(place => place.name === "湯らっくす"),
+  "「ゆらっくす」で湯らっくす（読みで一致）が候補に出る");
+
+const castle = await searchPoiPlaces("熊本城");
+assert.equal(castle[0].name, "熊本城", "「熊本城」は同名の観光地が先頭");
+
+const airport = await searchPoiPlaces("阿蘇くまもと空港");
+assert.ok(airport.some(place => place.name === "阿蘇くまもと空港"),
+  "「阿蘇くまもと空港」が候補に出る");
+const airportByReading = await searchPoiPlaces("あそくまもとくうこう");
+assert.ok(airportByReading.some(place => place.name === "阿蘇くまもと空港"),
+  "読み「あそくまもとくうこう」でも空港が出る");
+
+const nikko = await searchPoiPlaces("ホテル日航熊本");
+assert.ok(nikko.some(place => place.name === "ホテル日航熊本"),
+  "「ホテル日航熊本」が候補に出る");
+
+// 美容室はチップ対象の独立カテゴリ。名前検索でも引ける。
+const salon = await searchPoiPlaces("BEAUTY SALON DOLL");
+assert.ok(salon.some(place => place.name === "BEAUTY SALON DOLL"),
+  "美容室が名前検索で候補に出る");
+
+// チップ（カテゴリボタン）の対象は従来の7種＋美容室の8種だけ。
+// 名前検索専用のカテゴリ（宿泊・温浴・観光など）は poi.js の
+// poiCategories に足さない（画面のカテゴリボタンを増やさないための
+// 契約。build-poi.py 側の収録とは独立）。
+const poiCategoriesSource = sliceBetween("const poiCategories = {", "};");
+const chipKeys = [...poiCategoriesSource.matchAll(/^\s+([a-z]+): \{ label:/gm)].map(m => m[1]);
+assert.deepEqual(chipKeys.sort(),
+  ["convenience", "hospital", "mall", "pharmacy", "salon", "school", "station", "supermarket"],
+  "カテゴリチップは従来の7種＋美容室だけ");
+
+console.log("test-poimatch: OK（表記ゆれ・読み・駅接尾辞／地名つき検索／候補ラベル／名前検索専用カテゴリ）");
