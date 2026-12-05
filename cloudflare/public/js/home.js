@@ -49,7 +49,6 @@ function toggleFavorite(target) {
     $("status").hidden = false;
     $("status").textContent = "この端末ではお気に入りを保存できません。";
   }
-  renderFavorites();
   renderDepartures();
   renderUsual();
 }
@@ -254,6 +253,8 @@ function countdownText(predicted, now) {
 
 // 「いつものバス停」: お気に入り（バス停単位）と、よく開くバス停を
 // 覚えておいて、開いた直後に次のバスが見えるようにする。
+// ホームのリストはここ1本に統合する（お気に入り専用の一覧は廃止）。
+// ☆ のバス停は先頭に固定（ピン留め）し、自動学習分はその後ろに並ぶ。
 // 自動学習分の表示は2回以上開いたバス停だけに絞る（1回だけ開いた
 // バス停は記録＝count の蓄積は続けるが、ホームには出さない。
 // ちょっと調べただけのバス停が残るノイズ対策）。
@@ -516,7 +517,6 @@ function removeUsual(name) {
     return favName !== name;
   });
   try { saveFavorites(); } catch {}
-  renderFavorites();
   renderUsual();
 }
 
@@ -681,7 +681,7 @@ function renderUsual() {
     if (data) {
       const box = $("usual-stops");
       box.replaceChildren();
-      box.append(element("p", "バス停を開くと、よく使うバス停が自動でここに表示されます。", "muted"));
+      box.append(element("p", "バス停を開くと、よく使うバス停が自動でここに表示されます。バス停の画面で ☆ を押したバス停も、ここに出ます。", "muted"));
     }
     return;
   }

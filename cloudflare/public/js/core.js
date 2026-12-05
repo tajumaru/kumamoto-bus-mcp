@@ -460,7 +460,6 @@ if (romajiToggle) {
     applyRomaji(!romajiOn);
     // 表示中の各欄を描き直して、その場でローマ字の有無を切り替える。
     renderUsual();
-    renderFavorites();
     if (lastStopSearch) renderStopResults(lastStopSearch.query, lastStopSearch.limit);
     if (selection) renderDepartures();
     if (activeBus) updateDetails();
