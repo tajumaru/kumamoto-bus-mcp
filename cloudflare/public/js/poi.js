@@ -532,9 +532,11 @@ async function searchPoiCategory(key) {
   const request = beginPlaceSearch();
   status.textContent = "現在地を確認しています…";
   // 当番医ブロックは病院カテゴリを開いた時だけ出す（他の探し方に
-  // 切り替えたら隠す）。取得は裏で進め、病院の一覧は通常どおり出す。
+  // 切り替えたら隠す）。取得は裏で進め、結果（表示できた当番医）は
+  // 当番日に通常の病院一覧を止めるかの判定で使う。
   hideDutyBlock();
-  if (key === "hospital") void showDutyBlock(request);
+  const dutyShown = key === "hospital"
+    ? showDutyBlock(request).catch(() => null) : null;
   let center = await currentPosition();
   let centerNote = "現在地";
   if (!center && selection?.stopId) {
@@ -551,6 +553,18 @@ async function searchPoiCategory(key) {
   }
   status.textContent = `近くの${category.label}を探しています…`;
   try {
+    // 日曜・祝日で当番医（当日分）が表示できた時は、通常の病院一覧は
+    // 出さない（大半が休診で、開いていない病院へ行かせる誤解のもとに
+    // なる）。当番医の取得に失敗した時・当日分でない時は従来どおり
+    // 一覧を出す（行き先がゼロにならないように）。
+    if (key === "hospital" && isDutyDay()) {
+      const shown = await dutyShown;
+      if (request.signal.aborted) return;
+      if (dutySuppressesHospitalList(isDutyDay(), shown)) {
+        status.textContent = "今日は日曜・祝日のため、通常の病院は休診のところがほとんどです。診療している当番医をご覧ください。";
+        return;
+      }
+    }
     const poiData = await loadPoiData();
     if (request.signal.aborted) return;
     const sorted = (poiData[key] ?? [])
@@ -783,35 +797,45 @@ function dutySourceLine() {
   return line;
 }
 
+// 当番日に通常の病院一覧を止めるか。当番日で、かつ当番医ブロックが
+// 当日分を1件以上表示できた時だけ止める。取得の失敗（shown が null）・
+// 対象日が当日でない・当番医0件の時は止めず、従来どおり一覧を出す。
+function dutySuppressesHospitalList(dutyDay, shown) {
+  return Boolean(dutyDay && shown && shown.count > 0 &&
+    dutyDateRelation(shown.dateKey) === "today");
+}
+
 // 当番医ブロック（通常モード）。病院カテゴリを開いた時だけ呼ばれ、
 // 取得の成否に関わらず病院カテゴリ自体は通常どおり使える。対象日は
 // /api/duty が返した date（当日か次の当番日）で、見出しはその日付に
 // 応じて切り替える。取得に失敗した時は、その旨をブロックに出して
-// 正直に伝える。
+// 正直に伝える。戻り値は、ブロックを表示した時は { dateKey, count }、
+// 表示しなかった時は null（当番日に通常の病院一覧を止めるかの判定用）。
 async function showDutyBlock(request) {
   const block = $("duty-block");
-  if (!block) return;
+  if (!block) return null;
   let items;
   let dateKey;
   try {
     const duty = await loadDutyData();
     // 対象日が過去のデータ（日付をまたいだキャッシュなど）は出さない。
-    if (dutyDateRelation(duty?.date) === "past") return;
+    if (dutyDateRelation(duty?.date) === "past") return null;
     dateKey = duty.date;
     items = await dutyItems();
   } catch {
-    if (request.signal.aborted) return;
+    if (request.signal.aborted) return null;
     block.replaceChildren(
       element("p", "当番医（熊本市）", "duty-heading"),
       element("p", "当番医情報を取得できませんでした。", "duty-note"),
       dutySourceLine(),
     );
     block.hidden = false;
-    return;
+    return null;
   }
-  if (request.signal.aborted || !items.length) return;
+  if (request.signal.aborted || !items.length) return null;
   block.hidden = false;
   paintDutyBlock(block, items, dateKey);
+  return { dateKey, count: items.length };
 }
 
 function hideDutyBlock() {

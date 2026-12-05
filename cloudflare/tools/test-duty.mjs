@@ -10,7 +10,8 @@
 // - 詳細ページのリンクは経路で違う（本日ページ=detail.php、予定
 //   ページ=detail2.php）ので、両経路で電話が付くことも見る
 // - 画面側は isDutyDay（日曜・祝日判定は既存の祝日表と serviceDay を
-//   再利用）、対象日と今日の関係（dutyDateRelation）と見出し
+//   再利用）、当番日に通常の病院一覧を止めるかの判定
+//   （dutySuppressesHospitalList）、対象日と今日の関係（dutyDateRelation）と見出し
 //   （dutyHeading）、見出しの曜日の色分け（dutyDowColorClass、帯と
 //   同じ対応）、科目の絞り込み、施設名の照合（dutyPlaceFor）を
 //   切り出して検証し、index.html の配線（ブロックと かんたんモードの
@@ -394,13 +395,14 @@ const clientFactory = new Function(
   `${sliceBetween(poiSource, "function dutyDateLabel", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyDowColorClass", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyHeading", "\n}\n")}\n` +
+  `${sliceBetween(poiSource, "function dutySuppressesHospitalList", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutySubjectMatches", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyMappable", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyPlaceFor", "\n}\n")}\n` +
-  "return { isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutySubjectMatches, dutyMappable, dutyPlaceFor };",
+  "return { isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutySuppressesHospitalList, dutySubjectMatches, dutyMappable, dutyPlaceFor };",
 );
 const {
-  isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutySubjectMatches, dutyMappable, dutyPlaceFor,
+  isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutySuppressesHospitalList, dutySubjectMatches, dutyMappable, dutyPlaceFor,
 } = clientFactory(9 * 3600, 86400);
 
 {
@@ -436,6 +438,33 @@ const {
     Date.now = () => Date.UTC(2026, 11, 6, 1, 0, 0); // JST 2026-12-06（日）10:00
     assert.equal(dutyDateRelation("2026-12-06"), "today", "当日は当日");
     assert.equal(dutyHeading("2026-12-06"), "今日の当番医（熊本市）");
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+{
+  // 当番日に通常の病院一覧を止めるか（当日分が表示できた時だけ止める。
+  // 取得失敗・対象日ずれ・0件・当番日でない日は一覧を出す）。
+  const realNow = Date.now;
+  try {
+    Date.now = () => Date.UTC(2026, 11, 5, 15, 0, 0); // JST 2026-12-06（日）
+    assert.equal(dutySuppressesHospitalList(true, { dateKey: "2026-12-06", count: 13 }), true,
+      "当番日に当日分が表示できたら一覧を止める");
+    assert.equal(dutySuppressesHospitalList(true, { dateKey: "2026-12-06", count: 0 }), false,
+      "当番医0件なら一覧を出す");
+    assert.equal(dutySuppressesHospitalList(true, null), false,
+      "取得に失敗したら一覧を出す");
+    assert.equal(dutySuppressesHospitalList(true, { dateKey: "2026-12-13", count: 10 }), false,
+      "対象日が当日でなければ一覧を出す");
+    assert.equal(dutySuppressesHospitalList(false, { dateKey: "2026-12-06", count: 13 }), false,
+      "当番日でなければ一覧を出す");
+    Date.now = () => Date.UTC(2026, 11, 4, 15, 0, 0); // JST 2026-12-05（土）
+    assert.equal(dutySuppressesHospitalList(isDutyDay(), { dateKey: "2026-12-05", count: 5 }), false,
+      "土曜（前日表示の日）は一覧を出す");
+    Date.now = () => Date.UTC(2026, 11, 5, 15, 0, 0); // JST 2026-12-06（日）
+    assert.equal(dutySuppressesHospitalList(isDutyDay(), { dateKey: "2026-12-06", count: 13 }), true,
+      "日曜は isDutyDay と組み合わせても止める");
   } finally {
     Date.now = realNow;
   }
@@ -509,6 +538,10 @@ assert.ok(poiSource.includes('getJson("/api/duty")'), "画面側が /api/duty �
 assert.ok(poiSource.includes("dutyHeadingChildren"), "見出しの組み立てが無い");
 assert.ok(poiSource.includes("dutyDowColorClass(dateKey)"),
   "見出しの曜日の字に色クラスが付いていない");
+assert.ok(poiSource.includes("dutySuppressesHospitalList(isDutyDay(), shown)"),
+  "病院カテゴリで当番日の一覧抑制が配線されていない");
+assert.ok(poiSource.includes("return { dateKey, count: items.length };"),
+  "showDutyBlock が表示結果（対象日と件数）を返していない");
 const simpleSource = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
 assert.ok(simpleSource.includes("明日あいてる病院"),
   "かんたんモードに前日のボタン文言が無い");
