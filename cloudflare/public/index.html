@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="165">
+<meta name="busdoko-app-version" content="166">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -532,7 +532,29 @@ function splashIsDay(now) {
     <p id="itinerary-fare" class="muted" hidden></p>
     <p id="itinerary-share-status" class="muted" role="status" hidden></p>
     <ol id="itinerary-steps" class="route-list"></ol>
-    <div class="row"><button type="button" id="itinerary-back">行き方の一覧に戻る</button></div>
+    <div class="row" id="itinerary-back-row"><button type="button" id="itinerary-back">行き方の一覧に戻る</button></div>
+    <div id="itinerary-return">
+      <button type="button" id="itinerary-return-open" class="return-pill-btn">帰りを見る</button>
+      <div id="itinerary-return-view" hidden>
+        <div class="return-card" id="itinerary-return-form">
+          <p class="return-ask"><label for="itinerary-return-time">何時に終わりますか？</label></p>
+          <input type="time" id="itinerary-return-time" aria-label="終わる時刻">
+          <button type="button" id="itinerary-return-search" class="return-search-btn">探す</button>
+          <div class="row return-quick-row" role="group" aria-label="終わる時刻の目安">
+            <button type="button" class="return-quick-btn" data-return-offset="0" aria-pressed="false">今から</button>
+            <button type="button" class="return-quick-btn" data-return-offset="1800" aria-pressed="false">30分後</button>
+            <button type="button" class="return-quick-btn" data-return-offset="3600" aria-pressed="false">1時間後</button>
+          </div>
+          <p id="itinerary-return-note" class="muted"></p>
+          <button type="button" id="itinerary-return-cancel" class="return-cancel-btn">行きを見る</button>
+        </div>
+        <div id="itinerary-return-results" hidden>
+          <div id="itinerary-return-cards"></div>
+          <p id="itinerary-return-status" class="muted" role="status"></p>
+          <button type="button" id="itinerary-return-back" class="return-pill-btn">行きを見る</button>
+        </div>
+      </div>
+    </div>
   </section>
   <section id="itin-detail" hidden>
     <div class="stop-head">

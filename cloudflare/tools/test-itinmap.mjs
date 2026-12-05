@@ -36,7 +36,7 @@ const factory = new Function(
   "data", "stopsByName", "stopsById", "estimate", "jst", "daySeconds", "routeDestination",
   `${sliceFunction("routeLineLabel")}\n${sliceFunction("serviceDay")}\n${sliceFunction("runsOn")}\n` +
   `${cautionParts()}${sliceFunction("itineraryGuideSteps")}\n${sliceFunction("itineraryLegBus")}\n` +
-  `${sliceFunction("placeShortLabel")}\n${sliceFunction("itineraryStopPoint")}\n${sliceFunction("itineraryMapModel")}\n` +
+  `${sliceFunction("placeShortLabel")}\n${sliceFunction("itineraryStopPoint")}\n${sliceFunction("itineraryDestinationOf")}\n${sliceFunction("itineraryMapModel")}\n` +
   `${sliceFunction("timeoutSignal")}\n${sliceAsyncFunction("fetchWalkRouteLatLngs")}\n` +
   `${sliceAsyncFunction("resolveWalkLatLngs")}\n${sliceFunction("walkLineOptions")}\n` +
   "return { itineraryMapModel, fetchWalkRouteLatLngs, resolveWalkLatLngs, walkLineOptions };",

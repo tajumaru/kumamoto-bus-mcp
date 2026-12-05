@@ -201,8 +201,10 @@ function transferCard(t, now) {
 // 2本目の発車から待ち時間を引いて求める。歩く方が「待ち＋乗車＋
 // 降車後の徒歩」より早く着き、徒歩が20分以内の時だけ候補にし、
 // それ以外は null を返す。徒歩の換算は他の表示と同じ 80m/分。
-function transferWalkOption(t) {
-  const place = routeDestination?.place;
+// 行き先は候補を組み立てる側のもの（collectRouteCards の destination）
+// を使う。帰りの候補では行き先が場所ではないため、この案は出ない。
+function transferWalkOption(t, destination = routeDestination) {
+  const place = destination?.place;
   if (!place) return null;
   const placeLat = Number(place.lat);
   const placeLon = Number(place.lon);
@@ -278,6 +280,13 @@ function itineraryLegBus(leg) {
     }
   }
   return null;
+}
+
+// 旅程が属する行き先。行きの候補は全体の行き先（routeDestination）と
+// 同じだが、帰りの候補は帰り側の行き先（場所ではなく、行きで乗った
+// バス停）を持つ。案内・共有・地図はこちらを優先して見る。
+function itineraryDestinationOf(item) {
+  return item?.destination ?? routeDestination;
 }
 
 // 選んだ旅程を「手順」の並びに組み立てる。各 step は
@@ -442,6 +451,8 @@ function timelineDot(walk) {
 function showItinerary(kind, item, walk = null) {
   const now = Date.now() / 1000;
   currentItinerary = { kind, item, walk };
+  // 別の旅程の案内を開いたら、前に開いた帰りの表示は初期状態に戻す。
+  resetItineraryReturn();
   // 別の旅程の案内を開いたら、前に開いた全体の時刻表は閉じる。
   const detailSection = $("itin-detail");
   if (detailSection) detailSection.hidden = true;
@@ -453,7 +464,7 @@ function showItinerary(kind, item, walk = null) {
     + (kind === "walk" ? 0 : (item.walkDestMinutes ?? 0) * 60);
   // 行き先が場所の時は、タイトルもバス停名でなく場所名にする
   // （案内が目的地で終わる形と揃える）。
-  const destPlace = kind === "walk" ? null : routeDestination?.place;
+  const destPlace = kind === "walk" ? null : itineraryDestinationOf(item)?.place;
   const destName = destPlace ? placeShortLabel(destPlace).main : null;
   $("itinerary-title").textContent =
     `${item.originName} → ${kind === "walk" ? "行き先" : destName || item.arrStopName} の行き方`;
@@ -569,7 +580,7 @@ const ITINERARY_SHARE_URL = "https://norukuma.com";
 // 文章と画面が食い違わない。最後の行が目的地への到着（時刻つき）に
 // なる形で、受け取った人が「何時にどこに着くか」を読めるようにする。
 function buildItineraryShareText(kind, item, walk, now) {
-  const place = routeDestination?.place;
+  const place = itineraryDestinationOf(item)?.place;
   const destName = place ? placeShortLabel(place).main : item.arrStopName ?? "行き先";
   const steps = itineraryGuideSteps(kind, item, walk, now);
   const lines = [`${item.originName} → ${destName} の行き方`];
@@ -612,6 +623,202 @@ async function shareItinerary() {
   await shareTextOrCopy(text, $(onDetail ? "itin-detail-share-status" : "itinerary-share-status"));
 }
 
+// --- 案内の「帰りを見る」（時刻指定つき） ---
+// 行き方案内の一番下に置く、帰りの唯一の入口。帰りは「いま出る」
+// ではなく、予定が何時に終わるかを聞いて、その時刻からの便を探す。
+// 帰りの区間は、行きで実際に降りたバス停 → 行きで乗ったバス停。
+// 結果は行きと同じ候補カードで出し、「行きを見る」で行きの案内を
+// 作り直さずに戻る（案内の DOM は隠すだけで残しておく。かんたん
+// モードの「帰る／行きを見る」と同じ考え方）。
+
+// 帰りの区間（降りたバス停 → 乗ったバス停）。「降りて歩く」形では
+// 降りたバス停は乗り換えバス停になる。同じバス停で乗り降りする
+// 旅程など、区間を組めない時は null。
+function itineraryReturnLegs(itinerary = currentItinerary) {
+  if (!itinerary) return null;
+  const { kind, item } = itinerary;
+  const fromName = kind === "walk" ? item.transferName : item.arrStopName;
+  const toName = item.originName;
+  if (!fromName || !toName || fromName === toName) return null;
+  return { fromName, toName };
+}
+
+// 帰りの到着側の組み立て。行きで乗ったバス停そのものの ID 群と、
+// その周辺（500m以内）まで広げた ID 群の二段構え（行き先から探すの
+// ids → wideIds と同じ）。行き先は場所ではないので place は持たず、
+// 降車後の徒歩も付かない。
+function itineraryReturnDestination(toName) {
+  const ids = new Set(stopsByName.get(toName) ?? []);
+  const wideIds = simpleVoiceStopDestinationIds(toName);
+  return { place: null, ids, wideIds, walkByName: new Map(), stops: [] };
+}
+
+// 帰りの探索の起点時刻。時刻入力が未来ならその時刻、過ぎていたら
+// いまから（「出発する時間」の解釈 departStartAt と同じ）。
+function itineraryReturnStartAt(now, value) {
+  return departStartAt(now, value) ?? now;
+}
+
+// 帰りの表示を開いている間の控え（行きのタイトルと、運賃・共有状態の
+// 出し分け）。「行きを見る」でこの控えから行きの表示をそのまま戻す。
+let itineraryReturnView = null;
+let returnSearchGeneration = 0;
+
+// 帰りの表示の間は隠す案内本体の要素。
+const ITINERARY_GUIDE_PARTS = [
+  "itinerary-sub", "itinerary-fare", "itinerary-share-status",
+  "itinerary-steps", "itinerary-icons", "itinerary-back-row",
+];
+
+function openItineraryReturn() {
+  if (!currentItinerary) return;
+  const legs = itineraryReturnLegs();
+  if (!legs) return;
+  itineraryReturnView = {
+    title: $("itinerary-title").textContent,
+    fareHidden: $("itinerary-fare")?.hidden ?? true,
+    shareHidden: $("itinerary-share-status")?.hidden ?? true,
+  };
+  for (const id of ITINERARY_GUIDE_PARTS) {
+    const el = $(id);
+    if (el) el.hidden = true;
+  }
+  $("itinerary-return-open").hidden = true;
+  $("itinerary-return-view").hidden = false;
+  $("itinerary-return-form").hidden = false;
+  $("itinerary-return-results").hidden = true;
+  $("itinerary-title").textContent = "帰りのバス";
+  $("itinerary-return-time").value = timeText(Date.now() / 1000);
+  $("itinerary-return-note").textContent =
+    `帰りは ${legs.fromName} → ${legs.toName} で探します。`;
+  markReturnQuick(null);
+  $("itinerary-title").focus();
+  $("itinerary").scrollIntoView({ block: "start" });
+}
+
+// 「行きを見る」：行きの案内を作り直さず、隠しておいた表示を
+// そのまま戻す（タイトル・運賃・共有状態も開く前の出し分けに戻す）。
+function closeItineraryReturn() {
+  returnSearchGeneration++;
+  const view = itineraryReturnView;
+  itineraryReturnView = null;
+  const viewEl = $("itinerary-return-view");
+  if (viewEl) viewEl.hidden = true;
+  const openBtn = $("itinerary-return-open");
+  if (openBtn) openBtn.hidden = !itineraryReturnLegs();
+  for (const id of ITINERARY_GUIDE_PARTS) {
+    const el = $(id);
+    if (el) el.hidden = false;
+  }
+  const fareEl = $("itinerary-fare");
+  if (fareEl && view) fareEl.hidden = view.fareHidden;
+  const shareEl = $("itinerary-share-status");
+  if (shareEl && view) shareEl.hidden = view.shareHidden;
+  if (view) $("itinerary-title").textContent = view.title;
+  $("itinerary-title").focus();
+}
+
+// 別の旅程の案内を開く時は、帰りの表示を初期状態に戻す
+// （showItinerary から呼ぶ）。入口ボタンは、その旅程で帰りの区間を
+// 組める時だけ出す。
+function resetItineraryReturn() {
+  returnSearchGeneration++;
+  itineraryReturnView = null;
+  const viewEl = $("itinerary-return-view");
+  if (viewEl) viewEl.hidden = true;
+  const form = $("itinerary-return-form");
+  if (form) form.hidden = false;
+  const results = $("itinerary-return-results");
+  if (results) results.hidden = true;
+  for (const id of ITINERARY_GUIDE_PARTS) {
+    const el = $(id);
+    if (el) el.hidden = false;
+  }
+  const shareEl = $("itinerary-share-status");
+  if (shareEl) shareEl.hidden = true;
+  const openBtn = $("itinerary-return-open");
+  if (openBtn) openBtn.hidden = !itineraryReturnLegs();
+}
+
+// クイック選択（今から／30分後／1時間後）の選択状態。
+function markReturnQuick(selected) {
+  for (const btn of document.querySelectorAll(".return-quick-btn")) {
+    btn.setAttribute("aria-pressed", String(btn === selected));
+  }
+}
+
+// 指定した時刻からの帰りの便を探し、行きと同じ候補カードで出す。
+// まず行きで乗ったバス停そのものへ、見つからなければその周辺まで
+// 広げて探す。便がもう無い時は、行き方検索と同じ終バスの次善策
+// （明日の始発・徒歩・タクシー）に倒す。
+async function searchItineraryReturn(startAt) {
+  if (!currentItinerary || !itineraryReturnView) return;
+  const legs = itineraryReturnLegs();
+  if (!legs) return;
+  const itinerary = currentItinerary;
+  const generation = ++returnSearchGeneration;
+  const isCurrent = () => generation === returnSearchGeneration
+    && currentItinerary === itinerary && itineraryReturnView !== null
+    && !$("itinerary").hidden;
+  const { fromName, toName } = legs;
+  const destination = itineraryReturnDestination(toName);
+  $("itinerary-title").textContent = `${fromName} → ${toName}`;
+  $("itinerary-return-form").hidden = true;
+  $("itinerary-return-results").hidden = false;
+  const box = $("itinerary-return-cards");
+  box.replaceChildren();
+  const status = $("itinerary-return-status");
+  status.textContent = "帰りの便を探しています…";
+  const attempts = [{ destinationIds: destination.ids }];
+  if ([...destination.wideIds].some(id => !destination.ids.has(id))) {
+    attempts.push({ destinationIds: destination.wideIds });
+  }
+  let cards = [];
+  for (const attempt of attempts) {
+    cards = await collectRouteCards(fromName, attempt.destinationIds,
+      startAt, null, {}, destination, isCurrent);
+    if (!isCurrent()) return;
+    if (fullLoadFailed) break;
+    if (cards.length) break;
+  }
+  if (fullLoadFailed) {
+    box.append(element("p", "発車時刻のデータを読み込めませんでした。", "muted"));
+    status.textContent = "";
+    return;
+  }
+  const now = Date.now() / 1000;
+  if (!cards.length) {
+    // いまから探す形で便が無い時は、行き方検索と同じく終バスの
+    // 次善策パネルを出す（明日の始発がある行き方だけ）。
+    if (startAt <= now) {
+      const panel = await lastBusPanel(
+        [{ originName: fromName, destinationIds: destination.wideIds }],
+        destination, isCurrent);
+      if (!isCurrent()) return;
+      if (panel) {
+        box.append(panel);
+        status.textContent = "";
+        return;
+      }
+    }
+    box.append(element("p", "この先、帰りの便が見つかりませんでした。", "muted"));
+    status.textContent = "";
+    return;
+  }
+  // 帰りの便が翌日分だけの時も、行き方検索と同じく次善策パネルを
+  // カードの上に添える。
+  let lastBus = null;
+  if (startAt <= now && cardsStartTomorrow(cards, now)) {
+    lastBus = await lastBusPanel(
+      [{ originName: fromName, destinationIds: destination.wideIds }],
+      destination, isCurrent);
+    if (!isCurrent()) return;
+  }
+  if (lastBus) box.append(lastBus);
+  for (const { node } of cards.slice(0, 5)) box.append(node);
+  status.textContent = `${timeText(startAt)}以降の便を表示しています。`;
+}
+
 // --- 案内の地図（「地図で見る」） ---
 // 案内画面には文字の手順しか無く、徒歩は「徒歩 約○分」の文言だけ
 // だった。旅程全体（乗る・降りるバス停と目的地のピン、バス区間の線、
@@ -651,7 +858,7 @@ function itineraryMapModel(kind, item, walk, now) {
   };
   const busLines = [];
   const walks = [];
-  const place = routeDestination?.place;
+  const place = itineraryDestinationOf(item)?.place;
   const placeLat = Number(place?.lat);
   const placeLon = Number(place?.lon);
   const destPoint = Number.isFinite(placeLat) && Number.isFinite(placeLon)
@@ -1058,6 +1265,10 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
     if (marks.walkOriginMinutes) candidate.walkOriginMinutes = marks.walkOriginMinutes;
     const walkDest = destWalkMinutes(candidate.arrStopName, destination);
     if (walkDest !== undefined) candidate.walkDestMinutes = walkDest;
+    // 候補が属する行き先を候補自身に持たせる。案内・共有・地図は
+    // 全体の行き先（routeDestination）ではなくこちらを見る（帰りの
+    // 候補は行き先が場所ではなくバス停になるため）。
+    candidate.destination = destination;
     return candidate;
   };
   // 代替の出発バス停（徒歩圏）を使う組み合わせでは、歩いて着く前に
@@ -1092,7 +1303,7 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
       const total = t.destArrival + destWalkSeconds(t.arrStopName);
       // 乗り換え地点で降りて歩く方が早く着く時は、乗り換えカードの
       // 代わりに歩く案を出す（その案も直通に負ける場合は出さない）。
-      const walk = transferWalkOption(t);
+      const walk = transferWalkOption(t, destination);
       if (walk && walk.total < total) {
         if (dominatedByDirect(t.dep1, walk.total)) continue;
         cards.push({ arr: walk.total, dep: t.dep1, dayStart: t.dayStart, arrStopName: "", node: walkTransferCard(mark(t), walk, now) });
@@ -1124,7 +1335,7 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
       const total = t.destArrival + destWalkSeconds(t.arrStopName);
       // 乗り換え地点で降りて歩く方が早く着く時は、乗り換えカードの
       // 代わりに歩く案を出す（その案も直通に負ける場合は出さない）。
-      const walk = transferWalkOption(t);
+      const walk = transferWalkOption(t, destination);
       if (walk && walk.total < total) {
         if (walk.total > bestDirectTotal) continue;
         cards.push({ arr: walk.total, dep: t.dep1, dayStart: t.dayStart, arrStopName: "", node: walkTransferCard(mark(t), walk, now) });
@@ -1519,6 +1730,26 @@ $("share-itinerary")?.addEventListener("click", shareItinerary);
 $("share-itin-detail")?.addEventListener("click", shareItinerary);
 $("itinerary-map-open")?.addEventListener("click", openItineraryMap);
 $("itin-detail-map-open")?.addEventListener("click", openItineraryMap);
+// 案内の「帰りを見る」まわりの配線。古い画面との混在で要素が無い
+// 時は配線だけ休む（他の任意要素と同じ扱い）。
+$("itinerary-return-open")?.addEventListener("click", openItineraryReturn);
+$("itinerary-return-back")?.addEventListener("click", closeItineraryReturn);
+$("itinerary-return-cancel")?.addEventListener("click", closeItineraryReturn);
+$("itinerary-return-search")?.addEventListener("click", () => {
+  markReturnQuick(null);
+  void searchItineraryReturn(
+    itineraryReturnStartAt(Date.now() / 1000, $("itinerary-return-time")?.value));
+});
+$("itinerary-return-time")?.addEventListener("change", () => markReturnQuick(null));
+for (const btn of document.querySelectorAll(".return-quick-btn")) {
+  btn.addEventListener("click", () => {
+    const startAt = Date.now() / 1000 + Number(btn.dataset.returnOffset || 0);
+    const input = $("itinerary-return-time");
+    if (input) input.value = timeText(startAt);
+    markReturnQuick(btn);
+    void searchItineraryReturn(startAt);
+  });
+}
 // 古い画面との混在でボタンが無い時は配線だけ休む（この行で例外が出ると、
 // 後ろにある行き先検索の配線まで止まってしまう）。
 $("detail-back-itinerary")?.addEventListener("click", returnToItinerary);
