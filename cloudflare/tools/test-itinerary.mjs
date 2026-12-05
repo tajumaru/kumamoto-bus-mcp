@@ -42,14 +42,14 @@ function assertClean(steps) {
   }
 }
 
-// --- 直通：乗る → 降りる → 降りてから徒歩 ---
+// --- 直通：乗る → 降りる → 降りてから徒歩 → 行き先 着 ---
 {
   const item = {
     originName: "上保田窪", dep: 1000, arr: 1900, route: 0, head: 0, index: 5,
     arrStopName: "水道町", walkDestMinutes: 4,
   };
   const steps = itineraryGuideSteps("direct", item, null, now);
-  assert.equal(steps.length, 3);
+  assert.equal(steps.length, 4);
   assert.equal(steps[0].time, 1000);
   assert.equal(steps[0].head, "上保田窪 発");
   assert.match(steps[0].sub, /桜町バスターミナル行き に乗ります/);
@@ -63,6 +63,11 @@ function assertClean(steps) {
   assert.equal(steps[0].alightName, undefined);
   assert.equal(steps[2].head, "行き先まで歩く");
   assert.match(steps[2].sub, /水道町から徒歩 約4分/);
+  // 案内はバス停で終わらず、目的地への到着で締める。到着時刻は
+  // 降車時刻＋徒歩分（A0）。
+  assert.equal(steps[3].head, "行き先 着");
+  assert.equal(steps[3].sub, "到着です");
+  assert.equal(steps[3].time, 1900 + 4 * 60);
   // タイムライン表示の材料：乗降は点のある行、最後の徒歩は点の無い行で、
   // 降りる行から徒歩の行への区間は "walk"。
   assert.equal(steps[0].stop, true);
@@ -71,6 +76,9 @@ function assertClean(steps) {
   assert.equal(steps[1].link, "walk");
   assert.equal(steps[2].stop, false);
   assert.equal(steps[2].divider, "walk");
+  assert.equal(steps[2].link, "walk");
+  assert.equal(steps[3].stop, true);
+  assert.equal(steps[3].link, null);
   assertClean(steps);
 }
 
@@ -108,6 +116,27 @@ function assertClean(steps) {
   assert.equal(steps[2].divider, "break");
   assert.equal(steps[3].stop, true);
   assert.equal(steps[4].link, null);
+  assertClean(steps);
+}
+
+// --- 乗り換え1回＋降りてから徒歩：最後は行き先 着で締める ---
+{
+  const item = {
+    originName: "上保田窪", dep1: 1000, route1: 0, head1: 1, index1: 7,
+    transferName: "日赤病院前", transferIds: ["x"], arrTransfer: 1500,
+    transferPfFrom: "", transferPfTo: "2",
+    dep2: 1560, route2: 1, head2: 0, index2: 9, wait: 60,
+    destArrival: 2100, arrStopName: "鶴田病院・鶴翔苑",
+    transferWalkMinutes: 0, walkDestMinutes: 7,
+  };
+  const steps = itineraryGuideSteps("transfer", item, null, now);
+  assert.equal(steps.length, 7);
+  assert.equal(steps[4].head, "鶴田病院・鶴翔苑 着");
+  assert.equal(steps[4].link, "walk");
+  assert.equal(steps[5].head, "行き先まで歩く");
+  assert.match(steps[5].sub, /鶴田病院・鶴翔苑から徒歩 約7分/);
+  assert.equal(steps[6].head, "行き先 着");
+  assert.equal(steps[6].time, 2100 + 7 * 60);
   assertClean(steps);
 }
 

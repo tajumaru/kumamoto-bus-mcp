@@ -136,7 +136,7 @@ function directCard(candidate, now) {
   bottom.append(
     element("time", `${dayPrefixOf(candidate.arr, now)}${timeText(candidate.arr)}`),
     element("span", `${candidate.arrStopName} 着`, "itin-stop"),
-    element("span", `所要 ${durationText((candidate.arr - candidate.dep) / 60)}`, "itin-total"));
+    element("span", `所要 ${durationText((candidate.arr - candidate.dep) / 60 + (candidate.walkDestMinutes ?? 0))}`, "itin-total"));
   card.append(bottom);
   if (candidate.walkDestMinutes) {
     card.append(element("p",
@@ -183,7 +183,7 @@ function transferCard(t, now) {
   bottom.append(
     element("time", `${dayPrefixOf(t.destArrival, now)}${timeText(t.destArrival)}`),
     element("span", `${t.arrStopName} 着`, "itin-stop"),
-    element("span", `所要 ${durationText((t.destArrival - t.dep1) / 60)}`, "itin-total"));
+    element("span", `所要 ${durationText((t.destArrival - t.dep1) / 60 + (t.walkDestMinutes ?? 0))}`, "itin-total"));
   card.append(bottom);
   if (t.walkDestMinutes) {
     card.append(element("p",
@@ -326,7 +326,12 @@ function itineraryGuideSteps(kind, item, walk, now) {
   if (item.walkDestMinutes) {
     steps.push({ time: null, head: "行き先まで歩く",
       sub: `${item.arrStopName}から徒歩 約${item.walkDestMinutes}分`, leg: null,
-      stop: false, divider: "walk", link: null });
+      stop: false, divider: "walk", link: "walk" });
+    // 案内はバス停で終わらせず、目的地への到着で締める（"walk" 種別と
+    // 同じ形）。到着時刻は降車時刻に徒歩分を足したもの。
+    steps.push({ time: (kind === "direct" ? item.arr : item.destArrival) + item.walkDestMinutes * 60,
+      head: "行き先 着", sub: "到着です", leg: null,
+      stop: true, divider: null, link: null });
   }
   return steps;
 }
@@ -424,9 +429,16 @@ function showItinerary(kind, item, walk = null) {
   if (detailSection) detailSection.hidden = true;
   const steps = itineraryGuideSteps(kind, item, walk, now);
   const depFirst = kind === "direct" ? item.dep : item.dep1;
-  const arrLast = kind === "direct" ? item.arr : kind === "walk" ? walk.total : item.destArrival;
+  // 所要は目的地への到着まで（降車後の徒歩込み）。"walk" 種別の
+  // walk.total はもともと目的地への到着時刻。
+  const arrLast = (kind === "direct" ? item.arr : kind === "walk" ? walk.total : item.destArrival)
+    + (kind === "walk" ? 0 : (item.walkDestMinutes ?? 0) * 60);
+  // 行き先が場所の時は、タイトルもバス停名でなく場所名にする
+  // （案内が目的地で終わる形と揃える）。
+  const destPlace = kind === "walk" ? null : routeDestination?.place;
+  const destName = destPlace ? placeShortLabel(destPlace).main : null;
   $("itinerary-title").textContent =
-    `${item.originName} → ${kind === "walk" ? "行き先" : item.arrStopName} の行き方`;
+    `${item.originName} → ${kind === "walk" ? "行き先" : destName || item.arrStopName} の行き方`;
   $("itinerary-sub").textContent =
     `所要 ${durationText((arrLast - depFirst) / 60)}${kind === "transfer" ? "・乗り換え1回" : ""}`;
   const list = $("itinerary-steps");
@@ -687,11 +699,35 @@ function refreshItineraryLive() {
   itineraryLive.el.hidden = !text;
 }
 
+// 降りるバス停（名前）から目的地の場所まで歩く時間（分）。場所の
+// 座標と同名バス停の座標から常時計算する。行き先が場所である限り、
+// 徒歩圏の名簿（500m以内）に無いバス停で降りる旅程でも、案内が
+// バス停で終わらず目的地まで届くようにするための要（A0）。座標が
+// 取れないバス停は名簿の距離に頼り、それも無ければ undefined
+// （徒歩は付けない）。徒歩の換算は他の表示と同じ 80m/分。
+function destWalkMinutes(stopName, destination) {
+  const place = destination?.place;
+  const placeLat = Number(place?.lat);
+  const placeLon = Number(place?.lon);
+  let distance;
+  if (Number.isFinite(placeLat) && Number.isFinite(placeLon)) {
+    for (const id of stopsByName.get(stopName) ?? []) {
+      const stop = stopsById.get(id);
+      if (!stop || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) continue;
+      const candidate = distanceMeters(placeLat, placeLon, stop);
+      if (distance === undefined || candidate < distance) distance = candidate;
+    }
+  }
+  if (distance === undefined) distance = destination?.walkByName.get(stopName);
+  return distance === undefined ? undefined : Math.max(1, Math.ceil(distance / 80));
+}
+
 // 1つの出発地×到着側バス停群の組み合わせで、直通と乗り換えを
 // 1つの一覧に混ぜた旅程カードを作る。到着時刻の逆算が有効な時は、
 // 締切までに着く便だけを締切に近い順にする。marks は代替の組み合わせで
-// 見つけた時に付ける徒歩の注記（出発バス停までの徒歩／到着バス停から
-// 目的地までの徒歩）。
+// 見つけた時に付ける徒歩の注記（出発バス停までの徒歩）。到着バス停
+// から目的地までの徒歩は、行き先が場所なら destWalkMinutes で常時
+// 埋める（marks には依存しない）。
 async function collectRouteCards(originName, destinationIds, now, deadline, marks, destination, isCurrent) {
   const pending = ensureStopDepartures(stopsByName.get(originName) ?? []);
   if ((pending && !await pending) || !isCurrent()) return [];
@@ -699,23 +735,19 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
   const cards = [];
   const mark = candidate => {
     if (marks.walkOriginMinutes) candidate.walkOriginMinutes = marks.walkOriginMinutes;
-    if (marks.walkDest) {
-      const distance = destination.walkByName.get(candidate.arrStopName);
-      if (distance !== undefined) {
-        candidate.walkDestMinutes = Math.max(1, Math.ceil(distance / 80));
-      }
-    }
+    const walkDest = destWalkMinutes(candidate.arrStopName, destination);
+    if (walkDest !== undefined) candidate.walkDestMinutes = walkDest;
     return candidate;
   };
   // 代替の出発バス停（徒歩圏）を使う組み合わせでは、歩いて着く前に
   // 出てしまう便は候補にしない。now は探索の起点時刻（出発時刻の
   // 指定があればその時刻、いま探す場合は現在時刻）。
   const earliest = marks.walkOriginMinutes ? now + marks.walkOriginMinutes * 60 : null;
-  // 到着側のバス停から目的地まで歩く時間（秒）。徒歩圏の名簿に無い
-  // バス停は距離が分からないので 0 とし、候補を落とさない。
+  // 到着側のバス停から目的地まで歩く時間（秒）。距離が分からない
+  // バス停は 0 とし、候補を落とさない。
   const destWalkSeconds = stopName => {
-    const distance = destination.walkByName.get(stopName);
-    return distance === undefined ? 0 : Math.max(1, Math.ceil(distance / 80)) * 60;
+    const minutes = destWalkMinutes(stopName, destination);
+    return minutes === undefined ? 0 : minutes * 60;
   };
   if (deadline !== null) {
     const directs = [];
