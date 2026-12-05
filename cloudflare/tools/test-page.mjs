@@ -21,6 +21,7 @@ const requiredIds = [
   "voice-button", "voice-status",
   "place-form", "place-query", "place-status", "places", "nearby", "route-reset",
   "place-voice-button", "place-voice-status",
+  "route-voice-button", "route-voice-status",
   "place-favs", "place-actions", "place-actions-name", "place-fav-toggle", "place-map-open",
   "time-mode-depart", "time-mode-arrive", "time-label", "arrive-by-time",
   "favorite-results",

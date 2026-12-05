@@ -130,6 +130,17 @@
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3'/%3E%3C/svg%3E") center / contain no-repeat;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3'/%3E%3C/svg%3E") center / contain no-repeat; }
   #voice-button:hover, #place-voice-button:hover { background: var(--hover); }
+  /* 声で行き方を聞く入口：行き先フォームの下に置くピル型ボタン。マイクの
+     アイコンはバー内の音声ボタンと同じマスクを使い、こちらは文字も
+     見せて「現在地から行き方まで出す」入口だと分かるようにする。 */
+  .route-voice-row { margin-top: .55rem; }
+  #route-voice-button { display: inline-flex; align-items: center; gap: .45rem; min-height: 44px;
+    border: 1.5px solid var(--primary); border-radius: 999px; background: var(--surface);
+    color: var(--primary); font-weight: 700; padding: .5rem 1rem; box-shadow: none; }
+  #route-voice-button::before { content: ""; flex: none; width: 1.05rem; height: 1.05rem; background: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3'/%3E%3C/svg%3E") center / contain no-repeat; }
+  #route-voice-button:hover { background: var(--hover); }
   /* 現在地ボタンはバーの下のテキストリンク風（A案）。 */
   #geo-button { background: none; border: 0; box-shadow: none; border-radius: 0; padding: .3rem .1rem;
     color: var(--primary); font-weight: 650; display: inline-flex; align-items: center; gap: .3rem; }
@@ -346,7 +357,7 @@
   .delay-late { color: var(--alert); font-weight: 700; }
   .last-soon { color: var(--alert); font-weight: 700; }
   .recent-clear { margin-left: auto; font-size: .85rem; }
-  #voice-button.listening, #place-voice-button.listening { background: var(--alert); border-color: var(--alert); color: #fff; animation: voice-pulse 1.2s ease-in-out infinite; }
+  #voice-button.listening, #place-voice-button.listening, #route-voice-button.listening { background: var(--alert); border-color: var(--alert); color: #fff; animation: voice-pulse 1.2s ease-in-out infinite; }
   @keyframes voice-pulse { 50% { opacity: .55; } }
   #bus-status.rt-old { color: var(--alert); font-weight: 700; }
   .tl-chip.delay-late { background: var(--alert); color: #fff; }
