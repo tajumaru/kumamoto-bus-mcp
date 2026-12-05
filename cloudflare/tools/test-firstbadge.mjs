@@ -33,7 +33,7 @@ const factory = new Function(
   [
     sliceFunction("serviceDay"),
     sliceFunction("runsOn"),
-    sliceFunction("lastDepartureKey"),
+    sliceFunction("firstDepartureKey"),
     sliceFunction("firstDepartures"),
     sliceFunction("isFirstDeparture"),
     sliceFunction("startsAtStop"),
