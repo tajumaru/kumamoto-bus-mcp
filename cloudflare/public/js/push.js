@@ -213,6 +213,10 @@ function pushKeyBytes(value) {
     ch => ch.charCodeAt(0));
 }
 
+// ベルは組み立てて呼び出し側へ返す（見出しアイコン列へ置くのは所有者
+// の発車案内側。描画の所有権。ARCHITECTURE.md 参照）。注記と設定パネルは
+// 引数で受け取った操作行（actions）へ従来どおり足す。ベルを出さない時は
+// undefined を返す。
 function renderPushAction(actions, timetableReady) {
   if (!pushPublicKey) return; // サーバー未設定なら機能自体を出さない
   pruneExpiredPushStops(); // 過ぎた「今日だけ」の登録表示はここで落とす
@@ -244,7 +248,6 @@ function renderPushAction(actions, timetableReady) {
     bell.title = "通知はホーム画面に追加したアプリで使えます";
   }
   if (!subscribed && !timetableReady) bell.disabled = true;
-  $("stop-head-icons")?.append(bell);
   if (subscribed) {
     // 登録済みの種別（今日だけ／毎日）とタイミングを小さく添える
     // （変更は一度やめて登録し直す形）。
@@ -314,6 +317,7 @@ function renderPushAction(actions, timetableReady) {
   if (!pushRegistration && !isStandalone() && installGuideDismissed()) {
     actions.append(element("small", "通知を使うにはホーム画面への追加が必要です", "muted"));
   }
+  return bell;
 }
 
 async function togglePush(btn, stop) {
