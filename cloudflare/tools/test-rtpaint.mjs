@@ -31,6 +31,7 @@ function sliceLine(marker) {
 
 const factory = new Function(
   "realtime",
+  "document",
   `${sliceLine("const RT_PREDICTION_TTL")}` +
   `${sliceFunction("predictionsLive")}\n` +
   "let rtState = \"live\";\n" +
@@ -53,7 +54,8 @@ const factory = new Function(
 
 const nowSec = Math.floor(Date.now() / 1000);
 const realtime = { trips: {}, generatedAt: nowSec, feedAt: nowSec, alerts: [] };
-const env = factory(realtime);
+const doc = { hidden: false };
+const env = factory(realtime, doc);
 
 // 初回表示: 鮮度フラグが未確定（null）なので描き直しは走らない。
 env.paintRtStatus();
@@ -81,5 +83,18 @@ realtime.feedAt = Math.floor(Date.now() / 1000);
 env.paintRtStatus();
 assert.deepEqual(env.counts(), { renders: 2, detailUpdates: 2, usualRenders: 2 },
   "鮮度が戻ったら描き直しは1回だけ");
+
+// 裏画面では鮮度が切れても描き直さない（電池対策で paintRtStatus の
+// 冒頭に document.hidden のガードを入れた）。鮮度フラグも進まない
+// ため、表に戻った最初の呼び出しで切り替わりを拾って描き直す。
+realtime.feedAt = nowSec - 181 - 60;
+doc.hidden = true;
+env.paintRtStatus();
+assert.deepEqual(env.counts(), { renders: 2, detailUpdates: 2, usualRenders: 2 },
+  "裏画面では描き直さない");
+doc.hidden = false;
+env.paintRtStatus();
+assert.deepEqual(env.counts(), { renders: 3, detailUpdates: 3, usualRenders: 3 },
+  "表に戻ったら切り替わりを拾って1回だけ描き直す");
 
 console.log("test-rtpaint: ok");

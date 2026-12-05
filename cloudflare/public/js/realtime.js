@@ -146,6 +146,30 @@ async function refreshRealtime() {
   renderRealtime();
 }
 
+// 定期取得の周期。バス詳細（通常・かんたん両方）を開いている間は
+// 従来どおり30秒（詳細の「今ここ」と降車アラームは鮮度が要るため）。
+// それ以外の画面では60秒に落とし、電池と通信を節約する。詳細の開閉
+// への追従は startup.js の1秒周期タイマーから syncRtPolling を呼び、
+// 望ましい周期と違っている時だけタイマーを張り替える。
+const RT_POLL_DETAIL_MS = 30000;
+const RT_POLL_IDLE_MS = 60000;
+let rtPollTimer = null;
+let rtPollMs = 0;
+function rtDetailOpen() {
+  if (simpleMode) return simpleView === "details";
+  return Boolean(activeBus) && !$("details")?.hidden;
+}
+function desiredRtPollMs() {
+  return rtDetailOpen() ? RT_POLL_DETAIL_MS : RT_POLL_IDLE_MS;
+}
+function syncRtPolling() {
+  const ms = desiredRtPollMs();
+  if (rtPollTimer !== null && ms === rtPollMs) return;
+  if (rtPollTimer !== null) clearInterval(rtPollTimer);
+  rtPollMs = ms;
+  rtPollTimer = setInterval(refreshRealtime, ms);
+}
+
 // 取得済みのリアルタイム情報でバナーと各画面を描き直す。通信を伴わ
 // ないため、取得の合流（重複回避）時にもそのまま使える。
 function renderRealtime() {
