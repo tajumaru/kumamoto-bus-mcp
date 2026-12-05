@@ -383,6 +383,7 @@
   .duty-sub { font-size: .9rem; color: var(--muted); line-height: 1.55; }
   .duty-addr { font-size: .9rem; color: var(--muted); line-height: 1.55; }
   .duty-tel { display: flex; align-items: center; justify-content: center; margin-top: .65rem; background: var(--primary); color: var(--primary-ink); border-radius: 10px; padding: .7rem; font-size: 1rem; font-weight: 700; text-decoration: none; }
+  .tel-num { white-space: nowrap; }
   .duty-notice { font-size: .88rem; color: var(--muted); margin: .45rem 0 0; line-height: 1.55; }
   .duty-source { font-size: .8rem; color: var(--muted); margin: .55rem 0 0; }
   /* 選んだ場所への操作（☆登録と地図）：候補の直下に場所名と並べて出し、
@@ -620,14 +621,20 @@
      場所に出し、押し間違えないようにする。 */
   .simple-return-btn { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .8rem 0; background: var(--warn); }
   /* かんたんモードの当番医：ホームの大きなボタンと、大きな文字の
-     一覧。当番がある日（日曜・祝日）だけ出す。 */
+     一覧。当番がある日（日曜・祝日）だけ出す。施設は通常モードの
+     当番医カードと同じ形（白地・角丸14px・影）に揃え、名前・科目・
+     時間・距離・住所・お知らせ・電話を1枚に収める。電話はカード
+     内の黒いボタン。文字とボタンはかんたんモード用に大きく保つ。 */
   .simple-duty-btn { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; background: var(--warn); }
   .simple-duty-message { font-size: 1.35rem; font-weight: 800; line-height: 1.5; }
-  .simple-duty-entry { margin: .6rem 0; }
-  .simple-duty-open-btn { display: block; width: 100%; text-align: left; padding: 1.1rem 1.2rem; border-radius: 1rem; }
+  .simple-duty-entry { display: flex; flex-direction: column; background: white; border-radius: 14px; padding: 1.1rem 1.2rem; box-shadow: 0 1px 3px rgba(60, 50, 20, .12); margin: .6rem 0; }
+  .simple-duty-entry button { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none; color: inherit; }
+  .simple-duty-entry button:hover { background: transparent; }
   .simple-duty-name { display: block; font-size: 1.4rem; font-weight: 800; }
   .simple-duty-sub { display: block; font-size: 1.15rem; font-weight: 700; color: var(--muted); margin-top: .25rem; line-height: 1.5; }
-  .simple-duty-tel { display: inline-block; font-size: 1.25rem; font-weight: 800; margin-top: .4rem; }
-  .simple-duty-notice { font-size: 1.1rem; font-weight: 700; color: var(--muted); line-height: 1.6; margin: .4rem 0 0; }
+  /* 電話ボタンは「電話する」と番号を2段に分ける（大きい文字では
+     1行に収まらず、番号の途中で折れるのを避けるため）。 */
+  .simple-duty-tel { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; margin-top: .8rem; background: var(--primary); color: var(--primary-ink); border-radius: .75rem; padding: 1rem; font-size: 1.3rem; font-weight: 800; text-decoration: none; }
+  .simple-duty-notice { font-size: 1.1rem; font-weight: 700; color: var(--muted); line-height: 1.6; margin: .55rem 0 0; }
   .simple-duty-caution { font-size: 1.2rem; font-weight: 700; line-height: 1.6; margin-top: 1rem; }
   [hidden] { display: none !important; }

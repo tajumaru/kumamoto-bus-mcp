@@ -858,10 +858,10 @@ function paintDutyBlock(block, items, dateKey) {
 // 流れ（showNearby）、かんたんモードは大きな行き方表示へつなぐ。
 // 座標が無ければ住所だけの静かな表示にする。電話番号（医科は詳細
 // ページ経由、歯科は当番表に記載）があれば電話リンクを添え、
-// 施設からのお知らせがあればその下に出す。通常モードは施設名・
+// 施設からのお知らせがあればその下に出す。両モードとも施設名・
 // 科目・時間・距離・住所・お知らせ・電話を1枚のカードにまとめ、
 // 電話はカード内のボタンにする（承認済みプレビュー準拠）。
-// かんたんモードは従来の大きな文字の組み立てのまま。
+// かんたんモードは同じカードの考え方で、文字とボタンを大きくする。
 function dutyEntryNode(entry, place, distance, simple) {
   const wrap = element("div", undefined, simple ? "simple-duty-entry" : "duty-entry");
   const sub = [`${entry.subject}・${entry.hours}`];
@@ -886,16 +886,18 @@ function dutyEntryNode(entry, place, distance, simple) {
     wrap.append(...head);
   }
   const tel = entry.phone ? (() => {
-    const link = element("a", simple ? `電話 ${entry.phone}` : `電話する ${entry.phone}`,
+    const link = element("a", undefined,
       simple ? "simple-duty-tel" : "duty-tel");
+    // 番号の途中では折り返さない（かんたんモードの大きい文字では
+    // 「電話する」と番号の間でだけ折れるようにする）。
+    link.append("電話する ", element("span", entry.phone, "tel-num"));
     link.href = `tel:${entry.phone.replace(/-/g, "")}`;
     return link;
   })() : null;
   const notice = entry.notice
     ? element("p", entry.notice, simple ? "simple-duty-notice" : "duty-notice") : null;
-  // 通常モードのカード内は「お知らせ→電話ボタン」の順（プレビュー
-  // 準拠）。かんたんモードは従来どおり「電話→お知らせ」。
-  for (const node of simple ? [tel, notice] : [notice, tel]) {
+  // カード内は両モードとも「お知らせ→電話ボタン」の順（プレビュー準拠）。
+  for (const node of [notice, tel]) {
     if (node) wrap.append(node);
   }
   return wrap;

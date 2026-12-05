@@ -451,4 +451,21 @@ assert.ok(placesSource.includes("当番医の地図"),
 assert.ok(!simpleSource.includes("openDutyMap"),
   "かんたんモードに当番医の地図は持ち込まない（設計原則）");
 
+// --- かんたんモードの当番医カード（通常モードのカードと同じ形） ---
+// 電話は両モードとも「電話する ○○」のボタン文言で、カードの中に
+// 入る。かんたん側のカードと電話ボタンの形は style.css で固定する。
+assert.ok(poiSource.includes("\"電話する \"") && poiSource.includes("\"tel-num\""),
+  "電話ボタンが「電話する＋番号（折り返しなし）」の組み立てになっていない");
+assert.ok(!poiSource.includes("`電話 ${entry.phone}`"),
+  "かんたんモードだけ下線リンク時代の「電話 ○○」文言が残っている");
+const styleSource = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+assert.match(styleSource,
+  /\.simple-duty-entry \{[^}]*background: white;[^}]*border-radius: 14px;/,
+  "かんたんモードの当番医が通常モードと同じ白カードになっていない");
+assert.match(styleSource,
+  /\.simple-duty-tel \{[^}]*background: var\(--primary\);[^}]*color: var\(--primary-ink\);/,
+  "かんたんモードの電話がカード内の黒いボタンになっていない");
+assert.match(styleSource, /\.tel-num \{ white-space: nowrap; \}/,
+  "電話番号の途中折り返しを防ぐ指定が無い");
+
 console.log("test-duty: ok");
