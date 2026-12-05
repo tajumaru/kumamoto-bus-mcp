@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="143">
+<meta name="busdoko-app-version" content="144">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -30,12 +30,13 @@
 <div class="startup-splash" aria-hidden="true">
   <!-- 月＋城／太陽＋城は採用アイコンから切り出した画像そのものを使う。
        SVG で描き直すと形がずれるため、正本の画像で統一する。
-       昼（6:00–17:59）は太陽版・白ベース、夜は月版・黒ベースを、
-       <head> のスクリプトが dataset.splash に入れた値で出し分ける。 -->
+       昼（6:00–17:59）は太陽版・白ベース、夜は月版・黒ベース。
+       使わない方の画像まで読み込まないよう、img は1枚だけ置き、
+       <head> のスクリプトが dataset.splash に入れた値で src を決める。 -->
   <div class="startup-art">
     <div class="startup-glow"></div>
-    <img class="startup-art-sun" src="/castle-sun-v1.webp" alt="">
-    <img class="startup-art-moon" src="/castle-moon-v1.webp" alt="">
+    <img class="startup-art-img" alt="">
+    <script>document.querySelector(".startup-art-img").src = document.documentElement.dataset.splash === "day" ? "/castle-sun-v1.webp" : "/castle-moon-v1.webp";</script>
   </div>
   <div class="startup-title">くまもとバスどこ？</div>
   <div class="startup-sub">KUMAMOTO BUSDOKO</div>
