@@ -20,7 +20,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   parseMedicalDutyHtml, parseDentalDutyHtml, fetchDutyDoctors, parseMedicalDetailHtml,
-  parseMedicalScheduleHtml,
+  parseMedicalScheduleHtml, dutyFacilityRecord, dutyFacilityChanged,
 } from "../src/worker.js";
 
 // --- 医科ページの断片（実際の schedule.php の表組みそのまま） ---
@@ -367,6 +367,204 @@ function mockTodayFetcher() {
     "詳細の番号とリンク先は返すデータに残さない");
 }
 
+// --- 施設の記憶（名前・住所・電話・座標の差分判定） ---
+{
+  const base = { name: "A医院", address: "熊本市中央区1-1", phone: "096-111-1111", lat: 32.8, lon: 130.7 };
+  assert.equal(dutyFacilityChanged(null, base), true, "覚えていない施設は新しい");
+  assert.equal(dutyFacilityChanged(base, { ...base }), false, "全項目同じなら変わっていない");
+  // 本人の指示：差分は全項目のいずれかで判定する。1項目だけの
+  // 違いでも「変わった」として新しい方で上書きする。
+  for (const [field, value] of [
+    ["name", "B医院"], ["address", "熊本市中央区2-2"], ["phone", "096-222-2222"],
+    ["lat", 32.9], ["lon", 130.8],
+  ]) {
+    assert.equal(dutyFacilityChanged(base, { ...base, [field]: value }), true,
+      `${field} だけの差分でも変わったことにする`);
+  }
+  assert.equal(dutyFacilityChanged(base,
+    { name: base.name, address: base.address, lat: 32.8, lon: 130.7 }), true,
+    "電話が消えたのも差分として扱う");
+  assert.equal(dutyFacilityRecord({ name: "A医院", address: "熊本市中央区1-1" }), null,
+    "電話も座標も無い施設は覚えない");
+  assert.deepEqual(
+    dutyFacilityRecord({ name: "A医院", address: "熊本市中央区1-1", phone: "096-111-1111" }),
+    { name: "A医院", address: "熊本市中央区1-1", phone: "096-111-1111" });
+}
+
+// --- fetchDutyDoctors と施設の記憶の連携 ---
+function mockRecordingFetcher() {
+  const requested = [];
+  const fetcher = async url => {
+    const target = String(url);
+    requested.push(target);
+    if (target.includes("detail2.php")) {
+      return target.includes("serialNo=2666")
+        ? { ok: true, text: async () => detailHtml }
+        : { ok: true, text: async () => "<html><body>詳細なし</body></html>" };
+    }
+    if (target.includes("kumamoto-city-medical")) {
+      return { ok: true, text: async () => medicalHtml };
+    }
+    if (target.includes("kuma8020")) {
+      return { ok: true, text: async () => dentalHtml };
+    }
+    if (target.includes("msearch.gsi.go.jp")) {
+      return { ok: true, json: async () => [{ geometry: { coordinates: [130.73, 32.79] } }] };
+    }
+    throw new Error(`想定外の取得: ${target}`);
+  };
+  fetcher.requested = requested;
+  fetcher.geocodedAddresses = () => requested
+    .filter(url => url.includes("msearch.gsi.go.jp"))
+    .map(url => decodeURIComponent(url.split("?q=")[1]));
+  return fetcher;
+}
+
+function fakeMemory(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  const savedCalls = [];
+  return {
+    map, savedCalls,
+    async load() { return new Map(map); },
+    async save(records) {
+      savedCalls.push(records);
+      for (const record of records) map.set(record.name, record);
+    },
+  };
+}
+
+const miraiKnown = {
+  name: "みらい小児科クリニック", address: "熊本市中央区新大江1-12-16",
+  phone: "096-361-3939", lat: 32.8, lon: 130.75,
+};
+
+{
+  // 記憶からの補完：住所が一致する施設は電話・座標を記憶から補い、
+  // 詳細ページも住所検索も取りに行かない。変わっていない施設は
+  // 書き戻さない。
+  const fetcher = mockRecordingFetcher();
+  const memory = fakeMemory({ "みらい小児科クリニック": miraiKnown });
+  const result = await fetchDutyDoctors(fetcher, sundayMs, memory);
+  assert.equal(result.medical[0].phone, "096-361-3939", "電話は記憶から補う");
+  assert.equal(result.medical[0].lat, 32.8, "座標は記憶から補う（住所検索の値と区別できる値）");
+  assert.equal(result.medical[0].lon, 130.75);
+  assert.equal(result.medical[0].notice, undefined,
+    "詳細を取りに行かない施設はお知らせが付かない");
+  assert.ok(!fetcher.requested.some(url => url.includes("serialNo=2666")),
+    "電話が記憶にある施設は詳細ページを取りに行かない");
+  assert.ok(!fetcher.geocodedAddresses().includes("熊本市中央区新大江1-12-16"),
+    "座標が記憶にある施設は住所検索をしない");
+  assert.ok(fetcher.requested.some(url => url.includes("serialNo=2669")),
+    "記憶に無い施設は従来どおり詳細を取りに行く");
+  assert.equal(memory.savedCalls.length, 1, "書き戻しは1回");
+  const savedNames = memory.savedCalls[0].map(record => record.name);
+  assert.ok(!savedNames.includes("みらい小児科クリニック"),
+    "変わっていない施設は書き戻さない");
+  assert.deepEqual(new Set(savedNames), new Set([
+    "直海内科クリニック", "いんでレディースクリニック", "三隅歯科クリニック", "中嶋安田歯科医院",
+  ]), "新しく知った施設だけを覚える");
+}
+
+{
+  // 記憶が空なら従来どおり全部取りに行き、取れた施設を全部覚える。
+  const fetcher = mockRecordingFetcher();
+  const memory = fakeMemory();
+  const result = await fetchDutyDoctors(fetcher, sundayMs, memory);
+  assert.equal(result.medical[0].phone, "096-361-3939", "記憶が無くても電話は従来どおり付く");
+  assert.equal(memory.savedCalls.length, 1);
+  assert.equal(memory.savedCalls[0].length, 5, "医科3件＋歯科2件を覚える");
+  assert.deepEqual(memory.map.get("みらい小児科クリニック"), {
+    name: "みらい小児科クリニック", address: "熊本市中央区新大江1-12-16",
+    phone: "096-361-3939", lat: 32.79, lon: 130.73,
+  }, "詳細の電話と住所検索の座標で覚える");
+}
+
+{
+  // 覚えている内容と新しい内容が全項目一致すれば、書き戻しは
+  // 一切しない（詳細も住所検索も記憶で省ける）。
+  const fetcher = mockRecordingFetcher();
+  const memory = fakeMemory({
+    "みらい小児科クリニック": {
+      name: "みらい小児科クリニック", address: "熊本市中央区新大江1-12-16",
+      phone: "096-361-3939", lat: 32.79, lon: 130.73,
+    },
+    "直海内科クリニック": {
+      name: "直海内科クリニック", address: "熊本市中央区本山町78", lat: 32.79, lon: 130.73,
+    },
+    "いんでレディースクリニック": {
+      name: "いんでレディースクリニック", address: "熊本市東区新生2-3-6", lat: 32.79, lon: 130.73,
+    },
+    "三隅歯科クリニック": {
+      name: "三隅歯科クリニック", address: "熊本市東区長嶺南4-11-143",
+      phone: "096-374-6480", lat: 32.79, lon: 130.73,
+    },
+    "中嶋安田歯科医院": {
+      name: "中嶋安田歯科医院", address: "熊本市北区高平3-11-58",
+      phone: "096-223-5071", lat: 32.79, lon: 130.73,
+    },
+  });
+  const result = await fetchDutyDoctors(fetcher, sundayMs, memory);
+  assert.equal(result.medical.length, 3);
+  assert.equal(memory.savedCalls.length, 0, "変わっていなければ書き戻さない");
+  assert.equal(fetcher.geocodedAddresses().length, 0, "全施設の座標が記憶でまかなえる");
+  assert.ok(!fetcher.requested.some(url => url.includes("serialNo=2666")),
+    "電話まで記憶にある施設は詳細を取りに行かない");
+  assert.ok(fetcher.requested.some(url => url.includes("serialNo=2669")),
+    "電話が未記憶の施設は詳細を取りに行く（結果が同じなら書き戻さない）");
+}
+
+{
+  // 住所が変わっていたら記憶で補わず、取り直して新しい方で上書き。
+  const fetcher = mockRecordingFetcher();
+  const memory = fakeMemory({
+    "みらい小児科クリニック": {
+      name: "みらい小児科クリニック", address: "熊本市中央区大江1-1-1",
+      phone: "096-000-0000", lat: 32.1, lon: 130.1,
+    },
+  });
+  const result = await fetchDutyDoctors(fetcher, sundayMs, memory);
+  assert.equal(result.medical[0].phone, "096-361-3939",
+    "住所が違う記憶の電話は使わず、詳細から取り直す");
+  assert.equal(result.medical[0].lat, 32.79, "座標も住所検索で取り直す");
+  const saved = memory.savedCalls.flat().find(record => record.name === "みらい小児科クリニック");
+  assert.deepEqual(saved, {
+    name: "みらい小児科クリニック", address: "熊本市中央区新大江1-12-16",
+    phone: "096-361-3939", lat: 32.79, lon: 130.73,
+  }, "新しい住所・電話・座標で上書きする");
+}
+
+{
+  // 電話だけが未記憶（座標は記憶あり）なら詳細を取りに行き、
+  // 電話の差分だけで上書き対象になる。
+  const fetcher = mockRecordingFetcher();
+  const memory = fakeMemory({
+    "みらい小児科クリニック": {
+      name: "みらい小児科クリニック", address: "熊本市中央区新大江1-12-16",
+      lat: 32.79, lon: 130.73,
+    },
+  });
+  const result = await fetchDutyDoctors(fetcher, sundayMs, memory);
+  assert.equal(result.medical[0].phone, "096-361-3939");
+  assert.ok(fetcher.requested.some(url => url.includes("serialNo=2666")),
+    "電話が記憶に無ければ詳細を取りに行く");
+  assert.ok(!fetcher.geocodedAddresses().includes("熊本市中央区新大江1-12-16"),
+    "座標は記憶でまかなう");
+  const saved = memory.savedCalls.flat().find(record => record.name === "みらい小児科クリニック");
+  assert.equal(saved?.phone, "096-361-3939", "電話の差分だけで上書きする");
+}
+
+{
+  // 記憶が壊れていても（読み書きが例外）、従来の取得で応答する。
+  const broken = {
+    async load() { throw new Error("memory read failed"); },
+    async save() { throw new Error("memory write failed"); },
+  };
+  const result = await fetchDutyDoctors(mockRecordingFetcher(), sundayMs, broken);
+  assert.equal(result.medical[0].phone, "096-361-3939",
+    "記憶が壊れていても詳細から電話が付く");
+  assert.equal(result.medical[0].lat, 32.79, "記憶が壊れていても座標が付く");
+}
+
 // --- 画面側の関数（poi.js / departures.js / core.js から切り出し） ---
 const poiSource = await readFile(new URL("../public/js/poi.js", import.meta.url), "utf8");
 const departuresSource = await readFile(new URL("../public/js/departures.js", import.meta.url), "utf8");
@@ -534,6 +732,10 @@ for (const id of [
 }
 const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
 assert.ok(workerSource.includes('"/api/duty"'), "Worker に /api/duty の経路が無い");
+assert.ok(workerSource.includes('"/internal/duty-memory"'),
+  "RtStore に施設の記憶の内部エンドポイントが無い");
+assert.ok(workerSource.includes("dutyFacilities"),
+  "diag に施設の記憶の件数（観測用）が出ていない");
 assert.ok(poiSource.includes('getJson("/api/duty")'), "画面側が /api/duty を引いていない");
 assert.ok(poiSource.includes("dutyHeadingChildren"), "見出しの組み立てが無い");
 assert.ok(poiSource.includes("dutyDowColorClass(dateKey)"),
