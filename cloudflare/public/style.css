@@ -469,12 +469,13 @@
   #alight-row { line-height: 1.55; }
   #details #tomarimasu-slot { margin: .95rem 0 .4rem; }
   #details .now-summary { margin: .9rem 0 .3rem; }
-  /* 詳細画面の小さなバス帯（試作）：窓に動物のシルエットが住む。
-     動物は丸い頭＋小さな体＋足のある全身のちびシルエットで、窓は
-     足まで見えるよう縦に広げてある。ヘッダーの熊本城シルエットと
-     同じ濃色シルエットに揃え、色つきのイラストや顔の描き込みは
-     しない。状態の切り替えは #detail-bus の data-state だけで行い、
-     見た目は全部ここで決める。 */
+  /* 詳細画面の小さなバス帯：窓に動物のシルエットが住む。
+     車体はスプラッシュ／ヘッダーと同じ洗練バスの画風で、動物は
+     丸い頭＋小さな体＋足のある全身のちびシルエットを、新しい窓帯
+     （濃紺ガラスの一帯）の2枚目の窓に合わせて縮小して座らせる。
+     ヘッダーの熊本城シルエットと同じ濃色シルエットに揃え、色つき
+     のイラストや顔の描き込みはしない。状態の切り替えは #detail-bus
+     の data-state だけで行い、見た目は全部ここで決める。 */
   .detail-bus { margin: .8rem 0 .1rem; }
   .detail-bus svg { display: block; width: 100%; max-width: 26rem; height: auto; }
   #db-animal-wrap, #db-animal-out { visibility: hidden; }
@@ -484,11 +485,14 @@
   .detail-bus[data-state="wave"] .db-wave-arm { visibility: visible; animation: db-wave .5s ease-in-out infinite alternate; }
   @keyframes db-wave { from { transform: rotate(-16deg); } to { transform: rotate(24deg); } }
   .detail-bus[data-state="arrive"] #db-animal-out { visibility: visible; animation: db-alight 1.8s ease-out forwards; }
+  /* 降りる動物は scale(0.72) のグループの中にいるため、下の移動量は
+     その局所座標での値（実寸は 0.72 倍）。扉口から車体の底辺まで
+     下り、最後は地面の線まで着いて消える従来の動きを保つ。 */
   @keyframes db-alight {
-    0% { transform: translate(0, -2px); opacity: 0; }
+    0% { transform: translate(0, -3px); opacity: 0; }
     18% { opacity: 1; }
-    72% { transform: translate(6px, 10px); opacity: 1; }
-    100% { transform: translate(10px, 13px); opacity: 0; }
+    72% { transform: translate(8px, 33px); opacity: 1; }
+    100% { transform: translate(14px, 45px); opacity: 0; }
   }
   @media (prefers-reduced-motion: reduce) {
     .db-wave-arm, .detail-bus[data-state="arrive"] #db-animal-out { animation: none !important; }
