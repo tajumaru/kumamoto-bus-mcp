@@ -174,6 +174,41 @@ function tripEnRouteBySchedule(bus, now = Date.now() / 1000) {
   return now >= firstDeparture && now <= lastArrival;
 }
 
+// 乗車バス停からその停までの「乗ってから約○分」の文言。予測時刻
+// 同士で引くので、運行情報の遅れは両方に同じだけ乗り、差は「乗って
+// いる時間」のままになる。60分以上は durationText の形（約1時間／
+// 約1時間○分）に寄せる。
+function rideTimeLabel(boardingPredicted, predicted) {
+  return `乗ってから${durationText((predicted - boardingPredicted) / 60)}`;
+}
+
+// 経由リストの「通過済みを畳む」状態。バスがもう過ぎた区間（今ここ
+// より前。今ここが無い便では乗る停留所より前）を「通過済み ○停留所」
+// の1行に畳み、タップで広げられるようにする。広げた／畳んだは、その
+// 便を見ている間だけ覚える（別の便を開いたら畳んだ状態に戻す）。
+// RT更新で updateDetails が再描画しても状態は保たれ、再描画では
+// スクロール位置に触らない。
+let routeFoldKey = null;
+let routeFoldExpanded = false;
+
+// 畳む区間の終端（この位置より前を畳む）。今ここがあればその位置、
+// 無ければ乗る停留所の位置。
+function routeFoldBoundary(at, boardingPosition) {
+  return at >= 0 ? at : boardingPosition;
+}
+
+// 畳む対象の件数と、畳み行を出すかどうか。対象が0〜1停しかない時は
+// 畳まず、従来どおり全部出す。
+function routeFoldPlan(callCount, boundary) {
+  const count = Math.max(0, Math.min(boundary, callCount));
+  return { count, fold: count >= 2 };
+}
+
+function toggleRouteFold() {
+  routeFoldExpanded = !routeFoldExpanded;
+  updateDetails();
+}
+
 function updateDetails() {
   if (!activeBus) return;
   renderDetailTrend(activeBus);
@@ -181,8 +216,28 @@ function updateDetails() {
   list.replaceChildren();
   const live = currentTrip(activeBus);
   const calls = data.trips[activeBus.index];
+  // 「乗ってから約○分」の起点は、乗車バス停の予測時刻（遅れ込み）。
+  const boardingCall = estimate(activeBus, activeBus.position, false, live);
   const at = eventPosition(activeBus, live);
   const alightTarget = alightTargetOf(activeBus);
+  // 畳みの状態は便ごとに持つ。便が替わったら畳んだ状態から始める。
+  const foldKey = busKey(activeBus);
+  if (routeFoldKey !== foldKey) {
+    routeFoldKey = foldKey;
+    routeFoldExpanded = false;
+  }
+  const foldPlan = routeFoldPlan(calls.length, routeFoldBoundary(at, activeBus.position));
+  if (foldPlan.fold) {
+    const foldItem = element("li", undefined, "fold-row");
+    // aria-pressed は付けない（全体の button[aria-pressed=true] の濃色が
+    // 畳み行に効いてしまうため）。開閉状態は aria-expanded で伝える。
+    const foldButton = button(`通過済み ${foldPlan.count}停留所`, toggleRouteFold);
+    foldButton.setAttribute("aria-expanded", String(routeFoldExpanded));
+    foldButton.classList.add("route-fold");
+    foldButton.append(element("span", routeFoldExpanded ? "‹" : "›", "fold-chev"));
+    foldItem.append(foldButton);
+    list.append(foldItem);
+  }
   const summary = $("now-summary");
   summary.classList.remove("no-live");
   if (at >= 0 && at < activeBus.position) {
@@ -207,10 +262,14 @@ function updateDetails() {
     summary.hidden = true;
   }
   for (const [position, [index]] of calls.entries()) {
+    // 畳んでいる間は、畳んだ区間の行自体を出さない（畳み行が代表する）。
+    if (foldPlan.fold && !routeFoldExpanded && position < foldPlan.count) continue;
     const call = estimate(activeBus, position, false, live);
     const boarding = position === activeBus.position;
     const terminus = position === calls.length - 1;
-    const classes = [boarding && "boarding", !boarding && position < activeBus.position && "passed",
+    // 広げた区間の行は、乗車位置より後ろでも「通過済み」として薄く出す。
+    const passed = position < activeBus.position || (foldPlan.fold && position < foldPlan.count);
+    const classes = [boarding && "boarding", !boarding && passed && "passed",
       position === at && "now"].filter(Boolean).join(" ");
     const item = element("li", undefined, classes || undefined);
     const stopName = data.stops[index].name;
@@ -257,6 +316,12 @@ function updateDetails() {
     } else if (position > activeBus.position && (at < 0 || position > at)
         && !callAllowsDrop(calls[position])) {
       main.append(element("span", "降車できません", "tl-chip nodrop"));
+    }
+    // 乗車バス停より後ろの停には、停名の下に「乗ってから約○分」を
+    // 小さく添える（あと何分乗るかが一目で分かるように）。乗車バス停
+    // 自体と、それより前には付けない。
+    if (position > activeBus.position) {
+      main.append(element("span", rideTimeLabel(boardingCall.predicted, call.predicted), "tl-ride"));
     }
     list.append(item);
   }
@@ -512,6 +577,18 @@ function syncTomarimasu() {
   }
 }
 
+// 詳細を開いた時だけ、経由リストを「今ここ」の行（無ければ
+// 「ここから乗車」の行）まで寄せる。停留所の多い便では対象が画面の
+// ずっと下にあるため。updateDetails の再描画（RT更新・降車設定など）
+// からは呼ばない：読んでいる途中でスクロールを引っ張らないため。
+// 寄せ位置は CSS 側の scroll-margin-top（#route-list li）が決める
+// （追従する帯の下に、対象の少し上も見える位置）。
+function scrollRouteListToCurrent() {
+  const list = $("route-list");
+  const target = list.querySelector("li.now") ?? list.querySelector("li.boarding");
+  target?.scrollIntoView({ block: "start" });
+}
+
 async function showBus(bus) {
   const target = selection;
   const pending = ensureTripsFor([bus.index]);
@@ -546,6 +623,8 @@ async function showBus(bus) {
   vehicleLayer?.remove();
   vehicleLayer = undefined;
   updateDetails();
+  // 開いた時だけ経由リストを現在位置まで寄せる（再描画では寄せない）。
+  scrollRouteListToCurrent();
   refreshRealtime();
 }
 
