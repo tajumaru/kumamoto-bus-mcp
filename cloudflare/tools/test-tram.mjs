@@ -1,0 +1,248 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { performance } from "node:perf_hooks";
+
+const root = new URL("../", import.meta.url);
+const read = path => readFile(new URL(path, root), "utf8");
+const [route, departures, places, html, sw, dataSource, startup, tramText, dataText, routesText, tramJs] =
+  await Promise.all(["route", "departures", "places"].map(name => read(`public/js/${name}.js`)).concat([
+    read("public/index.html"), read("public/sw.js"), read("public/js/data.js"),
+    read("public/js/startup.js"), read("public/tram.json"), read("public/data.json"), read("public/stops-routes.json"), read("public/js/tram.js"),
+  ]));
+const tram = JSON.parse(tramText);
+const data = JSON.parse(dataText);
+const routeIndex = JSON.parse(routesText);
+
+function fn(source, name) {
+  const match = new RegExp(`^(?:async )?function ${name}\\(`, "m").exec(source);
+  assert.ok(match, name);
+  return source.slice(match.index, source.indexOf("\n}\n", match.index) + 3);
+}
+
+function node(tag, value, className) {
+  return {
+    tag, value, className, children: [], style: {},
+    setAttribute() {}, addEventListener() {},
+    classList: { add() {}, contains() { return false; } },
+    replaceChildren() { this.children = []; },
+    append(...parts) { this.children.push(...parts); },
+    prepend(...parts) { this.children.unshift(...parts); },
+    remove() {},
+  };
+}
+
+function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, liveTrips = {}) {
+  const stopsById = new Map(dataset.stops.map(stop => [stop.id, stop]));
+  const stopsByName = new Map();
+  const toggle = { on: false, getAttribute: () => String(toggle.on) };
+  const controls = {
+    "route-tram-toggle": toggle, "route-results": node("div"), itinerary: node("section"),
+    "arrive-by-time": { value: "" }, "time-mode-arrive": { getAttribute: () => "false" },
+  };
+  const document = { body: node("body") };
+  for (const stop of dataset.stops) {
+    if (!stopsByName.has(stop.name)) stopsByName.set(stop.name, []);
+    stopsByName.get(stop.name).push(stop.id);
+  }
+  const stopIndex = new Map(dataset.stops.map((stop, idx) => [stop.id, idx]));
+  const routesAtStops = ids => indexedRoutes
+    ? new Set([...ids].flatMap(id => indexedRoutes[stopIndex.get(id)] ?? [])) : null;
+  const requestLog = [];
+  const fetch = async url => {
+    requestLog.push(url);
+    return { ok: true, json: () => feed };
+  };
+  const featureStart = routeSource.indexOf("const tramScheduleNote");
+  const feature = featureStart < 0 ? "" : routeSource
+    .slice(featureStart, routeSource.indexOf("// 出発地の座標。", featureStart))
+    .replace('import("/js/tram.js")', 'Promise.resolve({ collectTramCards })');
+  const methods = [
+    "routeLineLabel", "clickableCard", "durationText", "directCard", "transferCard", "transferWalkOption",
+    "walkTransferCard", "itineraryLegBus", "itineraryDestinationOf", "itineraryGuideSteps",
+    "itineraryLegFare", "itineraryFareText", "buildItineraryShareText", "itineraryStopPoint",
+    "itineraryMapModel", "itineraryDetailPlan", "destWalkMinutes", "collectRouteCards", "routeOriginPoint",
+    "walkCard", "cardsStartTomorrow", "renderRouteResults",
+  ];
+  const departuresMethods = [
+    "serviceDay", "runsOn", "callAllowsDrop", "transferWalkMinutes", "transferMarginMinutes",
+    "transferCautionText", "secondLeg", "transferOptions", "arriveByOptions", "directOptions",
+    "dayPrefixOf", "arriveBySelected", "arriveByDeadline", "departStartAt",
+  ];
+  const factory = new Function("data", "stopsById", "stopsByName", "element", "routesAtStops", "$", "document", "fetch",
+    "liveTrips", "stopRoutes", "stopIndexById", `
+    const jst = 32400, daySeconds = 86400, fullLoaded = true, fullLoadFailed = false;
+    const ensureTimesForStops = () => null, ensureTripsFor = () => null, ensureStopDepartures = () => null;
+    const fares = { flat: { 0: 200 } };
+    const fareTo = () => undefined;
+    const currentTrip = ({index}) => liveTrips[index] ? {trip: liveTrips[index]} : {};
+    const estimate = (bus, position, dep, live = currentTrip(bus)) =>
+      ({ predicted: bus.day.start + data.trips[bus.index][position][1] * 60 + (live.trip?.delay ?? 0) });
+    const timeText = time => new Date((time + jst) * 1000).toISOString().slice(11, 16);
+    const placeShortLabel = place => ({ main: place.name });
+    const ITINERARY_SHARE_URL = "https://example.test/";
+    const skeletonCard = () => element("div");
+    const lastBusPanel = async () => null;
+    const TRANSFER_CAUTION_MARGIN_MINUTES = 3;
+    let routeDestination, routeOrigin, routeRenderGeneration = 0;
+    ${fn(places, "distanceMeters")}
+    ${departuresMethods.map(name => fn(depSource, name)).join("\n")}
+    ${methods.map(name => fn(routeSource, name)).join("\n")}
+    ${feature}
+    ${feature ? tramJs.replace("export async function", "async function") : ""}
+    return {
+      render: async (origin, destination, time) => {
+        routeOrigin = {name: origin};
+        routeDestination = destination;
+        const now = Date.now;
+        try { Date.now = () => time * 1000; await renderRouteResults(); }
+        finally { Date.now = now; }
+      },
+      collectTramCards: typeof collectTramCards === "function" ? collectTramCards : null,
+      itineraryFareText, itineraryGuideSteps, itineraryDetailPlan, itineraryMapModel, buildItineraryShareText
+    };
+  `);
+  const env = factory(dataset, stopsById, stopsByName, node, routesAtStops, id => controls[id], document, fetch, liveTrips, indexedRoutes, stopIndex);
+  return { ...env, stopsByName, requestLog, toggle, document, results: controls["route-results"] };
+}
+
+const day = Date.parse("2026-12-07T00:00:00+09:00") / 1000;
+const now = day + 9 * 3600;
+const group = { start: "20250601", end: "20270331", mask: "1111111", add: [], rem: [] };
+const stop = (id, name, lat) => ({ id, name, lat, lon: 130.7 });
+const fixtureStops = [
+  stop("o", "バス出発", 32.78), stop("x", "桜町バスターミナル", 32.8),
+  stop("d", "バス目的地", 32.84), stop("t", "市電目的地", 32.82),
+];
+const fixtureData = {
+  stops: fixtureStops, groups: [group], routes: ["バス"], heads: ["目的地"],
+  trips: [[[0, 541], [1, 550]], [[1, 561], [2, 575]], [[0, 542], [3, 590]]],
+  times: { o: { 0: [[541, 0, 0, 0], [542, 0, 0, 2]] }, x: { 0: [[561, 0, 0, 1]] } },
+};
+const fixtureTram = {
+  start: group.start, end: group.end, fare: 200, groups: [group], routes: [["A系統", "#E50014"], ["B系統", "#005BAC"]],
+  stops: [stop("shiden:o", "市電出発", 32.79), stop("shiden:x", "辛島町", 32.8025),
+    stop("shiden:m", "途中電停", 32.81), stop("shiden:t", "市電目的地", 32.82)],
+  trips: [[0, 0, "市電目的地", [[0, 543 * 60], [1, 554 * 60], [2, 559 * 60], [3, 565 * 60]]],
+    [0, 1, "次の行き先", [[0, 560 * 60], [1, 571 * 60]]]],
+};
+const target = (ids, place = null) => ({ place, ids: new Set(ids), wideIds: new Set(ids), walkByName: new Map() });
+const fixture = harness(route, departures, fixtureData, fixtureTram);
+const contents = n => typeof n === "string" ? n : [n.value, ...n.children.map(contents)].filter(Boolean).join(" ");
+assert.doesNotMatch(sw, /tram\.(?:json|js)/);
+assert.doesNotMatch(html + dataSource + startup, /tram\.(?:json|js)/);
+assert.equal((route.match(/fetch\("\/tram\.json"/g) ?? []).length, 1);
+assert.equal((html.match(/id="route-tram-toggle"/g) ?? []).length, 1);
+assert.equal(tram.fare, 200);
+assert.deepEqual(tram.routes, [["A系統", "#E50014"], ["B系統", "#005BAC"]]);
+assert.ok(tram.trips.length > 1000 && tram.groups.length && tram.start < tram.end);
+assert.ok(data.stops.every(entry => !entry.id.startsWith("shiden:")));
+
+await fixture.render("バス出発", target(["t"]), now);
+assert.deepEqual(fixture.requestLog, []);
+assert.doesNotMatch(contents(fixture.results), /時刻表のみ|最速|市電 A系統/);
+fixture.toggle.on = true;
+await fixture.render("バス出発", target(["t"]), now);
+assert.deepEqual(fixture.requestLog, ["/tram.json"]);
+assert.match(contents(fixture.results), /最速 市電 時刻表のみ/);
+assert.match(contents(fixture.results), /市電の時刻は時刻表どおりです。/);
+assert.match(contents(fixture.results), /市電データ：熊本市交通局（CC BY 2.1 JP）/);
+fixture.toggle.on = false;
+await fixture.render("バス出発", target(["t"]), now);
+assert.deepEqual(fixture.requestLog, ["/tram.json"]);
+assert.doesNotMatch(contents(fixture.results), /時刻表のみ|最速|市電 A系統/);
+const simple = harness(route, departures, fixtureData, fixtureTram);
+simple.toggle.on = true;
+simple.document.body.classList.contains = className => className === "simple-mode";
+await simple.render("バス出発", target(["t"]), now);
+assert.deepEqual(simple.requestLog, []);
+assert.doesNotMatch(contents(simple.results), /時刻表のみ|最速|市電 A系統/);
+
+const expired = harness(route, departures, fixtureData, { ...fixtureTram, end: "20261206" });
+expired.toggle.on = true;
+await expired.render("バス出発", target(["t"]), now);
+assert.doesNotMatch(contents(expired.results), /市電データ|市電の時刻|時刻表のみ/);
+
+const collect = (env, feed, origin, ids, point = null, deadline = null) =>
+  env.collectTramCards(feed, origin, new Set(ids), now, deadline, {}, target(ids), () => true, point);
+const busToTram = (await collect(fixture, fixtureTram, "バス出発", ["t"]))[0];
+assert.equal(busToTram.kind, "transfer");
+assert.equal(busToTram.candidate.transferName, "桜町バスターミナル");
+assert.equal(busToTram.candidate.transferBoardName, "辛島町");
+assert.equal(busToTram.candidate.transferWalkMinutes, 4);
+const { kind, candidate } = busToTram;
+const detail = fixture.itineraryDetailPlan(kind, candidate, null);
+assert.ok(detail.rows.some(row => row.title === "途中電停"));
+assert.match(fixture.itineraryFareText(detail.legs), /400円（/);
+assert.match(fixture.itineraryFareText([{ tram }, { tram }]), /200円（/);
+assert.match(fixture.itineraryFareText([{ tram }, { bus: { route: 9 } }]), /200円から/);
+assert.match(fixture.buildItineraryShareText(kind, candidate, null, now), /市電 A系統.*\n[\s\S]*遅れは反映されません。/);
+const map = fixture.itineraryMapModel(kind, candidate, null, now);
+assert.deepEqual(map.tramLines[0], {
+  points: fixtureTram.stops.slice(1).map(({ lat, lon }) => [lat, lon]), color: "#E50014",
+});
+assert.equal(map.busLines.length, 1);
+assert.equal(map.walks.length, 1);
+
+const tramToBus = await collect(fixture, fixtureTram, "市電出発", ["d"], fixtureTram.stops[0]);
+assert.ok(tramToBus.some(card => card.candidate.ride1.tram && card.candidate.ride2?.bus));
+assert.ok((await collect(fixture, fixtureTram, "市電出発", ["t"], fixtureTram.stops[0]))
+  .some(card => card.kind === "direct"));
+assert.deepEqual(await collect(fixture, { ...fixtureTram, end: "20261206" }, "バス出発", ["t"]), []);
+assert.deepEqual(await collect(fixture, fixtureTram, "バス出発", ["t"], null, day + 564 * 60), []);
+const delayed = harness(route, departures, fixtureData, fixtureTram, null, { 0: { delay: 120 } });
+assert.deepEqual(await collect(delayed, fixtureTram, "バス出発", ["t"]), [],
+  "運行情報の遅れにより徒歩乗り換えに間に合わない");
+
+const rankingData = {
+  ...fixtureData,
+  stops: [...fixtureStops, stop("far", "遠い降車停", 32.823)],
+  trips: [...fixtureData.trips.slice(0, 2), [[0, 542], [4, 562]]],
+};
+const ranking = harness(route, departures, rankingData, fixtureTram);
+ranking.toggle.on = true;
+await ranking.render("バス出発", target(["far"], { name: "行き先", lat: 32.82, lon: 130.7 }), now);
+const top = ranking.results.children.find(entry => entry.tag === "article" && entry.className === "bus");
+assert.match(contents(top), /最速 市電 時刻表のみ/, "乗り物を降りる時刻と目的地に着く時刻で順位が逆転する");
+
+console.log("test-tram: OK");
+
+if (process.argv.includes("--benchmark")) {
+  const baselineSource = file => execFileSync("git", ["show", `origin/main:cloudflare/public/js/${file}.js`],
+    { cwd: root, encoding: "utf8" });
+  const stopRoutes = routeIndex.routes ?? routeIndex.stopRoutes;
+  assert.ok(Array.isArray(stopRoutes), "実データの路線索引を使う");
+  const baseline = harness(baselineSource("route"), baselineSource("departures"), data, tram, stopRoutes);
+  const off = harness(route, departures, data, tram, stopRoutes);
+  const on = harness(route, departures, data, tram, stopRoutes);
+  on.toggle.on = true;
+  const queries = [
+    ["熊本駅前", "熊本城", { lat: 32.8062, lon: 130.7058 }],
+    ["上熊本駅前", "熊本市役所", { lat: 32.8032, lon: 130.7079 }],
+    ["桜町バスターミナル", "健軍町", { lat: 32.7784, lon: 130.7611 }],
+  ];
+  const envs = [baseline, off, on];
+  for (const [origin, name, point] of queries) {
+    assert.ok(baseline.stopsByName.has(origin), origin);
+    const nearest = [...data.stops].filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
+      .sort((a, b) => Math.hypot(a.lat - point.lat, a.lon - point.lon) - Math.hypot(b.lat - point.lat, b.lon - point.lon));
+    const names = [...new Set(nearest.map(stop => stop.name))].slice(0, 5);
+    const destination = target(names.flatMap(name => baseline.stopsByName.get(name)), { name, ...point });
+    const time = async env => {
+      const start = performance.now();
+      await env.render(origin, destination, now);
+      return performance.now() - start;
+    };
+    for (const env of envs) for (let i = 0; i < 5; i++) await time(env);
+    const samples = envs.map(() => []);
+    for (let i = 0; i < 40; i++) {
+      for (const [index, env] of envs.entries()) samples[index].push(await time(env));
+    }
+    assert.equal(contents(off.results), contents(baseline.results));
+    const stats = samples.map(values => {
+      values.sort((a, b) => a - b);
+      return `${values[19].toFixed(2)} / ${values[37].toFixed(2)}`;
+    });
+    console.log(`${origin} → ${name} | ${stats.join(" | ")} ms (中央値 / 95パーセンタイル)`);
+  }
+}

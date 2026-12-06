@@ -451,9 +451,11 @@ async function secondLeg(xStop, arrival, day0, destinationIds, originIds, state,
           if (state.routes && !state.routes.has(route)) continue;
           const dep = day.start + minutes * 60;
           const wait = dep - arrival;
-          if (wait < walkMinutes * 60 || wait > 3600 || dep > (state.deadline ?? Infinity)) continue;
+          const live = state.withLive ? currentTrip({ index, day }) : null;
+          const buffer = live?.trip ? 1800 : 0;
+          if (wait + buffer < walkMinutes * 60 || wait - buffer > 3600 || dep - buffer > (state.deadline ?? Infinity)) continue;
           if (state.budget-- <= 0) return null;
-          departures.push({ dep, wait, day, minutes, route, head, index, stopId: xid, walkMinutes });
+          departures.push({ dep, wait, day, minutes, route, head, index, stopId: xid, walkMinutes, live });
         }
       }
     }
@@ -471,28 +473,37 @@ async function secondLeg(xStop, arrival, day0, destinationIds, originIds, state,
     const position = calls.findIndex(([stopIndex, time]) =>
       data.stops[stopIndex].id === leg2.stopId && time === leg2.minutes);
     if (position < 0) continue;
+    const bus = state.withLive
+      ? { route: leg2.route, head: leg2.head, index: leg2.index, day: leg2.day, stopId: leg2.stopId, position } : null;
+    const dep = leg2.live?.trip ? estimate(bus, position, true, leg2.live).predicted : leg2.dep;
+    const wait = dep - arrival;
+    if (wait < leg2.walkMinutes * 60 || wait > 3600 || dep > state.deadline) continue;
     const rest = calls.slice(position + 1);
-    const destOffset = rest.findIndex(([stopIndex, minutes, noDrop]) => {
+    const arrivalAt = offset => leg2.live?.trip
+      ? estimate(bus, position + 1 + offset, false, leg2.live).predicted
+      : leg2.day.start + rest[offset][1] * 60;
+    const destOffset = rest.findIndex(([stopIndex, , noDrop], offset) => {
       const stop = data.stops[stopIndex];
       return noDrop !== 1 && destinationIds.has(stop.id) &&
-        (!arrivalLimit || leg2.day.start + minutes * 60 <= arrivalLimit(stop.name));
+        (!arrivalLimit || arrivalAt(offset) <= arrivalLimit(stop.name));
     });
     if (destOffset < 0) continue;
     // 乗り換えた便が乗車バス停を通ってから行き先に着くなら、最初から
     // その便に乗れば済む（遠回り）ので候補にしない。
     if (rest.slice(0, destOffset).some(([stopIndex]) => originIds.has(data.stops[stopIndex].id))) continue;
     const destCall = rest[destOffset];
-    const destArrival = leg2.day.start + destCall[1] * 60;
+    const destArrival = arrivalAt(destOffset);
     if (best && destArrival >= best.destArrival) continue;
     best = {
-      leg2, destArrival,
+      leg2: { ...leg2, dep, wait }, destArrival,
+      ...(bus ? { ride2: { bus, alightPosition: position + 1 + destOffset } } : {}),
       arrStopName: data.stops[destCall[0]].name, transferWalkMinutes: leg2.walkMinutes,
     };
   }
   return best;
 }
 
-async function transferOptions(originName, destinationIds, now, deadline = null, arrivalLimit = () => deadline, isCurrent = () => true) {
+async function transferOptions(originName, destinationIds, now, deadline = null, arrivalLimit = () => deadline, isCurrent = () => true, withLive = false) {
   const originIds = stopsByName.get(originName) ?? [];
   if (!originIds.length || !destinationIds.size) return [];
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
@@ -511,8 +522,10 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
         if (!runsOn(data.groups[group], day)) continue;
         for (const [minutes, route, head, index] of rows) {
           const dep = day.start + minutes * 60;
-          if (dep >= now && dep <= latest) {
-            firstLegs.push({ dep, day, minutes, route, head, index, stopId: id });
+          const live = withLive ? currentTrip({ index, day }) : null;
+          const buffer = live?.trip ? 1800 : 0;
+          if (dep + buffer >= now && dep - buffer <= latest) {
+            firstLegs.push({ dep, day, minutes, route, head, index, stopId: id, live });
           }
         }
       }
@@ -527,7 +540,7 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
   const seen = new Set();
   // 降車のみの停車も含む路線索引で、目的地を通る可能性のある便に絞る。
   const routes = routesAtStops(destinationIds);
-  const state = { budget: 100000, deadline: deadline ?? Infinity, routes };
+  const state = { budget: 100000, deadline: deadline ?? Infinity, routes, withLive };
   const canTransferAt = name => !routes || (stopsByName.get(name) ?? [])
     .some(id => [...(stopRoutes[stopIndexById.get(id)] ?? [])].some(route => routes.has(route)));
   for (const leg1 of candidates) {
@@ -537,6 +550,10 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
     const position = calls.findIndex(([stopIndex, time]) =>
       data.stops[stopIndex].id === leg1.stopId && time === leg1.minutes);
     if (position < 0) continue;
+    const bus = withLive
+      ? { route: leg1.route, head: leg1.head, index: leg1.index, day: leg1.day, stopId: leg1.stopId, position } : null;
+    const dep = leg1.live?.trip ? estimate(bus, position, true, leg1.live).predicted : leg1.dep;
+    if (dep < now || dep > latest) continue;
     // この便自体が行き先に着くなら直通として出るので、乗り換えは探さない。
     // 降車できない停車で行き先に「着く」ことにはならない。
     if (calls.slice(position + 1).some(([stopIndex, , noDrop]) =>
@@ -548,7 +565,8 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
       const [xIndex, xMinutes] = calls[i];
       const xStop = data.stops[xIndex];
       if (xStop.name === originName || !canTransferAt(xStop.name)) continue;
-      const arrival = leg1.day.start + xMinutes * 60;
+      const arrival = leg1.live?.trip ? estimate(bus, i, false, leg1.live).predicted
+        : leg1.day.start + xMinutes * 60;
       if (deadline !== null && arrival > deadline) break;
       const result = await secondLeg(xStop, arrival, leg1.day, destinationIds, originIdSet, state, deadline === null ? undefined : arrivalLimit);
       if (data !== source || fullLoadFailed || !isCurrent()) return [];
@@ -558,7 +576,7 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
       seen.add(key);
       found.push({
         originName,
-        dep1: leg1.dep, route1: leg1.route, head1: leg1.head,
+        dep1: dep, ...(bus ? { ride1: { bus, alightPosition: i }, ride2: result.ride2 } : {}), route1: leg1.route, head1: leg1.head,
         index1: leg1.index, index2: result.leg2.index,
         transferName: xStop.name, transferIds: stopsByName.get(xStop.name) ?? [xStop.id],
         dayStart: leg1.day.start,
@@ -648,8 +666,12 @@ function arriveByOptions(originName, destinationIds, deadline, now, walk = {}) {
           noDrop !== 1 && destinationIds.has(data.stops[stopIndex].id));
         if (destOffset < 0) continue;
         for (const day of runningDays) {
-          const dep = day.start + minutes * 60;
-          const arr = day.start + rest[destOffset][1] * 60;
+          const bus = walk.withLive ? { route, head, index, day, position, stopId: id } : null;
+          const live = bus ? currentTrip(bus) : null;
+          const dep = live?.trip ? estimate(bus, position, true, live).predicted : day.start + minutes * 60;
+          const alightPosition = position + 1 + destOffset;
+          const arr = live?.trip ? estimate(bus, alightPosition, false, live).predicted
+            : day.start + rest[destOffset][1] * 60;
           if (dep < now || arr > deadline) continue;
           const arrStopName = data.stops[rest[destOffset][0]].name;
           // 徒歩込みで間に合う便だけを候補にする（件数の絞り込み前）。
@@ -658,12 +680,16 @@ function arriveByOptions(originName, destinationIds, deadline, now, walk = {}) {
           const key = `${index}|${day.key}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          found.push({ originName, dep, arr, route, head, index, arrStopName, dayStart: day.start });
+          found.push({ originName, dep, arr, route, head, index, arrStopName, dayStart: day.start,
+            ...(bus ? { ride1: { bus, alightPosition } } : {}) });
         }
       }
     }
   }
-  found.sort((a, b) => b.arr - a.arr || b.dep - a.dep);
+  if (walk.withLive) {
+    const total = card => card.arr + (walk.destWalkSeconds?.(card.arrStopName) ?? 0);
+    found.sort((a, b) => total(a) - total(b) || b.dep - a.dep);
+  } else found.sort((a, b) => b.arr - a.arr || b.dep - a.dep);
   return found.slice(0, 3);
 }
 
@@ -671,7 +697,7 @@ function arriveByOptions(originName, destinationIds, deadline, now, walk = {}) {
 // （行き先から探すの旅程カード用）。時刻表ベースで、遅れは反映されない。
 // 前日のサービス分（未明に走る深夜便）から翌日分までを対象にし、
 // 到着が早い順に最大8件返す。
-function directOptions(originName, destinationIds, now) {
+function directOptions(originName, destinationIds, now, withLive = false, destWalkSeconds = () => 0) {
   const originIds = stopsByName.get(originName) ?? [];
   if (!originIds.length || !destinationIds.size) return [];
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
@@ -693,20 +719,29 @@ function directOptions(originName, destinationIds, now) {
           noDrop !== 1 && destinationIds.has(data.stops[stopIndex].id));
         if (destOffset < 0) continue;
         for (const day of runningDays) {
-          const dep = day.start + minutes * 60;
+          const bus = withLive ? { route, head, index, day, position, stopId: id } : null;
+          const live = bus ? currentTrip(bus) : null;
+          const dep = live?.trip ? estimate(bus, position, true, live).predicted : day.start + minutes * 60;
           if (dep < now) continue;
+          const alightPosition = position + 1 + destOffset;
+          const arr = live?.trip ? estimate(bus, alightPosition, false, live).predicted
+            : day.start + rest[destOffset][1] * 60;
           const key = `${index}|${dep}`;
           if (seen.has(key)) continue;
           seen.add(key);
           found.push({
-            originName, dep, arr: day.start + rest[destOffset][1] * 60, route, head, index,
+            originName, dep, arr, route, head, index,
+            ...(bus ? { ride1: { bus, alightPosition } } : {}),
             arrStopName: data.stops[rest[destOffset][0]].name, dayStart: day.start,
           });
         }
       }
     }
   }
-  found.sort((a, b) => a.arr - b.arr || a.dep - b.dep);
+  if (withLive) {
+    const total = card => card.arr + destWalkSeconds(card.arrStopName);
+    found.sort((a, b) => total(a) - total(b) || a.dep - b.dep);
+  } else found.sort((a, b) => a.arr - b.arr || a.dep - b.dep);
   return found.slice(0, 8);
 }
 

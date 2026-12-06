@@ -405,6 +405,10 @@ function splashIsDay(now) {
         <input type="time" id="arrive-by-time" aria-label="出発する時間">
       </div>
     </div>
+    <div class="route-tram">
+      <button type="button" id="route-tram-toggle" aria-pressed="false" aria-describedby="route-tram-note">市電も含める</button>
+      <small id="route-tram-note" class="muted">市電は時刻表のみ（遅れは反映されません）</small>
+    </div>
     </div>
     <p id="place-status" class="muted" role="status" hidden></p>
     <div id="duty-block" hidden></div>

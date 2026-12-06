@@ -108,8 +108,9 @@
      入り切らない時は2段に折り返す。大きな文字（112.5%）でも同じ。 */
   .themes { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .7rem; }
   .themes button { white-space: nowrap; min-width: 0; }
-  .themes button { display: inline-flex; align-items: center; gap: .35rem; background: transparent; color: var(--primary-ink); border: 1.5px solid var(--primary-ink); opacity: .85; padding: .28rem .6rem; border-radius: 999px; font-size: .82rem; }
-  .themes button[aria-pressed="true"] { background: var(--primary-ink); color: var(--primary); opacity: 1; font-weight: 700; }
+  .themes { --toggle-ink: var(--primary-ink); --toggle-fill: var(--primary); }
+  .themes button, .route-tram button { display: inline-flex; align-items: center; gap: .35rem; background: transparent; color: var(--toggle-ink); border: 1.5px solid var(--toggle-ink); opacity: .85; padding: .28rem .6rem; border-radius: 999px; font-size: .82rem; }
+  .themes button[aria-pressed="true"], .route-tram button[aria-pressed="true"] { background: var(--toggle-ink); color: var(--toggle-fill); opacity: 1; font-weight: 700; }
   .romaji { display: block; font-size: .75em; font-weight: 400; color: var(--muted); letter-spacing: .03em; }
   h1, h2, h3 { margin: 0 0 .7rem; line-height: 1.3; }
   h1 { font-size: clamp(1.65rem, 5vw, 2.3rem); }
@@ -203,6 +204,14 @@
   .seg button { flex: 1; border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: .45rem .4rem; font-weight: 600; min-height: 44px; }
   .seg button + button { border-left: 1.5px solid var(--primary); }
   .seg button[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); font-weight: 700; }
+  .route-tram { --toggle-ink: var(--primary); --toggle-fill: var(--primary-ink);
+    display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .7rem; margin-top: .9rem; }
+  .route-tram .tram-note-first { font-size: .95rem; font-weight: 700; }
+  .tram-tags { display: flex; align-items: center; gap: .45rem; margin: 0 0 .35rem; }
+  .tram-tags .itin-tag { margin-left: 0; }
+  .tram-color { display: inline-block; width: .7em; height: .7em; border-radius: 50%; margin-right: .4em; }
+  .itin-fastest { width: max-content; margin: 0 0 .35rem; padding: .08rem .55rem;
+    border-radius: 999px; background: #ffe5a0; color: #482e00; font-size: .78rem; font-weight: 800; }
   /* 時刻入力は全幅に伸ばさず、時刻が1つ入る内容相応の幅にする。 */
   #arrive-by-time { flex: none; width: 8.4rem; text-align: center; border: 1px solid var(--line); border-radius: 999px; padding: .5rem .6rem; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }
   /* 時刻入力の見出し：出発／着きたいのどちらを探しているか常時示す。 */

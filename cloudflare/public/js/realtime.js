@@ -1,5 +1,5 @@
 "use strict";
-function currentRtKeys() {
+function currentRtKeys(routeTripIds = []) {
   const keys = new Set();
   const now = Date.now() / 1000;
   // 詳細を開いている便は、乗車バス停を発車した後も取得対象に残す。
@@ -16,6 +16,7 @@ function currentRtKeys() {
   if (itineraryLiveTripIndex !== null && !$("itinerary").hidden) {
     for (const [id] of tripMap[itineraryLiveTripIndex] ?? []) keys.add(id);
   }
+  for (const id of routeTripIds) keys.add(id);
   const collect = (target, limit) => {
     // キー収集は次の数便だけを見るので、先行分で足りる。全便分まで
     // 即読みすると、バス停を開いた直後（自動で「いつものバス停」に
@@ -97,10 +98,10 @@ let rtRetryArmed = true;
 // 開始から間もない呼び出しは通信を省き、描画だけやり直す（照合
 // データの到着で変わる「関係あり」判定などは描画側で拾える）。
 let rtFetchMark = { query: "", at: 0, inFlight: false };
-async function refreshRealtime() {
+async function refreshRealtime(routeTripIds = []) {
   if (!fullLoaded || fullLoadFailed) return;
   if (document.hidden) return;
-  const keys = currentRtKeys();
+  const keys = currentRtKeys(routeTripIds);
   const query = keys.length ? `?trips=${keys.map(encodeURIComponent).join(",")}` : "?alerts=1";
   if (rtFetchMark.query === query && (rtFetchMark.inFlight || Date.now() - rtFetchMark.at < 2000)) {
     renderRealtime();
