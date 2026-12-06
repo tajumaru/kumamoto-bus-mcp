@@ -622,7 +622,7 @@
      明暗が逆なので、重なっても判別できる。 */
   .map-pin-me { width: 17px; height: 17px; background: radial-gradient(circle, var(--accent) 0 30%, #fbf9f3 38% 100%); border: 3px solid #26251f; box-shadow: 0 0 0 5px rgba(201, 162, 39, .35), 0 1px 4px rgba(38, 36, 31, .45); }
   .map-pin-duty { width: 23px; height: 23px; background: linear-gradient(#c0392b, #c0392b) center / 5px 13px no-repeat, linear-gradient(#c0392b, #c0392b) center / 13px 5px no-repeat, white; border: 2.5px solid #c0392b; }
-  .map-pin-shelter { width: 23px; height: 23px; background: conic-gradient(from -45deg at 50% 100%, #1d7a3a 90deg, transparent 90deg) center 3.5px / 13px 7px no-repeat, linear-gradient(#1d7a3a, #1d7a3a) center bottom 4px / 9px 6.5px no-repeat, white; border: 2.5px solid #1d7a3a; }
+  .map-pin-shelter { width: 26px; height: 26px; background: #1d7a3a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3 L22 12 H19 V21 H14 V15 H10 V21 H5 V12 H2 Z' fill='%23ffffff'/%3E%3C/svg%3E") center / 15px 15px no-repeat; border: 2px solid white; }
   .duty-popup { min-width: 11rem; }
   .duty-popup-name { font-weight: 800; font-size: 1rem; margin: 0 0 .2rem; }
   .duty-popup-sub { font-size: .88rem; color: var(--muted); margin: 0 0 .55rem; }

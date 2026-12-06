@@ -562,7 +562,7 @@ async function openDutyMap(mapItems) {
 // 開設中の一覧では開始時刻と混雑を、指定の一覧では種別を
 // ポップアップに出す。現在地も当番医の地図と同じ流儀で重ねる。
 function shelterPinIcon() {
-  return pinIcon("map-pin-shelter", 23);
+  return pinIcon("map-pin-shelter", 26);
 }
 
 async function openShelterMap(mapItems, mode) {
