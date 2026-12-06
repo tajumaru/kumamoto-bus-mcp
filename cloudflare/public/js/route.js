@@ -983,9 +983,8 @@ async function resolveWalkLatLngs(walkSeg, fetchRoute = fetchWalkRouteLatLngs) {
 }
 
 // 徒歩の線の見た目：道なりは実線、直線は破線にして、見た目でも
-// 区別できるようにする。色はバス区間（青）と分ける。色は濃い
-// オレンジ（#cf3a00）で、地図ピッカーの歩く線と揃える（2026-12-06
-// 色比べで決定）。
+// 区別できるようにする。徒歩は濃いオレンジ（#cf3a00）で、
+// バス区間（青）と色を分ける。
 function walkLineOptions(road) {
   return road
     ? { color: "#cf3a00", weight: 5, opacity: 0.95 }
@@ -995,7 +994,7 @@ function walkLineOptions(road) {
 // 案内の「地図で見る」。場所の地図・当番医の地図と同じモーダルと
 // 地図インスタンスを使い回し、レイヤーだけ差し替える。徒歩の線は
 // 道なりの取得を待ってから重ねる（閉じたり別の地図に切り替わった
-// 後の応答は、レイヤーの同一性で見分けて捨てる）。
+// 後の応答は、モーダルを開いた回が同じかどうかで見分ける）。
 async function openItineraryMap() {
   if (!currentItinerary) return;
   const { kind, item, walk } = currentItinerary;
@@ -1003,17 +1002,16 @@ async function openItineraryMap() {
   const status = $("place-map-status");
   status.hidden = true;
   status.textContent = "";
-  $("place-map-modal").hidden = false;
-  document.body.style.overflow = "hidden";
-  if (!await ensureLeaflet()) {
+  const request = openPlaceMapModal();
+  const ready = await ensureLeaflet();
+  if (request !== placeMapRequest) return;
+  if (!ready) {
     status.hidden = false;
     status.textContent = "地図を読み込めませんでした。";
     return;
   }
-  // 読み込み中に閉じられていたら、隠れた要素で地図を作らない。
-  if ($("place-map-modal").hidden) return;
   await ensureGeo();
-  if ($("place-map-modal").hidden) return;
+  if (request !== placeMapRequest) return;
   const model = itineraryMapModel(kind, item, walk, Date.now() / 1000);
   if (!model.pins.length && !model.busLines.length) {
     status.hidden = false;
@@ -1064,7 +1062,7 @@ async function openItineraryMap() {
   }
   const drawWalk = async walkSeg => {
     const resolved = await resolveWalkLatLngs(walkSeg);
-    if (!resolved || placeMapLayer !== group || $("place-map-modal").hidden) return;
+    if (!resolved || request !== placeMapRequest) return;
     L.polyline(resolved.latlngs, walkLineOptions(resolved.road)).addTo(group);
     if (!resolved.road) {
       status.hidden = false;
@@ -1079,7 +1077,7 @@ async function openItineraryMap() {
   const originWalk = model.walks.find(walkSeg => walkSeg.origin);
   if (originWalk) {
     void currentPosition().then(position => {
-      if (!position || placeMapLayer !== group || $("place-map-modal").hidden) return;
+      if (!position || request !== placeMapRequest) return;
       L.marker([position.lat, position.lon], { icon: mePinIcon() })
         .addTo(group).bindTooltip("現在地", { direction: "top", offset: [0, -10], className: "stop-label" });
       originWalk.from = [position.lat, position.lon];
