@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="181">
+<meta name="busdoko-app-version" content="183">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -241,8 +241,14 @@ function splashIsDay(now) {
     <button type="button" id="install-guide-close">閉じる</button>
   </aside>
   <section id="simple-entry">
-    <p class="muted">文字が大きく、操作がかんたんな画面になります。</p>
-    <button type="button" class="simple-entry-btn" id="simple-on">かんたんモード</button>
+    <button type="button" class="simple-entry-card" id="simple-on">
+      <span class="simple-entry-icon" aria-hidden="true">あ</span>
+      <span class="simple-entry-text">
+        <span class="simple-entry-title">かんたんモード</span>
+        <span class="simple-entry-sub">大きな文字で、かんたんに見る</span>
+      </span>
+      <span class="simple-entry-chev" aria-hidden="true">›</span>
+    </button>
   </section>
   <section id="return-keep-section" hidden>
     <div id="return-keep"></div>
@@ -611,6 +617,11 @@ function splashIsDay(now) {
       <button type="button" id="place-map-confirm" disabled>ここを行き先にする</button>
     </div>
   </div>
+</div>
+<div id="sw-update-bar" role="status" hidden>
+  <span>新しい版があります</span>
+  <button type="button" id="sw-update-button">更新する</button>
+  <button type="button" id="sw-update-close">あとで</button>
 </div>
 <script src="/js/core.js"></script>
 <script src="/js/simple.js"></script>

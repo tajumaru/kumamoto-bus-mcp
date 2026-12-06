@@ -241,12 +241,58 @@ if (!reloadForVersion) start();
 
 // Service Worker（画面と時刻表データのキャッシュで起動を速くする）。
 // 対応ブラウザでのみ登録し、失敗しても通常動作に影響させない。
+// あわせて、新しい版の SW が「待機中」になったら画面内に知らせ
+// （#sw-update-bar）を出し、本人のタップで切り替える。以前は新しい
+// SW が有効になっても画面は古い版のまま残り、切り替わるのは完全に
+// 閉じて開き直した時だった（利用者に「めんどくさい」と言われた）。
+// 調べ物の途中で勝手に読み直す形にはしない：必ず本人のタップで、
+// 切り替え後の読み直しは1回だけ。
+// 版混ざりの自己修復（core.js の meta 照合）とは役割が別。あちらは
+// 1回の読み込みの中で画面と JS の版が食い違った時の修復で、こちら
+// は新しい版そのものへの切り替え。切り替え後の読み直しでは版が
+// そろっているため、自己修復側の読み直しは起きない。
 if ("serviceWorker" in navigator) {
-  const registerServiceWorker = () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  let updateReloading = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    // 自分が始めた切り替えの時だけ読み直す（初回登録時の claim では
+    // 読み直さない）。
+    if (!updateReloading) return;
+    updateReloading = false;
+    location.reload();
+  });
+  const registerServiceWorker = async () => {
+    let registration;
+    try {
+      registration = await navigator.serviceWorker.register("./sw.js");
+    } catch { return; }
+    const bar = $("sw-update-bar");
+    const showBar = () => { if (bar) bar.hidden = false; };
+    const watchWorker = worker => {
+      if (!worker) return;
+      worker.addEventListener("statechange", () => {
+        // 初回のインストール（まだ controller が無い）では出さない。
+        if (worker.state === "installed" && navigator.serviceWorker.controller) showBar();
+      });
+    };
+    if (registration.waiting && navigator.serviceWorker.controller) showBar();
+    watchWorker(registration.installing);
+    registration.addEventListener("updatefound", () => watchWorker(registration.installing));
+    $("sw-update-button")?.addEventListener("click", () => {
+      const waiting = registration.waiting;
+      if (!waiting) { if (bar) bar.hidden = true; return; }
+      updateReloading = true;
+      waiting.postMessage({ type: "SKIP_WAITING" });
+    });
+    $("sw-update-close")?.addEventListener("click", () => { if (bar) bar.hidden = true; });
+    // アプリに戻ってきた時にも更新が無いか確かめる。PWA は開き
+    // っぱなしになりやすく、登録時の一度きりの確認では気づくのが
+    // 遅れるため。
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") registration.update().catch(() => {});
+    });
   };
-  if (document.readyState === "complete") registerServiceWorker();
-  else window.addEventListener("load", registerServiceWorker);
+  if (document.readyState === "complete") void registerServiceWorker();
+  else window.addEventListener("load", () => void registerServiceWorker());
 }
 
 // 利用カウントのビーコン。個人は追わない：送るのは流入元（直前の

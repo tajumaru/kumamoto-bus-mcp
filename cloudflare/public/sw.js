@@ -10,7 +10,7 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v181";
+const CACHE_NAME = "busdoko-v183";
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
@@ -55,10 +55,18 @@ self.addEventListener("install", event => {
       await caches.delete(CACHE_NAME);
       throw error;
     }
-    // 新しい SW を待機させず、すぐ有効化する（先読みが全部そろった
-    // 場合だけここに来る）。
-    self.skipWaiting();
+    // ここでは有効化しない。新しい SW は「待機中」のままにし、
+    // 画面側が出す「新しい版があります」の知らせを本人がタップした
+    // 時だけ、message ハンドラ経由で有効化する。以前は即有効化して
+    // いたが、画面は古い版のまま残るため、実際に切り替わるのは
+    // アプリを完全に閉じて開き直した時で、利用者に手間だった。
+    // 先読みが全部そろった版だけが待機に入る点は従来どおり。
   })());
+});
+
+// 画面側の「更新する」タップで有効化する受け口。
+self.addEventListener("message", event => {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", event => {
