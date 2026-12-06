@@ -1137,6 +1137,15 @@ async function loadBousai() {
     paintShelterEntry();
     if (simpleMode) paintSimpleShelter();
   }
+  // 冠水の入口は雨系の警報が出ている時だけ（loadKansui が遅れて
+  // 届いたら描き直す）。警報が消えたら入口も行き方の一言も消す。
+  if (kansuiActive(bousaiData)) {
+    void loadKansui();
+  } else {
+    paintKansuiEntry();
+    if (simpleMode) paintSimpleKansui();
+  }
+  paintItineraryKansuiNote();
 }
 
 // 初回は全スクリプトが読み終わってから（getJson は data.js の定義）。
@@ -1597,4 +1606,172 @@ async function loadShelters() {
   }
   paintShelterEntry();
   if (simpleMode) paintSimpleShelter();
+}
+
+
+// ===== 冠水に注意の場所 =====
+// 設計書：~/workspace/your_files/busdoko-kansui/design.md。
+// 出すのは防災の帯が出ていて、雨・水に関係する警報（warning 以上）
+// がある時だけ。出すのは公式の「冠水想定箇所」（熊本市内）の想定
+// だけで、実況ではない（いま水が溜まっている、という言い方はしない）。
+// 一覧のデータは同梱の kansui.json（公式一覧で照合済みの座標）。
+// 地図の一帯はハザードマップポータルの洪水浸水想定区域タイルを
+// 実行時に重ねる（places.js の openKansuiMap）。読み上げには足さない。
+const kansuiRainCodes = ["03", "04", "33", "49"];
+// 行き方の一言の判定範囲（想定箇所の座標からの一帯の目安）。
+// 一番近いバス停が想定箇所から約120mの場所にある実測に合わせ、
+// バス停・徒歩の地点が一帯に入る広さとして 300m にした。
+const kansuiRadiusM = 300;
+let kansuiData = null;
+let kansuiLoading = false;
+
+// 雨系の警報が出ているか。土台は帯と同じ鮮度ルール
+// （bousaiVisibleWarnings）で、その上に警報コードと level を見る。
+// 注意報だけの時は false（入口を出さない）。
+function kansuiActive(payload, nowMs = Date.now()) {
+  return bousaiVisibleWarnings(payload, nowMs)
+    .some(warning => kansuiRainCodes.includes(warning.code) && warning.level !== "advisory");
+}
+
+function kansuiSpots() {
+  return kansuiData && Array.isArray(kansuiData.spots) && kansuiData.spots.length
+    ? kansuiData.spots : null;
+}
+
+async function loadKansui() {
+  if (kansuiData || kansuiLoading) return;
+  kansuiLoading = true;
+  try {
+    kansuiData = await getJson("./kansui.json");
+  } catch {
+    // 取れなければ入口は出さないままにする（次の警報取得では
+    // 帯側の条件が続く限り取り直す）。
+  }
+  kansuiLoading = false;
+  paintKansuiEntry();
+  if (simpleMode) paintSimpleKansui();
+  paintItineraryKansuiNote();
+}
+
+// 通常モードの入口：帯・避難所の入口の下に独立したカードを置く
+// （帯の中には入れない。帯全体が気象庁へのリンクのため）。
+function paintKansuiEntry() {
+  const entry = $("kansui-entry");
+  if (!entry) return;
+  const spots = kansuiActive(bousaiData) ? kansuiSpots() : null;
+  if (!spots) {
+    entry.hidden = true;
+    entry.replaceChildren();
+    return;
+  }
+  entry.replaceChildren();
+  const card = element("div", undefined, "kansui-entry-card");
+  card.append(element("p", "⚠ 冠水に注意の場所", "kansui-entry-title"));
+  card.append(element("p",
+    "大雨のときに水が溜まりやすい場所（アンダーパスなど）です。いま冠水している、という情報ではありません。",
+    "kansui-note-text"));
+  card.append(element("p", "冠水した道・アンダーパスには入らないでください。", "kansui-note-text"));
+  card.append(element("p", "地図では、洪水で浸水が想定される区域を重ねて出します。", "kansui-note-text"));
+  const mapButton = button(`地図で見る（熊本市内 ${spots.length}件）`, () => openKansuiMap(spots));
+  mapButton.classList.add("kansui-map-btn");
+  card.append(mapButton);
+  entry.append(card);
+  entry.hidden = false;
+}
+
+// かんたんモードの入口：大きな文字のボタンだけを置く（地図は
+// 通常と同じものが開く）。
+function paintSimpleKansui() {
+  const box = $("simple-kansui");
+  if (!box) return;
+  const spots = kansuiActive(bousaiData) ? kansuiSpots() : null;
+  if (!spots) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  box.replaceChildren();
+  const open = element("button", "冠水に注意の場所を見る", "simple-duty-btn");
+  open.type = "button";
+  open.addEventListener("click", () => openKansuiMap(spots));
+  box.append(open);
+  box.hidden = false;
+}
+
+// 行き方の一言の判定（純粋関数）。行き先そのものが想定箇所の
+// 近くなら strong、道順の地点が近くを通るだけなら weak（近い
+// 箇所の名前つき）。どちらでもなければ null。判定の土台は
+// 想定箇所の座標で、表示（公式タイルの区域）とは土台が違うため、
+// 文言は「冠水しやすい場所」にそろえ、区域の内・外は断定しない。
+function kansuiNoteLevel(spots, points, dest) {
+  if (!Array.isArray(spots) || !spots.length) return null;
+  if (dest && Number.isFinite(dest.lat) && Number.isFinite(dest.lon)) {
+    for (const spot of spots) {
+      if (distanceMeters(dest.lat, dest.lon, spot) <= kansuiRadiusM) {
+        return { level: "strong", spot };
+      }
+    }
+  }
+  let best = null;
+  for (const point of points ?? []) {
+    if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lon)) continue;
+    for (const spot of spots) {
+      const distance = distanceMeters(point.lat, point.lon, spot);
+      if (distance <= kansuiRadiusM && (!best || distance < best.distance)) {
+        best = { level: "weak", spot, distance };
+      }
+    }
+  }
+  return best;
+}
+
+// 開いている行き方に一言を添える（route.js の showItinerary からも
+// 呼ばれる）。冠水表示が出ていない時・データが無い時は消す。
+// 道順そのものは変えない。
+function paintItineraryKansuiNote() {
+  const noteEl = $("itinerary-kansui-note");
+  if (!noteEl) return;
+  const clear = () => {
+    noteEl.hidden = true;
+    noteEl.textContent = "";
+    noteEl.classList.remove("kansui-note-strong");
+  };
+  const spots = kansuiActive(bousaiData) ? kansuiSpots() : null;
+  if (!spots || typeof currentItinerary === "undefined" || !currentItinerary
+    || typeof itineraryMapModel !== "function") {
+    clear();
+    return;
+  }
+  const { kind, item, walk } = currentItinerary;
+  const model = itineraryMapModel(kind, item, walk, Date.now() / 1000);
+  const points = [];
+  for (const pin of model.pins) points.push({ lat: pin.lat, lon: pin.lon });
+  for (const line of model.busLines) {
+    for (const [lat, lon] of line) points.push({ lat, lon });
+  }
+  for (const tramLine of model.tramLines ?? []) {
+    for (const [lat, lon] of tramLine.points) points.push({ lat, lon });
+  }
+  for (const seg of model.walks) {
+    if (seg.from) points.push({ lat: seg.from[0], lon: seg.from[1] });
+    if (seg.to) points.push({ lat: seg.to[0], lon: seg.to[1] });
+  }
+  const place = typeof itineraryDestinationOf === "function"
+    ? itineraryDestinationOf(item)?.place : null;
+  const destLat = Number(place?.lat);
+  const destLon = Number(place?.lon);
+  const destPin = model.pins.find(pin => pin.role === "dest");
+  const dest = Number.isFinite(destLat) && Number.isFinite(destLon)
+    ? { lat: destLat, lon: destLon }
+    : destPin ? { lat: destPin.lat, lon: destPin.lon } : null;
+  const note = kansuiNoteLevel(spots, points, dest);
+  if (!note) {
+    clear();
+    return;
+  }
+  noteEl.textContent = note.level === "strong"
+    ? "行き先は冠水しやすい場所です。様子を見て、無理をしないでください"
+    : `冠水しやすい場所（${note.spot.name}の一帯）を通ります`;
+  noteEl.classList.toggle("kansui-note-strong", note.level === "strong");
+  noteEl.hidden = false;
 }

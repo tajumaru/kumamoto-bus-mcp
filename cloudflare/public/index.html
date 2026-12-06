@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="209">
+<meta name="busdoko-app-version" content="210">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -223,6 +223,7 @@ function splashIsDay(now) {
   <aside id="bousai-banner" aria-label="防災情報（気象庁の警報・注意報）" hidden></aside>
   <aside id="shelter-entry" aria-label="避難所" hidden></aside>
   <section id="shelter-panel" aria-label="避難所の一覧" hidden></section>
+  <aside id="kansui-entry" aria-label="冠水に注意の場所" hidden></aside>
   <!-- 出かける前の確認ゾーン：防災の帯の下に現在地付近のバスを寄せる
        （承認済みプレビュー 2026-12-07）。雨の知らせは文言ではなく、
        地図のレーダーボタンと同じ傘の印だけを見出しの脇に出す
@@ -274,6 +275,7 @@ function splashIsDay(now) {
     <div id="simple-bousai" hidden></div>
     <div id="simple-shelter" hidden></div>
     <div id="simple-shelter-panel" hidden></div>
+    <div id="simple-kansui" hidden></div>
     <div id="simple-dest-notice" class="simple-dest-notice" hidden>
       <p class="simple-dest-notice-mark" aria-hidden="true">✓</p>
       <p class="simple-dest-notice-title">行き先が入りました</p>
@@ -604,6 +606,7 @@ function splashIsDay(now) {
     </div>
     <p id="itinerary-sub" class="muted"></p>
     <p id="itinerary-fare" class="muted" hidden></p>
+    <p id="itinerary-kansui-note" class="kansui-note" hidden></p>
     <p id="itinerary-share-status" class="muted" role="status" hidden></p>
     <ol id="itinerary-steps" class="route-list"></ol>
     <div class="row" id="itinerary-back-row"><button type="button" id="itinerary-back">行き方の一覧に戻る</button></div>
@@ -679,6 +682,7 @@ function splashIsDay(now) {
       </div>
     </div>
     <p id="place-map-status" class="muted" role="status" hidden></p>
+    <div id="place-map-extra" hidden></div>
     <div id="place-map-pick-bar" hidden>
       <p id="place-map-nearest" class="muted" role="status"></p>
       <button type="button" id="place-map-confirm" disabled>ここを行き先にする</button>

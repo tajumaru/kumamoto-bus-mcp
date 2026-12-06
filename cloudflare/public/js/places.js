@@ -239,6 +239,14 @@ function openPlaceMapModal() {
   document.body.style.overflow = "hidden";
   // 雨雲レーダーは前の地図で重ねたままにしない（開く側で出し直す）。
   hideRainRadarUi();
+  // 冠水の洪水タイルと地図下の付け足し（凡例・一覧）も前の地図の
+  // ままにしない（開く側で出し直す）。
+  removeKansuiTileLayers();
+  const extra = $("place-map-extra");
+  if (extra) {
+    extra.hidden = true;
+    extra.replaceChildren();
+  }
   return ++placeMapRequest;
 }
 const mapPickName = "地図で選んだ場所";
@@ -633,12 +641,152 @@ async function openShelterMap(mapItems, mode) {
   $("place-map-radar-ui").hidden = false;
 }
 
+// 冠水に注意の場所を地図で見る（入口カード・かんたんモードの
+// ボタンから開く）。設計書：~/workspace/your_files/busdoko-kansui/
+// design.md。地図に出すのはハザードマップポータルの洪水浸水想定
+// 区域（想定最大規模）の公式タイルだけ（ピンは置かない、自前の
+// 面も道の線も描かない）。タイルは同梱せず実行時に公式URLから
+// 読み込む（雨雲レーダーと同じ方式）。冠水想定箇所は地図の下の
+// 一覧で名前・住所を出し、行を押すと地図をその場所に寄せる。
+// 雨雲レーダーは第1弾では重ねない（場所だけに分ける）。
+const kansuiTileUrls = [
+  "https://disaportaldata.gsi.go.jp/raster/01_flood_l2_shinsuishin_data/{z}/{x}/{y}.png",
+  "https://disaportaldata.gsi.go.jp/raster/01_flood_l2_shinsuishin_pref_data/43/{z}/{x}/{y}.png",
+];
+// 凡例はハザードマップポータルの洪水（想定最大規模）の色分け
+// そのまま（公式の凡例PDFと実タイルの色で照合済み）。
+const kansuiLegendItems = [
+  ["#F7F5A9", "0.5m未満"],
+  ["#FFD8C0", "0.5m〜3.0m"],
+  ["#FFB7B7", "3.0m〜5.0m"],
+  ["#FF9191", "5.0m〜10.0m"],
+  ["#F285C9", "10.0m〜20.0m"],
+  ["#DC7ADC", "20.0m以上"],
+];
+let kansuiTileLayers = [];
+
+function removeKansuiTileLayers() {
+  if (typeof placeMap !== "undefined" && placeMap) {
+    for (const layer of kansuiTileLayers) placeMap.removeLayer(layer);
+  }
+  kansuiTileLayers = [];
+}
+
+async function openKansuiMap(spots) {
+  const targets = (spots ?? []).filter(item =>
+    item && Number.isFinite(item.lat) && Number.isFinite(item.lon));
+  if (!targets.length) return;
+  $("place-map-title").textContent = "冠水に注意の場所";
+  const status = $("place-map-status");
+  status.hidden = true;
+  status.textContent = "";
+  const request = openPlaceMapModal();
+  const ready = await ensureLeaflet();
+  if (request !== placeMapRequest) return;
+  if (!ready) {
+    status.hidden = false;
+    status.textContent = "地図を読み込めませんでした。";
+    return;
+  }
+  if (!placeMap) {
+    placeMap = L.map("place-map");
+    // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
+    placeMap.attributionControl.setPrefix("");
+    placeMapTileLayer().addTo(placeMap);
+  }
+  placeMapLayer?.remove();
+  // ピンは置かないので中身は空のグループ（差し替えの作法だけ揃える）。
+  placeMapLayer = L.layerGroup().addTo(placeMap);
+  // 洪水浸水想定区域の公式タイル（統合版＋熊本県版）を重ねる。
+  // 出典は Leaflet の出典欄にも出す（利用条件の指定どおり）。
+  let tilesLoaded = 0;
+  let tilesErrored = 0;
+  for (const url of kansuiTileUrls) {
+    const layer = L.tileLayer(url, {
+      maxZoom: 17,
+      opacity: 0.8,
+      attribution: "出典：ハザードマップポータルサイト",
+    });
+    layer.on("tileload", () => { tilesLoaded += 1; });
+    layer.on("tileerror", () => { tilesErrored += 1; });
+    layer.addTo(placeMap);
+    kansuiTileLayers.push(layer);
+  }
+  placeMap.invalidateSize();
+  placeMap.fitBounds(
+    L.latLngBounds(targets.map(item => [item.lat, item.lon])),
+    { padding: [30, 30], maxZoom: 14 });
+  // タイルが1枚も読めなかった時だけ、地図だけ出してその旨を
+  // 小さく添える（データの無い場所の404は失敗に数えないため、
+  // 読めたタイルが1枚でもあれば何も言わない）。
+  setTimeout(() => {
+    if (request !== placeMapRequest) return;
+    if (tilesLoaded === 0 && tilesErrored > 0) {
+      status.hidden = false;
+      status.textContent = "浸水が想定される区域のデータを読み込めませんでした。地図だけを表示しています。";
+    }
+  }, 3000);
+  // 地図の下に、凡例・注意書き・出典・冠水想定箇所の一覧を常時出す。
+  const extra = $("place-map-extra");
+  extra.replaceChildren();
+  extra.append(element("p",
+    "地図の色は、川の氾濫で浸水が想定される区域（想定最大規模）です。アンダーパスの冠水想定箇所とは別の公式データです。",
+    "kansui-map-caption"));
+  const legend = element("div", undefined, "kansui-legend");
+  legend.append(element("p", "想定される浸水の深さ", "kansui-legend-title"));
+  const legendRow = element("div", undefined, "kansui-legend-row");
+  for (const [color, label] of kansuiLegendItems) {
+    const item = element("span", undefined, "kansui-legend-item");
+    const swatch = element("span", undefined, "kansui-legend-swatch");
+    swatch.style.background = color;
+    item.append(swatch, document.createTextNode(label));
+    legendRow.append(item);
+  }
+  legend.append(legendRow);
+  extra.append(legend);
+  extra.append(element("p",
+    "大雨のときに水が溜まりやすい場所（アンダーパスなど）です。いま冠水している、という情報ではありません。",
+    "kansui-note-text"));
+  extra.append(element("p", "冠水した道・アンダーパスには入らないでください。", "kansui-note-text"));
+  extra.append(element("p", "出典：ハザードマップポータルサイト", "kansui-source"));
+  const sorted = [...targets].sort((a, b) =>
+    String(a.ward ?? "").localeCompare(String(b.ward ?? ""), "ja")
+    || String(a.name ?? "").localeCompare(String(b.name ?? ""), "ja"));
+  extra.append(element("p", `冠水想定箇所（熊本市内 ${sorted.length}件）`, "kansui-list-title"));
+  const list = element("div", undefined, "kansui-list");
+  for (const spot of sorted) {
+    const row = element("button", undefined, "kansui-row");
+    row.type = "button";
+    row.append(
+      element("span", spot.name, "kansui-row-name"),
+      element("span", spot.address, "kansui-row-address"));
+    row.addEventListener("click", () => {
+      placeMap.setView([spot.lat, spot.lon], 16);
+    });
+    list.append(row);
+  }
+  extra.append(list);
+  extra.append(element("p",
+    typeof kansuiData !== "undefined" && kansuiData?.source
+      ? `出典：${kansuiData.source}`
+      : "出典：国土交通省九州地方整備局『道路防災情報Webマップ』冠水想定箇所（熊本市内）",
+    "kansui-source"));
+  extra.hidden = false;
+}
+
 function closePlaceMap() {
   ++placeMapRequest;
   $("place-map-modal").hidden = true;
   document.body.style.overflow = "";
   // 雨雲レーダーも一緒に片付ける（重ねたまま閉じない）。
   hideRainRadarUi();
+  // 冠水の洪水タイルと地図下の付け足しも一緒に片付ける。
+  removeKansuiTileLayers();
+  const extra = $("place-map-extra");
+  if (extra) {
+    extra.hidden = true;
+    extra.replaceChildren();
+  }
   const pick = activeMapPick;
   if (!pick) return;
   activeMapPick = null;
