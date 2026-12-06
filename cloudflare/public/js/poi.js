@@ -628,6 +628,12 @@ const poiCategoryWords = {
   "空港": "airport", "市役所": "public", "役場": "public",
   "スーパー": "supermarket", "コンビニ": "convenience", "薬局": "pharmacy",
   "駅": "station", "学校": "school", "商業施設": "mall",
+  "歯科": "dentist", "歯医者": "dentist", "歯科医院": "dentist",
+  "ドラッグストア": "drugstore",
+  "衣料品店": "clothes", "衣料品": "clothes",
+  "100円ショップ": "variety",
+  "パン屋": "bakery", "ケーキ屋": "bakery",
+  "消防署": "public",
 };
 
 // 検索語が業種の言葉なら { word, key } を返す。声の「近くの温泉」

@@ -68,6 +68,17 @@ Overpass を叩くので、時間がかかってもよい（リトライあり�
     diy:         shop=doityourself（ホームセンター）
     electronics: shop=electronics（家電量販店）
     books:       shop=books（書店）
+    dentist:     amenity=dentist（歯科医院。病院カテゴリの clinic 収録分
+                 とは別タグのため、歯科だけを名前検索で引けるよう独立
+                 カテゴリにする。休日当番医の仕組みとは無関係）
+    drugstore:   shop=chemist（ドラッグストア。調剤薬局は
+                 amenity=pharmacy で pharmacy 側に収録済み）
+    clothes:     shop=clothes（衣料品店。しまむら・ユニクロ等）
+    variety:     shop=variety_store（100円ショップ等のバラエティ
+                 ストア）
+    bakery:      shop=bakery（パン屋）＋ shop=confectionery
+                 （ケーキ・菓子店）
+  public には amenity=fire_station（消防署・出張所）も含む。
   sightseeing には highway=rest_area（道の駅）も含む。station には
   amenity=ferry_terminal（フェリー乗り場）も含む。public の不足分
   （年金事務所・税務署・法務局・ハローワーク・警察署・保健所・
@@ -111,6 +122,10 @@ Overpass を叩くので、時間がかかってもよい（リトライあり�
   ペアを dedupe_by_name() で1件に寄せる（代表は正式名側を基本とし、
   手水舎・分校などの付属物が付いた名前では本体側を残す。含み合いの
   形と誤爆ガードは _containment_pair を参照）。
+- カテゴリ間の重複除け：後から足したカテゴリ（bank 以降の追加分）に
+  ついては、既存カテゴリに同じ施設が既にあるものを入れない
+  （dedupe_cross_category。同名100m以内、または含み合い50m以内を
+  同一施設とみなし、CATEGORIES の先にある側に残す）。
 
 使い方:
     python3 build-poi.py [出力先]
@@ -172,6 +187,7 @@ TAG_RULES = [
     ("public", "amenity", "townhall"),
     ("public", "office", "government"),
     ("public", "amenity", "courthouse"),
+    ("public", "amenity", "fire_station"),
     ("cinema", "amenity", "cinema"),
     ("cinema", "amenity", "theatre"),
     ("museum", "amenity", "library"),
@@ -190,12 +206,19 @@ TAG_RULES = [
     ("diy", "shop", "doityourself"),
     ("electronics", "shop", "electronics"),
     ("books", "shop", "books"),
+    ("dentist", "amenity", "dentist"),
+    ("drugstore", "shop", "chemist"),
+    ("clothes", "shop", "clothes"),
+    ("variety", "shop", "variety_store"),
+    ("bakery", "shop", "bakery"),
+    ("bakery", "shop", "confectionery"),
 ]
 CATEGORIES = ["hospital", "supermarket", "convenience", "pharmacy", "station", "school", "mall",
               "salon",
               "hotel", "onsen", "sightseeing", "airport", "public", "cinema", "museum", "park",
               "sports", "worship", "cemetery", "community", "postoffice", "market",
-              "bank", "diy", "electronics", "books"]
+              "bank", "diy", "electronics", "books",
+              "dentist", "drugstore", "clothes", "variety", "bakery"]
 # 0件＝取得失敗として生成を止めるカテゴリ（チップ分）。名前検索
 # 専用の追加分は、種類によっては正当に0件になりうるため止めない
 # （build-poi.py の main 側の扱いと、test-data.mjs の下限を揃える）。
@@ -1040,6 +1063,58 @@ def dedupe_by_name(entries):
     return [entry for i, entry in enumerate(result) if i not in dropped]
 
 
+# カテゴリをまたいだ重複除けの対象（後から足したカテゴリだけ）。
+# 既存カテゴリ同士の複合収録（例：観光と公園）は従来どおり許すが、
+# 後から足したカテゴリについては、既存カテゴリに同じ施設が既にある
+# ものまで二重に並べない（例：amenity=pharmacy と shop=chemist の
+# 両タグが付いたドラッグストアは pharmacy 側が既に持っている）。
+CROSS_DEDUPE_CATEGORIES = ["bank", "diy", "electronics", "books",
+                           "dentist", "drugstore", "clothes", "variety",
+                           "bakery"]
+
+
+def dedupe_cross_category(result):
+    """後から足したカテゴリから、既存カテゴリと同一施設のものを落とす。
+
+    同一施設の判定は、同名で 100m 以内（dedupe と同じ物差し。店舗名が
+    両方にあって食い違うものは別店舗として残す）、または名前が
+    含み合うペア（_containment_pair）で 50m 以内。優先は CATEGORIES の
+    並び順（先にあるカテゴリに残す）。落とした件数を返す。
+    """
+    dropped_total = 0
+    order = {category: index for index, category in enumerate(CATEGORIES)}
+    for category in CROSS_DEDUPE_CATEGORIES:
+        if category not in result:
+            continue
+        earlier = [other for other in result
+                   if order[other] < order[category]]
+        kept = []
+        for entry in result[category]:
+            branch = entry[3] if len(entry) > 3 else ""
+            duplicate = False
+            for other_category in earlier:
+                for other in result[other_category]:
+                    other_branch = other[3] if len(other) > 3 else ""
+                    if other_branch and branch and other_branch != branch:
+                        continue
+                    distance = _distance_m(other, entry)
+                    if other[0] == entry[0] and distance <= DEDUP_RADIUS_M:
+                        duplicate = True
+                        break
+                    if distance <= NAME_DEDUPE_RADIUS_M and \
+                            _containment_pair(other[0], entry[0]) is not None:
+                        duplicate = True
+                        break
+                if duplicate:
+                    break
+            if duplicate:
+                dropped_total += 1
+            else:
+                kept.append(entry)
+        result[category] = kept
+    return dropped_total
+
+
 def main():
     global PREFECTURE_RINGS
     default_out = Path(__file__).resolve().parent.parent / "public" / "poi.json"
@@ -1057,6 +1132,13 @@ def main():
         classify_parks(fetch_query(build_park_query(tile)), places)
         time.sleep(2)  # Overpass への礼儀としてタイル間に間隔をあける
     for category, name, lat, lon in EXTRA_PLACES:
+        # 補完分も収録範囲（BBOX）に揃える。範囲の南端より南の
+        # 人吉・水俣・芦北などは、取得分と同じく今は対象外
+        # （範囲自体を広げるかは別途の判断）。
+        if not (BBOX[0] <= lat <= BBOX[2] and BBOX[1] <= lon <= BBOX[3]):
+            print(f"  警告: EXTRA_PLACES の {name} は対象範囲の外のため除く",
+                  file=sys.stderr)
+            continue
         entry = tuple(make_entry(name, lat, lon))
         places[category][entry] = list(entry)
     result = {}
@@ -1075,6 +1157,10 @@ def main():
             print(f"  警告: {category} が0件でした", file=sys.stderr)
         result[category] = entries
         print(f"  {category}: {len(entries)} 件", file=sys.stderr)
+    cross_dropped = dedupe_cross_category(result)
+    if cross_dropped:
+        print(f"  カテゴリ間の重複除けで {cross_dropped} 件落とした",
+              file=sys.stderr)
     out_path.write_text(
         json.dumps(result, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",
