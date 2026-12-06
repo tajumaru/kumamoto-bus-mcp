@@ -415,6 +415,217 @@ function usualNamesAll() {
   return usualNameList(false);
 }
 
+// --- 「今日の帰り」（一時置き）ここから ---
+// 帰りのバスを探したら（案内の「帰りを見る」）、その便をホームに
+// 残す。ピン留めではなくその日限りの一時置きで、保存は端末内
+// （localStorage）だけ。帰りの発車時刻を過ぎたら自動で消え、
+// 翌日に持ち越さない（日付の区切りは検索した日。ただし日付を
+// またぐ深夜の帰りだけ、翌日3時までを同じ日の続きとして扱う）。
+// 保存するのは帰り検索で決まった便そのもの（候補オブジェクトの
+// うち再計算に要る項目だけ）で、「あと何分」は開いた時点の時刻
+// から数え直す。通常モード・かんたんモードで同じ1つを共有する。
+const returnKeepKey = "kumamoto-bus-return-keep-v1";
+let returnKeepPlan = null;
+
+// JST の、その日の0時（絶対秒）。
+function returnKeepDayStart(seconds) {
+  return Math.floor((seconds + jst) / daySeconds) * daySeconds - jst;
+}
+
+// 候補（kind と item、walk 種別は walk も）から、カードに出す
+// 発車・到着と乗る／降りるバス停を取り出す。形が足りなければ null。
+function returnKeepTimes(kind, item, walk) {
+  if (!item) return null;
+  if (kind === "direct") {
+    return { dep: item.dep, arr: item.arr, fromName: item.originName, toName: item.arrStopName };
+  }
+  if (kind === "transfer") {
+    return { dep: item.dep1, arr: item.destArrival, fromName: item.originName, toName: item.arrStopName };
+  }
+  if (kind === "walk" && walk) {
+    return { dep: item.dep1, arr: walk.total, fromName: item.originName, toName: item.arrStopName };
+  }
+  return null;
+}
+
+// 保存用に候補を複製する。再計算に要らないもの（行き先オブジェクトや
+// ID 集合など、JSON にできない・すべきでないもの）は落とす。
+function sanitizeReturnKeepItem(item) {
+  const copy = {};
+  for (const [key, value] of Object.entries(item ?? {})) {
+    if (key === "destination" || key === "destIds" || key === "returnKeep") continue;
+    if (value === undefined) continue;
+    copy[key] = value;
+  }
+  return copy;
+}
+
+// 保存できる形に組み立てる。発車が探し始めた時刻より前だったり、
+// 探した日の範囲（翌日3時まで）を超える便は「今日の帰り」には
+// しない（終バス後の翌日の便などを残さないため）。
+function buildReturnKeepPlan(kind, item, walk, startAt) {
+  const times = returnKeepTimes(kind, item, walk);
+  if (!times || !Number.isFinite(times.dep) || !Number.isFinite(times.arr) ||
+      !times.fromName || !times.toName) return null;
+  const dayStart = returnKeepDayStart(startAt);
+  if (times.dep <= startAt || times.dep >= dayStart + daySeconds + 3 * 3600) return null;
+  return {
+    v: 1, kind, item: sanitizeReturnKeepItem(item),
+    walk: walk ? { ...walk } : null,
+    fromName: times.fromName, toName: times.toName,
+    dep: times.dep, arr: times.arr, startAt, dayStart,
+  };
+}
+
+// 保存済みの予定がまだ生きているか。発車時刻を過ぎたものと、
+// 探した日の範囲（翌日3時まで）を過ぎたものは失効。
+function returnKeepPlanValid(plan, now) {
+  return Boolean(plan && plan.v === 1 &&
+    typeof plan.fromName === "string" && typeof plan.toName === "string" &&
+    Number.isFinite(plan.dep) && Number.isFinite(plan.dayStart) &&
+    plan.dep > now && now < plan.dayStart + daySeconds + 3 * 3600);
+}
+
+// 保存済みの予定を読む。失効していたら保存自体を消して null。
+function loadReturnKeepPlan(now = Date.now() / 1000) {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(returnKeepKey)); } catch {}
+  if (!returnKeepPlanValid(saved, now)) {
+    if (saved !== null) {
+      try { localStorage.removeItem(returnKeepKey); } catch {}
+    }
+    returnKeepPlan = null;
+    return null;
+  }
+  returnKeepPlan = saved;
+  return saved;
+}
+
+// 帰り検索で決まった便を保存し、両モードのホームに反映する。
+function saveReturnKeepPlan(kind, item, walk, startAt) {
+  const plan = buildReturnKeepPlan(kind, item, walk, startAt ?? Date.now() / 1000);
+  if (!plan) return null;
+  returnKeepPlan = plan;
+  try { localStorage.setItem(returnKeepKey, JSON.stringify(plan)); } catch {}
+  renderReturnKeep();
+  if (simpleMode) renderSimpleHome();
+  return plan;
+}
+
+// 予定を取り消す（カードの「消す」）。
+function clearReturnKeepPlan() {
+  returnKeepPlan = null;
+  try { localStorage.removeItem(returnKeepKey); } catch {}
+  renderReturnKeep();
+  if (simpleMode) renderSimpleHome();
+}
+
+// カードを開く：保存した便から案内を組み直して開く（探し直しなし）。
+// かんたんモードでは大きな帰り表示（simpleView = "return"）へ。
+function openReturnKeepPlan() {
+  const plan = loadReturnKeepPlan();
+  if (!plan) {
+    renderReturnKeep();
+    return;
+  }
+  if (simpleMode) {
+    simpleView = "return";
+    renderSimpleViews();
+    $("simple-return-view").scrollIntoView({ block: "start" });
+    return;
+  }
+  if (!data) return;
+  const item = { ...plan.item, destination: itineraryReturnDestination(plan.toName) };
+  showItinerary(plan.kind, item, plan.walk ?? null);
+}
+
+// 通常モードのホームのカード。かんたんモード入口の下・いつもの
+// バス停の上に、金の左帯つきで出す。
+function renderReturnKeep() {
+  const section = $("return-keep-section");
+  const box = $("return-keep");
+  if (!section || !box) return;
+  const plan = loadReturnKeepPlan();
+  section.hidden = !plan;
+  box.replaceChildren();
+  if (!plan) return;
+  const now = Date.now() / 1000;
+  const card = element("article", undefined, "bus return-keep-card");
+  card.setAttribute("role", "button");
+  card.setAttribute("tabindex", "0");
+  card.setAttribute("aria-label",
+    `今日の帰り、${plan.fromName} ${timeText(plan.dep)}発、${plan.toName}行きの行き方を開く`);
+  card.addEventListener("click", openReturnKeepPlan);
+  card.addEventListener("keydown", event => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openReturnKeepPlan();
+    }
+  });
+  const head = element("div", undefined, "return-keep-head");
+  head.append(
+    element("span", "今日の帰り", "return-keep-label"),
+    element("span", "今日だけ", "return-keep-only"));
+  const clear = button("消す", event => {
+    event.stopPropagation();
+    clearReturnKeepPlan();
+  });
+  clear.classList.add("return-keep-clear");
+  clear.setAttribute("aria-label", "今日の帰りを消す");
+  head.append(clear);
+  const main = element("div", undefined, "return-keep-main");
+  main.append(
+    element("time", `${dayPrefixOf(plan.dep, now)}${timeText(plan.dep)}`),
+    element("span", "発", "return-keep-hatsu"),
+    element("span", countdownText(plan.dep, now), "return-keep-count"));
+  card.append(head, main,
+    element("p", `${plan.fromName} → ${plan.toName}行き`, "return-keep-route"),
+    element("p", `${timeText(plan.arr)} 着${plan.kind === "transfer" ? "・乗り換え1回" : plan.kind === "walk" ? "・降りて歩く" : "・直通"}`, "muted"),
+    element("p", "バスの時刻を過ぎたら自動で消えます", "return-keep-note"));
+  box.append(card);
+}
+
+// かんたんモードのホームのカード。濃い色の大きなカードで、
+// バス停・時刻・あと何分だけを大きく出す（予定は通常モードと共通）。
+function renderSimpleReturnKeep() {
+  const box = $("simple-return-keep");
+  if (!box) return;
+  box.replaceChildren();
+  const plan = loadReturnKeepPlan();
+  if (!plan) return;
+  const now = Date.now() / 1000;
+  const card = element("div", undefined, "simple-return-card");
+  card.setAttribute("role", "button");
+  card.setAttribute("tabindex", "0");
+  card.setAttribute("aria-label",
+    `今日の帰り、${plan.fromName} ${timeText(plan.dep)}発、${plan.toName}行きを大きく見る`);
+  card.addEventListener("click", openReturnKeepPlan);
+  card.addEventListener("keydown", event => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openReturnKeepPlan();
+    }
+  });
+  card.append(element("span", "今日の帰り", "simple-return-label"));
+  card.append(element("span", `${plan.fromName}から乗るよ`, "simple-return-from"));
+  const timerow = element("div", undefined, "simple-return-timerow");
+  timerow.append(
+    element("span", timeText(plan.dep), "simple-return-time"),
+    element("span", countdownText(plan.dep, now), "simple-return-count"));
+  card.append(timerow);
+  card.append(element("span", `${plan.toName}行き`, "simple-return-to"));
+  card.append(element("span", `${timeText(plan.arr)}に着きます`, "simple-return-arr"));
+  const clear = button("消す", event => {
+    event.stopPropagation();
+    clearReturnKeepPlan();
+  });
+  clear.classList.add("simple-return-clear");
+  clear.setAttribute("aria-label", "今日の帰りを消す");
+  card.append(clear);
+  box.append(card);
+}
+// --- 「今日の帰り」（一時置き）ここまで ---
+
 // 路線お気に入り（バス停×路線×行き先）。ホームにも次便を出すために、
 // stop 単位のお気に入りとは分けて取り出す。
 function lineFavorites() {
@@ -644,6 +855,7 @@ function appendLineCard(box, favorite, now, editing = false, move = null) {
 function renderUsual() {
   const section = $("usual-section");
   if (!section) return;
+  renderReturnKeep();
   const cards = data ? orderedFavoriteCards() : [];
   // バス停カードの表示名：お気に入り（並び替え後の順）は件数上限なしで
   // 全部出し、自動学習分はお気に入りとは別枠で最大3件を後ろに足す

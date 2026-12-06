@@ -451,6 +451,11 @@ function timelineDot(walk) {
 function showItinerary(kind, item, walk = null) {
   const now = Date.now() / 1000;
   currentItinerary = { kind, item, walk };
+  // 帰り検索の候補を開いた時は、その便を「今日の帰り」に残す
+  // （検索時点の先頭便より、実際に選んだ便を優先する）。
+  if (item?.returnKeep) {
+    saveReturnKeepPlan(kind, item, walk, item.returnKeep.startAt);
+  }
   // 別の旅程の案内を開いたら、前に開いた帰りの表示は初期状態に戻す。
   resetItineraryReturn();
   // 別の旅程の案内を開いたら、前に開いた全体の時刻表は閉じる。
@@ -815,6 +820,16 @@ async function searchItineraryReturn(startAt) {
     if (!isCurrent()) return;
   }
   if (lastBus) box.append(lastBus);
+  // 「今日の帰り」：決まった便（先頭の1本）をホームに残す。カードを
+  // タップして別の便の案内を開いた時は、そちらに残し直す
+  // （showItinerary 側で returnKeep の印を見る）。
+  for (const card of cards) {
+    if (card.candidate) card.candidate.returnKeep = { startAt };
+  }
+  const first = cards[0];
+  if (first?.candidate) {
+    saveReturnKeepPlan(first.kind, first.candidate, first.walk ?? null, startAt);
+  }
   for (const { node } of cards.slice(0, 5)) box.append(node);
   status.textContent = `${timeText(startAt)}以降の便を表示しています。`;
 }
@@ -1290,7 +1305,7 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
       { earliest, destWalkSeconds })) {
       candidate.destIds = destinationIds;
       directs.push(candidate);
-      cards.push({ arr: candidate.arr, dep: candidate.dep, dayStart: candidate.dayStart, arrStopName: candidate.arrStopName, node: directCard(mark(candidate), now) });
+      cards.push({ arr: candidate.arr, dep: candidate.dep, dayStart: candidate.dayStart, arrStopName: candidate.arrStopName, kind: "direct", candidate, node: directCard(mark(candidate), now) });
     }
     const arrivalLimit = stopName => deadline - destWalkSeconds(stopName);
     // 直通のどれか1本でも「同じか遅く出発して、同じか早く目的地に
@@ -1306,11 +1321,11 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
       const walk = transferWalkOption(t, destination);
       if (walk && walk.total < total) {
         if (dominatedByDirect(t.dep1, walk.total)) continue;
-        cards.push({ arr: walk.total, dep: t.dep1, dayStart: t.dayStart, arrStopName: "", node: walkTransferCard(mark(t), walk, now) });
+        cards.push({ arr: walk.total, dep: t.dep1, dayStart: t.dayStart, arrStopName: "", kind: "walk", candidate: t, walk, node: walkTransferCard(mark(t), walk, now) });
         continue;
       }
       if (dominatedByDirect(t.dep1, total)) continue;
-      cards.push({ arr: t.destArrival, dep: t.dep1, dayStart: t.dayStart, arrStopName: t.arrStopName, node: transferCard(mark(t), now) });
+      cards.push({ arr: t.destArrival, dep: t.dep1, dayStart: t.dayStart, arrStopName: t.arrStopName, kind: "transfer", candidate: t, node: transferCard(mark(t), now) });
     }
     cards.sort((a, b) => b.arr - a.arr);
   } else {
@@ -1319,7 +1334,7 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
       if (earliest !== null && candidate.dep < earliest) continue;
       candidate.destIds = destinationIds;
       directs.push(candidate);
-      cards.push({ arr: candidate.arr, dep: candidate.dep, dayStart: candidate.dayStart, arrStopName: candidate.arrStopName, node: directCard(mark(candidate), now) });
+      cards.push({ arr: candidate.arr, dep: candidate.dep, dayStart: candidate.dayStart, arrStopName: candidate.arrStopName, kind: "direct", candidate, node: directCard(mark(candidate), now) });
     }
     // 直通で最も早く目的地に着ける時刻（バス停から目的地までの徒歩
     // 込み）。それより遅く着く乗り換えは直通に劣るので出さない。
@@ -1338,11 +1353,11 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
       const walk = transferWalkOption(t, destination);
       if (walk && walk.total < total) {
         if (walk.total > bestDirectTotal) continue;
-        cards.push({ arr: walk.total, dep: t.dep1, dayStart: t.dayStart, arrStopName: "", node: walkTransferCard(mark(t), walk, now) });
+        cards.push({ arr: walk.total, dep: t.dep1, dayStart: t.dayStart, arrStopName: "", kind: "walk", candidate: t, walk, node: walkTransferCard(mark(t), walk, now) });
         continue;
       }
       if (total > bestDirectTotal) continue;
-      cards.push({ arr: t.destArrival, dep: t.dep1, dayStart: t.dayStart, arrStopName: t.arrStopName, node: transferCard(mark(t), now) });
+      cards.push({ arr: t.destArrival, dep: t.dep1, dayStart: t.dayStart, arrStopName: t.arrStopName, kind: "transfer", candidate: t, node: transferCard(mark(t), now) });
     }
     cards.sort((a, b) => a.arr - b.arr);
   }

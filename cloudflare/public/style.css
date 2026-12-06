@@ -271,6 +271,20 @@
   #itinerary-return-note { margin: .6rem 0 0; }
   .return-cancel-btn { margin-top: .6rem; }
   #itinerary-return-status { margin: .6rem 0; }
+  /* 「今日の帰り」のカード：帰り検索で決まった便をホームに残す
+     一時置き。金の左帯で通常のバス停カードと区別し、「あと○分」は
+     黒いピルで出す。取り消しは見出し行の右端の小さいボタン。 */
+  .return-keep-card { border-left: 6px solid var(--accent); cursor: pointer; }
+  .return-keep-head { display: flex; align-items: center; gap: .5rem; }
+  .return-keep-label { font-weight: 900; font-size: 1.05rem; }
+  .return-keep-only { font-size: .72rem; font-weight: 800; color: var(--accent); border: 1.5px solid var(--accent); border-radius: 999px; padding: .05rem .5rem; white-space: nowrap; }
+  .return-keep-clear { margin-left: auto; font-size: .82rem; font-weight: 700; padding: .3rem .7rem; }
+  .return-keep-main { display: flex; align-items: baseline; gap: .5rem; margin-top: .45rem; }
+  .return-keep-main time { font-size: 2.1rem; font-weight: 900; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .return-keep-hatsu { font-size: 1rem; font-weight: 800; }
+  .return-keep-count { margin-left: auto; background: var(--primary); color: var(--primary-ink); border-radius: 999px; padding: .35rem .85rem; font-weight: 900; white-space: nowrap; }
+  .return-keep-route { font-size: 1rem; font-weight: 700; margin: .4rem 0 0; }
+  .return-keep-note { color: var(--muted); font-size: .8rem; margin: .3rem 0 0; }
   .guide-leg-link { cursor: pointer; }
   .guide-more { color: var(--primary); font-weight: 700; margin-left: .45rem; white-space: nowrap; }
   ul, ol { padding-left: 1.4rem; }
@@ -648,8 +662,17 @@
      設定を移す）は出さない。設定値そのものは変えず、通常モードに
      戻れば今までどおり出る。 */
   body.simple-mode .themes { display: none; }
-  .simple-entry-btn { display: block; width: 100%; font-size: 1.3rem; font-weight: 800; padding: 1rem; border-radius: 1rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
-  .simple-entry-btn:hover { background: var(--primary-dark); }
+  /* かんたんモードの入口は、白カード全体が押せる1行カード（モックで承認済み）。
+     section が白カードの地（背景・角丸）を持ち、ボタンを行いっぱいに広げて
+     カードのどこを触っても入れるようにする。左の黒タイルの「あ」が目印。 */
+  #simple-entry { padding: 0; }
+  .simple-entry-card { display: flex; align-items: center; gap: .75rem; width: 100%; text-align: left; background: transparent; color: var(--ink); border: 0; border-radius: 1rem; box-shadow: none; padding: .85rem 1rem; }
+  .simple-entry-card:hover { background: var(--hover); }
+  .simple-entry-icon { flex: none; width: 2.75rem; height: 2.75rem; border-radius: .75rem; background: var(--primary); color: var(--primary-ink); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; font-weight: 900; }
+  .simple-entry-text { display: block; }
+  .simple-entry-title { display: block; font-size: 1.05rem; font-weight: 800; }
+  .simple-entry-sub { display: block; font-size: .8rem; color: var(--muted); margin-top: .1rem; }
+  .simple-entry-chev { margin-left: auto; font-size: 1.3rem; font-weight: 900; color: #97781a; }
   .simple-exit-btn { display: block; width: 100%; font-size: 1.25rem; font-weight: 800; padding: 1rem; border-radius: 1rem; }
   .simple-stop-btn { display: block; width: 100%; text-align: left; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   .simple-hint { font-size: .95rem; color: var(--muted); margin: 0 0 .2rem; }
@@ -696,6 +719,29 @@
      大きさの、画面幅いっぱいの大きなボタン。行きと帰りで同じ
      場所に出し、押し間違えないようにする。 */
   .simple-return-btn { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .8rem 0; background: var(--warn); }
+  /* かんたんモードの「今日の帰り」：ホームでは濃い色の大きなカード、
+     詳細では大きなカウントダウン帯と発着だけのタイムライン。
+     予定は通常モードと共通で、文字はかんたん用の大きさを保つ。 */
+  .simple-return-card { background: var(--primary); color: var(--primary-ink); border-bottom: 5px solid var(--accent); border-radius: 1rem; padding: 1.1rem 1.2rem; margin: .6rem 0; cursor: pointer; }
+  .simple-return-label { display: block; color: var(--accent); font-weight: 900; font-size: 1.15rem; letter-spacing: .05em; }
+  .simple-return-from { display: block; font-size: 1.35rem; font-weight: 900; line-height: 1.4; margin-top: .45rem; }
+  .simple-return-timerow { display: flex; align-items: center; gap: .7rem; margin-top: .5rem; }
+  .simple-return-time { font-size: 2.6rem; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+  .simple-return-count { background: var(--accent); color: #2c2708; border-radius: 999px; padding: .35rem .9rem; font-size: 1.2rem; font-weight: 900; white-space: nowrap; }
+  .simple-return-to { display: block; font-size: 1.25rem; font-weight: 800; margin-top: .6rem; }
+  .simple-return-arr { display: block; font-size: 1.1rem; font-weight: 700; opacity: .85; margin-top: .2rem; }
+  .simple-return-clear { display: block; margin-top: .7rem; font-size: 1rem; font-weight: 800; padding: .45rem 1rem; }
+  .simple-return-band { background: linear-gradient(180deg, #171713, #0b0b0d); color: var(--primary-ink); border-bottom: 5px solid var(--accent); border-radius: 1rem; text-align: center; padding: 1rem 1.2rem 1.1rem; }
+  .simple-return-band-small { display: block; color: var(--accent); font-weight: 900; font-size: 1.1rem; letter-spacing: .1em; }
+  .simple-return-band-big { display: block; font-size: 3rem; font-weight: 900; line-height: 1.15; white-space: nowrap; }
+  .simple-return-band-sub { display: block; font-size: 1.05rem; font-weight: 700; opacity: .85; }
+  .simple-return-timeline { background: white; border-radius: 1rem; padding: 1rem 1.2rem; margin-top: .7rem; box-shadow: 0 1px 3px rgba(38, 36, 31, .08); }
+  .simple-return-row { display: flex; align-items: baseline; gap: .7rem; flex-wrap: wrap; }
+  .simple-return-row-time { font-size: 1.8rem; font-weight: 900; font-variant-numeric: tabular-nums; }
+  .simple-return-row-stop { font-size: 1.4rem; font-weight: 900; }
+  .simple-return-row-act { font-size: 1.05rem; font-weight: 800; color: var(--accent); }
+  .simple-return-bus { text-align: center; font-size: 1.05rem; font-weight: 800; color: var(--muted); margin: .6rem 0; }
+  .simple-return-clearbtn { display: block; width: 100%; font-size: 1.25rem; font-weight: 800; padding: .9rem; border-radius: 1rem; margin-top: .8rem; }
   /* かんたんモードの当番医：ホームの大きなボタンと、大きな文字の
      一覧。当番がある日（日曜・祝日）だけ出す。施設は通常モードの
      当番医カードと同じ形（白地・角丸14px・影）に揃え、名前・科目・
