@@ -655,8 +655,8 @@ export class RtStore {
     return { days };
   }
 
-  // ホームの「今週 ○回」用。確定値と増分を合算して直近7日の合計を
-  // 返す。窓の中に記録が無ければ null（画面は出さない）。
+  // ホームの使われ具合（数字だけ表示）用。確定値と増分を合算して
+  // 直近7日の合計を返す。窓の中に記録が無ければ null（画面は出さない）。
   visitsWeek() {
     return visitsWeekTotal(
       mergeVisitDays(this.visitsBase, this.visitsPending), this.visitTodayKey());
