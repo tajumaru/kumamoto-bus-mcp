@@ -10,6 +10,7 @@ const currentRequest = mapSource.match(/function isCurrentMapRequest\([\s\S]*?\n
 const makeToggle = new Function("loadMap", `
   let activeBus = { index: 0 };
   let mapBusIndex = null, routeRequest, click;
+  const clearDetailRainRadar = () => {};
   const map = null;
   const mapEl = { hidden: true };
   const attributes = new Map();
