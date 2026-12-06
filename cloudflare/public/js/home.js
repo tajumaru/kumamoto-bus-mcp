@@ -934,6 +934,7 @@ function renderUsual() {
   const section = $("usual-section");
   if (!section) return;
   renderReturnKeep();
+  void renderNearbyHome();
   const cards = data ? orderedFavoriteCards() : [];
   // バス停カードの表示名：お気に入り（並び替え後の順）は件数上限なしで
   // 全部出し、自動学習分はお気に入りとは別枠で最大3件を後ろに足す
@@ -1135,3 +1136,229 @@ document.addEventListener("DOMContentLoaded", () => { loadBousai(); });
 // 表示中は5分ごとに取り直す。隠れている間は通信しない（リアル
 // タイムの電池方針＝PR #248 と同じ）。
 setInterval(() => { if (!document.hidden) loadBousai(); }, 5 * 60 * 1000);
+
+
+// ===== 出かける前の確認ゾーン（現在地付近のバス＋雨の印） =====
+// 並びは承認済みプレビュー（2026-12-07）：防災の帯→現在地付近の
+// バス→その下は従来どおり。雨の知らせは独立した行・文では出さない
+// （本人の指摘：文言は場所を取る）。地図のレーダーボタンと同じ傘の
+// 印（☂）だけを、見出しの脇に小さく添える（本人の決め 2026-12-07）。
+// 位置が取れない・雨でない・判定できない時は、どちらも出さない
+// （無言が正解）。
+
+// RainViewer のタイル（ズーム7。無料タイルの上限）の中で、緯度経度が
+// どのタイルのどの画素に当たるか。雨の判定はこの画素の周りを見る。
+function rainTilePoint(lat, lon, zoom = 7) {
+  const scale = 2 ** zoom;
+  const x = (lon + 180) / 360 * scale;
+  const latRad = lat * Math.PI / 180;
+  const y = (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2 * scale;
+  const tileX = Math.floor(x);
+  const tileY = Math.floor(y);
+  return {
+    tileX, tileY,
+    px: Math.floor((x - tileX) * 256),
+    py: Math.floor((y - tileY) * 256),
+  };
+}
+
+// 画素（RGBA の並び）から「この辺で雨が降っているか」を判定する。
+// レーダーのタイルは降水のない所が透明なので、不透明な画素が
+// 1つでもあれば雨。画素が読めない時は null（＝判定できない）。
+function rainPixelsRaining(pixels, width, cx, cy, radius = 3) {
+  if (!pixels || !width) return null;
+  const height = Math.floor(pixels.length / (width * 4));
+  let seen = false;
+  for (let y = Math.max(0, cy - radius); y <= Math.min(height - 1, cy + radius); y++) {
+    for (let x = Math.max(0, cx - radius); x <= Math.min(width - 1, cx + radius); x++) {
+      const alpha = pixels[(y * width + x) * 4 + 3];
+      if (alpha === undefined) continue;
+      seen = true;
+      if (alpha >= 32) return true;
+    }
+  }
+  return seen ? false : null;
+}
+
+// 最新フレームのタイルを読み、今いる場所の画素を調べる。読み込みや
+// 画素取得に失敗したら null（印は出さない）。
+async function sampleRainFrame(frame, lat, lon) {
+  const { tileX, tileY, px, py } = rainTilePoint(lat, lon);
+  const url = rainRadarTileUrl(frame)
+    .replace("{z}", "7").replace("{x}", String(tileX)).replace("{y}", String(tileY));
+  return new Promise(resolve => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = 256;
+        canvas.height = 256;
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        context.drawImage(img, 0, 0, 256, 256);
+        const pixels = context.getImageData(0, 0, 256, 256).data;
+        resolve(rainPixelsRaining(pixels, 256, px, py));
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+const rainMarkIntervalMs = 10 * 60 * 1000;
+let rainMarkCheckedAt = 0;
+let rainMarkBusy = false;
+let rainMarkRaining = false;
+
+// 雨の印の付け外し。判定は10分に1回まで。失敗・判定不能の時は
+// 前の判定を変えない（出ていた印を根拠なく消したりしない）。
+async function updateRainMark(position) {
+  const mark = $("rain-mark");
+  if (!mark) return;
+  if (rainMarkBusy) return;
+  if (Date.now() - rainMarkCheckedAt < rainMarkIntervalMs) {
+    mark.hidden = !rainMarkRaining;
+    return;
+  }
+  rainMarkBusy = true;
+  try {
+    const frame = await fetchLatestRainFrame();
+    const raining = frame ? await sampleRainFrame(frame, position.lat, position.lon) : null;
+    if (raining !== null) {
+      rainMarkRaining = raining;
+      rainMarkCheckedAt = Date.now();
+    }
+  } finally {
+    rainMarkBusy = false;
+    mark.hidden = !rainMarkRaining;
+  }
+}
+
+let nearbyPositionAsked = false;
+
+// ホームから位置を取るのは、許可が既に出ている時だけ。未許可の
+// 人にホームを開くたび催促はしない（従来の入口は「現在地から
+// すぐ来るバス」）。一度でも位置を使えば lastPosition に残り、
+// 次からはその場で出せる。
+async function nearbyHomePosition() {
+  if (lastPosition) return lastPosition;
+  if (nearbyPositionAsked) return null;
+  nearbyPositionAsked = true;
+  try {
+    if (!navigator.permissions?.query) return null;
+    const status = await navigator.permissions.query({ name: "geolocation" });
+    if (status.state !== "granted") return null;
+  } catch {
+    return null;
+  }
+  return currentPosition();
+}
+
+// 今いる場所から一番近いバス停（名前単位。同名のバス停は1つ）。
+function nearestHomeStop(position) {
+  let best = null;
+  for (const stop of data.stops) {
+    if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) continue;
+    const distance = distanceMeters(position.lat, position.lon, stop);
+    if (!best || distance < best.distance) best = { name: stop.name, distance };
+  }
+  return best;
+}
+
+// 現在地付近のバスのカード：最寄りのバス停の次の1本だけを、
+// いつものバス停カードと同じ見た目で出す。
+function paintNearbyHomeCard(name) {
+  const body = $("nearby-home-body");
+  if (!body) return;
+  body.replaceChildren();
+  const now = Date.now() / 1000;
+  const card = element("article", undefined, "bus");
+  const pending = fullLoaded && !fullLoadFailed && ensureStopDeparturesFirst(stopsByName.get(name) ?? [], true);
+  if (fullLoaded && !fullLoadFailed) {
+    // 後追い（全便分）は画面が落ち着いてから（いつものバス停と
+    // 同じ軽量化）。次の1本は先行分だけで成り立つ。
+    scheduleRestLoad(() => {
+      const rest = ensureStopDepartures(stopsByName.get(name) ?? [], true);
+      if (rest) rest.then(() => { renderUsual(); void refreshRealtime(); });
+    }, () => true);
+  }
+  if (!fullLoaded || fullLoadFailed || pending) {
+    if (!fullLoadFailed) card.append(skeletonRows(1));
+    card.append(element("p", fullLoadFailed
+      ? "発車時刻のデータを読み込めませんでした。"
+      : "発車時刻のデータを読み込んでいます…", "muted"));
+    if (pending) pending.then(() => { if (card.isConnected) renderUsual(); });
+    body.append(card);
+    return;
+  }
+  const { matches, midnight } = matchingBuses({ stopName: name }, now);
+  const next = matches.filter(bus => bus.predicted >= now)
+    .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled)[0];
+  if (!next) {
+    card.append(element("p", "本日の残りの便はありません。", "muted"));
+    body.append(card);
+    return;
+  }
+  const rawRoute = String(data.routes[next.route] ?? "");
+  const [routeName, ...viaParts] = rawRoute.split("：");
+  const chainOnly = !viaParts.length && rawRoute.includes("→");
+  const headName = data.heads[next.head];
+  card.append(element("p", headName
+    ? (chainOnly ? `${headName}行き` : `${routeName} ／ ${headName}行き`)
+    : routeName, "line"));
+  const row = element("div", undefined, "row");
+  row.append(
+    element("time", nextDayPrefix(next, midnight) + timeText(next.predicted)),
+    element("span", countdownText(next.predicted, now), "cd"),
+  );
+  if (next.live) row.append(element("small", "予測"));
+  card.append(row);
+  body.append(card);
+}
+
+let nearbyHomeBusy = false;
+let nearbyHomeAgain = false;
+
+// 確認ゾーン本体。位置が取れない・近くにバス停が無い時は
+// セクションごと出さない。renderUsual のたびに呼ばれ、
+// カードの時刻・あと○分もその流れで更新される。
+async function renderNearbyHome() {
+  const section = $("nearby-home-section");
+  if (!section) return;
+  if (nearbyHomeBusy) {
+    nearbyHomeAgain = true;
+    return;
+  }
+  nearbyHomeBusy = true;
+  try {
+    if (!data) {
+      section.hidden = true;
+      return;
+    }
+    const position = await nearbyHomePosition();
+    if (!position) {
+      section.hidden = true;
+      return;
+    }
+    const nearest = nearestHomeStop(position);
+    if (!nearest) {
+      section.hidden = true;
+      return;
+    }
+    const nameBox = $("nearby-home-stop");
+    nameBox.replaceChildren(stopNameButton(
+      stopsById.get(stopsByName.get(nearest.name)?.[0]), nearest.name,
+      () => selectStop({ stopName: nearest.name })));
+    section.hidden = false;
+    paintNearbyHomeCard(nearest.name);
+    void updateRainMark(position);
+  } finally {
+    nearbyHomeBusy = false;
+    if (nearbyHomeAgain) {
+      nearbyHomeAgain = false;
+      void renderNearbyHome();
+    }
+  }
+}

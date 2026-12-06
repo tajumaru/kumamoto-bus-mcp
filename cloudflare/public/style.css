@@ -366,6 +366,20 @@
      添える（承認済みプレビュー 2026-12-06）。 */
   #usual-stops .bus time { font-size: 2rem; font-weight: 800; }
   #usual-stops .bus .row .cd { margin-left: 0; font-size: 2rem; font-weight: 800; }
+  /* 出かける前の確認ゾーン（現在地付近のバス）：見出しの脇に
+     最寄りのバス停名を小さく添え、カードは次の1本だけを
+     いつものバス停と同じ大きさで出す（承認済みプレビュー
+     2026-12-07）。 */
+  .nearby-home-head { align-items: baseline; gap: .55rem; flex-wrap: nowrap; }
+  .nearby-home-head h2 { flex: none; }
+  #nearby-home-stop { min-width: 0; }
+  #nearby-home-stop button { background: none; border: 0; padding: 0; color: var(--muted); font-size: .92rem; font-weight: 600; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  #nearby-home-body .bus { padding: 1.2rem 1.3rem; }
+  #nearby-home-body .bus time { font-size: 2rem; font-weight: 800; }
+  #nearby-home-body .bus .row .cd { margin-left: 0; font-size: 2rem; font-weight: 800; }
+  /* 雨の印：文言は出さず、地図のレーダーボタンと同じ傘の印だけを
+     見出しの行の右端に小さく出す（本人の決め 2026-12-07）。 */
+  .rain-mark { color: #2f6fb2; font-size: 1.3rem; line-height: 1; flex: none; margin-left: auto; }
   /* 発車カードの行：バッジ類は絶対に縮めず、時刻＋あと○分＋終バス＋
      始発＋特急と混んだ時は、カードの中で行を折り返してはみ出しを防ぐ。
      窮屈な時は注記や行き先を省略表示にする。 */
