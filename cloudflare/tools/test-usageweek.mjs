@@ -1,8 +1,9 @@
-// 使われ具合（ホームの「今週 ○回」）の単体テスト。
+// 使われ具合（ホームの数字だけ表示）の単体テスト。
 // 本人の決め（2026-12-07）：置き場所は現在地付近のバスの直下、
-// 文は最小限で数字を主役にする。数字は利用カウント（/api/diag の
-// visits と同じ元データ）の直近7日合計。取れない時・記録が無い
-// 時は出さない（0や推定は出さない）。かんたんモードには出さない。
+// 言葉は一切付けず数字だけを置く（「数字だけいうたやん」）。
+// 数字は利用カウント（/api/diag の visits と同じ元データ）の
+// 直近7日合計。取れない時・記録が無い時は出さない（0や推定は
+// 出さない）。かんたんモードには出さない。
 // ここでは7日合計の純粋な部分と、配線（窓口・置き場所・文の形・
 // かんたんモードに出ないこと）をソースの形で固定する。
 process.env.TZ = "Asia/Tokyo";
@@ -56,11 +57,13 @@ assert.ok(pageHtml.indexOf('id="usage-week"') < pageHtml.indexOf('id="status"'),
 assert.ok(/<section id="usage-week"[^>]*\shidden>/.test(pageHtml),
   "初期状態では隠す（数字が取れた時だけ出す）");
 
-// --- 文の形：数字を主役にし、説明文は付けない ---
+// --- 文の形：言葉は一切付けず、数字だけを出す ---
 assert.ok(homeSource.includes('"/api/visits"'),
   "画面側は /api/visits から数字を取る");
-assert.ok(homeSource.includes('"今週 "') && homeSource.includes('"回"'),
-  "文は「今週 ○回」の最小形");
+assert.ok(!homeSource.includes('createTextNode("今週 ")'),
+  "「今週」の言葉は付けない（本人の決め：数字だけ）");
+assert.ok(!homeSource.includes('createTextNode("回")'),
+  "「回」の言葉は付けない（本人の決め：数字だけ）");
 assert.ok(!homeSource.includes("使われました"),
   "説明文（〜使われました）は付けない（本人の決め：数字だけ）");
 assert.ok(homeSource.includes('element("strong"'),

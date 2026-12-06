@@ -1148,9 +1148,10 @@ async function loadBousai() {
   paintItineraryKansuiNote();
 }
 
-// ===== 使われ具合（今週 ○回） =====
+// ===== 使われ具合（数字だけ） =====
 // 現在地付近のバスの直下に、数字だけの小さい1行を出す（本人の
-// 決め 2026-12-07：数字だけの最小表示）。数字は Worker の
+// 決め 2026-12-07：「数字だけいうたやん」—「今週」「回」などの
+// 言葉は一切付けず、数字だけを置く）。数字は Worker の
 // /api/visits（利用カウントの直近7日合計）。取れない時・記録が
 // 無い時は出さない（0や推定は出さない）。かんたんモードには
 // 出さない（セクション側も通常モード側に置いてある）。
@@ -1165,9 +1166,7 @@ function paintUsageWeek() {
     return;
   }
   box.replaceChildren(
-    document.createTextNode("今週 "),
     element("strong", usageWeek.toLocaleString("ja-JP")),
-    document.createTextNode("回"),
   );
   box.hidden = false;
 }

@@ -391,10 +391,9 @@
   /* 雨の印：文言は出さず、地図のレーダーボタンと同じ傘の印だけを
      見出しの行の右端に小さく出す（本人の決め 2026-12-07）。 */
   .rain-mark { color: #2f6fb2; font-size: 1.3rem; line-height: 1; flex: none; margin-left: auto; }
-  /* 使われ具合（今週 ○回）：数字だけの最小表示。カードの地は
-     落として、現在地付近のバスの直下に小さい1行だけを置く。
-     数字を主役にし、添えの言葉は最小限にする（本人の決め
-     2026-12-07）。 */
+  /* 使われ具合：数字だけの表示。カードの地は落として、現在地
+     付近のバスの直下に小さい1行だけを置く。言葉は一切付けず、
+     数字だけを主役にする（本人の決め 2026-12-07）。 */
   .usage-week { background: none; border-radius: 0; padding: 0 1rem; margin-top: -.55rem; text-align: center; color: var(--muted); font-size: .85rem; }
   .usage-week strong { color: var(--ink); font-size: 1.1rem; font-weight: 800; }
   /* 発車カードの行：バッジ類は絶対に縮めず、時刻＋あと○分＋終バス＋
