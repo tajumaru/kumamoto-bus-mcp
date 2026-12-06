@@ -287,6 +287,8 @@ function simpleOpenStop(name) {
 // かんたん一覧の現在位置行：簡易詳細と同じ eventPosition で出し、
 // 位置の根拠がある便にだけ1行足す。時刻表のみの便には出さない
 // （根拠のない位置は出さない。通常詳細の予測と同じ考え方）。
+// 残りは停留所の数ではなく、乗るバス停に着くまでの予測分で言う
+// （停留所を数える言い方は、認知症の人には伝わりにくいため）。
 function simplePositionText(bus) {
   const calls = data.trips[bus.index];
   if (!calls) return null;
@@ -294,7 +296,26 @@ function simplePositionText(bus) {
   if (at < 0 || at > bus.position) return null;
   const late = bus.delay != null && bus.delay > 0 ? `・${delayText(bus.delay)}` : "";
   if (at === bus.position) return `今、乗るバス停におるよ${late}`;
-  return `今 ${data.stops[calls[at][0]].name}におるよ（あと${bus.position - at}停留所）${late}`;
+  return `今 ${data.stops[calls[at][0]].name}におるよ（${countdownText(bus.predicted, Date.now() / 1000)}）${late}`;
+}
+
+// かんたん詳細の大きな現在位置文。simplePositionText と同じ考え方で、
+// 残りは停留所の数ではなく予測分で言い、乗るバス停の名前も出す。
+// 位置が分からない時は、位置を言わず時刻表の予定だけを正直に出す
+// （根拠のない位置や停留所数は出さない）。
+function simpleNowText(bus, live, at, now) {
+  const calls = data.trips[bus.index];
+  const boardName = data.stops[calls[bus.position][0]].name;
+  if (at >= 0 && at < bus.position) {
+    const countdown = countdownText(estimate(bus, bus.position, false, live).predicted, now);
+    const nowName = data.stops[calls[at][0]].name;
+    return countdown === "まもなく"
+      ? `バスは今「${nowName}」におるよ。乗るバス停「${boardName}」にもうすぐ来るよ`
+      : `バスは今「${nowName}」におるよ。乗るバス停「${boardName}」には${countdown}で来るよ`;
+  }
+  if (at === bus.position) return `バスは今、乗るバス停「${boardName}」におるよ`;
+  if (at > bus.position) return `バスは乗るバス停「${boardName}」を通り過ぎたよ`;
+  return `バスが今どこにおるかは分からんよ。乗るバス停「${boardName}」には、時刻表で${timeText(estimate(bus, bus.position, false, live).scheduled)}ごろ来る予定だよ`;
 }
 
 // かんたん発車表示：次の3本だけを大きく出す。バッジや絞り込みは出さない。
@@ -383,18 +404,8 @@ function renderSimpleDetails() {
   const target = alightTargetOf(bus);
   $("simple-detail-title").textContent = `${data.heads[bus.head]}行き`;
   const nowSummary = $("simple-now");
-  if (at >= 0 && at < bus.position) {
-    nowSummary.textContent = `バスは今「${data.stops[calls[at][0]].name}」におるよ（ここまであと${bus.position - at}停留所）`;
-    nowSummary.hidden = false;
-  } else if (at === bus.position && at >= 0) {
-    nowSummary.textContent = "バスは今、乗るバス停におるよ";
-    nowSummary.hidden = false;
-  } else if (at > bus.position) {
-    nowSummary.textContent = "バスは乗るバス停を通り過ぎたよ";
-    nowSummary.hidden = false;
-  } else {
-    nowSummary.hidden = true;
-  }
+  nowSummary.textContent = simpleNowText(bus, live, at, Date.now() / 1000);
+  nowSummary.hidden = false;
   const banner = $("simple-alight-banner");
   if (target >= 0) {
     const targetName = data.stops[calls[target][0]].name;
