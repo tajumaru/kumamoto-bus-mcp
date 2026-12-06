@@ -976,4 +976,81 @@ try {
     "当番医ブロックが無い画面でもリセットが最後まで動く");
 }
 
+// --- 行き先が決まったら当番医ブロックも消えること（2026-12-06 実機報告） ---
+// 病院カテゴリで当番医ブロックを出した後に「地図から選ぶ」で場所を
+// 選ぶと、見出しは「地図で選んだ場所 周辺のバス停」に変わるのに
+// 当番医ブロックだけが残って表示され続けた。地図ピッカーの確定は
+// カテゴリチップ・検索・リセットのどれでもなく、隠す処理
+// （hideDutyBlock）をどれも通らなかったため。行き先確定の共通処理
+// （showNearby）で隠すことを、実物の showNearby と hideDutyBlock を
+// 切り出して固定する。地図ピッカー確定と同じ呼び出し形
+// （{ name: "地図で選んだ場所", lat, lon }）で実行する。
+{
+  const fakeElement = () => ({
+    value: "", hidden: false, textContent: "", onclick: null,
+    children: [],
+    replaceChildren(...nodes) { this.children = nodes; },
+    querySelectorAll() { return []; },
+    prepend() {},
+  });
+  const runShowNearby = withDutyBlock => {
+    const ids = [
+      "places", "nearby", "place-status", "nearby-heading", "route-panel",
+      "route-origin-form", "route-origin-results", "route-origin-status",
+      "route-origin-selected", "route-origin-label", "route-results",
+    ];
+    if (withDutyBlock) ids.push("duty-block");
+    const elements = Object.fromEntries(ids.map(id => [id, fakeElement()]));
+    if (withDutyBlock) elements["duty-block"].hidden = false; // 表示中
+    const stops = [
+      { id: "s1", name: "桜町バスターミナル", lat: 32.803, lon: 130.706 },
+      { id: "s2", name: "熊本城前", lat: 32.806, lon: 130.700 },
+    ];
+    const factory = new Function(
+      "$", "data", "stopsByName", "stopsById", "selection", "distanceMeters",
+      "placeLabelOf", "button", "element", "listItem", "placeRequest",
+      "setRouteOriginFromGeo", "updatePlaceFavoriteToggle",
+      "let routeDestination = null;\n" +
+      "let routeOrigin = null;\n" +
+      `${sliceBetween(poiSource, "function hideDutyBlock", "\n}\n")}\n` +
+      `${sliceBetween(placesSource, "function showNearby", "\n}\n")}\n` +
+      "showNearby({ name: \"地図で選んだ場所\", lat: 32.8, lon: 130.7 });\n" +
+      "return routeDestination;",
+    );
+    const destination = factory(
+      id => elements[id],
+      { stops },
+      new Map(stops.map(stop => [stop.name, [stop.id]])),
+      new Map(stops.map(stop => [stop.id, stop])),
+      null,
+      (lat, lon, stop) => Math.round(
+        Math.abs(stop.lat - lat) * 100000 + Math.abs(stop.lon - lon) * 90000),
+      place => place.name,
+      () => fakeElement(),
+      () => fakeElement(),
+      (list, item) => { list.children.push(item); },
+      { abort() {} },
+      () => {},
+      () => {},
+    );
+    return { elements, destination };
+  };
+
+  const { elements, destination } = runShowNearby(true);
+  assert.equal(elements["duty-block"].hidden, true,
+    "地図で行き先を選んだら当番医ブロックが隠れる");
+  assert.equal(elements["nearby"].children.length, 2,
+    "周辺のバス停は従来どおり並ぶ");
+  assert.ok(elements["place-status"].textContent.includes("地図で選んだ場所 周辺のバス停"),
+    "見出しは選んだ場所のものになる");
+  assert.ok(destination && destination.place.name === "地図で選んだ場所",
+    "行き先が確定する（従来どおり）");
+
+  // 古い画面との混在で #duty-block が無い時も、行き先の確定が例外で
+  // 止まらないこと（hideDutyBlock の存在確認に依存する）。
+  const without = runShowNearby(false);
+  assert.equal(without.elements["nearby"].children.length, 2,
+    "当番医ブロックが無い画面でも行き先の確定が最後まで動く");
+}
+
 console.log("test-duty: ok");
