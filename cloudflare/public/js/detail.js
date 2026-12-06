@@ -38,6 +38,28 @@ function renderDetailBus(live, at, alightTarget) {
 // 時刻表ベースの文章にし、そのことを正直に書く。
 const SHARE_URL = "https://kumamoto-bus.tajumaru.workers.dev";
 
+// そのバスの詳細を開く共有リンク。素のホームURLだと開いた側が
+// バス停の発車一覧にすら行けず、文面のバスをたどれなかった（実機
+// 報告 2026-12-06）。バス停（stop）・発車時刻（time）・路線と行き先
+// （route/head）・サービス日（day）・便番号（bus）を持たせ、開いた
+// 側は sharedBusFromLink で同じバスを復元する。route/head はバス停
+// リンクと同じ絞り込みの意味も兼ねる（復元できなかった時の落とし
+// 先の発車一覧が、そのバスの条件で絞られる）。
+function busShareUrl(bus) {
+  const calls = data.trips[bus.index];
+  const minutes = calls?.[bus.position]?.[1];
+  if (!bus.stopId || !Number.isFinite(minutes)) return SHARE_URL;
+  const params = new URLSearchParams({
+    stop: bus.stopId,
+    bus: String(bus.index),
+    day: bus.day.key,
+    time: String(minutes),
+    route: String(bus.route),
+    head: String(bus.head),
+  });
+  return `${SHARE_URL}/?${params}`;
+}
+
 // 共有文章の組み立て（材料は shareInfoFor が用意する。ここは文章化だけ）。
 function buildShareText(info) {
   const lines = [`${info.route ? `${info.route} ` : ""}${info.head}行きのバス`];
@@ -69,7 +91,7 @@ function buildShareText(info) {
       lines.push(`${info.delayMin}分ほど遅れています。`);
     }
   }
-  lines.push(`Kumamoto BusDoko ${SHARE_URL}`);
+  lines.push(`Kumamoto BusDoko ${info.url ?? SHARE_URL}`);
   return lines.join("\n");
 }
 
@@ -83,6 +105,7 @@ function shareInfoFor(bus) {
   const info = {
     route: routeName || "",
     head: data.heads[bus.head],
+    url: busShareUrl(bus),
     live: Boolean(live.trip),
     nowName: null, stopsToAlight: null, stopsToBoarding: null,
     alightName: null, alightTime: null, delayMin: null,
@@ -118,6 +141,87 @@ async function shareBusStatus() {
   if (!activeBus) return;
   const status = $(simpleMode ? "simple-share-status" : "share-status");
   await shareTextOrCopy(buildShareText(shareInfoFor(activeBus)), status);
+}
+
+// --- バス詳細の共有リンク（?bus=…）を開いた側の復元 ---
+// サービス日のキー（YYYYMMDD）から serviceDay を作り直す。キーの
+// 形が崩れていたり、日付として実在しないものは null。
+function serviceDayFromKey(key) {
+  const match = /^(\d{4})(\d{2})(\d{2})$/.exec(key ?? "");
+  if (!match) return null;
+  const day = serviceDay(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) / 1000 - jst);
+  return day.key === key ? day : null;
+}
+
+// リンクの材料（バス停・発車時刻・路線・行き先・便番号・サービス日）
+// からバスを復元する。照合はバス停の発車行（data.times）で行い、
+// 便番号は「候補が複数ある時の優先」と「データ更新で番号がずれた
+// 時の保険」を兼ねる（時刻と路線・行き先が合う候補が1つだけなら、
+// 番号が違ってもその候補を採る）。運行が終わった便（終点到着から
+// 1時間を超えたもの）・その日に運行しない便・停車位置が特定でき
+// ないものは null（落とし先は呼び出し側が用意する）。
+function sharedBusFromLink(link, now) {
+  if (!link.stopId || !stopsById.has(link.stopId)) return null;
+  if (!Number.isFinite(link.minutes)) return null;
+  let day = serviceDayFromKey(link.dayKey);
+  if (!day) {
+    const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+    day = serviceDay(midnight);
+  }
+  const rows = [];
+  for (const [group, groupRows] of Object.entries(data.times[link.stopId] ?? {})) {
+    if (!runsOn(data.groups[group], day)) continue;
+    for (const [minutes, route, head, index] of groupRows) {
+      if (minutes !== link.minutes) continue;
+      if (link.route != null && String(route) !== String(link.route)) continue;
+      if (link.head != null && String(head) !== String(link.head)) continue;
+      rows.push({ route, head, index });
+    }
+  }
+  if (!rows.length) return null;
+  const indices = [...new Set(rows.map(row => row.index))];
+  const index = indices.includes(link.index) ? link.index
+    : indices.length === 1 ? indices[0] : null;
+  if (index == null) return null;
+  const row = rows.find(candidate => candidate.index === index);
+  const calls = data.trips[index];
+  if (!calls?.length) return null;
+  const position = calls.findIndex(([stopIndex, time]) =>
+    data.stops[stopIndex].id === link.stopId && time === link.minutes);
+  if (position < 0) return null;
+  const lastMinutes = calls[calls.length - 1][1];
+  if (now > day.start + lastMinutes * 60 + 3600) return null;
+  const bus = { route: row.route, head: row.head, index, day, position, stopId: link.stopId };
+  return { ...bus, ...estimate(bus, position, true) };
+}
+
+// 起動時、バス詳細の共有リンクなら詳細を復元して開く。バス停の
+// 選択（selectStop）は呼び出し側で済んでいる前提で、復元できない
+// 時はそのバス停の発車一覧が落とし先になる（行き止まりにしない
+// よう、一言添える）。読み込みの間に別のバス停へ移っていたら
+// 復元はしない。
+async function restoreSharedBus(params) {
+  if (!params.has("bus") && !params.has("time")) return;
+  const link = {
+    stopId: params.get("stop") || undefined,
+    index: Number(params.get("bus")),
+    minutes: Number(params.get("time")),
+    dayKey: params.get("day") || undefined,
+    route: params.get("route") || undefined,
+    head: params.get("head") || undefined,
+  };
+  if (!link.stopId || !stopsById.has(link.stopId) || !selection) return;
+  const target = selection;
+  await ensureStopDepartures([link.stopId]);
+  if (selection !== target) return;
+  const bus = sharedBusFromLink(link, Date.now() / 1000);
+  if (bus) {
+    await showBus(bus);
+    return;
+  }
+  const status = $("status");
+  status.hidden = false;
+  status.textContent = `リンクのバスは見つかりませんでした（運行が終わったか、日付が変わった可能性があります）。バス停「${stopsById.get(link.stopId).name}」のバスを表示しています。`;
 }
 
 // 文章を共有シートで送る共通の流れ（詳細画面の「家族に送る」と
