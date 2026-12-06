@@ -1497,9 +1497,15 @@ async function lastBusPanel(attempts, destination, isCurrent) {
   if (!first) return null;
   const panel = element("article", undefined, "bus lastbus-card");
   panel.append(element("p", "今日のバスは終わりました", "lastbus-title"));
-  panel.append(element("p",
-    `明日の始発：${timeText(first.dep)} ${first.originName} 発（${routeLineLabel(first.route, first.head)}）`,
-    "lastbus-line"));
+  // 明日の始発が主役。時刻を大きく出し、発バス停と系統・行き先を添える。
+  const hero = element("div", undefined, "lastbus-hero");
+  hero.append(element("div", "明日の始発", "lastbus-hero-label"));
+  const heroMain = element("div", undefined, "lastbus-hero-main");
+  heroMain.append(element("span", timeText(first.dep), "lastbus-hero-time"));
+  heroMain.append(element("span", `${first.originName} 発`, "lastbus-hero-from"));
+  hero.append(heroMain);
+  hero.append(element("div", routeLineLabel(first.route, first.head), "lastbus-hero-route"));
+  panel.append(hero);
   const origin = routeOriginPoint();
   const place = destination?.place;
   const placeLat = Number(place?.lat);
@@ -1509,17 +1515,21 @@ async function lastBusPanel(attempts, destination, isCurrent) {
     const walkMinutes = Math.max(1, Math.ceil(distance / 80));
     const distanceText = distance >= 1000
       ? `約${(distance / 1000).toFixed(1)}km` : `約${Math.round(distance)}m`;
-    panel.append(element("p",
-      `歩く場合：${distanceText}・徒歩 約${walkMinutes}分`, "lastbus-line"));
-    panel.append(element("p",
-      `タクシーの場合：約${taxiFareEstimate(distance).toLocaleString("ja-JP")}円（目安）`, "lastbus-line"));
-    panel.append(element("p",
+    const subs = element("div", undefined, "lastbus-subs");
+    subs.append(element("p",
+      `歩く場合：${distanceText}・徒歩 約${walkMinutes}分`, "lastbus-sub"));
+    subs.append(element("p",
+      `タクシーの場合：約${taxiFareEstimate(distance).toLocaleString("ja-JP")}円（目安）`, "lastbus-sub"));
+    subs.append(element("p",
       "運賃は距離からの目安です。実際の料金は、走る道や道路の状況で変わります。", "muted"));
+    panel.append(subs);
   }
   panel.append(element("p", "タクシーを呼べる電話番号（熊本市内）", "lastbus-taxi-title"));
   const phones = element("div", undefined, "taxi-phones");
   for (const [name, number] of TAXI_COMPANIES) {
-    const link = element("a", `${name}　${number}`, "taxi-phone");
+    const link = element("a", undefined, "taxi-phone");
+    link.append(element("span", name, "taxi-name"));
+    link.append(element("span", number, "taxi-number"));
     link.href = `tel:${number.replaceAll("-", "")}`;
     phones.append(link);
   }

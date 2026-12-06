@@ -126,4 +126,23 @@ function makeEnv(tripList, timeMap) {
     "今日の便が1件でもあれば、明日の便が混ざっていても出さない");
 }
 
+// --- パネルの見せ方（洗練：明日の始発を主役に、電話は1行にそろえる） ---
+{
+  assert.ok(html.includes('"lastbus-hero"'), "明日の始発の囲みがある");
+  assert.ok(html.includes('"lastbus-hero-time"'), "始発の時刻を大きく出す部品がある");
+  assert.ok(html.includes("timeText(first.dep)"), "始発の時刻は実データから出す");
+  assert.ok(!html.includes('"lastbus-line"'), "旧い1行並びの部品は残っていない");
+  assert.ok(html.includes('"taxi-name"') && html.includes('"taxi-number"'),
+    "電話は会社名と番号を分けて1行にそろえる");
+  const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+  const numberStart = css.indexOf(".taxi-number");
+  assert.ok(numberStart >= 0, ".taxi-number の規則がある");
+  const numberRule = css.slice(numberStart, css.indexOf("}", numberStart));
+  assert.ok(numberRule.includes("white-space: nowrap"), "電話番号は途中で割れない");
+  const heroTimeStart = css.indexOf(".lastbus-hero-time");
+  assert.ok(heroTimeStart >= 0, ".lastbus-hero-time の規則がある");
+  const heroTimeRule = css.slice(heroTimeStart, css.indexOf("}", heroTimeStart));
+  assert.ok(heroTimeRule.includes("font-size: 2.3rem"), "始発の時刻は大きく出す");
+}
+
 console.log("test-lastbus: ok");
