@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="204">
+<meta name="busdoko-app-version" content="205">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -221,6 +221,18 @@ function splashIsDay(now) {
 </header>
 <main>
   <aside id="bousai-banner" aria-label="防災情報（気象庁の警報・注意報）" hidden></aside>
+  <!-- 出かける前の確認ゾーン：防災の帯の下に現在地付近のバスを寄せる
+       （承認済みプレビュー 2026-12-07）。雨の知らせは文言ではなく、
+       地図のレーダーボタンと同じ傘の印だけを見出しの脇に出す
+       （本人の決め 2026-12-07：文言は場所を取る）。 -->
+  <section id="nearby-home-section" hidden>
+    <div class="row nearby-home-head">
+      <h2>現在地付近のバス</h2>
+      <span id="nearby-home-stop"></span>
+      <span id="rain-mark" class="rain-mark" role="img" aria-label="雨が降っています" title="雨が降っています" hidden>☂</span>
+    </div>
+    <div id="nearby-home-body"></div>
+  </section>
   <p id="status" role="status">時刻表を読み込んでいます…</p>
   <aside id="data-update" aria-label="時刻表データ更新のお知らせ" hidden>
     <span id="data-update-text"></span>
