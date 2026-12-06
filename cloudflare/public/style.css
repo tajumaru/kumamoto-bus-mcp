@@ -238,11 +238,26 @@
   .walk-card { border: 1.5px dashed var(--muted); border-radius: 1rem; padding: .6rem .9rem; margin-top: .6rem; color: var(--muted); font-weight: 650; }
   /* 終バスの次善策パネル：今日の便がもう無い時だけ、行き方リストの
      所に出す（明日の始発・徒歩・タクシーの目安と呼べる電話番号）。 */
-  .lastbus-title { font-size: 1.1rem; font-weight: 800; margin: 0 0 .5rem; }
-  .lastbus-line { margin: .3rem 0; font-weight: 650; }
-  .lastbus-taxi-title { margin: .8rem 0 .2rem; font-weight: 700; }
+  .lastbus-title { font-size: 1.1rem; font-weight: 800; margin: 0; }
+  /* 明日の始発を主役にする囲み。時刻を大きく太く出し、発バス停と
+     系統・行き先を同じ囲みに並べる。 */
+  .lastbus-hero { margin-top: .9rem; padding: .85rem .95rem; background: var(--surface); border: 1px solid var(--line); border-radius: .8rem; }
+  .lastbus-hero-label { font-size: .88rem; font-weight: 700; color: var(--muted); letter-spacing: .06em; }
+  .lastbus-hero-main { margin-top: .15rem; display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .7rem; }
+  .lastbus-hero-time { font-size: 2.3rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .lastbus-hero-from { font-size: 1.15rem; font-weight: 700; }
+  .lastbus-hero-route { margin-top: .25rem; font-weight: 650; }
+  /* 徒歩・タクシーの目安は控えめに下へ添える。 */
+  .lastbus-subs { margin-top: .85rem; }
+  .lastbus-sub { margin: .25rem 0; font-size: .95rem; font-weight: 600; color: #4c483f; }
+  .lastbus-card .muted { font-size: .88rem; }
+  .lastbus-taxi-title { margin: 1rem 0 .2rem; font-size: .95rem; font-weight: 700; color: #4c483f; }
   .taxi-phones { display: flex; flex-direction: column; }
-  .taxi-phone { display: block; padding: .55rem .2rem; min-height: 44px; box-sizing: border-box; border-top: 1px solid var(--line); color: var(--accent); font-weight: 700; text-decoration: none; }
+  /* 電話は会社名と番号を1行にそろえ、番号は割れないように右へ固定する。
+     金色は番号だけに落として主張を弱める（濃い金 #8a6d1c）。 */
+  .taxi-phone { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .55rem .2rem; min-height: 44px; box-sizing: border-box; border-top: 1px solid var(--line); text-decoration: none; }
+  .taxi-name { font-size: .95rem; font-weight: 600; color: var(--ink); line-height: 1.4; }
+  .taxi-number { font-size: 1.05rem; font-weight: 800; color: #8a6d1c; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .itin-total { flex: none; margin-left: auto; white-space: nowrap; color: var(--accent); font-weight: 700; }
   .guide-num { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.45rem; height: 1.45rem; border-radius: 50%; background: var(--primary); color: var(--primary-ink); font-size: .9rem; font-weight: 800; margin-top: .15rem; }
   /* 旅程の案内画面：詳細画面の経由タイムライン（.route-list）と同じ部品で、
