@@ -152,6 +152,10 @@ async function start() {
   const linkParam = key => params.get(key) || undefined;
   selectStop({ stopId: linkParam("stop"), stopName: linkParam("name"), route: linkParam("route"),
     head: linkParam("head") }, false);
+  // バス詳細の共有リンク（?bus=…）なら、そのバスの詳細を復元して
+  // 開く。復元できない時は、選択済みのバス停の発車一覧が落とし先
+  // になる（restoreSharedBus 側で一言添える）。
+  if (selection) void restoreSharedBus(params);
   if (!selection) void refreshRealtime();
   syncRtPolling();
   // 1秒周期で状態文を描き直しつつ、取得周期（詳細30秒／それ以外60秒）
