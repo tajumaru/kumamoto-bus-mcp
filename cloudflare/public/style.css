@@ -335,6 +335,13 @@
      行間を広げる（他の発車カードは1カード1行で対象外）。 */
   #usual-stops .bus .row { row-gap: .6rem; }
   #usual-stops .bus .row + .row { margin-top: .7rem; }
+  /* あと○分はこのアプリの主役なので、いつものバス停カードでは
+     時刻とあと○分を同じ大きさ（2rem）にそろえて、すぐそばに並べる。
+     右端に小さく離す形（.bus .row .cd の margin-left: auto）は
+     このカードの中ではやめる。「予測」の注記は小さいまま後ろに
+     添える（承認済みプレビュー 2026-12-06）。 */
+  #usual-stops .bus time { font-size: 2rem; font-weight: 800; }
+  #usual-stops .bus .row .cd { margin-left: 0; font-size: 2rem; font-weight: 800; }
   /* 発車カードの行：バッジ類は絶対に縮めず、時刻＋あと○分＋終バス＋
      始発＋特急と混んだ時は、カードの中で行を折り返してはみ出しを防ぐ。
      窮屈な時は注記や行き先を省略表示にする。 */
@@ -462,6 +469,11 @@
   /* いつものバス停カードの見出しは2行まで。横の「消す」を押し出さず、
      名前側が縮んで省略されるようにする。 */
   .usual-title { font-size: 1.05rem; font-weight: 700; flex: 1 1 auto; min-width: 0; text-align: left; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  /* いつものバス停カードのバス停名は、ボタンのピル型の枠を外して
+     大きな地の文にする（承認済みプレビュー 2026-12-06）。ボタンと
+     しての働き（タップでバス停を開く・編集モードでは開かない）は
+     そのまま。検索結果など他の場所のバス停名ボタンは対象外。 */
+  #usual-stops .usual-title { background: none; border: 0; box-shadow: none; border-radius: 0; padding: 0; color: var(--ink); font-size: 1.55rem; font-weight: 800; }
   .bus.clickable:active { background: var(--hover); }
   .bus.selected { background: var(--hover); }
   /* 今日の全便一覧：過ぎた便は地色と見出しの色で弱め、次のバスは地色とタグで目立たせる。

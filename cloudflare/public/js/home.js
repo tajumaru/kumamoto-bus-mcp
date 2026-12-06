@@ -782,10 +782,12 @@ function appendStopCard(box, name, now, editing = false, move = null) {
   if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
   for (const bus of upcoming) {
     const row = element("div", undefined, "row");
+    // あと○分は時刻のそばに置き、行き先はその後ろに1回だけ出す
+    // （承認済みプレビュー 2026-12-06）。
     row.append(
       element("time", nextDayPrefix(bus, midnight) + timeText(bus.predicted)),
-      element("span", `${data.heads[bus.head]}行き`, "dest"),
       element("span", countdownText(bus.predicted, now), "cd"),
+      element("span", `${data.heads[bus.head]}行き`, "dest"),
     );
     if (bus.live) row.append(element("small", "予測"));
     card.append(row);
@@ -841,9 +843,10 @@ function appendLineCard(box, favorite, now, editing = false, move = null) {
   if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
   for (const bus of upcoming) {
     const row = element("div", undefined, "row");
+    // 行き先は上の系統行（.line）に1回だけ出す。時刻行では繰り返さず、
+    // あと○分を時刻のそばに置く（承認済みプレビュー 2026-12-06）。
     row.append(
       element("time", nextDayPrefix(bus, midnight) + timeText(bus.predicted)),
-      element("span", `${data.heads[bus.head]}行き`, "dest"),
       element("span", countdownText(bus.predicted, now), "cd"),
     );
     if (bus.live) row.append(element("small", "予測"));
