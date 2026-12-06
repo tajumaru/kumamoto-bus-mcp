@@ -16,6 +16,23 @@ function nearestMapPickStop(stops, lat, lon) {
   return nearest;
 }
 
+// 地図ピッカーで出す近くの施設。ピンの位置から半径 300m 以内・近い順に
+// 最大6件だけ（全部出すと画面がごちゃごちゃするため）。施設が無い場所
+// では空を返し、ピッカーには何も出ない。
+const mapPickFacilityRadius = 300;
+const mapPickFacilityLimit = 6;
+
+function nearbyMapPickFacilities(entries, lat, lon) {
+  const found = [];
+  for (const entry of entries ?? []) {
+    if (!entry || !Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) continue;
+    const distance = distanceMeters(lat, lon, entry);
+    if (distance <= mapPickFacilityRadius) found.push({ entry, distance });
+  }
+  found.sort((a, b) => a.distance - b.distance);
+  return found.slice(0, mapPickFacilityLimit);
+}
+
 // 「お気に入りの場所」: 行き先として選んだ施設・地名を ☆ で登録し、
 // 行き先から探すの先頭に小さく並べる。押すとその場所を選び直した
 // 状態（近くのバス停と行き方）になる。保存はバス停のお気に入りと
@@ -260,27 +277,85 @@ async function openMapPick(trigger, previous) {
   else placeMap.fitBounds([[32.789, 130.688], [32.805, 130.707]], { padding: [20, 24], maxZoom: 16 });
   placeMapLayer = group.addTo(placeMap);
 
+  // 近くの施設ピン。poi.json の全カテゴリから、ピンの 300m 以内・
+  // 近い順に最大6件だけを小さく出す（バス停ピンより控えめな見た目）。
+  // タップするとその施設を行き先として選んだ状態になる。施設データが
+  // 読めない・近くに施設が無い時は今までどおり何も出ない。
+  const facilityGroup = L.layerGroup().addTo(group);
+  let facilityEntries = null;
+  let facilitySignature = "";
+  let pickedFacility = null;
+  let facilityTapAt = 0;
+  const updateFacilities = () => {
+    if (!facilityEntries) return;
+    const { lat, lng } = marker.getLatLng();
+    const found = nearbyMapPickFacilities(facilityEntries, lat, lng);
+    const signature = found.map(({ entry }) => `${entry.name}:${entry.lat}:${entry.lon}`).join("|");
+    if (signature === facilitySignature) return;
+    facilitySignature = signature;
+    facilityGroup.clearLayers();
+    for (const { entry } of found) {
+      // 地図上のラベルは短く（名前＋店舗名まで）。最寄りバス停の補足は
+      // 一覧表示用の流儀で、地図では位置そのものが目印になるため付けない。
+      const label = entry.branch ? `${entry.name} ${entry.branch}` : entry.name;
+      L.marker([entry.lat, entry.lon], {
+        title: label,
+        icon: L.divIcon({
+          className: "",
+          html: '<div class="map-poi-pin"></div>',
+          iconSize: [13, 13],
+          iconAnchor: [6.5, 6.5],
+        }),
+      }).addTo(facilityGroup).bindTooltip(element("span", label), {
+        permanent: true, direction: "top", offset: [0, -8], className: "map-poi-label",
+      }).on("click", () => {
+        // 施設タップが地図クリック（ピン移動）として届く場合に備え、
+        // 直後の movePin を1回だけ見送るための時刻印。
+        facilityTapAt = performance.now();
+        markChanged();
+        pickedFacility = { name: entry.name, label, lat: entry.lat, lon: entry.lon };
+        marker.setLatLng([entry.lat, entry.lon]);
+      });
+    }
+  };
+  void loadPoiData().then(poiData => {
+    if (activeMapPick !== pick) return;
+    facilityEntries = poiIndexFor(poiData);
+    updateFacilities();
+  }).catch(() => {});
+
   const updateNearest = () => {
     const { lat, lng } = marker.getLatLng();
     const nearest = nearestMapPickStop(data?.stops ?? [], lat, lng);
-    const label = nearest
-      ? `最寄りのバス停：${nearest.stop.name}（約${Math.round(nearest.distance)}m）`
-      : "バス停の位置情報を利用できません。";
+    // 施設ピンで選んだ時は、ピンの位置がその施設と一致している間だけ
+    // 施設を行き先にする。ピンを動かせば通常の「地図で選んだ場所」に戻る。
+    const facility = pickedFacility && pickedFacility.lat === lat && pickedFacility.lon === lng
+      ? pickedFacility : null;
+    const label = !nearest
+      ? "バス停の位置情報を利用できません。"
+      : facility
+        ? `「${facility.label}」を選んでいます。最寄りのバス停：${nearest.stop.name}（約${Math.round(nearest.distance)}m）`
+        : `最寄りのバス停：${nearest.stop.name}（約${Math.round(nearest.distance)}m）`;
     // 表示は CSS で1行に省略されるため、全文は title にも入れておく。
     if (nearestLabel.textContent !== label) {
       nearestLabel.textContent = label;
       nearestLabel.title = label;
     }
     confirm.disabled = !nearest;
-    pick.place = nearest ? { name: mapPickName, lat, lon: lng } : null;
+    pick.place = !nearest ? null
+      : facility ? { name: facility.name, label: facility.label, lat, lon: lng }
+        : { name: mapPickName, lat, lon: lng };
+    updateFacilities();
   };
   let mapChanged = false;
   const markChanged = () => { mapChanged = true; };
   const movePin = event => {
+    if (performance.now() - facilityTapAt < 50) return;
     markChanged();
+    pickedFacility = null;
     marker.setLatLng(event.latlng);
   };
-  marker.on("dragstart", markChanged).on("move", updateNearest);
+  marker.on("dragstart", () => { markChanged(); pickedFacility = null; }).on("move", updateNearest);
   placeMap.on("click", movePin).on("movestart", markChanged);
   pick.cleanup = () => {
     placeMap.off("click", movePin).off("movestart", markChanged);
