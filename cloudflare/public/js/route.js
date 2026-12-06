@@ -1020,6 +1020,8 @@ async function openItineraryMap() {
   }
   if (!placeMap) {
     placeMap = L.map("place-map");
+    // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
+    placeMap.attributionControl.setPrefix("");
     placeMapTileLayer().addTo(placeMap);
   }
   placeMapLayer?.remove();

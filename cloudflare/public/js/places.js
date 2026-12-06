@@ -239,6 +239,8 @@ async function openMapPick(trigger, previous) {
 
   if (!placeMap) {
     placeMap = L.map("place-map");
+    // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
+    placeMap.attributionControl.setPrefix("");
     placeMapTileLayer().addTo(placeMap);
   }
   placeMapLayer?.remove();
@@ -326,6 +328,8 @@ async function openPlaceMap() {
   if ($("place-map-modal").hidden) return;
   if (!placeMap) {
     placeMap = L.map("place-map");
+    // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
+    placeMap.attributionControl.setPrefix("");
     placeMapTileLayer().addTo(placeMap);
   }
   placeMapLayer?.remove();
@@ -401,6 +405,8 @@ async function openDutyMap(mapItems) {
   if ($("place-map-modal").hidden) return;
   if (!placeMap) {
     placeMap = L.map("place-map");
+    // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
+    placeMap.attributionControl.setPrefix("");
     placeMapTileLayer().addTo(placeMap);
   }
   placeMapLayer?.remove();
