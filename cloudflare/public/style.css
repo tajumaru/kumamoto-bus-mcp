@@ -543,10 +543,24 @@
   .family-name-input { width: 100%; box-sizing: border-box; font-size: 1.05rem; font-weight: 700; padding: .6rem .7rem; }
   #family-link-box { background: var(--warn); border-radius: .7rem; padding: .8rem; margin-top: .9rem; }
   .family-link-title { font-weight: 800; margin: 0 0 .3rem; }
-  .family-link-url { word-break: break-all; font-size: .82rem; color: var(--muted); margin: 0 0 .7rem; }
-  .family-line-btn { display: block; text-align: center; background: #06c755; color: white; font-weight: 800; font-size: 1.05rem; border-radius: .8rem; padding: .85rem 1rem; text-decoration: none; }
-  .family-copy-btn { display: block; width: 100%; font-weight: 800; padding: .7rem 1rem; border-radius: .8rem; margin-top: .6rem; }
+  /* 送る行：本命の「LINEで送る」を大きく残し、コピーは☆と同じ
+     44px のアイコンボタン（.icon-btn）を隣に置く。リンクの文字列
+     そのものは画面に出さない。 */
+  .family-send-row { display: flex; align-items: center; gap: .5rem; }
+  .family-line-btn { flex: 1 1 auto; display: block; text-align: center; background: #06c755; color: white; font-weight: 800; font-size: 1.05rem; border-radius: .8rem; padding: .85rem 1rem; text-decoration: none; }
+  .family-copy-btn { flex: none; background: white; border: 1px solid var(--line); border-radius: .7rem; }
   .family-back-btn { display: block; width: 100%; font-weight: 800; padding: .7rem 1rem; border-radius: .8rem; margin-top: .9rem; }
+  /* 乗るバス停の欄（名前決めの各欄の下、任意）。 */
+  .family-board { margin-top: .7rem; border-top: 1px dashed var(--line); padding-top: .6rem; }
+  .family-board-label { color: var(--muted); margin: 0 0 .45rem; }
+  .family-board-form { display: flex; gap: .5rem; }
+  .family-board-input { flex: 1 1 auto; min-width: 0; box-sizing: border-box; font-size: 1rem; padding: .55rem .7rem; }
+  .family-board-search-btn { flex: none; font-weight: 800; padding: .55rem 1rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+  .family-board-results { margin-top: .5rem; }
+  .family-board-result-btn { display: block; width: 100%; text-align: left; font-weight: 700; padding: .6rem .7rem; margin: .35rem 0; background: var(--warn); border: 1px solid var(--line); border-radius: .6rem; }
+  .family-board-none { color: var(--muted); margin: .3rem 0 0; }
+  .family-board-picked { font-weight: 800; margin: 0 0 .4rem; }
+  .family-board-clear { font-weight: 700; color: var(--alert); background: transparent; border: 0; box-shadow: none; padding: .4rem .5rem; }
   /* 行き先：黒地＋金の縁のしずくピン（先端が場所の座標）の上に、
      同じ配色の「行き先」バッジを重ねる。バッジの文字は長い施設名でも
      1行で省略する（名前折り返しの統一ルール）。 */
