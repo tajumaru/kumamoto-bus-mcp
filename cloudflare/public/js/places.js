@@ -556,6 +556,83 @@ async function openDutyMap(mapItems) {
   $("place-map-radar-ui").hidden = false;
 }
 
+// 避難所を地図で見る（入口の一覧から開く）。当番医の地図と同じ
+// モーダル・同じ地図インスタンスを使い回し、レイヤーだけ差し
+// 替える。ピンは緑の丸に白い家形（避難所と一目で分かる形）。
+// 開設中の一覧では開始時刻と混雑を、指定の一覧では種別を
+// ポップアップに出す。現在地も当番医の地図と同じ流儀で重ねる。
+function shelterPinIcon() {
+  return pinIcon("map-pin-shelter", 26);
+}
+
+async function openShelterMap(mapItems, mode) {
+  const targets = (mapItems ?? []).filter(item =>
+    item && Number.isFinite(item.lat) && Number.isFinite(item.lon));
+  if (!targets.length) return;
+  $("place-map-title").textContent = mode === "open" ? "開設中の避難所の地図" : "避難所の地図";
+  const status = $("place-map-status");
+  status.hidden = true;
+  status.textContent = "";
+  const request = openPlaceMapModal();
+  const ready = await ensureLeaflet();
+  if (request !== placeMapRequest) return;
+  if (!ready) {
+    status.hidden = false;
+    status.textContent = "地図を読み込めませんでした。";
+    return;
+  }
+  if (!placeMap) {
+    placeMap = L.map("place-map");
+    // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
+    placeMap.attributionControl.setPrefix("");
+    placeMapTileLayer().addTo(placeMap);
+  }
+  placeMapLayer?.remove();
+  const group = L.layerGroup();
+  const bounds = [];
+  for (const item of targets) {
+    const popup = element("div", undefined, "duty-popup");
+    popup.append(element("p", item.name, "duty-popup-name"));
+    const sub = [];
+    if (mode === "open") {
+      const started = typeof shelterStartedLabel === "function" ? shelterStartedLabel(item.startedAt) : "";
+      if (started) sub.push(`${started}から開設`);
+      if (item.crowded) sub.push(`混雑：${item.crowded}`);
+    } else {
+      const kinds = [];
+      if (item.designated) kinds.push("指定避難所");
+      if (item.emergency) kinds.push("指定緊急避難場所");
+      if (kinds.length) sub.push(kinds.join("・"));
+    }
+    if (sub.length) popup.append(element("p", sub.join("　"), "duty-popup-sub"));
+    popup.append(element("p", item.address, "duty-popup-sub"));
+    L.marker([item.lat, item.lon], { icon: shelterPinIcon() })
+      .addTo(group).bindPopup(popup);
+    bounds.push([item.lat, item.lon]);
+  }
+  // 現在地：分かっていれば重ね、無ければ開いたついでに取りに行く
+  // （取れない・許可されない時は静かに何もしない）。
+  const addMe = (position) => {
+    L.marker([position.lat, position.lon], { icon: mePinIcon() })
+      .addTo(group).bindTooltip("現在地", { direction: "top", offset: [0, -10], className: "stop-label" });
+    bounds.push([position.lat, position.lon]);
+  };
+  if (lastPosition && Date.now() - lastPosition.at < 300000) {
+    addMe(lastPosition);
+  } else {
+    void currentPosition().then(position => {
+      if (!position || request !== placeMapRequest) return;
+      addMe(position);
+      placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
+    });
+  }
+  placeMapLayer = group.addTo(placeMap);
+  placeMap.invalidateSize();
+  placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
+  // 雨雲ボタンを出す（各地図を開く側で揃える）。
+  $("place-map-radar-ui").hidden = false;
+}
+
 function closePlaceMap() {
   ++placeMapRequest;
   $("place-map-modal").hidden = true;
