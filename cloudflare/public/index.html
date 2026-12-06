@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="200">
+<meta name="busdoko-app-version" content="201">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -629,7 +629,20 @@ function splashIsDay(now) {
       <p id="place-map-title" class="place-map-title"></p>
       <button type="button" id="place-map-close">閉じる</button>
     </div>
-    <div id="place-map" aria-label="行き先と最寄りバス停の地図"></div>
+    <div class="place-map-stage">
+      <div id="place-map" aria-label="行き先と最寄りバス停の地図"></div>
+      <div id="place-map-radar-ui" hidden>
+        <div class="place-map-radar-top">
+          <button type="button" id="place-map-radar-btn" aria-pressed="false">☂ 雨雲</button>
+          <p id="place-map-radar-time" hidden></p>
+        </div>
+        <div id="place-map-radar-legend" hidden>
+          <p class="radar-legend-title">雨の強さ</p>
+          <div class="radar-legend-bar" aria-hidden="true"></div>
+          <p class="radar-legend-scale"><span>弱い</span><span>強い</span></p>
+        </div>
+      </div>
+    </div>
     <p id="place-map-status" class="muted" role="status" hidden></p>
     <div id="place-map-pick-bar" hidden>
       <p id="place-map-nearest" class="muted" role="status"></p>

@@ -137,6 +137,7 @@ const readOrigin = runInNewContext(originSource + source + "\n;() => routeOrigin
   currentPosition: async () => null,
   placeRequest: null,
   hideDutyBlock() {},
+  hideRainRadarUi() {},
   stopsByName: new Map([[east.name, ["east"]], [west.name, ["west"]]]),
   selection: null,
   element: (tag, text, className) => ({ tag, text, className }),
