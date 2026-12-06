@@ -58,6 +58,18 @@ assert.match(html, /id="place-map-open" class="icon-btn" aria-label="この場�
   "場所の地図はアイコンボタンになっている");
 assert.ok(!html.includes('id="place-fav-row"') && !html.includes('id="place-map-row"'),
   "旧い配置（候補の上のお気に入り行・バス停一覧の下の地図行）が残っていない");
+// 行き先は①の枠（.route-group）の中でカードにして一番強く見せ、
+// 時間指定も同じ枠の中に行き先カード→時間の順で収める。①と時間を
+// 区切り線で分けない（本人指摘 2026-12-06）。
+const routeGroupAt = html.indexOf('class="route-group"');
+const destCardAt = html.indexOf('id="place-actions"');
+const routeTimeAt = html.indexOf('class="route-time"');
+assert.ok(routeGroupAt !== -1 && destCardAt > routeGroupAt && routeTimeAt > destCardAt,
+  "①の枠の中に行き先カード→時間指定の順で収まっていない");
+assert.match(html, /class="place-card-label">行き先</,
+  "行き先カードに「行き先」ラベルがない");
+assert.match(html, /class="place-card-sub">への行き方です</,
+  "行き先カードの補足（への行き方です）がない");
 // 詳細画面の「家族に送る」は見出し横のアイコンボタン（☆・共有と同じ流儀）。
 assert.match(html, /id="share-bus" class="icon-btn share-icon" aria-label="家族に送る"/,
   "詳細画面の共有はアイコンボタンになっている");

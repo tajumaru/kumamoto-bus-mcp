@@ -99,9 +99,10 @@ function renderPlaceFavorites() {
   }
 }
 
-// 場所を選んだ時だけ、候補リストの直下に「場所名＋☆＋地図ピン」の
-// 塊を出す。どの場所への操作かを行ごとひも付けるため、塊の先頭に
-// 選んだ場所の名前を置く。選んでいない間は塊ごと出さない。
+// 場所を選んだ時だけ、①のまとまりの中に行き先カード（行き先ラベル
+// ＋場所名＋☆＋地図ピン）を出す。行き先は画面で一番大事な要素なので
+// カードで一番強く見せ、☆と地図はカード右にそろえる。選んでいない
+// 間はカードごと出さない。
 function updatePlaceFavoriteToggle() {
   const box = $("place-actions");
   const place = routeDestination?.place;
@@ -168,16 +169,22 @@ function showNearby(place, { fromMapPick = false } = {}) {
     .flatMap(name => stopsByName.get(name) ?? []));
   const list = $("nearby");
   list.replaceChildren();
-  $("place-status").hidden = false;
+  // 行き先の名前は①の行き先カード（名前＋「への行き方です」）が担う。
   // 地図ピッカーからの確定は、ピンの周辺のバス停一覧（そのバス停を
   // 起点にした表示）ではなく、現在地から出発してピンの近くのバス停
   // で降りる行き方案内を主役にする（本人の指摘 2026-12-06）。一覧は
   // 出さず、下の行き方パネルだけを出す。出発地はこの後の
   // setRouteOriginFromGeo が現在地で決め、取れない時は通常の起点
-  // 選び（バス停名で選ぶ）に落ちる。
-  $("place-status").textContent = fromMapPick
-    ? `${placeLabelOf(place)} への行き方です。`
-    : `${placeLabelOf(place)} 周辺のバス停。距離と徒歩時間は直線距離からの目安です。`;
+  // 選び（バス停名で選ぶ）に落ちる。この時は状態文を重ねず隠す。
+  // 通常の選択では、状態文は周辺バス停一覧の注記だけにする。
+  const status = $("place-status");
+  if (fromMapPick) {
+    status.hidden = true;
+    status.textContent = "";
+  } else {
+    status.hidden = false;
+    status.textContent = "距離と徒歩時間は直線距離からの目安です。";
+  }
   $("nearby-heading").hidden = fromMapPick;
   if (!fromMapPick) {
     destinations.forEach(({ stop, distance }, index) => {
