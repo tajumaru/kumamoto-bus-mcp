@@ -351,12 +351,20 @@ assert.ok(html.includes("itineraryLiveTripIndex !== null"), "案内の便を取�
 // 歩く人のピクトグラム（インラインSVG）を出す。色づけは style.css の
 // .tl-walk が担い、区切り行では通常の点が隠れる所でもマークは見せる ---
 assert.ok(html.includes("const WALK_ICON_SVG"), "歩く人のピクトグラムが無い");
-assert.ok(html.includes('walk ? "tl-dot tl-walk" : "tl-dot"'), "点とマークの出し分けが配線されていない");
-assert.ok(html.includes("li.append(timelineDot(step.walk));"), "案内が歩くマークを使っていない");
-assert.ok(html.includes("li.append(timelineDot(row.walk));"), "全体の時刻表が歩くマークを使っていない");
+assert.ok(html.includes('walk ? "tl-dot tl-walk" : tram ? "tl-dot tl-tram" : "tl-dot"'), "点とマークの出し分けが配線されていない");
+assert.ok(html.includes("li.append(timelineDot(step.walk, !!step.leg?.tram));"), "案内が歩くマークを使っていない");
+assert.ok(html.includes("li.append(timelineDot(row.walk, row.tram));"), "全体の時刻表が歩くマークを使っていない");
 const styleCss = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
 assert.ok(styleCss.includes(".tl-dot.tl-walk"), "style.css に歩くマークのスタイルが無い");
 assert.ok(styleCss.includes("li.itin-divider .tl-dot.tl-walk"),
   "区切り行でも歩くマークを見せる上書きが無い");
+
+// --- 市電マークの配線：市電に乗る行だけ、点の代わりに市電の
+// ピクトグラム（インラインSVG）を出す。バスの行には付けない ---
+assert.ok(html.includes("const TRAM_ICON_SVG"), "市電のピクトグラムが無い");
+assert.ok(html.includes("tram: !!step.leg.tram"), "全体の時刻表の乗車行に市電の印が渡っていない");
+assert.ok(styleCss.includes(".tl-dot.tl-tram"), "style.css に市電マークのスタイルが無い");
+assert.ok(styleCss.includes("li.boarding .tl-dot.tl-tram"),
+  "乗車行の塗り点を市電マークで打ち消す上書きが無い");
 
 console.log("test-itinerary: OK（直通・乗り換え・降りて歩く・徒歩つき直通の手順を検証）");

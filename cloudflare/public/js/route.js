@@ -454,10 +454,19 @@ function returnToItinerary() {
 // 同じ系色に CSS 側（.tl-walk）で寄せる。絵文字は使わない。
 const WALK_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13" cy="4.2" r="1.8"/><path d="M12.7 6.3 11.2 11.8 13.8 15.2 15.2 20.2"/><path d="M11.2 11.8 8.6 14.8 6.9 18.9"/><path d="M12.7 6.8 15.4 10l2.4-.8"/><path d="M12.7 6.8 9.8 9.8 7.4 8.6"/></svg>';
 
-// タイムラインの点の要素。徒歩区間の行では点でなく歩く人のマークにする。
-function timelineDot(walk) {
-  const dot = element("span", undefined, walk ? "tl-dot tl-walk" : "tl-dot");
+// 市電に乗る行で、タイムラインの点の代わりに出す「市電」の
+// ピクトグラム（インラインSVG）。歩く人のマークと同じ流儀・大きさで、
+// 正面の車体にパンタグラフと前照灯を描く。色は currentColor で、
+// CSS 側（.tl-tram）で歩くマークと同じ muted に寄せる。
+const TRAM_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.4 12 3l3 2.4"/><rect x="5" y="5.4" width="14" height="10.6" rx="2"/><path d="M5 10.6h14"/><circle cx="9" cy="13.4" r=".7" fill="currentColor" stroke="none"/><circle cx="15" cy="13.4" r=".7" fill="currentColor" stroke="none"/><path d="M8.5 16l-1.6 4.2M15.5 16l1.6 4.2"/></svg>';
+
+// タイムラインの点の要素。徒歩区間の行では点でなく歩く人のマークに、
+// 市電に乗る行では点でなく市電のマークにする。
+function timelineDot(walk, tram = false) {
+  const dot = element("span", undefined,
+    walk ? "tl-dot tl-walk" : tram ? "tl-dot tl-tram" : "tl-dot");
   if (walk) dot.innerHTML = WALK_ICON_SVG;
+  else if (tram) dot.innerHTML = TRAM_ICON_SVG;
   return dot;
 }
 
@@ -528,7 +537,7 @@ function showItinerary(kind, item, walk = null) {
     }
     const prefix = step.time !== null ? dayPrefixOf(step.time, now) : "";
     li.append(element("time", step.time !== null ? timeText(step.time) : ""));
-    li.append(timelineDot(step.walk));
+    li.append(timelineDot(step.walk, !!step.leg?.tram));
     const main = element("span", undefined, "tl-main");
     main.append(element("span", `${prefix}${step.head}`, "tl-name"));
     let subEl = null;
@@ -1300,7 +1309,8 @@ async function openItineraryMap() {
 // 案内の手順（itineraryGuideSteps）を、乗り換え込みの時刻表の行に
 // 展開する。各バス区間は、乗るバス停から降りるバス停までの経由を
 // すべて並べ、区間の間には乗り換え・徒歩の区切り行を挟む。
-// 戻り値は { rows, legs }。rows は { time, title, sub, row, link, walk } の
+// 戻り値は { rows, legs }。rows は { time, title, sub, row, link, walk,
+// tram（市電に乗る行か。点の位置に市電のマークを出す）} の
 // 並びで、row は "board"（乗車）／"stop"（経由）／"alight"（降車）／
 // "divider"（乗り換え・徒歩の区切り）／"dest"（徒歩の到着）。
 // link はその行から次の行への区間の種類（"bus"／"walk"／"break"）で、
@@ -1314,7 +1324,7 @@ function itineraryDetailPlan(kind, item, walk) {
   const closeSegment = alightStep => {
     const { bus, step } = pending;
     pending = null;
-    rows.push({ time: step.time, title: step.head, sub: step.sub, row: "board", link: "bus" });
+    rows.push({ time: step.time, title: step.head, sub: step.sub, row: "board", link: "bus", tram: !!step.leg.tram });
     const leg = step.leg;
     if (leg.tram) {
       legs.push({ tram: leg.tram });
@@ -1357,7 +1367,7 @@ function itineraryDetailPlan(kind, item, walk) {
   if (pending) {
     // 降りる行が手順に続かない形は想定しないが、区間を落とさず
     // 乗車行だけでも出す。
-    rows.push({ time: pending.step.time, title: pending.step.head, sub: pending.step.sub, row: "board", link: "bus" });
+    rows.push({ time: pending.step.time, title: pending.step.head, sub: pending.step.sub, row: "board", link: "bus", tram: !!pending.step.leg.tram });
   }
   return { rows, legs };
 }
@@ -1420,7 +1430,7 @@ function showItineraryDetail() {
     }
     const prefix = row.time !== null ? dayPrefixOf(row.time, now) : "";
     li.append(element("time", row.time !== null ? timeText(row.time) : ""));
-    li.append(timelineDot(row.walk));
+    li.append(timelineDot(row.walk, row.tram));
     const main = element("span", undefined, "tl-main");
     main.append(element("span", `${prefix}${row.title}`, "tl-name"));
     if (row.sub) main.append(element("span", row.sub, "guide-sub"));
