@@ -1041,8 +1041,8 @@ try {
     "地図で行き先を選んだら当番医ブロックが隠れる");
   assert.equal(elements["nearby"].children.length, 2,
     "周辺のバス停は従来どおり並ぶ");
-  assert.ok(elements["place-status"].textContent.includes("地図で選んだ場所 周辺のバス停"),
-    "見出しは選んだ場所のものになる");
+  assert.ok(elements["place-status"].textContent.includes("直線距離からの目安"),
+    "状態文は周辺バス停一覧の注記になる（行き先の名前は行き先カードが担う）");
   assert.ok(destination && destination.place.name === "地図で選んだ場所",
     "行き先が確定する（従来どおり）");
 

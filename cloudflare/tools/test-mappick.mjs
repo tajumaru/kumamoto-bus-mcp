@@ -204,7 +204,12 @@ function confirmPicker() {
 }
 
 confirmPicker();
-assert.equal($("place-status").textContent, "施設 への行き方です。");
+// 行き先の名前は薄い状態文ではなく行き先カードが担う。地図ピッカー
+// 確定では状態文は重ねず隠し、カードに選んだ施設名が出る。
+assert.equal($("place-status").hidden, true);
+assert.equal($("place-status").textContent, "");
+assert.equal($("place-actions").hidden, false);
+assert.equal($("place-actions-name").textContent, "施設");
 geolocation.success({ coords: { latitude: west.lat, longitude: west.lon } });
 assert.equal(renderedOrigin, readOrigin());
 assert.equal(renderedOrigin.name, west.name);
