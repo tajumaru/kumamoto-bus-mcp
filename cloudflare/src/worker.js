@@ -461,6 +461,23 @@ export function classifyReferrerHost(host) {
   return "other";
 }
 
+// ホームに出す「直近7日の合計」の窓（今日を含む7暦日）。
+export const VISITS_WEEK_DAYS = 7;
+
+// 直近 VISITS_WEEK_DAYS 日の起動回数の合計。窓の中に記録が1日も
+// 無ければ null を返す（画面には出さない。0や推定は出さない）。
+export function visitsWeekTotal(days, todayKey) {
+  const start = trendDateKeyBefore(todayKey, VISITS_WEEK_DAYS - 1);
+  let total = 0;
+  let seen = false;
+  for (const [key, day] of Object.entries(days ?? {})) {
+    if (!/^\d{8}$/.test(key) || key < start || key > todayKey || !day) continue;
+    total += day.total ?? 0;
+    seen = true;
+  }
+  return seen ? total : null;
+}
+
 // 保持の窓（直近 VISITS_KEEP_DAYS 暦日）より前の日を落とす。
 export function pruneVisitDays(days, todayKey) {
   const start = trendDateKeyBefore(todayKey, VISITS_KEEP_DAYS - 1);
@@ -636,6 +653,13 @@ export class RtStore {
     const days = {};
     for (const key of Object.keys(merged).sort().reverse()) days[key] = merged[key];
     return { days };
+  }
+
+  // ホームの「今週 ○回」用。確定値と増分を合算して直近7日の合計を
+  // 返す。窓の中に記録が無ければ null（画面は出さない）。
+  visitsWeek() {
+    return visitsWeekTotal(
+      mergeVisitDays(this.visitsBase, this.visitsPending), this.visitTodayKey());
   }
 
   noteError(error) {
@@ -1076,6 +1100,16 @@ export class RtStore {
         this.countVisit(classifyReferrerHost(host));
       } catch { /* 数えられなくても応答は返す */ }
       return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+    }
+    if (url.pathname === "/api/visits") {
+      // ホームに出す直近7日の合計だけを返す軽い窓口（集計の元は
+      // /api/diag の visits と同じ）。DO が再起動された直後はメモリが
+      // 空でも、保存済みの確定値を load() で戻してから数える。
+      // 数えられなければ week は null（画面は出さない）。
+      try { await this.load(); } catch { /* 戻せなくてもメモリ分で答える */ }
+      let week = null;
+      try { week = this.visitsWeek(); } catch { /* week だけ落とす */ }
+      return Response.json({ week }, { headers: { "Cache-Control": "no-store" } });
     }
     if (url.pathname === "/api/diag") {
       // DO が再起動（evict）された直後はメモリが空でも、保存済みの
@@ -2403,7 +2437,8 @@ export default {
       const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
       return stub.fetch(request);
     }
-    if (requestUrl.pathname !== "/api/rt" && requestUrl.pathname !== "/api/diag") return env.ASSETS.fetch(request);
+    if (requestUrl.pathname !== "/api/rt" && requestUrl.pathname !== "/api/diag"
+      && requestUrl.pathname !== "/api/visits") return env.ASSETS.fetch(request);
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
     const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
     return stub.fetch(request);
