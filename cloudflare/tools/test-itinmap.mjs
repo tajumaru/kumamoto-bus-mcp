@@ -186,9 +186,12 @@ const now = start + 400 * 60;
   });
   assert.equal(none, null);
   assert.equal(called, 0, "始点が無い徒歩は取得を試みない");
-  // 見た目：道なりは実線、直線は破線。
+  // 見た目：道なりは実線、直線は破線。色は濃いオレンジ（#cf3a00、
+  // 地図ピッカーの歩く線と統一。2026-12-06 色比べで決定）。
   assert.equal(env.walkLineOptions(true).dashArray, undefined);
   assert.equal(env.walkLineOptions(false).dashArray, "6 8");
+  assert.equal(env.walkLineOptions(true).color, "#cf3a00");
+  assert.equal(env.walkLineOptions(false).color, "#cf3a00");
 }
 
 // --- OSRM への問い合わせ：徒歩プロファイルで、座標は経度,緯度の

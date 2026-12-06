@@ -983,11 +983,13 @@ async function resolveWalkLatLngs(walkSeg, fetchRoute = fetchWalkRouteLatLngs) {
 }
 
 // 徒歩の線の見た目：道なりは実線、直線は破線にして、見た目でも
-// 区別できるようにする。色はバス区間（青）と分ける。
+// 区別できるようにする。色はバス区間（青）と分ける。色は濃い
+// オレンジ（#cf3a00）で、地図ピッカーの歩く線と揃える（2026-12-06
+// 色比べで決定）。
 function walkLineOptions(road) {
   return road
-    ? { color: "#dd7e00", weight: 5, opacity: 0.95 }
-    : { color: "#dd7e00", weight: 4, opacity: 0.9, dashArray: "6 8" };
+    ? { color: "#cf3a00", weight: 5, opacity: 0.95 }
+    : { color: "#cf3a00", weight: 4, opacity: 0.9, dashArray: "6 8" };
 }
 
 // 案内の「地図で見る」。場所の地図・当番医の地図と同じモーダルと
@@ -1020,6 +1022,8 @@ async function openItineraryMap() {
   }
   if (!placeMap) {
     placeMap = L.map("place-map");
+    // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
+    placeMap.attributionControl.setPrefix("");
     placeMapTileLayer().addTo(placeMap);
   }
   placeMapLayer?.remove();
