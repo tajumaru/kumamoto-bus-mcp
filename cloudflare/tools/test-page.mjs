@@ -24,7 +24,7 @@ const requiredIds = [
   "place-favs", "place-actions", "place-actions-name", "place-fav-toggle", "place-map-open",
   "time-mode-depart", "time-mode-arrive", "time-label", "arrive-by-time",
   "departures", "stop-title", "stop-actions", "bus-status", "buses",
-  "details", "detail-title", "detail-icons", "detail-back-row", "detail-back-itinerary", "detail-trend", "detail-status", "map-toggle", "map", "route-list", "detail-bus",
+  "details", "detail-title", "detail-icons", "detail-back-row", "detail-back-itinerary", "detail-trend", "detail-status", "map-toggle", "map", "map-radar-ui", "map-radar-btn", "map-radar-time", "map-radar-legend", "route-list", "detail-bus",
   "itinerary", "itinerary-title", "itinerary-sub", "itinerary-fare", "itinerary-steps", "itinerary-back",
   "itinerary-icons", "share-itinerary", "itinerary-share-status", "itinerary-map-open",
   "itinerary-back-row", "itinerary-return", "itinerary-return-open", "itinerary-return-view",

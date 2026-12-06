@@ -991,13 +991,12 @@ function walkLineOptions(road) {
     : { color: "#cf3a00", weight: 4, opacity: 0.9, dashArray: "6 8" };
 }
 
-// 雨雲レーダー（RainViewer の公開データ）。行き方の地図にだけ
-// 重ねる。最新フレームのタイルを半透明で敷き、もう一度押すと消す。
-// 取得に失敗した時はレイヤーを足さず、状態欄で知らせる（地図自体は
-// そのまま使える）。地図を閉じる・別の地図を開く時の片付けは
-// places.js の openPlaceMapModal / closePlaceMap から hideRainRadarUi
-// を呼ぶ。
-let rainRadarLayer = null;
+// 雨雲レーダー（RainViewer の公開データ）。最新フレームのタイルを
+// 半透明で重ね、もう一度押すと消す。取得に失敗した時はレイヤーを
+// 足さず、状態欄で知らせる（地図自体はそのまま使える）。
+// 地図ごとに操作部品と「今もその地図を見ているか」の判定が違うため、
+// 部品一式を createRainRadar に渡して使い回す。対象は行き先まわりの
+// 地図（places.js のモーダルで共用）と詳細画面の地図（map.js）。
 const RAIN_RADAR_FAIL_MESSAGE = "雨雲レーダーを読み込めませんでした。";
 
 function rainRadarTileUrl(frame) {
@@ -1022,60 +1021,130 @@ async function fetchLatestRainFrame(fetchFn = fetch) {
   }
 }
 
-function clearRainRadar() {
-  rainRadarLayer?.remove();
-  rainRadarLayer = null;
-  const button = $("place-map-radar-btn");
-  if (button) button.setAttribute("aria-pressed", "false");
-  const time = $("place-map-radar-time");
-  if (time) time.hidden = true;
-  const legend = $("place-map-radar-legend");
-  if (legend) legend.hidden = true;
+// レーダーの付け外しの本体。host は地図ごとの差分：
+// getMap＝重ね先の地図、stamp＝取得開始時点の「地図の世代」を表す値、
+// isCurrent＝取得を待つ間に地図が閉じたり切り替わったりしていないか、
+// button/time/legend＝操作部品、showFail/clearFail＝失敗の知らせ方。
+function createRainRadar({ getMap, stamp, isCurrent, buttonId, timeId, legendId, showFail, clearFail }) {
+  let layer = null;
+  function clear() {
+    layer?.remove();
+    layer = null;
+    const button = $(buttonId);
+    if (button) button.setAttribute("aria-pressed", "false");
+    const time = $(timeId);
+    if (time) time.hidden = true;
+    const legend = $(legendId);
+    if (legend) legend.hidden = true;
+  }
+  async function toggle() {
+    if (layer) {
+      clear();
+      return;
+    }
+    const button = $(buttonId);
+    const token = stamp();
+    button.disabled = true;
+    const frame = await fetchLatestRainFrame();
+    button.disabled = false;
+    // 取得を待つ間に地図が閉じたり切り替わったりしていたら重ねない。
+    if (!isCurrent(token)) return;
+    const target = getMap();
+    if (!frame || !target) {
+      showFail();
+      return;
+    }
+    clearFail();
+    layer = L.tileLayer(rainRadarTileUrl(frame), {
+      opacity: 0.65,
+      zIndex: 2,
+      // RainViewer の無料タイルはズーム7までしか無い。地図を拡大した
+      // 時は7のタイルを引き伸ばして重ねる（雨雲の形を見る用途には
+      // 足りる。プレビュー承認時にも伝えた割り切り）。
+      maxNativeZoom: 7,
+      attribution: '雨雲: <a href="https://www.rainviewer.com/">RainViewer</a>',
+    }).addTo(target);
+    button.setAttribute("aria-pressed", "true");
+    const time = $(timeId);
+    time.textContent = rainRadarTimeLabel(frame.time);
+    time.hidden = false;
+    $(legendId).hidden = false;
+  }
+  return { toggle, clear };
 }
 
-// レーダーの操作部品ごと隠す。行き方の地図以外では出さない。
+// 失敗の知らせは状態欄に出し、次の成功で消す（地図ごとに状態欄が
+// 違うため、状態欄の要素を渡して組み立てる）。
+function rainRadarStatusHost(statusId) {
+  return {
+    showFail() {
+      const status = $(statusId);
+      status.hidden = false;
+      status.textContent = RAIN_RADAR_FAIL_MESSAGE;
+    },
+    clearFail() {
+      const status = $(statusId);
+      if (status.textContent === RAIN_RADAR_FAIL_MESSAGE) {
+        status.hidden = true;
+        status.textContent = "";
+      }
+    },
+  };
+}
+
+// 行き先まわりの地図（行き方・場所・当番医・ピッカーで共用する
+// モーダルの地図）。世代は placeMapRequest で見分ける。地図を閉じる・
+// 別の地図を開く時の片付けは places.js の openPlaceMapModal /
+// closePlaceMap から hideRainRadarUi を呼ぶ。
+const placeRainRadar = createRainRadar({
+  getMap: () => placeMap,
+  stamp: () => placeMapRequest,
+  isCurrent: token => token === placeMapRequest && !$("place-map-modal").hidden,
+  buttonId: "place-map-radar-btn",
+  timeId: "place-map-radar-time",
+  legendId: "place-map-radar-legend",
+  ...rainRadarStatusHost("place-map-status"),
+});
+
+function clearRainRadar() {
+  placeRainRadar.clear();
+}
+
+// レーダーの操作部品ごと隠す。モーダルを開く時・閉じる時に呼ぶ。
 function hideRainRadarUi() {
   clearRainRadar();
   const ui = $("place-map-radar-ui");
   if (ui) ui.hidden = true;
 }
 
-async function toggleRainRadar() {
-  if (rainRadarLayer) {
-    clearRainRadar();
-    return;
-  }
-  const button = $("place-map-radar-btn");
-  const request = placeMapRequest;
-  button.disabled = true;
-  const frame = await fetchLatestRainFrame();
-  button.disabled = false;
-  // 取得を待つ間に地図が閉じたり切り替わったりしていたら重ねない。
-  if (request !== placeMapRequest || $("place-map-modal").hidden) return;
-  const status = $("place-map-status");
-  if (!frame || !placeMap) {
-    status.hidden = false;
-    status.textContent = RAIN_RADAR_FAIL_MESSAGE;
-    return;
-  }
-  if (status.textContent === RAIN_RADAR_FAIL_MESSAGE) {
-    status.hidden = true;
-    status.textContent = "";
-  }
-  rainRadarLayer = L.tileLayer(rainRadarTileUrl(frame), {
-    opacity: 0.65,
-    zIndex: 2,
-    // RainViewer の無料タイルはズーム7までしか無い。地図を拡大した
-    // 時は7のタイルを引き伸ばして重ねる（雨雲の形を見る用途には
-    // 足りる。プレビュー承認時にも伝えた割り切り）。
-    maxNativeZoom: 7,
-    attribution: '雨雲: <a href="https://www.rainviewer.com/">RainViewer</a>',
-  }).addTo(placeMap);
-  button.setAttribute("aria-pressed", "true");
-  const time = $("place-map-radar-time");
-  time.textContent = rainRadarTimeLabel(frame.time);
-  time.hidden = false;
-  $("place-map-radar-legend").hidden = false;
+function toggleRainRadar() {
+  return placeRainRadar.toggle();
+}
+
+// 詳細画面の地図。世代は便の切り替えで差し替わる routeRequest で
+// 見分ける。地図を閉じる時の片付けは map.js の地図トグルから、
+// 便を切り替える時は detail.js の showBus から clearDetailRainRadar
+// を呼ぶ。
+const detailRainRadar = createRainRadar({
+  getMap: () => map,
+  stamp: () => routeRequest,
+  isCurrent: token => token === routeRequest && !$("map").hidden,
+  buttonId: "map-radar-btn",
+  timeId: "map-radar-time",
+  legendId: "map-radar-legend",
+  ...rainRadarStatusHost("detail-status"),
+});
+
+function toggleDetailRainRadar() {
+  return detailRainRadar.toggle();
+}
+
+// レイヤーを外し、操作部品ごと隠す。詳細の地図を閉じる・便を
+// 切り替える時に呼ぶ。
+function clearDetailRainRadar() {
+  detailRainRadar.clear();
+  const ui = $("map-radar-ui");
+  if (ui) ui.hidden = true;
 }
 
 // 案内の「地図で見る」。場所の地図・当番医の地図と同じモーダルと
@@ -1144,7 +1213,7 @@ async function openItineraryMap() {
   }
   placeMapLayer = group.addTo(placeMap);
   placeMap.invalidateSize();
-  // 雨雲ボタンは行き方の地図でだけ出す（他の地図では隠したまま）。
+  // 雨雲ボタンを出す（各地図を開く側で揃える）。
   $("place-map-radar-ui").hidden = false;
   if (bounds.length) {
     placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
@@ -1850,6 +1919,7 @@ $("itin-detail-back")?.addEventListener("click", closeItineraryDetail);
 $("share-itinerary")?.addEventListener("click", shareItinerary);
 $("share-itin-detail")?.addEventListener("click", shareItinerary);
 $("place-map-radar-btn")?.addEventListener("click", () => { void toggleRainRadar(); });
+$("map-radar-btn")?.addEventListener("click", () => { void toggleDetailRainRadar(); });
 $("itinerary-map-open")?.addEventListener("click", openItineraryMap);
 $("itin-detail-map-open")?.addEventListener("click", openItineraryMap);
 // 案内の「帰りを見る」まわりの配線。古い画面との混在で要素が無い

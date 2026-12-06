@@ -556,7 +556,10 @@
      ピンのアイコンで同格に置く。地図を開いている間は、星やベルと同じく
      aria-expanded で金色にして開いていることが分かるようにする。 */
   .map-icon[aria-expanded="true"] { color: var(--accent); }
-  #map { height: min(50vh, 25rem); min-height: 15rem; border-radius: .65rem; margin-top: .75rem; }
+  #map { height: min(50vh, 25rem); min-height: 15rem; border-radius: .65rem; }
+  /* 詳細の地図の土台：雨雲レーダーの操作部品を地図に重ねるため、
+     地図と重ね表示をひとまとめにする（上の余白は土台側で取る）。 */
+  .map-stage { position: relative; margin-top: .75rem; }
   .stop-label { font-weight: 700; padding: .05rem .4rem; }
   /* 地図のピン（divIcon・外部画像なし）。熊本城ブラック＋金で統一する。
      車両マーカー（オレンジの丸＋「バス」ラベル）は対象外で従来どおり。 */
@@ -586,16 +589,16 @@
      下に押し出されないようにする。 */
   .place-map-title { font-weight: 800; font-size: 1.05rem; margin: 0; flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   #place-map { height: min(68vh, 34rem); height: min(68dvh, 34rem); min-height: 18rem; border-radius: .65rem; }
-  /* 雨雲レーダーの重ね表示（行き方の地図だけ）。地図の上に重なる
-     操作部品は .place-map-stage を基準に絶対配置し、地図の操作を
-     邪魔しないよう土台はクリックを通す。 */
+  /* 雨雲レーダーの重ね表示（各地図共通）。地図の上に重なる操作部品は
+     土台（.place-map-stage／.map-stage）を基準に絶対配置し、地図の
+     操作を邪魔しないよう土台はクリックを通す。 */
   .place-map-stage { position: relative; }
-  #place-map-radar-ui { position: absolute; inset: 0; z-index: 1100; pointer-events: none; }
-  .place-map-radar-top { position: absolute; top: .6rem; right: .6rem; display: flex; flex-direction: column; align-items: flex-end; gap: .4rem; }
-  #place-map-radar-btn { pointer-events: auto; min-height: 44px; padding: .35rem 1rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: 0 2px 8px rgba(38, 36, 31, .35); cursor: pointer; }
-  #place-map-radar-btn[aria-pressed="true"] { background: var(--primary-dark); color: var(--primary-ink); border-color: var(--primary-dark); }
-  #place-map-radar-time { margin: 0; padding: .2rem .7rem; border-radius: 999px; background: var(--surface); color: var(--ink); font-size: .85rem; box-shadow: 0 2px 8px rgba(38, 36, 31, .3); }
-  #place-map-radar-legend { position: absolute; left: .6rem; bottom: .6rem; padding: .45rem .6rem .35rem; border-radius: .5rem; background: var(--surface); box-shadow: 0 2px 8px rgba(38, 36, 31, .3); }
+  .map-radar-ui { position: absolute; inset: 0; z-index: 1100; pointer-events: none; }
+  .map-radar-top { position: absolute; top: .6rem; right: .6rem; display: flex; flex-direction: column; align-items: flex-end; gap: .4rem; }
+  .map-radar-btn { pointer-events: auto; min-height: 44px; padding: .35rem 1rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: 0 2px 8px rgba(38, 36, 31, .35); cursor: pointer; }
+  .map-radar-btn[aria-pressed="true"] { background: var(--primary-dark); color: var(--primary-ink); border-color: var(--primary-dark); }
+  .map-radar-time { margin: 0; padding: .2rem .7rem; border-radius: 999px; background: var(--surface); color: var(--ink); font-size: .85rem; box-shadow: 0 2px 8px rgba(38, 36, 31, .3); }
+  .map-radar-legend { position: absolute; left: .6rem; bottom: .6rem; padding: .45rem .6rem .35rem; border-radius: .5rem; background: var(--surface); box-shadow: 0 2px 8px rgba(38, 36, 31, .3); }
   .radar-legend-title { margin: 0 0 .3rem; font-size: .8rem; font-weight: 700; }
   .radar-legend-bar { width: 8.5rem; height: .55rem; border-radius: 999px; background: linear-gradient(90deg, #8fd0f5, #2e9bff, #37d67a, #f7e733, #f79c33, #e93a2e); }
   .radar-legend-scale { display: flex; justify-content: space-between; margin: .2rem 0 0; font-size: .72rem; color: var(--muted); }

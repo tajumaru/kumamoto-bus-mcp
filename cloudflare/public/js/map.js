@@ -313,6 +313,8 @@ $("map-toggle").addEventListener("click", async () => {
   if (!mapEl.hidden) {
     routeRequest?.abort();
     mapEl.hidden = true;
+    // 雨雲レーダーも一緒に片付ける（重ねたまま閉じない）。
+    clearDetailRainRadar();
     toggle.setAttribute("aria-label", "地図を見る");
     toggle.setAttribute("aria-expanded", "false");
     return;
@@ -329,6 +331,8 @@ $("map-toggle").addEventListener("click", async () => {
     if (!loaded) { mapBusIndex = null; return; }
   }
   mapEl.hidden = false;
+  // 雨雲ボタンを出す（各地図を開く側で揃える）。
+  $("map-radar-ui").hidden = false;
   toggle.setAttribute("aria-label", "地図を隠す");
   toggle.setAttribute("aria-expanded", "true");
   if (map) { map.invalidateSize(); updateDetails(); }

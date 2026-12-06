@@ -237,7 +237,7 @@ let placeMapRequest = 0;
 function openPlaceMapModal() {
   $("place-map-modal").hidden = false;
   document.body.style.overflow = "hidden";
-  // 雨雲レーダーは行き方の地図専用。前の地図で重ねたままにしない。
+  // 雨雲レーダーは前の地図で重ねたままにしない（開く側で出し直す）。
   hideRainRadarUi();
   return ++placeMapRequest;
 }
@@ -303,6 +303,8 @@ async function openMapPick(trigger, previous) {
   if (previous) placeMap.setView(initial, 16);
   else placeMap.fitBounds([[32.789, 130.688], [32.805, 130.707]], { padding: [20, 24], maxZoom: 16 });
   placeMapLayer = group.addTo(placeMap);
+  // 雨雲ボタンを出す（各地図を開く側で揃える）。
+  $("place-map-radar-ui").hidden = false;
 
   // 近くの施設ピン。poi.json の全カテゴリから、ピンの 300m 以内・
   // 近い順に最大6件だけを小さく出す（バス停ピンより控えめな見た目）。
@@ -472,6 +474,8 @@ async function openPlaceMap() {
   placeMapLayer = group.addTo(placeMap);
   placeMap.invalidateSize();
   placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
+  // 雨雲ボタンを出す（各地図を開く側で揃える）。
+  $("place-map-radar-ui").hidden = false;
 }
 
 // 当番医を地図で見る（カードの地図バッチから1施設ずつ開く）。
@@ -548,6 +552,8 @@ async function openDutyMap(mapItems) {
   placeMapLayer = group.addTo(placeMap);
   placeMap.invalidateSize();
   placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
+  // 雨雲ボタンを出す（各地図を開く側で揃える）。
+  $("place-map-radar-ui").hidden = false;
 }
 
 function closePlaceMap() {
