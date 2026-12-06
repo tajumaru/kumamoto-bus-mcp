@@ -51,6 +51,12 @@ const expectedWords = {
   "空港": "airport", "市役所": "public", "役場": "public",
   "スーパー": "supermarket", "コンビニ": "convenience", "薬局": "pharmacy",
   "駅": "station", "学校": "school", "商業施設": "mall",
+  "歯科": "dentist", "歯医者": "dentist", "歯科医院": "dentist",
+  "ドラッグストア": "drugstore",
+  "衣料品店": "clothes", "衣料品": "clothes",
+  "100円ショップ": "variety",
+  "パン屋": "bakery", "ケーキ屋": "bakery",
+  "消防署": "public",
 };
 for (const [word, key] of Object.entries(expectedWords)) {
   assert.equal(poiCategoryKeyForQuery(word), key, `「${word}」は ${key} に届く`);
@@ -78,7 +84,7 @@ const { poiCategoryResults } = new Function(
   (name, branch) => (branch ? `${name} ${branch}` : name));
 
 const center = { lat: 32.8024, lon: 130.7060 }; // 桜町バスターミナル付近
-for (const key of ["onsen", "salon", "hospital", "station", "supermarket", "postoffice"]) {
+for (const key of ["onsen", "salon", "hospital", "station", "supermarket", "postoffice", "dentist", "drugstore"]) {
   const results = await poiCategoryResults(key, center);
   assert.ok(results.length >= 1, `${key} の一覧が空でない`);
   assert.ok(results.length <= 10, `${key} の一覧は最大10件`);
