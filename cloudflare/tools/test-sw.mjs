@@ -22,7 +22,7 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-assert.match(sw, /const CACHE_NAME = "busdoko-v179";/, "キャッシュ名は busdoko-v179");
+assert.match(sw, /const CACHE_NAME = "busdoko-v182";/, "キャッシュ名は busdoko-v182");
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
 assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を先読みキャッシュする");
@@ -63,9 +63,9 @@ for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js"
   }
   assert.equal(await visit("/?stop=1"), "old");
   assert.deepEqual([...entries], [[`${origin}/`, "new"]]);
-  assert.equal(cacheName, "busdoko-v179");
+  assert.equal(cacheName, "busdoko-v182");
   assert.equal(await visit("/style.css"), "new");
-  assert.equal(cacheName, "busdoko-v179", "style.css は画面側キャッシュに入る");
+  assert.equal(cacheName, "busdoko-v182", "style.css は画面側キャッシュに入る");
   for (const path of ["/times-chunks/times-0.json", "/trips-chunks/trips-31.json"]) {
     assert.equal(await visit(path), "new");
     assert.equal(cacheName, "busdoko-data");
@@ -78,7 +78,9 @@ for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js"
 // --- install の成否（監査ラウンド6・A6） ---
 // 画面側の先読みが途中で失敗したら、新しい SW は有効にならず
 // （install が失敗し、半端な新キャッシュは消え、skipWaiting も
-// 呼ばれない）、前の版が動き続ける。全部そろった時だけ有効になる。
+// 呼ばれない）、前の版が動き続ける。全部そろっても即有効化はせず、
+// 待機中のままにし、画面側の「更新する」タップ（SKIP_WAITING の
+// message）で初めて有効化する（閉じて開き直す手間をなくすため）。
 {
   const origin = "https://busdoko.example";
   class FakeRequest {
@@ -115,12 +117,18 @@ for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js"
   let okDone;
   okEnv.handlers.get("install")({ waitUntil: promise => { okDone = promise; } });
   await okDone;
-  assert.ok(okEnv.wasSkipped(), "先読みが全部そろえば skipWaiting で有効化する");
-  assert.ok(okEnv.stores.get("busdoko-v179")?.size >= 16,
+  assert.ok(!okEnv.wasSkipped(), "先読みが全部そろっても即有効化せず待機中にとどまる");
+  // 画面側の「更新する」タップが送る message で初めて有効化する。
+  assert.equal(typeof okEnv.handlers.get("message"), "function", "message ハンドラがある");
+  okEnv.handlers.get("message")({ data: { type: "OTHER" } });
+  assert.ok(!okEnv.wasSkipped(), "関係ない message では有効化しない");
+  okEnv.handlers.get("message")({ data: { type: "SKIP_WAITING" } });
+  assert.ok(okEnv.wasSkipped(), "SKIP_WAITING の message で有効化する");
+  assert.ok(okEnv.stores.get("busdoko-v182")?.size >= 16,
     "HTML と style.css と JS 14本が画面側キャッシュに先読みされる");
   // 監査ラウンド7・A1：更新直後のオフライン起動に必要な HTML が
   // 新キャッシュに入っていること（入っていないと起動できない）。
-  assert.ok(okEnv.stores.get("busdoko-v179")?.has(`${origin}/`),
+  assert.ok(okEnv.stores.get("busdoko-v182")?.has(`${origin}/`),
     "トップページ HTML が新キャッシュに先読みされる（A1）");
 
   const ngEnv = makeEnv("/js/stops.js");
@@ -128,8 +136,8 @@ for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js"
   ngEnv.handlers.get("install")({ waitUntil: promise => { ngDone = promise; } });
   await assert.rejects(ngDone, "先読みが途中で失敗したら install が失敗する");
   assert.ok(!ngEnv.wasSkipped(), "失敗時は新しい SW を有効にしない");
-  assert.ok(ngEnv.deleted.includes("busdoko-v179"), "半端な新キャッシュを消す");
-  assert.ok(!ngEnv.stores.has("busdoko-v179"), "新キャッシュは残らない（旧版が動き続ける）");
+  assert.ok(ngEnv.deleted.includes("busdoko-v182"), "半端な新キャッシュを消す");
+  assert.ok(!ngEnv.stores.has("busdoko-v182"), "新キャッシュは残らない（旧版が動き続ける）");
 }
 
 // --- 版番号の三者一致（画面・JS・SW） ---
@@ -155,6 +163,18 @@ for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js"
   assert.ok(!route.includes('$("detail-back-itinerary").addEventListener'), "route.js の戻るボタン配線に存在確認がある");
   const startup = await readFile(new URL("../public/js/startup.js", import.meta.url), "utf8");
   assert.ok(!startup.includes('$("place-voice-button").disabled'), "startup.js の音声ボタン有効化に存在確認がある");
+  // 更新の知らせと切り替えの配線（閉じて開き直す手間をなくす）：
+  // 待機中 SW の検知→画面内の知らせ→タップで有効化を依頼→切り替え
+  // 完了で1回だけ読み直し、がそろっていること。勝手に読み直す配線
+  // （タップを介さない postMessage）が無いことも見る。
+  assert.ok(html.includes('id="sw-update-bar"'), "index.html に更新の知らせバーがある");
+  assert.ok(html.includes('id="sw-update-button"'), "知らせバーに更新ボタンがある");
+  assert.ok(startup.includes("registration.waiting"), "待機中の SW を検知する");
+  assert.ok(startup.includes("updatefound"), "新しい SW の出現を監視する");
+  assert.ok(startup.includes("SKIP_WAITING"), "タップで待機中 SW の有効化を依頼する");
+  assert.ok(startup.includes("controllerchange"), "切り替え完了を検知して読み直す");
+  assert.ok(startup.includes("visibilitychange") && startup.includes("registration.update()"),
+    "アプリに戻ってきた時に更新が無いか確認する");
 }
 
 // --- Push の受け口 ---

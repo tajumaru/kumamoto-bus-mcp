@@ -262,7 +262,9 @@
   .return-pill-btn { display: block; width: 100%; font-weight: 700; }
   .return-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 1px 4px rgba(38, 36, 31, .12); padding: .8rem .9rem; }
   .return-ask { margin: 0 0 .5rem; font-weight: 700; font-size: 1.05rem; }
-  #itinerary-return-time { display: block; width: 100%; box-sizing: border-box; font-size: 1.5rem; font-weight: 750; text-align: center; font-variant-numeric: tabular-nums; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--surface); color: var(--ink); margin-bottom: .6rem; }
+  /* iOS Safari は type=time の入力に固有の最小幅があり、大きな文字だと
+     width:100% を超えてはみ出す。appearance を切ると CSS の幅どおりに収まる。 */
+  #itinerary-return-time { display: block; width: 100%; max-width: 100%; box-sizing: border-box; -webkit-appearance: none; appearance: none; font-size: 1.5rem; font-weight: 750; text-align: center; font-variant-numeric: tabular-nums; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--surface); color: var(--ink); margin-bottom: .6rem; }
   .return-search-btn { display: block; width: 100%; background: var(--primary); color: var(--primary-ink); font-weight: 700; }
   .return-quick-row { margin-top: .6rem; }
   .return-quick-btn[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); font-weight: 700; }
@@ -687,3 +689,9 @@
   .simple-duty-notice { font-size: 1.1rem; font-weight: 700; color: var(--muted); line-height: 1.6; margin: .55rem 0 0; }
   .simple-duty-caution { font-size: 1.2rem; font-weight: 700; line-height: 1.6; margin-top: 1rem; }
   [hidden] { display: none !important; }
+  /* 新しい版の知らせバー：画面の下に小さく出し、本人のタップで
+     その場で最新版に切り替える（閉じて開き直す手間をなくす）。 */
+  #sw-update-bar { position: fixed; left: .75rem; right: .75rem; bottom: calc(.75rem + env(safe-area-inset-bottom, 0px)); z-index: 1500; display: flex; align-items: center; gap: .6rem; background: var(--primary); color: var(--primary-ink); border: 1.5px solid var(--accent); border-radius: .9rem; padding: .7rem .9rem; box-shadow: 0 4px 16px rgba(38, 36, 31, .35); font-weight: 700; }
+  #sw-update-bar span { flex: 1; }
+  #sw-update-button { flex: none; min-height: 44px; background: var(--accent); color: var(--primary-dark); border: 0; border-radius: .6rem; padding: .5rem 1rem; font-weight: 800; }
+  #sw-update-close { flex: none; min-height: 44px; background: transparent; color: var(--primary-ink); border: 1px solid var(--line); border-radius: .6rem; padding: .5rem .8rem; font-weight: 700; }
