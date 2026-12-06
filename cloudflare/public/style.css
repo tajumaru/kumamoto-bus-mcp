@@ -283,6 +283,12 @@
   .tl-dot.tl-walk { border: none; background: none; border-radius: 0; margin-top: .1rem; color: var(--muted); }
   #itinerary-steps li.itin-divider .tl-dot.tl-walk, #itin-detail-list li.itin-divider .tl-dot.tl-walk { visibility: visible; }
   .tl-dot.tl-walk svg { display: block; width: 1.15rem; height: 1.15rem; margin-left: -.18rem; }
+  /* 市電に乗る行は、点の代わりに市電のマーク（インラインSVG）を出す。
+     歩くマークと同じ大きさ・色（muted）にそろえる。乗車行の塗り点の
+     規則（li.boarding .tl-dot）より優先させるため、そちらも打ち消す。 */
+  .tl-dot.tl-tram { border: none; background: none; border-radius: 0; margin-top: .1rem; color: var(--muted); }
+  li.boarding .tl-dot.tl-tram { background: none; }
+  .tl-dot.tl-tram svg { display: block; width: 1.15rem; height: 1.15rem; margin-left: -.18rem; }
   #itinerary-steps li.itin-break::before, #itin-detail-list li.itin-break::before { display: none; }
   #itinerary-steps li.itin-walk::before, #itin-detail-list li.itin-walk::before { background: repeating-linear-gradient(180deg, var(--line) 0, var(--line) 5px, transparent 5px, transparent 10px); }
   #itinerary-steps li.line-end::before, #itin-detail-list li.line-end::before { bottom: 55%; }
