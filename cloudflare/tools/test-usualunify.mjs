@@ -43,9 +43,12 @@ function makeHarness({ favorites = [], usualStops = [], usualOrder = [] } = {}) 
   const factory = new Function(
     "favorites", "usualStops", "usualOrder", "stopsById", "stopsByName",
     `"use strict";\n${minCountLine}\n` +
+    // 削除の記録は未保存＝空（何も消していない状態）を再現する。
+    "let usualHidden = [];\n" +
     sliceFunction(homeJs, "favoriteSelection") +
     sliceFunction(homeJs, "sameFavorite") +
     sliceFunction(homeJs, "orderedUsualStops") +
+    sliceFunction(homeJs, "isUsualHidden") +
     sliceFunction(homeJs, "usualNameList") +
     sliceFunction(homeJs, "usualNames") +
     sliceFunction(homeJs, "usualNamesAll") +

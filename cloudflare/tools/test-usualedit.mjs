@@ -33,6 +33,20 @@ assert.ok(pageHtml.includes('id="fav-order-toggle" hidden>編集<'),
 const removeUsualSrc = sliceFunction("removeUsual");
 assert.ok(removeUsualSrc.includes("usualOrder = usualOrder.filter(") && removeUsualSrc.includes("saveUsualOrder();"),
   "削除時は手動順からも名前を落とす");
+assert.ok(removeUsualSrc.includes("hideUsual(name);"),
+  "学習カードの削除では、自動学習で再び出さないよう削除の記録を残す");
+assert.ok(renderUsual.includes("favoriteEditControls(shownCards, index)"),
+  "編集モードではお気に入りカードにも「消す」付きの操作（favoriteEditControls）が付く");
+assert.ok(renderUsual.includes("shownCards.length >= 1 || learnedNames.length >= 1"),
+  "編集ボタンはカードが1件でもあれば出す（☆だけ・1枚だけでも出す）");
+const removeFavoriteCardSrc = sliceFunction("removeFavoriteCard");
+assert.ok(removeFavoriteCardSrc.includes("sameFavorite(favoriteSelection(entry), card.favorite)"),
+  "路線カードの「消す」はその路線お気に入りだけを外す");
+assert.ok(!removeFavoriteCardSrc.includes("hideUsual") && !removeFavoriteCardSrc.includes("usualStops"),
+  "お気に入りカードの「消す」はお気に入り解除だけ（学習の記録・削除の記録に触らない）");
+const toggleFavoriteSrc = sliceFunction("toggleFavorite");
+assert.ok(toggleFavoriteSrc.includes("unhideUsual(name);"),
+  "☆ を付けたら削除の記録を外して当然出す");
 const usualNameListSrc = sliceFunction("usualNameList");
 assert.ok(usualNameListSrc.includes("orderedUsualStops()"),
   "usualNames の実体 usualNameList（かんたんホーム・リアルタイム収集も使う）も手動順を反映する");
@@ -130,5 +144,96 @@ assert.deepEqual(env.removed, ["C"], "消すはそのバス停の削除を呼ぶ
 env.setOrder([]);
 first.children[1].onClick();
 assert.deepEqual(env.getOrder(), ["B", "A", "C"], "下へボタンで並べ替えが保存される");
+
+// --- 削除の記録とお気に入り削除（実物の関数で検証） ---
+const storage2 = new Map();
+const localStorage2 = {
+  getItem: key => (storage2.has(key) ? storage2.get(key) : null),
+  setItem: (key, value) => storage2.set(key, String(value)),
+  removeItem: key => storage2.delete(key),
+};
+const stopNames2 = ["駅前", "市役所前", "郊外"];
+const stopsById2 = new Map(stopNames2.map((name, i) => [`s${i + 1}`, { id: `s${i + 1}`, name }]));
+const stopsByName2 = new Map(stopNames2.map((name, i) => [name, [`s${i + 1}`]]));
+
+const factory2 = new Function(
+  "localStorage", "stopsById", "stopsByName",
+  'const favoriteKey = "kumamoto-bus-favs-v1";\n' +
+  'const usualKey = "kumamoto-bus-usual";\n' +
+  'const usualOrderKey = "kumamoto-bus-usual-order";\n' +
+  'const usualHiddenKey = "kumamoto-bus-usual-hidden";\n' +
+  'const favOrderKey = "kumamoto-bus-fav-order";\n' +
+  "const usualDisplayMinCount = 2;\n" +
+  "let favorites = [];\n" +
+  "let usualStops = [];\n" +
+  "let usualOrder = [];\n" +
+  "let usualHidden = [];\n" +
+  "let favOrder = [];\n" +
+  "const renderUsual = () => {};\n" +
+  "const renderDepartures = () => {};\n" +
+  "const $ = () => ({ hidden: false, textContent: \"\" });\n" +
+  `${sliceFunction("favoriteSelection")}\n` +
+  `${sliceFunction("sameFavorite")}\n` +
+  `${sliceFunction("saveFavorites")}\n` +
+  `${sliceFunction("toggleFavorite")}\n` +
+  `${sliceFunction("saveUsualOrder")}\n` +
+  `${sliceFunction("saveUsualHidden")}\n` +
+  `${sliceFunction("isUsualHidden")}\n` +
+  `${sliceFunction("hideUsual")}\n` +
+  `${sliceFunction("unhideUsual")}\n` +
+  `${sliceFunction("recordUsual")}\n` +
+  `${sliceFunction("orderedUsualStops")}\n` +
+  `${sliceFunction("usualNameList")}\n` +
+  `${sliceFunction("usualNames")}\n` +
+  `${sliceFunction("removeUsual")}\n` +
+  `${sliceFunction("removeFavoriteCard")}\n` +
+  "return {\n" +
+  "  setFavorites(v) { favorites = v; },\n" +
+  "  getFavorites: () => favorites.slice(),\n" +
+  "  setStops(v) { usualStops = v; },\n" +
+  "  getStops: () => usualStops.slice(),\n" +
+  "  setFavOrder(v) { favOrder = v; },\n" +
+  "  getFavOrder: () => favOrder.slice(),\n" +
+  "  getHidden: () => usualHidden.slice(),\n" +
+  "  toggleFavorite, recordUsual, usualNames, removeUsual, removeFavoriteCard,\n" +
+  "};",
+);
+const env2 = factory2(localStorage2, stopsById2, stopsByName2);
+
+// 学習カードを消すと削除の記録が残り、何回開いても自動学習では出ない。
+env2.setStops([{ name: "駅前", count: 5, last: 0 }, { name: "市役所前", count: 3, last: 0 }]);
+env2.removeUsual("駅前");
+assert.deepEqual(env2.getHidden(), ["駅前"], "削除の記録が残る");
+assert.equal(storage2.get("kumamoto-bus-usual-hidden"), JSON.stringify(["駅前"]),
+  "削除の記録は localStorage に保存される");
+env2.recordUsual({ stopName: "駅前" });
+env2.recordUsual({ stopName: "駅前" });
+env2.recordUsual({ stopName: "駅前" });
+assert.deepEqual(env2.usualNames(), ["市役所前"],
+  "消したバス停は開き直しても自動学習では出ない（学習枠も消費しない）");
+
+// ☆ を付けたら当然出て、削除の記録も外れる。☆ を外した後は学習分で出る。
+env2.toggleFavorite({ stopName: "駅前" });
+assert.deepEqual(env2.getHidden(), [], "☆ 付けで削除の記録が外れる");
+assert.deepEqual(env2.usualNames(), ["駅前", "市役所前"], "☆ のバス停は先頭に出る");
+env2.toggleFavorite({ stopName: "駅前" });
+assert.deepEqual(env2.usualNames(), ["駅前", "市役所前"],
+  "☆ を外した後は自動学習分として出る（削除の記録はもう無い）");
+
+// ☆カードの「消す」はお気に入り解除だけ（学習の記録は残り、削除の記録は残らない）。
+env2.setFavorites(["市役所前"]);
+env2.setStops([{ name: "市役所前", count: 4, last: 0 }]);
+env2.setFavOrder(["stop:市役所前"]);
+env2.removeFavoriteCard({ kind: "stop", name: "市役所前", id: "stop:市役所前" });
+assert.deepEqual(env2.getFavorites(), [], "☆ が外れる");
+assert.deepEqual(env2.getFavOrder(), [], "並び順の記録からも落ちる");
+assert.deepEqual(env2.getStops().map(e => e.name), ["市役所前"], "自動学習の記録は残る");
+assert.deepEqual(env2.getHidden(), [], "削除の記録は残らない");
+assert.deepEqual(env2.usualNames(), ["市役所前"], "解除後は自動学習分として出る");
+
+// 路線カードの「消す」はその路線お気に入りだけを外す。
+env2.setFavorites(["郊外", { t: "line", sid: "s1", rid: 0, hid: 0 }]);
+env2.removeFavoriteCard({ kind: "line", favorite: { stopId: "s1", route: "0", head: "0" }, id: "line:s1:0:0" });
+assert.deepEqual(env2.getFavorites(), ["郊外"], "路線お気に入りだけが外れ、バス停の ☆ は残る");
 
 console.log("test-usualedit: ok");
