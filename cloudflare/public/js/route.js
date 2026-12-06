@@ -595,6 +595,9 @@ function showItinerary(kind, item, walk = null) {
   const section = $("itinerary");
   section.hidden = false;
   updateItineraryFare();
+  // 冠水の一言（雨系の警報時だけ。道順は変えない）。home.js 側が
+  // 条件とデータを持ち、ここでは開いた行き方で描き直すだけ。
+  if (typeof paintItineraryKansuiNote === "function") paintItineraryKansuiNote();
   // 運賃データは遅延読み込み。届いたら目安を出し直す（詳細画面と
   // 同じく、運賃のためだけに先読みはしない）。
   void ensureFares().then(() => updateItineraryFare());
