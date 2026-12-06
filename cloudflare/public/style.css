@@ -502,6 +502,40 @@
   #place-map-pick-bar { margin-top: .65rem; }
   #place-map-nearest { margin: 0 0 .5rem; }
   #place-map-confirm { width: 100%; min-height: 44px; background: var(--accent); color: #26251f; font-weight: 800; }
+  /* 家族が用意する画面：行き先ボタンの作成モーダル。行き先の地図と
+     同じ全画面モーダルの形で、家族側の操作をここで完結させる。
+     本人のかんたん画面には持ち込まない。 */
+  .family-modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; place-items: center; padding: .75rem; }
+  .family-box { background: var(--surface); border-radius: .8rem; padding: .9rem; width: min(100%, 30rem); max-height: 94vh; max-height: 94dvh; overflow: auto; box-shadow: 0 8px 32px rgba(38, 36, 31, .4); }
+  .family-head { display: flex; align-items: center; gap: .6rem; margin-bottom: .4rem; }
+  .family-title { font-weight: 800; font-size: 1.05rem; margin: 0; flex: 1 1 auto; }
+  .family-heading { font-size: 1.1rem; margin: 1rem 0 .4rem; }
+  .family-note { color: var(--muted); line-height: 1.6; margin: .3rem 0 .6rem; }
+  #family-form { display: flex; gap: .5rem; }
+  #family-query { flex: 1 1 auto; min-width: 0; font-size: 1rem; padding: .6rem .7rem; }
+  .family-search-btn { flex: none; font-weight: 800; padding: .6rem 1.1rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+  .family-result { display: flex; align-items: center; gap: .6rem; background: white; border: 1px solid var(--line); border-radius: .7rem; padding: .7rem .8rem; margin: .5rem 0; }
+  .family-result-texts { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+  .family-result-name { font-weight: 800; font-size: 1.02rem; }
+  .family-result-sub { color: var(--muted); font-size: .88rem; margin-top: .1rem; }
+  .family-add-btn { flex: none; font-weight: 800; padding: .55rem .9rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+  .family-add-btn:disabled { background: var(--warn); color: var(--muted); border-color: var(--line); }
+  .family-picked-row { display: flex; align-items: center; gap: .6rem; background: var(--warn); border-radius: .7rem; padding: .65rem .8rem; margin: .45rem 0; }
+  .family-picked-num { flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--primary); color: var(--primary-ink); font-weight: 800; display: grid; place-items: center; font-size: .95rem; }
+  .family-picked-name { flex: 1 1 auto; font-weight: 800; }
+  .family-remove-btn { flex: none; font-weight: 700; color: var(--alert); background: transparent; border: 0; box-shadow: none; padding: .4rem .5rem; }
+  .family-slot-note { border: 1.5px dashed #c9c2ae; border-radius: .7rem; padding: .65rem .8rem; color: var(--muted); margin: .45rem 0; }
+  .family-primary { display: block; width: 100%; font-size: 1.05rem; font-weight: 800; padding: .85rem 1rem; border-radius: .8rem; margin-top: .9rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+  .family-primary:disabled { opacity: .45; }
+  .family-name-block { background: white; border: 1px solid var(--line); border-radius: .7rem; padding: .7rem .8rem; margin: .55rem 0; }
+  .family-name-place { color: var(--muted); margin: 0 0 .45rem; }
+  .family-name-input { width: 100%; box-sizing: border-box; font-size: 1.05rem; font-weight: 700; padding: .6rem .7rem; }
+  #family-link-box { background: var(--warn); border-radius: .7rem; padding: .8rem; margin-top: .9rem; }
+  .family-link-title { font-weight: 800; margin: 0 0 .3rem; }
+  .family-link-url { word-break: break-all; font-size: .82rem; color: var(--muted); margin: 0 0 .7rem; }
+  .family-line-btn { display: block; text-align: center; background: #06c755; color: white; font-weight: 800; font-size: 1.05rem; border-radius: .8rem; padding: .85rem 1rem; text-decoration: none; }
+  .family-copy-btn { display: block; width: 100%; font-weight: 800; padding: .7rem 1rem; border-radius: .8rem; margin-top: .6rem; }
+  .family-back-btn { display: block; width: 100%; font-weight: 800; padding: .7rem 1rem; border-radius: .8rem; margin-top: .9rem; }
   /* 行き先：黒地＋金の縁のしずくピン（先端が場所の座標）の上に、
      同じ配色の「行き先」バッジを重ねる。バッジの文字は長い施設名でも
      1行で省略する（名前折り返しの統一ルール）。 */
@@ -725,6 +759,20 @@
   .simple-duty-tel { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; margin-top: .8rem; background: var(--primary); color: var(--primary-ink); border-radius: .75rem; padding: 1rem; font-size: 1.3rem; font-weight: 800; text-decoration: none; }
   .simple-duty-notice { font-size: 1.1rem; font-weight: 700; color: var(--muted); line-height: 1.6; margin: .55rem 0 0; }
   .simple-duty-caution { font-size: 1.2rem; font-weight: 700; line-height: 1.6; margin-top: 1rem; }
+  /* かんたんホームの「行きたい場所」ボタン：家族が用意した行き先を
+     ホームの一番上に大きな濃色ボタンで出す。本人は押すだけ。
+     場所名の添え書きは、ボタン名に場所名が含まれない時だけ付く。 */
+  .simple-dest-btn { display: block; width: 100%; text-align: left; font-size: 1.5rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+  .simple-dest-btn:hover { background: var(--primary-dark); }
+  .simple-dest-btn:disabled { opacity: .55; }
+  .simple-dest-label { display: block; }
+  .simple-dest-sub { display: block; font-size: 1.05rem; font-weight: 700; opacity: .75; margin-top: .2rem; }
+  /* 行き先が届いた直後のお知らせ：大きな文字で、何が入ったかを
+     そのまま読める形にする。ホームを離れるまで残る。 */
+  .simple-dest-notice { background: var(--warn); border-radius: 1rem; padding: 1.1rem 1.2rem; margin: .5rem 0 1rem; text-align: center; }
+  .simple-dest-notice-mark { font-size: 2.2rem; line-height: 1; color: #8a6d14; margin: 0; }
+  .simple-dest-notice-title { font-size: 1.6rem; font-weight: 800; margin: .3rem 0; }
+  .simple-dest-notice-names { font-size: 1.3rem; font-weight: 700; line-height: 1.5; margin: 0; }
   [hidden] { display: none !important; }
   /* 新しい版の知らせバー：画面の下に小さく出し、本人のタップで
      その場で最新版に切り替える（閉じて開き直す手間をなくす）。 */
