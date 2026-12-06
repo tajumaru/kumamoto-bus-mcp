@@ -921,3 +921,139 @@ $("fav-order-toggle")?.addEventListener("click", () => {
   renderUsual();
 });
 
+
+// ===== 防災の帯（気象庁の警報・注意報、熊本市） =====
+// 設計書：~/workspace/your_files/busdoko-bousai/design.md。
+// データは Worker の /api/bousai（気象庁の現在状態を整形したもの）
+// だけから取る。文言は公式の発表文言そのまま（警報名・見出し文・
+// 発表時刻・発表元）で、独自の判断文は書かない。取得に失敗した時と
+// 取得から30分を超えた古いデータでは帯を出さない（古い警報を
+// 見せ続けるくらいなら出さない方が正しい、という設計書の鮮度
+// ルール）。避難情報はデータとして持たず、帯から熊本市防災情報
+// ポータルへのリンクで誘導する。
+const bousaiJmaUrl = "https://www.jma.go.jp/bosai/warning/#area_type=class20&area_code=4310000";
+const bousaiPortalUrl = "https://city-kumamoto.my.salesforce-sites.com/";
+const bousaiStaleMs = 30 * 60 * 1000;
+let bousaiData = null;
+
+// 表示してよい警報・注意報。データが無い・古い時は空（＝帯なし）。
+function bousaiVisibleWarnings(payload, nowMs = Date.now()) {
+  if (!payload || !Array.isArray(payload.warnings)) return [];
+  if (!Number.isFinite(payload.fetchedAt)) return [];
+  if (payload.fetchedAt > nowMs + 60 * 1000) return [];
+  if (nowMs - payload.fetchedAt > bousaiStaleMs) return [];
+  return payload.warnings;
+}
+
+// 発表時刻の表示（JST）。今日の発表なら「20:06」、別日なら
+// 「12月5日 21:43」。発表時刻は必ず併記する（設計書4章）。
+function bousaiTimeLabel(reportDatetime, nowMs = Date.now()) {
+  const parsed = Date.parse(reportDatetime);
+  if (!Number.isFinite(parsed)) return "";
+  const jstOffsetMs = 9 * 3600 * 1000;
+  const then = new Date(parsed + jstOffsetMs);
+  const now = new Date(nowMs + jstOffsetMs);
+  const hh = String(then.getUTCHours()).padStart(2, "0");
+  const mm = String(then.getUTCMinutes()).padStart(2, "0");
+  const sameDay = then.getUTCFullYear() === now.getUTCFullYear()
+    && then.getUTCMonth() === now.getUTCMonth()
+    && then.getUTCDate() === now.getUTCDate();
+  return sameDay ? `${hh}:${mm}` : `${then.getUTCMonth() + 1}月${then.getUTCDate()}日 ${hh}:${mm}`;
+}
+
+// 読み上げ用の文（警報名と見出し文は公式文言そのまま）。
+// buildSpeechText（departures.js）の先頭に付けて、既存の読み上げの
+// 仕組みに乗せる。警報が無い・古い時は空文字。
+function bousaiSpeechSentence(warnings) {
+  if (!Array.isArray(warnings) || !warnings.length) return "";
+  const names = warnings.map(warning => warning.name);
+  let sentence = `${names[0]}が出ています。`;
+  if (names.length > 1) sentence += `${names.slice(1).join("と、")}も出ています。`;
+  if (warnings[0].headlineText) sentence += warnings[0].headlineText;
+  return sentence;
+}
+
+function bousaiSpeechText() {
+  return bousaiSpeechSentence(bousaiVisibleWarnings(bousaiData));
+}
+
+// 通常モードの帯：一番深刻な1件を大きく、残りは「ほか ○○・○○」。
+// 全体が気象庁公式へのリンクで、下に避難情報ポータルへの小さな
+// リンクを置く。
+function paintBousaiBanner() {
+  const box = $("bousai-banner");
+  if (!box) return;
+  const warnings = bousaiVisibleWarnings(bousaiData);
+  if (!warnings.length) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  const main = warnings[0];
+  box.className = `bousai-banner bousai-${main.level}`;
+  box.replaceChildren();
+  const link = element("a", undefined, "bousai-main");
+  link.href = bousaiJmaUrl;
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.append(element("span", main.name, "bousai-name"));
+  if (warnings.length > 1) {
+    link.append(element("span", `ほか ${warnings.slice(1).map(warning => warning.name).join("・")}`, "bousai-others"));
+  }
+  if (main.headlineText) link.append(element("span", main.headlineText, "bousai-headline"));
+  const time = bousaiTimeLabel(main.reportDatetime);
+  link.append(element("span", `${time ? `${time} ` : ""}${main.office || "気象庁"} 発表`, "bousai-meta"));
+  box.append(link);
+  const portal = element("a", "避難情報は熊本市防災情報ポータルへ", "bousai-portal");
+  portal.href = bousaiPortalUrl;
+  portal.target = "_blank";
+  portal.rel = "noopener";
+  box.append(portal);
+  box.hidden = false;
+}
+
+// かんたんモードの帯：行き先ボタン等より上に、大きな文字で警報名＋
+// 見出し文＋発表時刻・発表元を出す。帯全体が気象庁公式へのリンク。
+function paintSimpleBousai() {
+  const box = $("simple-bousai");
+  if (!box) return;
+  const warnings = bousaiVisibleWarnings(bousaiData);
+  if (!warnings.length) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  const main = warnings[0];
+  box.className = `simple-bousai bousai-${main.level}`;
+  box.replaceChildren();
+  const link = element("a", undefined, "simple-bousai-main");
+  link.href = bousaiJmaUrl;
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.append(element("span", `${main.name} が出ています`, "simple-bousai-name"));
+  if (main.headlineText) link.append(element("span", main.headlineText, "simple-bousai-headline"));
+  if (warnings.length > 1) {
+    link.append(element("span", `${warnings.slice(1).map(warning => warning.name).join("と、")}も出ています`, "simple-bousai-others"));
+  }
+  const time = bousaiTimeLabel(main.reportDatetime);
+  link.append(element("span", `（${time ? `${time} ` : ""}${main.office || "気象庁"} 発表）`, "simple-bousai-meta"));
+  box.append(link);
+  box.hidden = false;
+}
+
+async function loadBousai() {
+  try {
+    bousaiData = await getJson("/api/bousai");
+  } catch {
+    // 取得に失敗したら前のデータのままにする。鮮度ルール
+    // （bousaiVisibleWarnings）が古いデータを帯に出さない。
+  }
+  paintBousaiBanner();
+  if (simpleMode) paintSimpleBousai();
+}
+
+// 初回は全スクリプトが読み終わってから（getJson は data.js の定義）。
+document.addEventListener("DOMContentLoaded", () => { loadBousai(); });
+// 表示中は5分ごとに取り直す。隠れている間は通信しない（リアル
+// タイムの電池方針＝PR #248 と同じ）。
+setInterval(() => { if (!document.hidden) loadBousai(); }, 5 * 60 * 1000);
