@@ -120,9 +120,12 @@ const stops = [
 // --- 配線 -------------------------------------------------------------
 assert.ok(html.includes('$("geo-button").addEventListener("click", () => locateNearbyStops(false));'),
   "ホームの現在地ボタンが locateNearbyStops(false) に繋がっていない");
-assert.ok(html.includes('button("現在地を更新"'), "発車案内に「現在地を更新」ボタンが無い");
+assert.ok(!html.includes('button("現在地を更新"'), "文字のピルボタン「現在地を更新」は廃止されている");
 assert.ok(html.includes("locateNearbyStops(true,"), "更新ボタンが取り直し（fresh）で呼ばれていない");
-const refreshBlock = html.slice(html.indexOf('button("現在地を更新"') - 700, html.indexOf('button("現在地を更新"'));
+assert.ok(html.includes("headIcons.append(refreshBtn)"), "更新ボタンが見出しのアイコン列に置かれていない");
+const refreshBlock = html.slice(html.indexOf("headIcons.append(refreshBtn)") - 1500, html.indexOf("headIcons.append(refreshBtn)"));
 assert.ok(refreshBlock.includes("if (selection.distances)"), "更新ボタンは現在地付近の一覧の時だけ出る");
+assert.ok(refreshBlock.includes('classList.add("icon-btn", "geo-refresh-icon")'), "更新ボタンは見出し列のアイコンボタン（.icon-btn）になっている");
+assert.ok(refreshBlock.includes('setAttribute("aria-label", "現在地を更新")'), "更新ボタンに「現在地を更新」の aria-label が付いている");
 
 console.log("test-georefresh: ok");

@@ -373,6 +373,11 @@
   /* 読み上げ：読み上げ中はベルと同じく金色にして、スピーカーの塗りと
      合わせて状態が見て分かるようにする。 */
   .speech-icon[aria-pressed="true"] { color: var(--accent); background: transparent; border: 0; }
+  /* 現在地の更新（現在地付近の見出しアイコン）：位置を取り直している
+     間（disabled）はアイコンを回して、探していることが見て分かる
+     ようにする。 */
+  .geo-refresh-icon:disabled svg { animation: geo-refresh-spin 1s linear infinite; }
+  @keyframes geo-refresh-spin { to { transform: rotate(360deg); } }
   .sub-actions button { border: 0; background: transparent; color: var(--muted); }
   .sub-actions button[aria-pressed="true"] { background: transparent; color: var(--ink); }
   .filters { flex-basis: 100%; }
