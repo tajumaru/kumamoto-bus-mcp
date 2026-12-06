@@ -99,16 +99,18 @@ assert.equal(env.speechDelayText(90), "2分遅れとるよ。");
 assert.equal(env.speechDelayText(-30), "30秒早かよ。");
 
 // --- かんたんモードの現在位置行（simplePositionText） ---
+// 残りは停留所の数ではなく、乗るバス停に着くまでの予測分で言う。
 const simpleFactory = new Function(
   "const data = { trips: { 0: [[10, 0], [11, 0], [12, 0]] }, stops: { 10: { name: '甲' }, 11: { name: '乙' }, 12: { name: '丙' } } };\n" +
   "const currentTrip = bus => bus.trip;\n" +
   "const eventPosition = (bus, trip) => trip;\n" +
   `${sliceFunction(departures, "delayText")}\n` +
+  `${sliceFunction(home, "countdownText")}\n` +
   `${sliceFunction(simple, "simplePositionText")}\n` +
   "return { simplePositionText };",
 );
 const simpleEnv = simpleFactory();
-const mkBus = (trip, delay = null) => ({ index: 0, position: 2, trip, delay });
+const mkBus = (trip, delay = null) => ({ index: 0, position: 2, trip, delay, predicted: nowSec() + 9 * 60 + 30 });
 
 {
   const text = simpleEnv.simplePositionText(mkBus(2));
@@ -117,21 +119,21 @@ const mkBus = (trip, delay = null) => ({ index: 0, position: 2, trip, delay });
 }
 {
   const text = simpleEnv.simplePositionText(mkBus(0));
-  assert.equal(text, "今 甲におるよ（あと2停留所）");
+  assert.equal(text, "今 甲におるよ（あと10分）");
   assertClean(text);
 }
 {
   // 遅れの付け足し（標準語の delayText）はそのまま残る
   const text = simpleEnv.simplePositionText(mkBus(0, 300));
-  assert.equal(text, "今 甲におるよ（あと2停留所）・5分遅れ");
+  assert.equal(text, "今 甲におるよ（あと10分）・5分遅れ");
   assertClean(text);
 }
 
 // --- かんたんモードの案内文が熊本弁になっていること（文字列の存在確認） ---
 for (const phrase of [
   "今日の残りのバスはなかよ。",
-  "バスは今、乗るバス停におるよ",
-  "バスは乗るバス停を通り過ぎたよ",
+  "乗るバス停「${boardName}」におるよ",
+  "乗るバス停「${boardName}」を通り過ぎたよ",
   "まもなく降りるバス停ばい",
   "に着くよ（あと",
   "で降りるようになっとるよ",
