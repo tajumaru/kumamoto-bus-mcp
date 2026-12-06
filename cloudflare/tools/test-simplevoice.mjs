@@ -73,6 +73,10 @@ function makeHarness(overrides = {}) {
     sliceFunction("distanceMeters") +
     sliceFunction("mergeCategoryWordResults") +
     sliceFunction("dedupePlaces") +
+    sliceFunction("placeNameOf") +
+    sliceFunction("placeNameKeys") +
+    sliceFunction("samePlaceByName") +
+    sliceFunction("placePreferredOver") +
     sliceFunction("voiceRoutePick") +
     sliceFunction("speechTimeText") +
     sliceFunction("speechCountdownText") +

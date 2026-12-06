@@ -282,19 +282,112 @@ async function searchLocalPlaces(query) {
   return tagged.map(entry => entry.place);
 }
 
+// 候補の名前を取り出す。同梱候補は name を持ち、地名検索の結果は
+// 表示名の主文が名前になる。
+function placeNameOf(place) {
+  return place.name || placeShortLabel(place).main;
+}
+
+// 施設名の「同じ場所」判定に使うキーを作る。指定の肩書き（特別史跡
+// など）を落とした形（plain）と、施設種別の言い換え（神社・大明神
+// など）を落とした芯（core）の2つを返す。肩書きや種別の違いだけで
+// 別々に収録された同じ場所（例：熊本城と特別史跡 熊本城、熊本城
+// 稲荷大明神と熊本城稲荷神社）を見分ける材料にする。
+function placeNameKeys(name) {
+  const prefixes = ["特別史跡", "特別天然記念物", "国指定史跡", "国史跡",
+    "史跡", "国宝", "重要文化財", "天然記念物"];
+  const suffixes = ["大明神", "神宮", "大社", "神社"];
+  let plain = String(name ?? "").normalize("NFKC").replace(/[\s　・･]/g, "");
+  for (const prefix of prefixes) {
+    if (plain.startsWith(prefix) && plain.length > prefix.length) {
+      plain = plain.slice(prefix.length);
+      break;
+    }
+  }
+  let core = null;
+  for (const suffix of suffixes) {
+    if (plain.endsWith(suffix) && plain.length > suffix.length) {
+      core = plain.slice(0, -suffix.length);
+      break;
+    }
+  }
+  return { plain, core };
+}
+
+// 名前同士が同じ場所を指すかの判定。肩書きを落として一致するか、
+// 種別の言い換えを落とした芯が一致する時だけ true。芯は短すぎると
+// 別の施設まで巻き込むため、長さの下限を置く。
+function samePlaceByName(nameA, nameB) {
+  if (!nameA || !nameB) return false;
+  const a = placeNameKeys(nameA);
+  const b = placeNameKeys(nameB);
+  if (a.plain === b.plain && a.plain.length >= 2) return true;
+  if (a.core !== null && a.core === b.core && a.core.length >= 3) return true;
+  return false;
+}
+
+// 統合した候補の代表はどちらが相応しいか。肩書きの無い形を優先し、
+// 次に短い名前を優先する（熊本城 > 特別史跡 熊本城、熊本城稲荷神社
+// > 熊本城稲荷大明神）。振り分けが付く候補同士は比べない前提。
+function placePreferredOver(place, other) {
+  const keyOf = name => {
+    const raw = String(name ?? "").normalize("NFKC").replace(/[\s　・･]/g, "");
+    const { plain } = placeNameKeys(name);
+    return [plain === raw ? 0 : 1, plain.length];
+  };
+  const a = keyOf(placeNameOf(place));
+  const b = keyOf(placeNameOf(other));
+  return a[0] !== b[0] ? a[0] < b[0] : a[1] < b[1];
+}
+
 // 同じ名前で座標がごく近い（100m以内）候補は、同じ施設の重複として
 // 1つにまとめる（建物の way と入口の node が別々に返るケースなど）。
+// 加えて、肩書きや種別の言い換えだけで名前が違う同じ場所も、座標が
+// 近い（150m以内）時だけ1つにまとめる。支店名などの振り分けが付く
+// 候補は別店舗かもしれないため対象にしない。統合の位置は先に来た
+// 候補のまま（並び順は変えない）で、代表だけ相応しい方に差し替える。
 function dedupePlaces(places) {
   const kept = [];
   for (const place of places) {
     const main = placeLabelOf(place);
-    const duplicate = kept.some(other =>
+    const lat = Number(place.lat);
+    const lon = Number(place.lon);
+    let index = kept.findIndex(other =>
       placeLabelOf(other) === main &&
-      distanceMeters(Number(place.lat), Number(place.lon),
-        { lat: Number(other.lat), lon: Number(other.lon) }) < 100);
-    if (!duplicate) kept.push(place);
+      distanceMeters(lat, lon, { lat: Number(other.lat), lon: Number(other.lon) }) < 100);
+    if (index < 0 && !place.branch) {
+      index = kept.findIndex(other =>
+        !other.branch &&
+        samePlaceByName(placeNameOf(place), placeNameOf(other)) &&
+        distanceMeters(lat, lon, { lat: Number(other.lat), lon: Number(other.lon) }) <= 150);
+      if (index >= 0 && placePreferredOver(place, kept[index])) kept[index] = place;
+    }
+    if (index < 0) kept.push(place);
   }
   return kept;
+}
+
+// 候補チップの表示を、名前と「（○○近く）」の補足に分ける。補足が
+// 長い時は、停留所名のかっこ書き（「市役所前（熊本）」の「（熊本）」
+// など）を落として短くし、チップが1行に収まるようにする。
+function placeLabelParts(place) {
+  const label = placeLabelOf(place);
+  // 末尾の「（…近く）」を開く括弧を、入れ子のかっこ書きと釣り合う
+  // 位置から探す（「（市役所前（熊本）近く）」の外側の括弧）。
+  let depth = 0;
+  let open = -1;
+  for (let i = label.length - 1; i > 0; i--) {
+    if (label[i] === "）") depth++;
+    else if (label[i] === "（") {
+      depth--;
+      if (depth === 0) { open = i; break; }
+    }
+  }
+  if (open > 0 && label.endsWith("近く）")) {
+    const inner = label.slice(open + 1, -1).replace(/（[^）]*）/g, "");
+    if (inner) return { main: label.slice(0, open), near: `（${inner}）` };
+  }
+  return { main: label, near: "" };
 }
 
 // 同じ名前の候補が複数ある時だけ、各候補に判別用の補足を付ける。

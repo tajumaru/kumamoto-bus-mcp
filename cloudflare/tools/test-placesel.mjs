@@ -31,7 +31,7 @@ assert.ok(mark.includes('setAttribute("aria-pressed", "true")'), "選択中の a
 
 // 候補ボタンのクリックは、showNearby の後に自分のマークを付け直す
 // （showNearby 側で前回のマークが落ちるため、この順序で常に1つだけ）。
-const itemAt = html.indexOf("const item = button(placeLabelOf(place),");
+const itemAt = html.indexOf("const item = button(parts.main,");
 assert.ok(itemAt >= 0, "行き先候補ボタンの生成が無い");
 const itemHandler = html.slice(itemAt, itemAt + 200);
 const showAt = itemHandler.indexOf("showNearby(place)");

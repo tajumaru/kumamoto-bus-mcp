@@ -2274,16 +2274,39 @@ $("place-form").addEventListener("submit", async event => {
     const display = dedupePlaces(results);
     status.textContent = display.length ? "行き先を選んでください。" : "周辺に該当する地名が見つかりませんでした。地名や施設名を変えて試してみてください。";
     const supplements = placeSupplements(display);
+    const candidateItems = [];
     for (const place of display) {
       const { sub } = placeShortLabel(place);
-      const item = button(placeLabelOf(place), () => {
+      // 「（○○近く）」の補足は小さい副文に分けて出す（placeLabelParts
+      // で停留所名のかっこ書きを落として短くしてある）。名前と補足を
+      // 分けることで、チップが1行に収まる。
+      const parts = placeLabelParts(place);
+      const item = button(parts.main, () => {
         showNearby(place);
         markSelectedPlace(item);
       });
+      item.classList.add("place-candidate");
+      if (parts.near) item.append(element("span", parts.near, "place-sub"));
       const supplement = supplements.get(place);
       if (supplement) item.append(element("span", `（${supplement}）`, "place-sub"));
       else if (sub) item.append(element("span", `（${sub}）`, "place-sub"));
-      listItem(places, item);
+      candidateItems.push(listItem(places, item));
+    }
+    // 候補が多い時は上位5件だけ出し、残りは「ほかの候補を見る」に
+    // 畳む（同じような候補が縦に並んで画面を埋めないように）。
+    if (candidateItems.length > 5) {
+      const folded = candidateItems.slice(5);
+      for (const item of folded) item.classList.add("place-folded");
+      const moreLabel = `ほかの候補を見る（あと${folded.length}件） ▽`;
+      const more = button(moreLabel, () => {
+        const open = folded[0].classList.contains("place-folded");
+        for (const item of folded) item.classList.toggle("place-folded", !open);
+        more.textContent = open ? "候補を畳む △" : moreLabel;
+        more.setAttribute("aria-expanded", String(open));
+      });
+      more.classList.add("place-more");
+      more.setAttribute("aria-expanded", "false");
+      listItem(places, more);
     }
     // 業種の言葉（設計書A1）の後半：完全一致（あれば上の通常表示）
     // の後ろに、カテゴリの一覧をチップと同じ見せ方で足す。中心が
