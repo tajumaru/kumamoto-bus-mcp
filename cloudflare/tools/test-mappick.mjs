@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 
 const source = await readFile(new URL("../public/js/places.js", import.meta.url), "utf8");
-const [nearestMapPickStop, nearbyMapPickFacilities] = runInNewContext(
-  source + "\n;[nearestMapPickStop, nearbyMapPickFacilities]", {
+const [nearestMapPickStop, nearbyMapPickFacilities, mapPickWalkMinutes] = runInNewContext(
+  source + "\n;[nearestMapPickStop, nearbyMapPickFacilities, mapPickWalkMinutes]", {
     $: () => ({ addEventListener() {} }),
     document: { addEventListener() {} },
   });
@@ -58,3 +58,20 @@ assert.ok(source.includes("poiIndexFor(poiData)"), "places.js が施設の索引
 assert.ok(source.includes("map-poi-pin"), "places.js に施設ピンの見た目がない");
 assert.ok(source.includes("pickedFacility"), "places.js に施設タップの選択がない");
 console.log("test-mappick: OK（施設ピンの配線）");
+
+// --- 歩く線の徒歩分（直線距離 ÷ 80m/分・切り上げ・最小1分） ---
+assert.equal(mapPickWalkMinutes(0), 1);
+assert.equal(mapPickWalkMinutes(39), 1);
+assert.equal(mapPickWalkMinutes(80), 1);
+assert.equal(mapPickWalkMinutes(81), 2);
+assert.equal(mapPickWalkMinutes(800), 10);
+console.log("test-mappick: OK（歩く線の徒歩分）");
+
+// --- 配線の固定（ピッカー本体に歩く線が組み込まれていること） ---
+assert.ok(source.includes("resolveWalkLatLngs"), "places.js が行き方案内と同じ徒歩ルート解決を使っていない");
+assert.ok(source.includes("mapWalkPane"), "places.js に歩く線の pane がない");
+assert.ok(source.includes("map-walk-label"), "places.js に徒歩チップの見た目がない");
+assert.ok(source.includes("#cf3a00"), "places.js の歩く線が濃いオレンジ（#cf3a00）でない");
+assert.ok(source.includes("徒歩の道なりを取得できないため、直線で表示しています。"),
+  "places.js に徒歩ルート失敗時の扱い（破線＋その旨）がない");
+console.log("test-mappick: OK（歩く線の配線）");
