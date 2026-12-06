@@ -39,6 +39,7 @@ const factory = new Function(
     "let favOrderEditing = false;",
     "const moveControls = () => null;",
     "const usualEditControls = () => null;",
+    "const renderReturnKeep = () => null;",
     sliceFunction("renderUsual"),
   ].join("\n") +
   "\nreturn { usualNames, renderUsual };",
