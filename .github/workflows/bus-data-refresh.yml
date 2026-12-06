@@ -26,8 +26,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: pykakasi を入れる（読み付与用）
-        run: pip install pykakasi
+      - name: pykakasi と osmium を入れる（読み付与・PBF抽出用）
+        run: pip install pykakasi osmium
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -72,4 +72,4 @@ jobs:
           git push origin "$branch"
           gh pr create --base main --head "$branch" \
             --title "時刻表データの定期再生成" \
-            --body "bus-data-refresh ワークフローが GTFS 4フィード（km.bus-vision.jp）から data.json / stops-lite.json / stops-routes.json / stops-geo.json / times-chunks / trips-chunks / trip-map.json / route-map.json / fares.json（運賃表）を、市電の公式GTFSから tram.json を、OSM（Overpass）から poi.json（施設データ）を再生成しました。自動テスト（npm test）は通過しています。内容を確認してからマージしてください（マージで本番に反映されます）。"
+            --body "bus-data-refresh ワークフローが GTFS 4フィード（km.bus-vision.jp）から data.json / stops-lite.json / stops-routes.json / stops-geo.json / times-chunks / trips-chunks / trip-map.json / route-map.json / fares.json（運賃表）を、市電の公式GTFSから tram.json を、OSM（Geofabrik の九州抽出ファイル）から poi.json（施設データ）を再生成しました。自動テスト（npm test）は通過しています。内容を確認してからマージしてください（マージで本番に反映されます）。"

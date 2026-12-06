@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
-"""OSM（Overpass API）から熊本県域の施設データを集め、public/poi.json を生成する。
+"""OSM から熊本県域の施設データを集め、public/poi.json を生成する。
 
 カテゴリ検索（病院・スーパー等）は、実行時に Overpass へ問い合わせると
 応答が遅く不安定で「探しています…」のまま固まることがあった。そのため
 時刻表データと同じく静的データとして同梱し、検索は端末内で完結させる。
-このスクリプトはビルド時（手元と bus-data-refresh ワークフロー）だけ
-Overpass を叩くので、時間がかかってもよい（リトライあり）。
 
+- 取得方式は Geofabrik の九州抽出ファイル（kyushu-latest.osm.pbf、
+  日次更新）をダウンロードし、py-osmium で対象要素を取り出す方式
+  （2026-12-07 に Overpass の全件取得から切り替え）。Overpass の公開
+  インスタンスは混雑時に 502 が多発し、全件再生成が完走できない
+  ことが実測で分かったため。静的ファイルなので混雑に左右されず、
+  ダウンロード約1分＋抽出約7分で完走する。代償として、データは
+  抽出ファイルの時点で最大約1日古くなる。
+- 抽出は Overpass の `out center` と同じ意味になるよう、way は全
+  node から求めた bbox の中心、relation はメンバー（way / node）の
+  bbox の和集合の中心で再現する。relation の外周 way は無タグの
+  ことがある（熊本城・学校敷地など）ため、way の bbox はタグの
+  有無にかかわらず全件保持する。公園（leisure=park）の要素は
+  classify_parks 用に bounds も併せて出す。
 - 対象範囲は地名検索（Nominatim）の viewbox と同じ熊本県域
   （南 32.35 / 西 130.15 / 北 33.22 / 東 131.38）。GTFS のカバー範囲を
   十分に含む。
-- Overpass の公開インスタンスは重いクエリに 502 を返すことがあるため、
-  範囲をタイル状に分割し、タイルごとに全カテゴリ分をまとめて取得して
-  手元でカテゴリに振り分ける。エンドポイントは複数を順に試す
-  （kumi.systems は DB 障害で HTML のエラーページを返すことがあるので、
-  JSON として読めなければ失敗として次へ進む）。
 - カテゴリと OSM タグの対応はクライアント側のチップと 1:1：
     hospital:    amenity=hospital ＋ amenity=clinic
     supermarket: shop=supermarket
@@ -115,6 +121,8 @@ Overpass を叩くので、時間がかかってもよい（リトライあり�
 使い方:
     python3 build-poi.py [出力先]
     出力先の既定は ../public/poi.json
+    要 py-osmium（pip install osmium）。ダウンロード済みの PBF を
+    使う時は環境変数 POI_PBF_PATH にそのパスを入れる。
 """
 import json
 import math
@@ -128,9 +136,12 @@ from pathlib import Path
 
 # (南, 西, 北, 東)。index.html の Nominatim viewbox と一致させる。
 BBOX = (32.35, 130.15, 33.22, 131.38)
-# タイル分割（緯度方向 × 経度方向）。1クエリを軽くして 502 を避ける。
-TILES_LAT = 3
-TILES_LON = 4
+# Geofabrik の九州抽出ファイル。熊本県単独の抽出は無いため九州分を使う。
+PBF_URL = "https://download.geofabrik.de/asia/japan/kyushu-latest.osm.pbf"
+# 範囲をまたぐ way の node も拾うための余白（度）。way の bbox は全
+# node から求めるため、範囲外の node が欠けると中心がずれる。0.05 度
+# （約5km）あれば実用上ずれない（切り替え前の検証で確認）。
+PBF_NODE_MARGIN_DEG = 0.05
 
 # (カテゴリ, タグキー, タグ値)。1つの施設が複数カテゴリに当てはまる
 # 場合はそれぞれに収録する。
@@ -706,88 +717,150 @@ def in_prefecture(lat, lon):
                for ring in PREFECTURE_RINGS)
 
 
-ENDPOINTS = [
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
-]
-# overpass.osm.ch（スイス向け）は日本をカバーしておらず、熊本の範囲でも
-# HTTP 200 で0件を返すため候補から外した（0件を成功と確定すると、
-# 施設が欠けたまま生成が通ってしまう。Codex レビュー 2026-12-05）。
 USER_AGENT = "KumamotoBusDoko poi builder (https://github.com/tajumaru/kumamoto-bus-mcp)"
-REQUEST_TIMEOUT = 180  # ビルド時なので長めに待つ
-ATTEMPTS_PER_ENDPOINT = 3
 
 
-def tiles():
-    south, west, north, east = BBOX
-    for row in range(TILES_LAT):
-        lat_from = south + (north - south) * row / TILES_LAT
-        lat_to = south + (north - south) * (row + 1) / TILES_LAT
-        for col in range(TILES_LON):
-            lon_from = west + (east - west) * col / TILES_LON
-            lon_to = west + (east - west) * (col + 1) / TILES_LON
-            yield (lat_from, lon_from, lat_to, lon_to)
+def download_pbf():
+    """九州抽出ファイル（PBF）をダウンロードし、保存先のパスを返す。
 
-
-def build_query(tile):
-    south, west, north, east = tile
-    bbox = f"{south:.5f},{west:.5f},{north:.5f},{east:.5f}"
-    sets = "".join(
-        f'nwr["{key}"="{value}"]({bbox});' for _, key, value in TAG_RULES
-    )
-    return f"[out:json][timeout:120];({sets});out center;"
-
-
-def build_park_query(tile):
-    """大きな公園専用クエリ。面積で絞るため out bb で bounds を取る。
-
-    中心点は Overpass の out center（bbox の中心）と一致するよう、
-    bounds の中心を classify_parks で使う。
+    環境変数 POI_PBF_PATH に既存ファイルのパスがあれば、ダウンロード
+    せずにそれを使う（手元での繰り返し実行・検証用）。
     """
-    south, west, north, east = tile
-    bbox = f"{south:.5f},{west:.5f},{north:.5f},{east:.5f}"
-    return (f'[out:json][timeout:120];'
-            f'(way["leisure"="park"]({bbox});relation["leisure"="park"]({bbox}););'
-            f'out bb;')
+    import os
+    import tempfile
+
+    preset = os.environ.get("POI_PBF_PATH")
+    if preset:
+        path = Path(preset)
+        if not path.is_file():
+            raise RuntimeError(f"POI_PBF_PATH のファイルがありません: {preset}")
+        print(f"PBF は既存ファイルを使います: {path}", file=sys.stderr)
+        return path
+    fd, name = tempfile.mkstemp(prefix="kyushu-", suffix=".osm.pbf")
+    path = Path(name)
+    print(f"PBF をダウンロード中: {PBF_URL}", file=sys.stderr)
+    request = urllib.request.Request(PBF_URL, headers={"User-Agent": USER_AGENT})
+    downloaded = 0
+    with os.fdopen(fd, "wb") as out, \
+            urllib.request.urlopen(request, timeout=300) as response:
+        while True:
+            chunk = response.read(1 << 20)
+            if not chunk:
+                break
+            out.write(chunk)
+            downloaded += len(chunk)
+    print(f"  {downloaded / 1e6:.0f} MB を取得", file=sys.stderr)
+    return path
 
 
-def fetch_query(query):
-    """Overpass へ1クエリを投げる。エンドポイント×リトライで粘る。"""
-    body = urllib.parse.urlencode({"data": query}).encode()
-    last_error = None
-    for endpoint in ENDPOINTS:
-        for attempt in range(ATTEMPTS_PER_ENDPOINT):
-            try:
-                request = urllib.request.Request(
-                    endpoint,
-                    data=body,
-                    headers={
-                        "Content-Type": "application/x-www-form-urlencoded",
-                        "User-Agent": USER_AGENT,
-                    },
-                )
-                with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
-                    payload = json.load(response)
-                if not isinstance(payload.get("elements"), list):
-                    raise ValueError("elements を含まない応答")
-                # Overpass はタイムアウト等を実行時エラーでも HTTP 200 と
-                # remark で返し、要素が空・途中までのことがある。部分失敗を
-                # 成功として確定しないよう、remark のエラーはタイル失敗
-                # として再試行する（Codex レビュー 2026-12-05）。
-                remark = str(payload.get("remark") or "")
-                if "error" in remark.lower():
-                    raise ValueError(f"Overpass の実行時エラー: {remark}")
-                return payload["elements"]
-            except Exception as error:  # noqa: BLE001 - ビルド時は広く拾って再試行
-                last_error = error
-                print(f"  失敗（{endpoint} 試行{attempt + 1}）: {error}", file=sys.stderr)
-                time.sleep(5 * (attempt + 1))
-    raise RuntimeError(f"Overpass から取得できませんでした: {last_error}")
+def extract_elements(pbf_path):
+    """PBF から対象要素を取り出し、Overpass 応答と同じ形の dict で返す。
+
+    戻り値は (通常要素, 公園要素)。公園要素は bounds を持ち、classify
+    （城＋公園の二重タグ用）と classify_parks の両方に通す。
+    """
+    try:
+        import osmium
+    except ImportError as error:
+        raise RuntimeError(
+            "py-osmium が必要です（pip install osmium）") from error
+
+    wanted = {(key, value) for _, key, value in TAG_RULES}
+    wanted.add(("leisure", "park"))
+    south, west, north, east = BBOX
+    margin = PBF_NODE_MARGIN_DEG
+
+    def tags_match(tags):
+        return any(tags.get(key) == value for key, value in wanted)
+
+    class NodeCollector(osmium.SimpleHandler):
+        """範囲内（＋余白）の node 座標だけを覚える第1パス。"""
+
+        def __init__(self):
+            super().__init__()
+            self.coords = {}
+
+        def node(self, n):
+            lat, lon = n.location.lat, n.location.lon
+            if (south - margin <= lat <= north + margin
+                    and west - margin <= lon <= east + margin):
+                self.coords[n.id] = (lat, lon)
+
+    class ElementCollector(osmium.SimpleHandler):
+        """全 way の bbox を保持し、対象要素を Overpass 形で出す第2パス。
+
+        relation の外周 way は無タグのことがあるため、bbox はタグの
+        有無にかかわらず全 way 分を覚える（タグ付き way だけ残すと
+        熊本城・学校敷地などの multipolygon 施設を取りこぼす）。
+        """
+
+        def __init__(self, coords):
+            super().__init__()
+            self.coords = coords
+            self.elements = []
+            self.way_bbox = {}
+
+        def _emit(self, tags, bbox):
+            minlat, minlon, maxlat, maxlon = bbox
+            element = {"tags": dict(tags),
+                       "center": {"lat": (minlat + maxlat) / 2,
+                                  "lon": (minlon + maxlon) / 2}}
+            if tags.get("leisure") == "park":
+                element["bounds"] = {"minlat": minlat, "maxlat": maxlat,
+                                     "minlon": minlon, "maxlon": maxlon}
+            self.elements.append(element)
+
+        def node(self, n):
+            if n.tags.get("name") and tags_match(n.tags):
+                self.elements.append(
+                    {"tags": dict(n.tags),
+                     "lat": n.location.lat, "lon": n.location.lon})
+
+        def way(self, w):
+            lats = []
+            lons = []
+            for node in w.nodes:
+                point = self.coords.get(node.ref)
+                if point is not None:
+                    lats.append(point[0])
+                    lons.append(point[1])
+            if not lats:
+                return
+            bbox = (min(lats), min(lons), max(lats), max(lons))
+            self.way_bbox[w.id] = bbox
+            if w.tags.get("name") and tags_match(w.tags):
+                self._emit(w.tags, bbox)
+
+        def relation(self, r):
+            if not r.tags.get("name") or not tags_match(r.tags):
+                return
+            boxes = []
+            for member in r.members:
+                if member.type == "w" and member.ref in self.way_bbox:
+                    boxes.append(self.way_bbox[member.ref])
+                elif member.type == "n" and member.ref in self.coords:
+                    lat, lon = self.coords[member.ref]
+                    boxes.append((lat, lon, lat, lon))
+            if not boxes:
+                return
+            bbox = (min(b[0] for b in boxes), min(b[1] for b in boxes),
+                    max(b[2] for b in boxes), max(b[3] for b in boxes))
+            self._emit(r.tags, bbox)
+
+    collector = NodeCollector()
+    collector.apply_file(str(pbf_path), locations=False)
+    print(f"  第1パス: node 座標 {len(collector.coords)} 件", file=sys.stderr)
+    elements = ElementCollector(collector.coords)
+    elements.apply_file(str(pbf_path), locations=False)
+    print(f"  第2パス: 要素 {len(elements.elements)} 件", file=sys.stderr)
+    normal = [e for e in elements.elements if "bounds" not in e]
+    parks = [e for e in elements.elements if "bounds" in e]
+    return normal, parks
 
 
-def fetch_tile(tile):
-    """1タイル分（公園以外）を Overpass から取る。"""
-    return fetch_query(build_query(tile))
+def fetch_elements():
+    """PBF を取得・抽出し、(通常要素, 公園要素) を返す。"""
+    return extract_elements(download_pbf())
 
 
 def classify_parks(elements, places):
@@ -1042,6 +1115,7 @@ def dedupe_by_name(entries):
 
 def main():
     global PREFECTURE_RINGS
+    main_started = time.time()
     default_out = Path(__file__).resolve().parent.parent / "public" / "poi.json"
     out_path = Path(sys.argv[1]) if len(sys.argv) > 1 else default_out
     PREFECTURE_RINGS = fetch_prefecture_rings()
@@ -1050,12 +1124,14 @@ def main():
         print(f"熊本県の境界を取得（リング {len(PREFECTURE_RINGS)} 本、"
               f"頂点 {vertices} 点）", file=sys.stderr)
     places = {category: {} for category in CATEGORIES}
-    tile_list = list(tiles())
-    for index, tile in enumerate(tile_list, 1):
-        print(f"タイル {index}/{len(tile_list)} を取得中…", file=sys.stderr)
-        classify(fetch_tile(tile), places)
-        classify_parks(fetch_query(build_park_query(tile)), places)
-        time.sleep(2)  # Overpass への礼儀としてタイル間に間隔をあける
+    elements, park_elements = fetch_elements()
+    classify(elements, places)
+    # 公園要素も本流の振り分けに通す。leisure=park ＋ historic=castle の
+    # 二重タグ（熊本城・八代城）は城として sightseeing にも入るためで、
+    # Overpass 方式では本流クエリ側で返っていた分にあたる。leisure=park
+    # 自体は TAG_RULES に無いので park の二重計上にはならない。
+    classify(park_elements, places)
+    classify_parks(park_elements, places)
     for category, name, lat, lon in EXTRA_PLACES:
         entry = tuple(make_entry(name, lat, lon))
         places[category][entry] = list(entry)
@@ -1080,7 +1156,8 @@ def main():
         encoding="utf-8",
     )
     total = sum(len(entries) for entries in result.values())
-    print(f"書き出し完了: {out_path}（合計 {total} 件）", file=sys.stderr)
+    print(f"書き出し完了: {out_path}（合計 {total} 件、"
+          f"所要 {time.time() - main_started:.0f} 秒）", file=sys.stderr)
     print(f"  除外: 県外 {DROP_COUNTS['outside']} 件、"
           f"汎用名 {DROP_COUNTS['generic']} 件", file=sys.stderr)
 
