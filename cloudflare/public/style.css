@@ -262,7 +262,9 @@
   .return-pill-btn { display: block; width: 100%; font-weight: 700; }
   .return-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 1px 4px rgba(38, 36, 31, .12); padding: .8rem .9rem; }
   .return-ask { margin: 0 0 .5rem; font-weight: 700; font-size: 1.05rem; }
-  #itinerary-return-time { display: block; width: 100%; box-sizing: border-box; font-size: 1.5rem; font-weight: 750; text-align: center; font-variant-numeric: tabular-nums; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--surface); color: var(--ink); margin-bottom: .6rem; }
+  /* iOS Safari は type=time の入力に固有の最小幅があり、大きな文字だと
+     width:100% を超えてはみ出す。appearance を切ると CSS の幅どおりに収まる。 */
+  #itinerary-return-time { display: block; width: 100%; max-width: 100%; box-sizing: border-box; -webkit-appearance: none; appearance: none; font-size: 1.5rem; font-weight: 750; text-align: center; font-variant-numeric: tabular-nums; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--surface); color: var(--ink); margin-bottom: .6rem; }
   .return-search-btn { display: block; width: 100%; background: var(--primary); color: var(--primary-ink); font-weight: 700; }
   .return-quick-row { margin-top: .6rem; }
   .return-quick-btn[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); font-weight: 700; }

@@ -22,7 +22,7 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-assert.match(sw, /const CACHE_NAME = "busdoko-v179";/, "キャッシュ名は busdoko-v179");
+assert.match(sw, /const CACHE_NAME = "busdoko-v181";/, "キャッシュ名は busdoko-v181");
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
 assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を先読みキャッシュする");
@@ -63,9 +63,9 @@ for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js"
   }
   assert.equal(await visit("/?stop=1"), "old");
   assert.deepEqual([...entries], [[`${origin}/`, "new"]]);
-  assert.equal(cacheName, "busdoko-v179");
+  assert.equal(cacheName, "busdoko-v181");
   assert.equal(await visit("/style.css"), "new");
-  assert.equal(cacheName, "busdoko-v179", "style.css は画面側キャッシュに入る");
+  assert.equal(cacheName, "busdoko-v181", "style.css は画面側キャッシュに入る");
   for (const path of ["/times-chunks/times-0.json", "/trips-chunks/trips-31.json"]) {
     assert.equal(await visit(path), "new");
     assert.equal(cacheName, "busdoko-data");
@@ -124,11 +124,11 @@ for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js"
   assert.ok(!okEnv.wasSkipped(), "関係ない message では有効化しない");
   okEnv.handlers.get("message")({ data: { type: "SKIP_WAITING" } });
   assert.ok(okEnv.wasSkipped(), "SKIP_WAITING の message で有効化する");
-  assert.ok(okEnv.stores.get("busdoko-v179")?.size >= 16,
+  assert.ok(okEnv.stores.get("busdoko-v181")?.size >= 16,
     "HTML と style.css と JS 14本が画面側キャッシュに先読みされる");
   // 監査ラウンド7・A1：更新直後のオフライン起動に必要な HTML が
   // 新キャッシュに入っていること（入っていないと起動できない）。
-  assert.ok(okEnv.stores.get("busdoko-v179")?.has(`${origin}/`),
+  assert.ok(okEnv.stores.get("busdoko-v181")?.has(`${origin}/`),
     "トップページ HTML が新キャッシュに先読みされる（A1）");
 
   const ngEnv = makeEnv("/js/stops.js");
@@ -136,8 +136,8 @@ for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js"
   ngEnv.handlers.get("install")({ waitUntil: promise => { ngDone = promise; } });
   await assert.rejects(ngDone, "先読みが途中で失敗したら install が失敗する");
   assert.ok(!ngEnv.wasSkipped(), "失敗時は新しい SW を有効にしない");
-  assert.ok(ngEnv.deleted.includes("busdoko-v179"), "半端な新キャッシュを消す");
-  assert.ok(!ngEnv.stores.has("busdoko-v179"), "新キャッシュは残らない（旧版が動き続ける）");
+  assert.ok(ngEnv.deleted.includes("busdoko-v181"), "半端な新キャッシュを消す");
+  assert.ok(!ngEnv.stores.has("busdoko-v181"), "新キャッシュは残らない（旧版が動き続ける）");
 }
 
 // --- 版番号の三者一致（画面・JS・SW） ---
