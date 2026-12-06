@@ -893,7 +893,7 @@ function renderUsual() {
     if (data) {
       const box = $("usual-stops");
       box.replaceChildren();
-      box.append(element("p", "バス停を開くと、よく使うバス停が自動でここに表示されます。バス停の画面で ☆ を押したバス停も、ここに出ます。", "muted"));
+      box.append(element("p", "バス停を開くと、よく使うバス停がここに出ます。", "muted"));
     }
     return;
   }
