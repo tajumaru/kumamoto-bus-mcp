@@ -612,8 +612,17 @@
      設定を移す）は出さない。設定値そのものは変えず、通常モードに
      戻れば今までどおり出る。 */
   body.simple-mode .themes { display: none; }
-  .simple-entry-btn { display: block; width: 100%; font-size: 1.3rem; font-weight: 800; padding: 1rem; border-radius: 1rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
-  .simple-entry-btn:hover { background: var(--primary-dark); }
+  /* かんたんモードの入口は、白カード全体が押せる1行カード（モックで承認済み）。
+     section が白カードの地（背景・角丸）を持ち、ボタンを行いっぱいに広げて
+     カードのどこを触っても入れるようにする。左の黒タイルの「あ」が目印。 */
+  #simple-entry { padding: 0; }
+  .simple-entry-card { display: flex; align-items: center; gap: .75rem; width: 100%; text-align: left; background: transparent; color: var(--ink); border: 0; border-radius: 1rem; box-shadow: none; padding: .85rem 1rem; }
+  .simple-entry-card:hover { background: var(--hover); }
+  .simple-entry-icon { flex: none; width: 2.75rem; height: 2.75rem; border-radius: .75rem; background: var(--primary); color: var(--primary-ink); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; font-weight: 900; }
+  .simple-entry-text { display: block; }
+  .simple-entry-title { display: block; font-size: 1.05rem; font-weight: 800; }
+  .simple-entry-sub { display: block; font-size: .8rem; color: var(--muted); margin-top: .1rem; }
+  .simple-entry-chev { margin-left: auto; font-size: 1.3rem; font-weight: 900; color: #97781a; }
   .simple-exit-btn { display: block; width: 100%; font-size: 1.25rem; font-weight: 800; padding: 1rem; border-radius: 1rem; }
   .simple-stop-btn { display: block; width: 100%; text-align: left; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   .simple-hint { font-size: .95rem; color: var(--muted); margin: 0 0 .2rem; }
