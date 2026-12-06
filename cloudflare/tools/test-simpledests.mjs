@@ -66,6 +66,10 @@ function makeHarness() {
 
 const destA = { label: "市民病院へ行く", name: "市民病院", lat: 32.8, lon: 130.7 };
 const destB = { label: "スーパーへ行く", name: "ゆめタウンはません", lat: 32.79, lon: 130.75 };
+const destBoard = {
+  ...destA,
+  boardName: "桜町バスターミナル", boardLat: 32.8039, boardLon: 130.7079,
+};
 
 // --- 1件の検証（validateSimpleDest） ---
 {
@@ -82,6 +86,21 @@ const destB = { label: "スーパーへ行く", name: "ゆめタウンはませ�
   assert.equal(api.validateSimpleDest({ ...destA, lat: "abc" }), null, "座標が数値でなければ捨てる");
   assert.equal(api.validateSimpleDest({ ...destA, lat: 91 }), null, "緯度の範囲外は捨てる");
   assert.equal(api.validateSimpleDest({ ...destA, lon: -181 }), null, "経度の範囲外は捨てる");
+  // 乗るバス停（任意）：3つ揃って正しければ残り、不正ならバス停
+  // だけを落として行き先は受ける。
+  assert.deepEqual(api.validateSimpleDest(destBoard), destBoard,
+    "乗るバス停が正しければそのまま残る");
+  assert.deepEqual(
+    api.validateSimpleDest({ ...destBoard, boardLat: "32.8039", boardLon: "130.7079" }),
+    destBoard, "乗るバス停の座標も文字列から数値に直す");
+  assert.deepEqual(api.validateSimpleDest({ ...destBoard, boardLat: 91 }), destA,
+    "乗るバス停の座標が範囲外ならバス停だけ落とす");
+  assert.deepEqual(api.validateSimpleDest({ ...destBoard, boardName: "あ".repeat(61) }), destA,
+    "乗るバス停の名前が長すぎればバス停だけ落とす");
+  assert.deepEqual(api.validateSimpleDest({ ...destA, boardName: "桜町バスターミナル" }), destA,
+    "座標の無い乗るバス停は落とす");
+  assert.deepEqual(api.validateSimpleDest({ ...destA, boardLat: 32.8, boardLon: 130.7 }), destA,
+    "名前の無い乗るバス停は落とす");
 }
 
 // --- 並びの検証（parseSimpleDests） ---
@@ -91,6 +110,8 @@ const destB = { label: "スーパーへ行く", name: "ゆめタウンはませ�
   assert.deepEqual(api.parseSimpleDests("x"), [], "文字列は空");
   assert.deepEqual(api.parseSimpleDests([destA, { label: "" }, destB]), [destA, destB],
     "不正な件だけ落とす");
+  assert.deepEqual(api.parseSimpleDests([destBoard]), [destBoard],
+    "乗るバス停付きの行き先もそのまま通る");
   const five = [destA, destB, destA, destB, destA];
   assert.equal(api.parseSimpleDests(five).length, 3, "上限は3件");
 }
@@ -100,6 +121,8 @@ const destB = { label: "スーパーへ行く", name: "ゆめタウンはませ�
   const { api, store } = makeHarness();
   api.saveSimpleDests([destA, destB]);
   assert.deepEqual(api.loadSimpleDests(), [destA, destB], "保存した行き先がそのまま戻る");
+  api.saveSimpleDests([destBoard]);
+  assert.deepEqual(api.loadSimpleDests(), [destBoard], "乗るバス停も保存されて戻る");
   store.set("kumamoto-bus-simple-dests", "{壊れたJSON");
   assert.deepEqual(api.loadSimpleDests(), [], "保存が壊れていれば空に倒す");
   api.saveSimpleDests([destA, { label: "" }, destB, destA, destB]);
@@ -114,6 +137,11 @@ const destB = { label: "スーパーへ行く", name: "ゆめタウンはませ�
   assert.ok(match, "リンクに #d= が付く");
   assert.deepEqual(api.parseDestLinkPayload(match[1]), [destA, destB],
     "作ったリンクを開くと行き先がそのまま戻る（日本語のボタン名も含む）");
+  const boardUrl = api.buildDestLinkUrl([destBoard]);
+  const boardMatch = /#d=([A-Za-z0-9_-]+)/.exec(boardUrl);
+  assert.ok(boardMatch, "乗るバス停付きでもリンクに #d= が付く");
+  assert.deepEqual(api.parseDestLinkPayload(boardMatch[1]), [destBoard],
+    "乗るバス停もリンクで往復する");
   assert.equal(api.parseDestLinkPayload("AAAA"), null, "壊れたリンクは null");
   assert.equal(api.parseDestLinkPayload(""), null, "空は null");
   const encode = obj => Buffer.from(JSON.stringify(obj), "utf8").toString("base64")
@@ -143,6 +171,10 @@ const destB = { label: "スーパーへ行く", name: "ゆめタウンはませ�
   api.importDestsFromHash();
   assert.deepEqual(api.loadSimpleDests(), [destA, destB], "リンクの行き先が保存される");
   assert.deepEqual(api.notice(), ["市民病院", "スーパー"], "お知らせの材料（短い名前）が残る");
+  const boardUrl = api.buildDestLinkUrl([destBoard]);
+  location.hash = boardUrl.slice(boardUrl.indexOf("#"));
+  api.importDestsFromHash();
+  assert.deepEqual(api.loadSimpleDests(), [destBoard], "乗るバス停付きのリンクも保存される");
   assert.equal(document.documentElement.dataset.simple, "on", "かんたんモードが有効になる");
   assert.equal(store.get("kumamoto-bus-simple"), "on", "次回起動でも かんたんモードが維持される");
   assert.ok(replaced.length >= 1, "リンクは一度だけ処理するようハッシュを消す");
@@ -169,10 +201,19 @@ for (const id of [
   "family-dest-open", "family-modal", "family-close", "family-step1", "family-step2",
   "family-form", "family-query", "family-status", "family-results", "family-picked",
   "family-to-names", "family-names", "family-make-link", "family-link-box",
-  "family-link-url", "family-line", "family-copy", "family-copy-status", "family-back",
+  "family-line", "family-copy", "family-copy-status", "family-back",
 ]) {
   assert.ok(pageHtml.includes(`id="${id}"`), `id="${id}" が index.html にない`);
 }
+// リンクの文字列そのものは画面に出さない（出すのはボタンだけ）。
+assert.ok(!pageHtml.includes('id="family-link-url"'), "リンク文字列の表示欄が残っている");
+assert.ok(!simpleJs.includes('$("family-link-url")'), "リンク文字列を画面に書いている");
+// コピーは☆と同じ 44px のアイコンボタンで、機能は今までどおり。
+assert.ok(pageHtml.includes('id="family-copy" class="icon-btn family-copy-btn"'),
+  "コピーがアイコンボタンになっていない");
+assert.ok(pageHtml.includes('aria-label="リンクをコピー"'), "コピーボタンの名前がない");
+assert.ok(simpleJs.includes("navigator.clipboard.writeText(familyLinkUrl)"),
+  "コピーの中身が変わっている");
 // かんたんホームでは行きたい場所が いつものバス停より上に出る。
 {
   const homeAt = pageHtml.indexOf('id="simple-home"');
@@ -195,6 +236,13 @@ assert.ok(simpleJs.includes("mergeCategoryWordResults(exact, categoryResults)"),
 assert.ok(simpleJs.includes("buildDestLinkUrl(dests)"), "送るリンクの組み立てがない");
 assert.ok(simpleJs.includes("https://line.me/R/msg/text/?"), "LINEで送る導線がない");
 assert.ok(simpleJs.includes("SIMPLE_DESTS_MAX"), "家族画面の上限が共通の上限を見ていない");
+// 乗るバス停（任意）：家族側で探して決め、リンクに同梱し、本人側は
+// 決めてあればそこから乗る。
+assert.ok(simpleJs.includes("familySearchBoardStops"), "家族画面の乗るバス停検索がない");
+assert.ok(simpleJs.includes("乗るバス停を決める（任意）"), "乗るバス停の欄がない");
+assert.ok(simpleJs.includes("boardName: dest.boardName"), "リンクに乗るバス停が入っていない");
+assert.ok(simpleJs.includes("dest.boardName ?? null"), "ボタン押下で乗るバス停が渡っていない");
+assert.ok(simpleJs.includes("boardStopName"), "行き方の出発地に乗るバス停が効いていない");
 // 取り込みは設定の取り込みより先（ハッシュを消される前に処理する）。
 assert.ok(coreJs.includes("importDestsFromHash();\nimportSettingsFromHash();"),
   "行き先の取り込みが設定の取り込みより前に呼ばれていない");

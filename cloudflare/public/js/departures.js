@@ -993,17 +993,21 @@ function renderDepartures() {
   if (selection.distances) {
     // 現在地付近の一覧は開いた瞬間の位置で固定されるので、移動した
     // 後に位置を取り直して作り直せる導線を1つだけ置く（自動追跡は
-    // 電池の都合でしない）。成功すれば selectStop が描き直す。失敗
-    // した時は案内文が上の検索欄に出るので、このボタンだけ元の
-    // 状態に戻す（別の画面へ移っていたら何もしない）。
-    const refreshBtn = button("現在地を更新", () => {
+    // 電池の都合でしない）。置き場所は操作ブロックのピルボタンでは
+    // なく、見出し右上のアイコン列（ベル・読み上げと同格の .icon-btn）。
+    // 成功すれば selectStop が描き直す。失敗した時は案内文が上の
+    // 検索欄に出るので、終わったらこの画面のままなら描き直して
+    // ボタンを戻す（別の画面へ移っていたら何もしない）。
+    const refreshBtn = button("", () => {
       refreshBtn.disabled = true;
-      refreshBtn.textContent = "現在地を探しています…";
       locateNearbyStops(true, () => {
         if (selection === target) renderDepartures();
       });
     });
-    actions.append(refreshBtn);
+    refreshBtn.classList.add("icon-btn", "geo-refresh-icon");
+    refreshBtn.setAttribute("aria-label", "現在地を更新");
+    refreshBtn.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>';
+    headIcons.append(refreshBtn);
   }
   paintRtStatus(true);
   // paintRtStatus は予測の鮮度が切り替わった時に renderDepartures を

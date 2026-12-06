@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="189">
+<meta name="busdoko-app-version" content="191">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -657,9 +657,10 @@ function splashIsDay(now) {
       <button type="button" id="family-make-link" class="family-primary">送るリンクを作る</button>
       <div id="family-link-box" hidden>
         <p class="family-link-title">リンクができました</p>
-        <p class="family-link-url" id="family-link-url"></p>
-        <a id="family-line" class="family-line-btn" href="#" target="_blank" rel="noopener">LINEで送る</a>
-        <button type="button" id="family-copy" class="family-copy-btn">リンクをコピー</button>
+        <div class="family-send-row">
+          <a id="family-line" class="family-line-btn" href="#" target="_blank" rel="noopener">LINEで送る</a>
+          <button type="button" id="family-copy" class="icon-btn family-copy-btn" aria-label="リンクをコピー"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+        </div>
         <p id="family-copy-status" class="muted" role="status" hidden></p>
       </div>
       <button type="button" id="family-back" class="family-back-btn">もどる</button>

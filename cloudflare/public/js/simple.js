@@ -135,11 +135,13 @@ function paintSimpleDests() {
       simpleView = "voice";
       // 行き方の組み立てと大きな表示は、声の行き方と同じ流れ
       // （simpleVoiceShowPlace）を使う。出発地は現在地の最寄り
-      // （取れなければいつものバス停）で自動に決まり、結果には
-      // 大きな時刻表示と「帰る」ボタンが出る。
+      // （取れなければいつものバス停）で自動に決まるが、家族が
+      // 乗るバス停を決めてあればそちらから乗る。結果には大きな
+      // 時刻表示と「帰る」ボタンが出る。
       void simpleVoiceShowPlace(
         { name: dest.name, label: dest.name, lat: dest.lat, lon: dest.lon },
-        ++simpleVoiceRequest);
+        ++simpleVoiceRequest,
+        dest.boardName ?? null);
       $("simple-voice").scrollIntoView({ block: "start" });
     });
     list.append(btn);
@@ -653,15 +655,22 @@ async function startSimpleVoiceRoute(query) {
 
 // 行き先が決まった後の流れ：出発地（現在地の最寄り→いつもの
 // バス停）を決め、行き方を組み立てて大きな表示と読み上げを出す。
-async function simpleVoiceShowPlace(place, request) {
+// boardStopName があり、今の時刻表にもそのバス停があれば、現在地
+// を取らずにそこを出発地にする（行きたい場所ボタンで、家族が
+// 乗るバス停を決めてある場合）。バス停が見つからなければ従来の
+// 自動決定に倒す。
+async function simpleVoiceShowPlace(place, request, boardStopName = null) {
   const placeLabel = placeLabelOf(place);
   simpleVoicePhase = "searching";
   simpleVoiceMessage = "バスを探しよるよ…";
   simpleVoiceCandidates = [];
   renderSimpleViews();
-  const position = await currentPosition();
-  if (request !== simpleVoiceRequest || !simpleMode) return;
-  const originName = simpleVoiceOriginName(position);
+  let originName = (boardStopName && stopsByName?.has(boardStopName)) ? boardStopName : null;
+  if (!originName) {
+    const position = await currentPosition();
+    if (request !== simpleVoiceRequest || !simpleMode) return;
+    originName = simpleVoiceOriginName(position);
+  }
   if (!originName) {
     simpleVoicePhase = "message";
     simpleVoiceMessage = "出発するバス停が決まらなかったよ。いつものバス停を開いてから、もう一度試してね。";
@@ -1128,9 +1137,13 @@ $("simple-voice-back").addEventListener("click", () => {
 // 本人の端末ではリンクを開くだけでボタンが入る（core.js の
 // importDestsFromHash）。家族側の操作はこのモーダルで完結させ、
 // 本人のかんたん画面には持ち込まない（設計書の軸D）。
-let familyPicked = []; // { name, lat, lon, label? }
+let familyPicked = []; // { name, lat, lon, label?, boardName?, boardLat?, boardLon? }
 let familyResults = [];
 let familyLinkUrl = "";
+// 乗るバス停の検索結果と、どの行き先の欄で探したか。欄の描き直し
+// （renderFamilyNames）で結果を戻すために控えておく。
+let familyBoardResults = [];
+let familyBoardIndex = -1;
 
 // 同じ場所かどうか（同名で座標が100m以内）。候補の重複除去
 // （dedupePlaces）と同じ物差し。
@@ -1244,12 +1257,109 @@ function renderFamilyPicked() {
   $("family-to-names").disabled = !familyPicked.length;
 }
 
+// 乗るバス停の名前検索。同名のバス停は1件にまとめ、名前や読みの
+// 前方一致を先に置く。バス停索引（stopSearch）は名前と読みの
+// 両方を持つので、ひらがなでも探せる。
+function familySearchBoardStops(query) {
+  const q = normalize(query);
+  if (!q || !stopSearch) return [];
+  const seen = new Set();
+  const hits = [];
+  for (const entry of stopSearch) {
+    if (!entry.search.includes(q)) continue;
+    const name = entry.stop.name;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    hits.push({
+      name,
+      lat: Number(entry.stop.lat),
+      lon: Number(entry.stop.lon),
+      rank: entry.nameKey.startsWith(q) || entry.yomiKey.startsWith(q) ? 0 : 1,
+    });
+  }
+  hits.sort((a, b) => a.rank - b.rank);
+  return hits.slice(0, 8).map(({ name, lat, lon }) => ({ name, lat, lon }));
+}
+
+// 乗るバス停の欄（行き先ごと、任意）。決めてあれば名前と「やめる」を、
+// 無ければ検索欄を出す。欄を描き直す前にボタン名の入力を写し取る
+// （familyCollectLabels）ので、探したり決めたりしても名前は消えない。
+function renderFamilyBoard(dest, index) {
+  const wrap = element("div", undefined, "family-board");
+  if (dest.boardName) {
+    wrap.append(element("p", `乗るバス停：${dest.boardName}`, "family-board-picked"));
+    const clear = element("button", "やめる", "family-board-clear");
+    clear.type = "button";
+    clear.addEventListener("click", () => {
+      familyCollectLabels();
+      delete dest.boardName;
+      delete dest.boardLat;
+      delete dest.boardLon;
+      familyBoardIndex = -1;
+      familyBoardResults = [];
+      renderFamilyNames();
+    });
+    wrap.append(clear);
+    return wrap;
+  }
+  wrap.append(element("p", "乗るバス停を決める（任意）", "family-board-label"));
+  const form = element("div", undefined, "family-board-form");
+  const input = document.createElement("input");
+  input.type = "search";
+  input.className = "family-board-input";
+  input.placeholder = "例：桜町バスターミナル";
+  input.setAttribute("aria-label", `${dest.name}へ乗るバス停の名前`);
+  const searchBtn = element("button", "探す", "family-board-search-btn");
+  searchBtn.type = "button";
+  const runSearch = () => {
+    const query = input.value.trim();
+    if (!query) return;
+    familyCollectLabels();
+    familyBoardIndex = index;
+    familyBoardResults = data ? familySearchBoardStops(query) : [];
+    renderFamilyNames();
+  };
+  searchBtn.addEventListener("click", runSearch);
+  input.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      runSearch();
+    }
+  });
+  form.append(input, searchBtn);
+  wrap.append(form);
+  if (familyBoardIndex === index) {
+    const results = element("div", undefined, "family-board-results");
+    if (familyBoardResults.length) {
+      for (const stop of familyBoardResults) {
+        const pick = element("button", stop.name, "family-board-result-btn");
+        pick.type = "button";
+        pick.addEventListener("click", () => {
+          familyCollectLabels();
+          dest.boardName = stop.name;
+          dest.boardLat = stop.lat;
+          dest.boardLon = stop.lon;
+          familyBoardIndex = -1;
+          familyBoardResults = [];
+          renderFamilyNames();
+        });
+        results.append(pick);
+      }
+    } else {
+      results.append(element("p", "見つかりませんでした。名前を変えて探してください。", "family-board-none"));
+    }
+    wrap.append(results);
+  }
+  return wrap;
+}
+
 // 名前決めの入力欄を描く。前回入力した名前（dest.label）があれば
 // それを初期値にし、無ければ「（場所名）へ行く」を提案する。
+// 各欄の下には乗るバス停の欄（任意）も付ける。
 function renderFamilyNames() {
   const box = $("family-names");
   box.replaceChildren();
-  for (const dest of familyPicked) {
+  familyPicked.forEach((dest, index) => {
     const block = element("div", undefined, "family-name-block");
     block.append(element("p", `行き先：${dest.name}`, "family-name-place"));
     const input = document.createElement("input");
@@ -1259,8 +1369,9 @@ function renderFamilyNames() {
     input.value = dest.label || `${dest.name}へ行く`;
     input.setAttribute("aria-label", `${dest.name}のボタンの名前`);
     block.append(input);
+    block.append(renderFamilyBoard(dest, index));
     box.append(block);
-  }
+  });
 }
 
 // 名前決めの入力を familyPicked へ写し取る（行き来で消えないように）。
@@ -1296,6 +1407,8 @@ $("family-form").addEventListener("submit", event => {
 });
 $("family-to-names").addEventListener("click", () => {
   if (!familyPicked.length) return;
+  familyBoardIndex = -1;
+  familyBoardResults = [];
   renderFamilyNames();
   $("family-step1").hidden = true;
   $("family-step2").hidden = false;
@@ -1310,9 +1423,13 @@ $("family-make-link").addEventListener("click", () => {
   familyCollectLabels();
   const dests = familyPicked.map(dest => ({
     label: dest.label, name: dest.name, lat: dest.lat, lon: dest.lon,
+    ...(dest.boardName
+      ? { boardName: dest.boardName, boardLat: dest.boardLat, boardLon: dest.boardLon }
+      : {}),
   }));
   familyLinkUrl = buildDestLinkUrl(dests);
-  $("family-link-url").textContent = familyLinkUrl;
+  // リンクの文字列そのものは画面に出さない（長くて読めない）。
+  // 送るのは「LINEで送る」と「リンクをコピー」のボタンで足りる。
   const text = `バスの行き先ボタンを用意しました。このリンクを開くと、ホームに大きなボタンが入ります。\n${familyLinkUrl}`;
   $("family-line").href = `https://line.me/R/msg/text/?${encodeURIComponent(text)}`;
   $("family-link-box").hidden = false;
@@ -1323,7 +1440,7 @@ $("family-copy").addEventListener("click", async () => {
     await navigator.clipboard.writeText(familyLinkUrl);
     status.textContent = "リンクをコピーしました。LINEなどで送ってください。";
   } catch {
-    status.textContent = "上のリンクを長押ししてコピーしてください。";
+    status.textContent = "コピーできませんでした。もう一度押してください。";
   }
   status.hidden = false;
 });
