@@ -482,6 +482,29 @@
   .simple-bousai-headline { font-size: 1.25rem; line-height: 1.5; }
   .simple-bousai-others { font-size: 1.25rem; font-weight: 700; }
   .simple-bousai-meta { font-size: 1.15rem; font-weight: 700; }
+  /* 避難所の入口と一覧：防災の帯の直下に出す。入口は白地に緑の
+     枠（避難所の色）で、帯とは別の情報だと分かる形にする。帯が
+     無い時・データが古い時は入口自体が無い（hidden）。 */
+  #shelter-entry { background: white; border: 2px solid #1d7a3a; padding: 0; overflow: hidden; }
+  .shelter-entry-card { display: flex; flex-direction: column; gap: .15rem; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: .8rem 1rem; color: inherit; cursor: pointer; }
+  .shelter-entry-title { font-weight: 900; font-size: 1.15rem; color: #14632e; }
+  .shelter-entry-sub { font-size: .9rem; font-weight: 700; }
+  .shelter-list { display: flex; flex-direction: column; gap: .75rem; }
+  .shelter-card { background: white; border-radius: 14px; padding: .875rem 1rem; box-shadow: 0 1px 3px rgba(60, 50, 20, .12); }
+  .shelter-name { font-weight: 800; font-size: 1.05rem; margin: 0; }
+  .shelter-meta, .shelter-address { font-size: .9rem; color: var(--muted); line-height: 1.55; margin: .15rem 0 0; }
+  .shelter-more { font-size: .9rem; margin: 0; }
+  .shelter-map-btn { width: 100%; min-height: 44px; font-weight: 700; margin-top: .75rem; }
+  .shelter-note { font-size: .88rem; line-height: 1.6; margin: .6rem 0 0; }
+  .shelter-portal-link { font-weight: 700; }
+  /* かんたんモードの避難所：入口は当番医と同じ大きなボタン、
+     一覧は大きな文字のカードで出す。 */
+  #simple-shelter { margin-bottom: 1rem; }
+  #simple-shelter-panel { margin-bottom: 1rem; }
+  .simple-shelter-card { background: white; border-radius: 1rem; padding: 1rem; margin-bottom: .75rem; box-shadow: 0 1px 3px rgba(60, 50, 20, .12); }
+  .simple-shelter-name { font-size: 1.5rem; font-weight: 900; margin: 0; line-height: 1.35; }
+  .simple-shelter-meta, .simple-shelter-address { font-size: 1.15rem; line-height: 1.55; margin: .2rem 0 0; }
+  .simple-shelter-note { font-size: 1.1rem; line-height: 1.6; margin: .6rem 0 0; }
   /* 休日当番医ブロック：病院カテゴリの先頭に出す。当番がある日だけ
      表示し、病院の一覧とは分けて見せる。 */
   #duty-block { background: var(--warn); border: 1px solid var(--line); border-radius: 14px; padding: .7rem .8rem; margin-top: .6rem; }
@@ -599,6 +622,7 @@
      明暗が逆なので、重なっても判別できる。 */
   .map-pin-me { width: 17px; height: 17px; background: radial-gradient(circle, var(--accent) 0 30%, #fbf9f3 38% 100%); border: 3px solid #26251f; box-shadow: 0 0 0 5px rgba(201, 162, 39, .35), 0 1px 4px rgba(38, 36, 31, .45); }
   .map-pin-duty { width: 23px; height: 23px; background: linear-gradient(#c0392b, #c0392b) center / 5px 13px no-repeat, linear-gradient(#c0392b, #c0392b) center / 13px 5px no-repeat, white; border: 2.5px solid #c0392b; }
+  .map-pin-shelter { width: 23px; height: 23px; background: conic-gradient(from -45deg at 50% 100%, #1d7a3a 90deg, transparent 90deg) center 3.5px / 13px 7px no-repeat, linear-gradient(#1d7a3a, #1d7a3a) center bottom 4px / 9px 6.5px no-repeat, white; border: 2.5px solid #1d7a3a; }
   .duty-popup { min-width: 11rem; }
   .duty-popup-name { font-weight: 800; font-size: 1rem; margin: 0 0 .2rem; }
   .duty-popup-sub { font-size: .88rem; color: var(--muted); margin: 0 0 .55rem; }

@@ -2215,6 +2215,151 @@ async function bousaiResponse() {
   return response;
 }
 
+// ===== 避難所（熊本県防災ポータル「防災情報くまもと」） =====
+// 本筋は「その災害で実際に開設された避難所」。熊本市自身が開設
+// 状況の確認先として案内している県ポータルが、自サイトの表示用に
+// 公開している静的JSON（/data/shelter/shelter.json、全県分）を
+// Worker で取得し、熊本市分だけに絞り、開設判定まで済ませて返す。
+// 開設の有無は shelterStartTimestamp / shelterEndTimestamp
+// （日本時間の "YYYY-MM-DD HH:mm:ss"、終了が空＝開設中）で判定
+// する。開設中が1件も無い時は、同じデータに含まれる指定避難所・
+// 指定緊急避難場所の一覧を返すが、画面側では「指定」と明示して
+// 開設中と誤認させない（開設状況は県ポータルで確認する案内つき）。
+// 市ポータル（Salesforce）の開設一覧はJSリモーティング経由で
+// しか取れず、公開フィードは無いため使わない。
+const shelterDataUrl = "https://portal.bousai.pref.kumamoto.jp/data/shelter/shelter.json";
+const shelterCityName = "熊本市";
+const shelterPortalUrl = "https://portal.bousai.pref.kumamoto.jp/sp.html?p=evacuation%2Fshelter&municipalityCd=431001";
+// 開設状況は災害中に分単位で変わる。防災の帯と同じ目安5分。
+const shelterCacheVersion = 1;
+const shelterCacheTtlSeconds = 300;
+// 混雑状況コード→県ポータルの表示名（1=平常 2=やや混雑 3=混雑
+// 9=不明）。不明（9）と欠損は出さない。
+const shelterCrowdedLabels = { 1: "平常", 2: "やや混雑", 3: "混雑" };
+// 災害種別フラグ→表示名（県ポータルの項目名に合わせる）。
+const shelterHazardFlags = [
+  ["floodShFlg", "洪水"],
+  ["sedimentDisasterShFlg", "土砂災害"],
+  ["stormSurgeShFlg", "高潮"],
+  ["earthquakeShFlg", "地震"],
+  ["tsunamiShFlg", "津波"],
+  ["landsideWaterShFlg", "内水氾濫"],
+];
+
+// 県ポータルの時刻（日本時間・タイムゾーン表記なし）をミリ秒に
+// する。読めない時は null。
+function shelterParseJst(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const parsed = Date.parse(`${value.trim().replace(" ", "T")}+09:00`);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+// 重複判定のキー。同じ施設が複数行あっても1件にまとめるための
+// 正規化（空白と括弧・ヶ/ケのゆれを寄せる）。
+function shelterFacilityKey(name, address) {
+  const normalize = text => String(text ?? "")
+    .replace(/[　\s]/g, "")
+    .replace(/ヶ/g, "ケ")
+    .replace(/（/g, "(")
+    .replace(/）/g, ")");
+  return `${normalize(name)}|${normalize(address)}`;
+}
+
+// 県ポータルの全県データから熊本市分を抜き、重複を1件にまとめて
+// （種別などの情報は落とさず合成する）、開設中の一覧と指定
+// 避難所・指定緊急避難場所の一覧を作る。
+export function parsePrefShelters(payload, nowMs = Date.now()) {
+  const items = Array.isArray(payload?.items) ? payload.items : [];
+  const byKey = new Map();
+  for (const item of items) {
+    if (!item || item.municipalityName !== shelterCityName) continue;
+    // 県ポータルが公開対象にしていない施設は出さない。
+    if (item.publicFlg !== "1" || item.availableFlg !== "1") continue;
+    const name = String(item.name ?? "").trim();
+    const address = String(item.address ?? "").trim();
+    const lat = Number(item.latitude);
+    const lon = Number(item.longitude);
+    if (!name || !address || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const hazards = shelterHazardFlags
+      .filter(([flag]) => item[flag] === "1")
+      .map(([, label]) => label);
+    const startedAt = shelterParseJst(item.shelterStartTimestamp);
+    const endedAt = shelterParseJst(item.shelterEndTimestamp);
+    const open = startedAt !== null && startedAt <= nowMs && (endedAt === null || endedAt > nowMs);
+    const crowded = open ? (shelterCrowdedLabels[item.crowdedStatus] ?? null) : null;
+    const key = shelterFacilityKey(name, address);
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, {
+        name,
+        address,
+        lat: Math.round(lat * 1e5) / 1e5,
+        lon: Math.round(lon * 1e5) / 1e5,
+        designated: item.designatedEvacShFlg === "1",
+        emergency: item.edesignatedEvacShFlg === "1",
+        hazards,
+        open,
+        startedAt: open ? startedAt : null,
+        crowded,
+      });
+      continue;
+    }
+    // 重複行の合成：指定の種別・災害種別は落とさず寄せ、開設は
+    // どちらか開いていれば開設中（開始は早い方）、混雑は分かる
+    // 方を残す。
+    prev.designated = prev.designated || item.designatedEvacShFlg === "1";
+    prev.emergency = prev.emergency || item.edesignatedEvacShFlg === "1";
+    prev.hazards = [...new Set([...prev.hazards, ...hazards])];
+    if (open) {
+      prev.startedAt = prev.open ? Math.min(prev.startedAt, startedAt) : startedAt;
+      prev.open = true;
+      prev.crowded = prev.crowded ?? crowded;
+    }
+  }
+  const facilities = [...byKey.values()];
+  return {
+    open: facilities
+      .filter(facility => facility.open)
+      .map(({ name, address, lat, lon, startedAt, crowded }) =>
+        ({ name, address, lat, lon, startedAt, crowded })),
+    shelters: facilities
+      .filter(facility => facility.designated || facility.emergency)
+      .map(({ name, address, lat, lon, designated, emergency, hazards }) =>
+        ({ name, address, lat, lon, designated, emergency, hazards })),
+  };
+}
+
+export async function fetchShelters(fetcher = fetch, nowMs = Date.now()) {
+  const response = await fetcher(shelterDataUrl, { headers: dutyFetchHeaders });
+  if (!response?.ok) throw new Error("県ポータルの避難所データを取得できませんでした");
+  const payload = await response.json();
+  return { fetchedAt: nowMs, portalUrl: shelterPortalUrl, ...parsePrefShelters(payload, nowMs) };
+}
+
+async function sheltersResponse() {
+  const cacheKey = new Request(`https://shelters.internal/api/shelters/v${shelterCacheVersion}`);
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  if (cache) {
+    const hit = await cache.match(cacheKey);
+    if (hit) return hit;
+  }
+  let payload;
+  try {
+    payload = await fetchShelters(fetch, Date.now());
+  } catch {
+    // 失敗時は「開設なし」と偽らず、データ自体が無いことを返す
+    // （fetchedAt が null の間、画面側は入口を出さない）。
+    return Response.json(
+      { fetchedAt: null, portalUrl: shelterPortalUrl, open: [], shelters: [] },
+      { headers: { "Cache-Control": "no-store" } });
+  }
+  const response = Response.json(payload, {
+    headers: { "Cache-Control": `public, max-age=${shelterCacheTtlSeconds}` },
+  });
+  if (cache) await cache.put(cacheKey, response.clone());
+  return response;
+}
+
 export default {
   async fetch(request, env) {
     const requestUrl = new URL(request.url);
@@ -2225,6 +2370,10 @@ export default {
     if (requestUrl.pathname === "/api/bousai") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       return bousaiResponse();
+    }
+    if (requestUrl.pathname === "/api/shelters") {
+      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      return sheltersResponse();
     }
     if (requestUrl.pathname === "/api/push/key") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });

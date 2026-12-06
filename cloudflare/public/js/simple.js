@@ -67,6 +67,8 @@ function renderSimpleHome() {
   paintSimpleDutyButton();
   // 防災の帯は行き先ボタン等より上に出す（home.js の paintSimpleBousai）。
   paintSimpleBousai();
+  // 避難所の入口も帯の下に出す（home.js の paintSimpleShelter）。
+  paintSimpleShelter();
   // 行きたい場所のボタンと、届いた直後のお知らせは、時刻表の
   // 読み込み前でも出す（押した時の行き方計算だけが data を要する）。
   paintSimpleDests();
