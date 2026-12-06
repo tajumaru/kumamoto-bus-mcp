@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 
 const source = await readFile(new URL("../public/js/places.js", import.meta.url), "utf8");
-const [nearestMapPickStop, nearbyMapPickFacilities, mapPickWalkMinutes] = runInNewContext(
-  source + "\n;[nearestMapPickStop, nearbyMapPickFacilities, mapPickWalkMinutes]", {
+const [nearestMapPickStop, nearbyMapPickFacilities] = runInNewContext(
+  source + "\n;[nearestMapPickStop, nearbyMapPickFacilities]", {
     $: () => ({ addEventListener() {} }),
     document: { addEventListener() {} },
   });
@@ -59,19 +59,25 @@ assert.ok(source.includes("map-poi-pin"), "places.js に施設ピンの見た目
 assert.ok(source.includes("pickedFacility"), "places.js に施設タップの選択がない");
 console.log("test-mappick: OK（施設ピンの配線）");
 
-// --- 歩く線の徒歩分（直線距離 ÷ 80m/分・切り上げ・最小1分） ---
-assert.equal(mapPickWalkMinutes(0), 1);
-assert.equal(mapPickWalkMinutes(39), 1);
-assert.equal(mapPickWalkMinutes(80), 1);
-assert.equal(mapPickWalkMinutes(81), 2);
-assert.equal(mapPickWalkMinutes(800), 10);
-console.log("test-mappick: OK（歩く線の徒歩分）");
+// --- バーの表示（降りるバス停だけ・歩く線と徒歩チップは無い） ---
+// 2026-12-06 作り替え：ピッカーは「バスでどこへ行くか」を決める画面。
+// バーは降りるバス停だけを出し、歩く線・「徒歩 約○分」チップは出さない
+// （行き方案内の地図の徒歩線は route.js 側に残る）。
+assert.ok(source.includes("降りるバス停：${nearest.stop.name}"),
+  "places.js のバーが「降りるバス停：○○」になっていない");
+assert.ok(!source.includes("最寄りのバス停："), "places.js のバーに旧い「最寄りのバス停」表示が残っている");
+assert.ok(!source.includes("mapWalkPane"), "places.js のピッカーに歩く線の pane が残っている");
+assert.ok(!source.includes("map-walk-label"), "places.js のピッカーに徒歩チップが残っている");
+assert.ok(!source.includes("resolveWalkLatLngs"), "places.js のピッカーが徒歩ルート解決を呼んでいる");
+assert.ok(!source.includes("mapPickWalkMinutes"), "places.js に歩く線用の徒歩分換算が残っている");
+console.log("test-mappick: OK（バーは降りるバス停のみ・歩く線なし）");
 
-// --- 配線の固定（ピッカー本体に歩く線が組み込まれていること） ---
-assert.ok(source.includes("resolveWalkLatLngs"), "places.js が行き方案内と同じ徒歩ルート解決を使っていない");
-assert.ok(source.includes("mapWalkPane"), "places.js に歩く線の pane がない");
-assert.ok(source.includes("map-walk-label"), "places.js に徒歩チップの見た目がない");
-assert.ok(source.includes("#cf3a00"), "places.js の歩く線が濃いオレンジ（#cf3a00）でない");
-assert.ok(source.includes("徒歩の道なりを取得できないため、直線で表示しています。"),
-  "places.js に徒歩ルート失敗時の扱い（破線＋その旨）がない");
-console.log("test-mappick: OK（歩く線の配線）");
+// --- 確定後の流れ（現在地から出発する行き方案内） ---
+// 確定は showNearby(place, { fromMapPick: true }) で、ピンの周辺の
+// バス停一覧ではなく行き方パネルを主役にする。
+assert.ok(source.includes("showNearby(place, { fromMapPick: true })"),
+  "places.js の確定が fromMapPick 付きで showNearby を呼んでいない");
+assert.ok(source.includes("fromMapPick"), "places.js に fromMapPick の分岐がない");
+assert.ok(source.includes("への行き方です。"),
+  "places.js にピッカー確定後の状態文（○○への行き方です）がない");
+console.log("test-mappick: OK（確定後は現在地発の行き方案内）");

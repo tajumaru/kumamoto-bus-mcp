@@ -33,12 +33,6 @@ function nearbyMapPickFacilities(entries, lat, lon) {
   return found.slice(0, mapPickFacilityLimit);
 }
 
-// 徒歩の目安（分）。アプリ全体の流儀で、直線距離 ÷ 80m/分・切り上げ・
-// 最小1分。地図ピッカーの歩く線のチップで使う。
-function mapPickWalkMinutes(distance) {
-  return Math.max(1, Math.ceil(distance / 80));
-}
-
 // 「お気に入りの場所」: 行き先として選んだ施設・地名を ☆ で登録し、
 // 行き先から探すの先頭に小さく並べる。押すとその場所を選び直した
 // 状態（近くのバス停と行き方）になる。保存はバス停のお気に入りと
@@ -131,7 +125,7 @@ $("place-fav-toggle")?.addEventListener("click", () => {
   if (place) togglePlaceFavorite(place);
 });
 
-function showNearby(place) {
+function showNearby(place, { fromMapPick = false } = {}) {
   // 行き先が確定した時点で、待機中の検索（声で行き方など）は打ち切る
   // （監査ラウンド7・A3。後から古い検索結果が行き先を上書きしない）。
   placeRequest?.abort();
@@ -175,14 +169,24 @@ function showNearby(place) {
   const list = $("nearby");
   list.replaceChildren();
   $("place-status").hidden = false;
-  $("place-status").textContent = `${placeLabelOf(place)} 周辺のバス停。距離と徒歩時間は直線距離からの目安です。`;
-  $("nearby-heading").hidden = false;
-  destinations.forEach(({ stop, distance }, index) => {
-    const item = button(`${stop.name} — 約${Math.round(distance)}m・徒歩 約${Math.max(1, Math.ceil(distance / 80))}分`,
-      () => selectStop({ stopName: stop.name }));
-    if (index === 0) item.prepend(element("span", "最寄り", "near-badge"));
-    listItem(list, item);
-  });
+  // 地図ピッカーからの確定は、ピンの周辺のバス停一覧（そのバス停を
+  // 起点にした表示）ではなく、現在地から出発してピンの近くのバス停
+  // で降りる行き方案内を主役にする（本人の指摘 2026-12-06）。一覧は
+  // 出さず、下の行き方パネルだけを出す。出発地はこの後の
+  // setRouteOriginFromGeo が現在地で決め、取れない時は通常の起点
+  // 選び（バス停名で選ぶ）に落ちる。
+  $("place-status").textContent = fromMapPick
+    ? `${placeLabelOf(place)} への行き方です。`
+    : `${placeLabelOf(place)} 周辺のバス停。距離と徒歩時間は直線距離からの目安です。`;
+  $("nearby-heading").hidden = fromMapPick;
+  if (!fromMapPick) {
+    destinations.forEach(({ stop, distance }, index) => {
+      const item = button(`${stop.name} — 約${Math.round(distance)}m・徒歩 約${Math.max(1, Math.ceil(distance / 80))}分`,
+        () => selectStop({ stopName: stop.name }));
+      if (index === 0) item.prepend(element("span", "最寄り", "near-badge"));
+      listItem(list, item);
+    });
+  }
   routeDestination = {
     place,
     ids,
@@ -332,94 +336,6 @@ async function openMapPick(trigger, previous) {
     updateFacilities();
   }).catch(() => {});
 
-  // ピン（または選んだ施設）から最寄りのバス停までの歩く線。行き方
-  // 案内の地図と同じ OSRM 徒歩ルート（resolveWalkLatLngs）で引き、
-  // 取れるまでは直線の破線を出し、取れなければ破線のまま＋その旨を
-  // 出す（行き方案内と同じ扱い）。線は1本だけ。色は濃いオレンジ
-  // （#cf3a00）＋白の縁取りで、行き方案内の徒歩線と揃える。線は
-  // ラベル類より上の pane に描く（バス停が近い場面で、線が施設
-  // ラベルの下に隠れないため。プレビューで確認済みの見せ方）。
-  if (!placeMap.getPane("mapWalkPane")) {
-    placeMap.createPane("mapWalkPane");
-    placeMap.getPane("mapWalkPane").style.zIndex = 660;
-  }
-  const walkGroup = L.layerGroup().addTo(group);
-  let walkCasing = null;
-  let walkLine = null;
-  let walkStopMarker = null;
-  let walkKey = "";
-  let walkTimer = null;
-  let walkNotice = false;
-  const setWalkNotice = shown => {
-    if (walkNotice === shown) return;
-    walkNotice = shown;
-    status.hidden = !shown;
-    status.textContent = shown ? "徒歩の道なりを取得できないため、直線で表示しています。" : "";
-  };
-  const drawWalkLine = (latlngs, road) => {
-    // 実線側は dashArray: null を明示する（setStyle は前の値を引き
-    // 継ぐため、破線→実線の差し替えで破線が残ってしまう）。
-    const options = road
-      ? { pane: "mapWalkPane", color: "#cf3a00", weight: 4, opacity: 0.95, dashArray: null }
-      : { pane: "mapWalkPane", color: "#cf3a00", weight: 4, opacity: 0.9, dashArray: "6 8" };
-    if (!walkLine) {
-      walkCasing = L.polyline(latlngs,
-        { pane: "mapWalkPane", color: "#ffffff", weight: 7, opacity: 0.85 }).addTo(walkGroup);
-      walkLine = L.polyline(latlngs, options).addTo(walkGroup);
-    } else {
-      walkCasing.setLatLngs(latlngs);
-      walkLine.setLatLngs(latlngs);
-      walkLine.setStyle(options);
-    }
-  };
-  const updateWalk = (nearest, lat, lng) => {
-    if (!nearest) {
-      if (walkTimer) { clearTimeout(walkTimer); walkTimer = null; }
-      walkGroup.clearLayers();
-      walkCasing = null;
-      walkLine = null;
-      walkStopMarker = null;
-      walkKey = "";
-      setWalkNotice(false);
-      return;
-    }
-    const from = [lat, lng];
-    const to = [nearest.stop.lat, nearest.stop.lon];
-    // 終点のバス停ピンと、線の終点の下に出す「徒歩 約○分」のチップ。
-    // 施設ラベルは施設ピンの上に出るため、チップはバス停の下に置き、
-    // 重なった時も徒歩の目印が読めるよう手前に出す。
-    if (!walkStopMarker) {
-      walkStopMarker = L.marker(to, { icon: stopPinIcon(""), interactive: false })
-        .addTo(walkGroup)
-        .bindTooltip("", { permanent: true, direction: "bottom", offset: [0, 10], opacity: 1, className: "map-walk-label" });
-    } else {
-      walkStopMarker.setLatLng(to);
-    }
-    const chip = `${WALK_ICON_SVG}徒歩 約${mapPickWalkMinutes(nearest.distance)}分`;
-    if (walkStopMarker.getTooltip()?.getContent() !== chip) {
-      walkStopMarker.setTooltipContent(chip);
-    }
-    walkStopMarker.getTooltip()?.bringToFront();
-    const key = `${lat}:${lng}:${nearest.stop.lat}:${nearest.stop.lon}`;
-    if (key === walkKey) return;
-    walkKey = key;
-    drawWalkLine([from, to], false);
-    if (walkTimer) clearTimeout(walkTimer);
-    walkTimer = setTimeout(() => {
-      walkTimer = null;
-      void resolveWalkLatLngs({ from, to }).then(resolved => {
-        // ピッカーが閉じた・ピンがさらに動いた後の応答は捨てる。
-        if (!resolved || activeMapPick !== pick || walkKey !== key) return;
-        if (resolved.road) {
-          drawWalkLine(resolved.latlngs, true);
-          setWalkNotice(false);
-        } else {
-          setWalkNotice(true);
-        }
-      });
-    }, 350);
-  };
-
   const updateNearest = () => {
     const { lat, lng } = marker.getLatLng();
     const nearest = nearestMapPickStop(data?.stops ?? [], lat, lng);
@@ -427,11 +343,12 @@ async function openMapPick(trigger, previous) {
     // 施設を行き先にする。ピンを動かせば通常の「地図で選んだ場所」に戻る。
     const facility = pickedFacility && pickedFacility.lat === lat && pickedFacility.lon === lng
       ? pickedFacility : null;
+    // バーは「降りるバス停」だけを出す。ピンを動かすたびに、その
+    // 場所に一番近いバス停へ切り替わる（承認済みプレビューの形）。
+    // 歩く線や徒歩の目安はピッカーには出さない。
     const label = !nearest
       ? "バス停の位置情報を利用できません。"
-      : facility
-        ? `「${facility.label}」を選んでいます。最寄りのバス停：${nearest.stop.name}（約${Math.round(nearest.distance)}m）`
-        : `最寄りのバス停：${nearest.stop.name}（約${Math.round(nearest.distance)}m）`;
+      : `降りるバス停：${nearest.stop.name}`;
     // 表示は CSS で1行に省略されるため、全文は title にも入れておく。
     if (nearestLabel.textContent !== label) {
       nearestLabel.textContent = label;
@@ -442,7 +359,6 @@ async function openMapPick(trigger, previous) {
       : facility ? { name: facility.name, label: facility.label, lat, lon: lng }
         : { name: mapPickName, lat, lon: lng };
     updateFacilities();
-    updateWalk(nearest, lat, lng);
   };
   let mapChanged = false;
   const markChanged = () => { mapChanged = true; };
@@ -455,7 +371,6 @@ async function openMapPick(trigger, previous) {
   marker.on("dragstart", () => { markChanged(); pickedFacility = null; }).on("move", updateNearest);
   placeMap.on("click", movePin).on("movestart", markChanged);
   pick.cleanup = () => {
-    if (walkTimer) { clearTimeout(walkTimer); walkTimer = null; }
     placeMap.off("click", movePin).off("movestart", markChanged);
     group.remove();
   };
@@ -642,7 +557,7 @@ $("place-map-confirm")?.addEventListener("click", () => {
   const place = activeMapPick?.place;
   if (!place) return;
   closePlaceMap();
-  showNearby(place);
+  showNearby(place, { fromMapPick: true });
 });
 $("place-map-open").addEventListener("click", openPlaceMap);
 $("place-map-close").addEventListener("click", closePlaceMap);
