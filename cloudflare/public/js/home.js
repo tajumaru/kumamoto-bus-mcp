@@ -42,6 +42,11 @@ function toggleFavorite(target) {
   } else {
     favorites.push(target.route === undefined ? target.stopName ?? target.stopId :
       { t: "line", sid: target.stopId, rid: Number(target.route), hid: Number(target.head) });
+    // ☆ を付けたバス停は当然出す：自動学習の削除記録があれば外す。
+    if (target.route === undefined) {
+      const name = target.stopName ?? (target.stopId ? stopsById.get(target.stopId)?.name : undefined);
+      if (name) unhideUsual(name);
+    }
   }
   try {
     saveFavorites();
@@ -298,6 +303,38 @@ function saveUsualOrder() {
   try { localStorage.setItem(usualOrderKey, JSON.stringify(usualOrder)); } catch {}
 }
 
+// 学習カードの「消す」で残す削除の記録（localStorage）。記録した名前は
+// 自動学習では二度と出さない（何回開いても表示・内部参照の対象に
+// しない。本人が明示的に消した意思なので、表示の絞り込みとは別扱い）。
+// ☆ を付けたバス停は当然出すので、☆ 付けの時点で記録から外す。
+const usualHiddenKey = "kumamoto-bus-usual-hidden";
+let usualHidden = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(usualHiddenKey));
+    return Array.isArray(saved) ? saved.filter(name => typeof name === "string") : [];
+  } catch { return []; }
+})();
+
+function saveUsualHidden() {
+  try { localStorage.setItem(usualHiddenKey, JSON.stringify(usualHidden)); } catch {}
+}
+
+function isUsualHidden(name) {
+  return usualHidden.includes(name);
+}
+
+function hideUsual(name) {
+  if (isUsualHidden(name)) return;
+  usualHidden.push(name);
+  saveUsualHidden();
+}
+
+function unhideUsual(name) {
+  if (!isUsualHidden(name)) return;
+  usualHidden = usualHidden.filter(entryName => entryName !== name);
+  saveUsualHidden();
+}
+
 // 自動学習分を表示順に並べたもの。手動順にある名前が先（その順序
 // どおり）、残りは usualStops の並び（頻度順）のまま後ろに付く。
 function orderedUsualStops() {
@@ -393,6 +430,8 @@ function usualNameList(displayOnly) {
   let learned = 0;
   for (const entry of orderedUsualStops()) {
     if (learned >= 3) break;
+    // 削除の記録があるバス停は自動学習では二度と出さない（枠も消費しない）。
+    if (isUsualHidden(entry.name)) continue;
     if (displayOnly && (entry.count ?? 1) < usualDisplayMinCount) continue;
     if (!names.includes(entry.name) && stopsByName.has(entry.name)) {
       names.push(entry.name);
@@ -408,7 +447,8 @@ function usualNames() {
   return usualNameList(true);
 }
 
-// 内部参照用：自動学習分も記録全体から拾う（表示の絞り込みを混ぜない）。
+// 内部参照用：自動学習分も記録全体から拾う（表示の絞り込み＝最低回数は
+// 混ぜない）。ただし削除の記録は本人の意思なので、こちらでも効かせる。
 // かんたんモードの声の行き方の出発地フォールバックなど、画面に出ない
 // 参照はこちらを使う。
 function usualNamesAll() {
@@ -716,11 +756,46 @@ function moveControls(cards, index) {
   return row;
 }
 
+// 編集モードでお気に入りカードに出す操作（上へ・下へ・消す）。
+// 並べ替えは moveControls のまま、「消す」はお気に入り解除と同じ
+// 結果にする（自動学習の記録・削除の記録には触らない。学習分も
+// あるバス停なら、解除後は自動学習分として従来どおり出る）。
+function favoriteEditControls(cards, index) {
+  const row = moveControls(cards, index);
+  const card = cards[index];
+  const del = button("消す", () => removeFavoriteCard(card));
+  const label = card.kind === "stop" ? card.name : stopsById.get(card.favorite.stopId)?.name;
+  del.setAttribute("aria-label", label ? `${label}のお気に入りを消す` : "お気に入りを消す");
+  row.append(del);
+  return row;
+}
+
+// お気に入りカードの削除（編集モードの「消す」）。バス停・路線とも
+// お気に入りから外し、並び順の記録からもそのカードを落とすだけ。
+function removeFavoriteCard(card) {
+  if (card.kind === "stop") {
+    favorites = favorites.filter(entry => {
+      const favorite = favoriteSelection(entry);
+      if (favorite.route !== undefined || favorite.head !== undefined) return true;
+      const favName = favorite.stopName ?? (favorite.stopId ? stopsById.get(favorite.stopId)?.name : undefined);
+      return favName !== card.name;
+    });
+  } else {
+    favorites = favorites.filter(entry => !sameFavorite(favoriteSelection(entry), card.favorite));
+  }
+  favOrder = favOrder.filter(id => id !== card.id);
+  try { localStorage.setItem(favOrderKey, JSON.stringify(favOrder)); } catch {}
+  try { saveFavorites(); } catch {}
+  renderUsual();
+}
+
 function removeUsual(name) {
   usualStops = usualStops.filter(e => e.name !== name);
   try { localStorage.setItem(usualKey, JSON.stringify(usualStops)); } catch {}
   usualOrder = usualOrder.filter(entryName => entryName !== name);
   saveUsualOrder();
+  // 消したバス停は自動学習で再び出さないよう、削除の記録を残す。
+  hideUsual(name);
   favorites = favorites.filter(entry => {
     const favorite = favoriteSelection(entry);
     if (favorite.route !== undefined || favorite.head !== undefined) return true;
@@ -871,6 +946,8 @@ function renderUsual() {
       // 表示は2回以上開いたバス停だけ（usualNames と同じ絞り）。
       // ここに入らないバス停はカードも時刻表の読み込みも発生しない。
       if ((entry.count ?? 1) < usualDisplayMinCount) continue;
+      // 削除の記録があるバス停は自動学習分として出さない。
+      if (isUsualHidden(entry.name)) continue;
       if (!stopFavNames.includes(entry.name) && !learnedNames.includes(entry.name) &&
           stopsByName.has(entry.name)) {
         learnedNames.push(entry.name);
@@ -882,9 +959,10 @@ function renderUsual() {
   // 中身が無い間は、データ読み込み後に限り「どうすれば増えるか」の
   // 1行だけを出す。読み込み前はセクション自体を隠したままにする。
   section.hidden = !shownCards.length && !learnedNames.length && !data;
-  // 編集ボタンは、自動学習の表示が1件でもある時（削除・並べ替えの
-  // 対象がある時）か、お気に入りカードが2件以上ある時に出す。
-  const canEdit = learnedNames.length >= 1 || shownCards.length >= 2;
+  // 編集ボタンは、「いつものバス停」にカードが1件でもあれば出す
+  // （☆ だけの時も、カードが1枚だけの時も、消す・並べ替える対象が
+  // あることに変わりはない）。
+  const canEdit = shownCards.length >= 1 || learnedNames.length >= 1;
   if (favOrderEditing && !canEdit) favOrderEditing = false;
   const toggle = $("fav-order-toggle");
   if (toggle) {
@@ -904,7 +982,7 @@ function renderUsual() {
   box.replaceChildren();
   const now = Date.now() / 1000;
   shownCards.forEach((card, index) => {
-    const move = favOrderEditing ? moveControls(shownCards, index) : null;
+    const move = favOrderEditing ? favoriteEditControls(shownCards, index) : null;
     if (card.kind === "stop") appendStopCard(box, card.name, now, favOrderEditing, move);
     else appendLineCard(box, card.favorite, now, favOrderEditing, move);
   });

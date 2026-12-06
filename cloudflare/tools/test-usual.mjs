@@ -57,9 +57,12 @@ function makeEnv({ saved = null, favorites = [] } = {}) {
       // 手動順（編集導線のPRで追加）は未保存＝空として、従来の
       // 頻度順のまま返る状態を再現する。
       'let usualOrder = [];',
+      // 削除の記録も未保存＝空（何も消していない状態）を再現する。
+      'let usualHidden = [];',
       sliceFunction("recordUsual"),
       sliceFunction("favoriteSelection"),
       sliceFunction("orderedUsualStops"),
+      sliceFunction("isUsualHidden"),
       sliceFunction("usualNameList"),
       sliceFunction("usualNames"),
       sliceFunction("usualNamesAll"),

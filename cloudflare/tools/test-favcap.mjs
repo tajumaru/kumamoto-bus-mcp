@@ -34,11 +34,15 @@ const factory = new Function(
     sliceFunction("orderedFavoriteCards"),
     minCountLine,
     sliceFunction("orderedUsualStops"),
+    // 削除の記録は未保存＝空（何も消していない状態）を再現する。
+    "let usualHidden = [];",
+    sliceFunction("isUsualHidden"),
     sliceFunction("usualNameList"),
     sliceFunction("usualNames"),
     "let favOrderEditing = false;",
     "const moveControls = () => null;",
     "const usualEditControls = () => null;",
+    "const favoriteEditControls = () => null;",
     "const renderReturnKeep = () => null;",
     sliceFunction("renderUsual"),
   ].join("\n") +
@@ -63,7 +67,7 @@ function makeEnv({ favorites = [], usualStops = [], favOrder = [] } = {}) {
     (box, name) => { rendered.push({ kind: "stop", name }); },
     (box, favorite) => { rendered.push({ kind: "line", favorite }); },
   );
-  return { api, rendered };
+  return { api, rendered, boxes };
 }
 
 const favStops = (...names) => names; // バス停お気に入りは名前の文字列で保存される
@@ -157,6 +161,22 @@ const learned = (...names) => names.map(name => ({ name, count: 5, last: 0 }));
   assert.deepEqual(rendered.map(r => r.name),
     ["バス停A", "バス停C", "バス停D", "バス停E"],
     "1回だけ開いたバス停は表示されず、2回以上の学習分が3件まで出ること");
+}
+
+// 8) 編集ボタンはカードが1件でもあれば出る（☆ 1件だけでも出す）
+{
+  const { api, boxes } = makeEnv({ favorites: favStops("バス停A") });
+  api.renderUsual();
+  assert.equal(boxes["fav-order-toggle"].hidden, false,
+    "☆ カードが1件だけでも編集ボタンが出ること");
+}
+
+// 9) カードが無ければ編集ボタンは出ない
+{
+  const { api, boxes } = makeEnv({});
+  api.renderUsual();
+  assert.equal(boxes["fav-order-toggle"].hidden, true,
+    "カードが無い時は編集ボタンを出さないこと");
 }
 
 console.log("test-favcap: ok");
