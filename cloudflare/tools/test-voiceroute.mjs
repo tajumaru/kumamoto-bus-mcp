@@ -29,6 +29,10 @@ const factory = new Function(
   sliceFunction("placeLabelOf") +
   sliceFunction("distanceMeters") +
   sliceFunction("dedupePlaces") +
+  sliceFunction("placeNameOf") +
+  sliceFunction("placeNameKeys") +
+  sliceFunction("samePlaceByName") +
+  sliceFunction("placePreferredOver") +
   sliceFunction("voiceRoutePick") +
   sliceFunction("startVoiceRoute") +
   "\nreturn { voiceRoutePick, startVoiceRoute };",
@@ -84,6 +88,10 @@ function makeHarness(localResults) {
     sliceFunction("placeLabelOf") +
     sliceFunction("distanceMeters") +
     sliceFunction("dedupePlaces") +
+    sliceFunction("placeNameOf") +
+    sliceFunction("placeNameKeys") +
+    sliceFunction("samePlaceByName") +
+    sliceFunction("placePreferredOver") +
     sliceFunction("voiceRoutePick") +
     sliceFunction("startVoiceRoute") +
     "\nreturn { startVoiceRoute, beginPlaceSearch };",
