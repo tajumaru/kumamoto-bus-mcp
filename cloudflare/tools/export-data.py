@@ -74,6 +74,53 @@ def minutes(value):
     return hour * 60 + minute
 
 
+def export_tram(feed, output):
+    # 試作と同じ GTFS の停車順・運行日を、バスの索引とは独立して保存する。
+    # 停車行は [電停番号, 到着秒, 別の発車秒または0, 乗降制限]。
+    import runpy
+    tram_flat_fare = runpy.run_path(str(Path(__file__).with_name("build-fares.py")))["tram_flat_fare"]
+
+    def seconds(value):
+        hour, minute, second = map(int, value.split(":"))
+        return hour * 3600 + minute * 60 + second
+
+    with ZipFile(feed) as archive:
+        info, = read(archive, "feed_info")
+        groups = {}
+        for row in read(archive, "calendar"):
+            groups[row["service_id"]] = dict(start=row["start_date"], end=row["end_date"],
+                                             mask="".join(row[day] for day in WEEK), add=[], rem=[])
+        for row in read(archive, "calendar_dates"):
+            group = groups.setdefault(row["service_id"], dict(start="", end="", mask="0000000", add=[], rem=[]))
+            group["add" if row["exception_type"] == "1" else "rem"].append(row["date"])
+        group_indices = {key: idx for idx, key in enumerate(groups)}
+        stops = [dict(id="shiden:" + row["stop_id"], name=row["stop_name"],
+                      lat=float(row["stop_lat"]), lon=float(row["stop_lon"]))
+                 for row in read(archive, "stops") if row.get("location_type", "") in ("", "0")]
+        stop_indices = {stop["id"][7:]: idx for idx, stop in enumerate(stops)}
+        routes = {}
+        for row in read(archive, "routes"):
+            routes[row["route_id"]] = [row["route_long_name"] or row["route_short_name"], "#" + row["route_color"]]
+        route_indices = {key: idx for idx, key in enumerate(routes)}
+        calls = defaultdict(list)
+        for row in read(archive, "stop_times"):
+            arr = seconds(row["arrival_time"])
+            dep = seconds(row["departure_time"])
+            flags = (row.get("pickup_type") == "1") | ((row.get("drop_off_type") == "1") << 1)
+            call = [stop_indices[row["stop_id"]], arr, dep if dep != arr else 0, flags]
+            while len(call) > 2 and call[-1] == 0:
+                call.pop()
+            calls[row["trip_id"]].append((int(row["stop_sequence"]), call))
+        trips = [[group_indices[row["service_id"]], route_indices[row["route_id"]], row["trip_headsign"],
+                  [call for _, call in sorted(calls[row["trip_id"]])]]
+                 for row in read(archive, "trips")]
+        payload = dict(start=info["feed_start_date"], end=info["feed_end_date"],
+                       fare=tram_flat_fare(archive), stops=stops, routes=list(routes.values()),
+                       groups=list(groups.values()), trips=trips)
+    output.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"市電 {len(stops)} 電停レコード / {len(trips)} 便 -> {output}")
+
+
 def main(directory, output):
     archives = {slug: ZipFile(directory / (slug + ".zip")) for slug in FEEDS}
     try:
@@ -286,6 +333,9 @@ def write_chunks(output, data, version):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--tram":
+        export_tram(Path(sys.argv[2]), Path(sys.argv[3]))
+        sys.exit(0)
     if sys.argv[1:2] == ["--chunks-only"]:
         output = Path(sys.argv[2])
         data = json.loads(output.read_text(encoding="utf-8"))

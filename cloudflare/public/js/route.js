@@ -127,10 +127,11 @@ function directCard(candidate, now) {
   top.append(
     element("time", `${dayPrefixOf(candidate.dep, now)}${timeText(candidate.dep)}`),
     element("span", `${candidate.originName} 発`, "itin-stop"));
-  card.append(top, element("p", routeLineLabel(candidate.route, candidate.head), "line"));
+  card.append(top, candidate.hasTram ? tramRouteLine(candidate.ride1)
+    : element("p", routeLineLabel(candidate.route, candidate.head), "line"));
   if (candidate.walkOriginMinutes) {
     card.append(element("p",
-      `出発の${candidate.originName}は、現在地から徒歩 約${candidate.walkOriginMinutes}分です。`, "itin-walk"));
+      `出発の${candidate.originName}は、${candidate.walkOriginName ?? "現在地"}から徒歩 約${candidate.walkOriginMinutes}分です。`, "itin-walk"));
   }
   const bottom = element("div", undefined, "itin-row");
   bottom.append(
@@ -142,6 +143,7 @@ function directCard(candidate, now) {
     card.append(element("p",
       `${candidate.arrStopName}から行き先まで徒歩 約${candidate.walkDestMinutes}分です。`, "itin-walk"));
   }
+  if (candidate.hasTram) addTramTags(card);
   return clickableCard(card,
     () => showItinerary("direct", candidate),
     `${candidate.originName} ${timeText(candidate.dep)}発、${candidate.arrStopName} ${timeText(candidate.arr)}着の直通便の行き方`);
@@ -161,7 +163,7 @@ function transferCard(t, now) {
   const waitText = t.wait < 60 ? "待ちなし" : `待ち約${Math.round(t.wait / 60)}分`;
   const walkText = t.transferWalkMinutes ? `・のりば間 徒歩 約${t.transferWalkMinutes}分` : "";
   card.append(top,
-    element("p", routeLineLabel(t.route1, t.head1), "line"));
+    t.hasTram ? tramRouteLine(t.ride1) : element("p", routeLineLabel(t.route1, t.head1), "line"));
   if (Number.isFinite(t.arrTransfer)) {
     const arrRow = element("div", undefined, "itin-row");
     arrRow.append(
@@ -169,19 +171,22 @@ function transferCard(t, now) {
       element("span", `${t.transferName} 着${t.transferPfFrom ? `（${t.transferPfFrom}のりば）` : ""}`, "itin-stop"));
     card.append(arrRow);
   }
-  card.append(element("p", `↓ ${t.transferName}で乗り換え（${waitText}${walkText}）`, "itin-change"));
+  const transferLabel = t.transferBoardName && t.transferBoardName !== t.transferName
+    ? `${t.transferName} → ${t.transferBoardName}で乗り換え` : `${t.transferName}で乗り換え`;
+  card.append(element("p", `↓ ${transferLabel}（${waitText}${walkText}）`, "itin-change"));
   // 実質の余裕（待ち − のりば間の徒歩）が3分以下なら注意を目立たせる。
   const caution = transferCautionText(t.wait, t.transferWalkMinutes);
   if (caution) card.append(element("p", caution, "itin-caution"));
   if (t.walkOriginMinutes) {
     card.append(element("p",
-      `出発の${t.originName}は、現在地から徒歩 約${t.walkOriginMinutes}分です。`, "itin-walk"));
+      `出発の${t.originName}は、${t.walkOriginName ?? "現在地"}から徒歩 約${t.walkOriginMinutes}分です。`, "itin-walk"));
   }
   const second = element("div", undefined, "itin-row");
   second.append(
     element("time", `${dayPrefixOf(t.dep2, now)}${timeText(t.dep2)}`),
-    element("span", `${t.transferName} 発${t.transferPfTo ? `（${t.transferPfTo}のりば）` : ""}`, "itin-stop"));
-  card.append(second, element("p", routeLineLabel(t.route2, t.head2), "line"));
+    element("span", `${t.transferBoardName ?? t.transferName} 発${t.transferPfTo ? `（${t.transferPfTo}のりば）` : ""}`, "itin-stop"));
+  card.append(second, t.hasTram ? tramRouteLine(t.ride2)
+    : element("p", routeLineLabel(t.route2, t.head2), "line"));
   const bottom = element("div", undefined, "itin-row");
   bottom.append(
     element("time", `${dayPrefixOf(t.destArrival, now)}${timeText(t.destArrival)}`),
@@ -192,6 +197,7 @@ function transferCard(t, now) {
     card.append(element("p",
       `${t.arrStopName}から行き先まで徒歩 約${t.walkDestMinutes}分です。`, "itin-walk"));
   }
+  if (t.hasTram) addTramTags(card);
   return clickableCard(card,
     () => showItinerary("transfer", t),
     `${t.originName} ${timeText(t.dep1)}発、${t.transferName}で乗り換え、${t.arrStopName} ${timeText(t.destArrival)}着の行き方`);
@@ -256,6 +262,8 @@ function walkTransferCard(t, walk, now) {
 // カードが持つ「乗るバス停名・発車時刻（絶対秒）・路線・行き先・便番号」
 // から、詳細画面（showBus）に渡せる bus の形にする。見つからなければ null。
 function itineraryLegBus(leg) {
+  if (leg.tram) return null;
+  if (leg.bus) return { ...leg.bus, ...estimate(leg.bus, leg.bus.position, true) };
   const calls = data.trips[leg.index];
   if (!calls) return null;
   for (const stopId of stopsByName.get(leg.boardName) ?? []) {
@@ -301,23 +309,23 @@ function itineraryGuideSteps(kind, item, walk, now) {
   const steps = [];
   const board = (time, name, route, head, leg, pf = "") => steps.push({
     time, head: `${name} 発${pf ? `（${pf}のりば）` : ""}`,
-    sub: `${routeLineLabel(route, head)} に乗ります`, leg,
+    sub: `${leg.tram ? tramLineLabel(leg) : routeLineLabel(route, head)} に乗ります`, leg,
     stop: true, divider: null, link: "bus",
   });
   const alight = (time, name, sub = "ここで降ります", link = null) =>
     steps.push({ time, head: `${name} 着`, sub, leg: null, stop: true, divider: null, link, alightName: name });
   if (item.walkOriginMinutes) {
     steps.push({ time: null, head: `${item.originName}まで歩く`,
-      sub: `現在地から徒歩 約${item.walkOriginMinutes}分`, leg: null,
+      sub: `${item.walkOriginName ?? "現在地"}から徒歩 約${item.walkOriginMinutes}分`, leg: null,
       stop: false, divider: "walk", walk: true, link: "walk" });
   }
   if (kind === "direct") {
     board(item.dep, item.originName, item.route, item.head,
-      { index: item.index, boardName: item.originName, boardTime: item.dep, route: item.route, head: item.head });
+      { ...item.ride1, index: item.index, boardName: item.originName, boardTime: item.dep, route: item.route, head: item.head });
     alight(item.arr, item.arrStopName, "ここで降ります", item.walkDestMinutes ? "walk" : null);
   } else {
     board(item.dep1, item.originName, item.route1, item.head1,
-      { index: item.index1, boardName: item.originName, boardTime: item.dep1, route: item.route1, head: item.head1 });
+      { ...item.ride1, index: item.index1, boardName: item.originName, boardTime: item.dep1, route: item.route1, head: item.head1 });
     if (kind === "walk") {
       steps.push({ time: walk.arr1, head: `${item.transferName}で降りる`,
         sub: `行き先まで徒歩 約${walk.walkMinutes}分（約${Math.round(walk.distance)}m）`, leg: null,
@@ -330,11 +338,13 @@ function itineraryGuideSteps(kind, item, walk, now) {
       item.transferPfFrom ? `${item.transferPfFrom}のりばに着きます。ここで降ります` : "ここで降ります", "break");
     const waitText = item.wait < 60 ? "待ちなし" : `待ち約${Math.round(item.wait / 60)}分`;
     const walkText = item.transferWalkMinutes ? `・のりば間 徒歩 約${item.transferWalkMinutes}分` : "";
-    steps.push({ time: null, head: `${item.transferName}で乗り換え`, sub: `${waitText}${walkText}`,
+    const boardName = item.transferBoardName ?? item.transferName;
+    const transferLabel = boardName === item.transferName ? item.transferName : `${item.transferName} → ${boardName}`;
+    steps.push({ time: null, head: `${transferLabel}で乗り換え`, sub: `${waitText}${walkText}`,
       caution: transferCautionText(item.wait, item.transferWalkMinutes),
       leg: null, stop: false, divider: "break", link: null });
-    board(item.dep2, item.transferName, item.route2, item.head2,
-      { index: item.index2, boardName: item.transferName, boardTime: item.dep2, route: item.route2, head: item.head2 },
+    board(item.dep2, boardName, item.route2, item.head2,
+      { ...item.ride2, index: item.index2, boardName, boardTime: item.dep2, route: item.route2, head: item.head2 },
       item.transferPfTo);
     alight(item.destArrival, item.arrStopName, "ここで降ります", item.walkDestMinutes ? "walk" : null);
   }
@@ -355,10 +365,12 @@ function itineraryGuideSteps(kind, item, walk, now) {
 // 均一運賃は路線単位で、区間制は乗る停留所→降りる停留所で引く。
 // 降りる停留所は、便の停車順の中で乗車位置より後ろにある同名の停留所。
 // 分からない時は undefined（推測で出さない）。
-function itineraryLegFare(bus, alightName) {
+function itineraryLegFare(bus, alightName, alightPosition) {
+  if (!bus) return undefined;
   if (fares.flat?.[bus.route]) return fares.flat[bus.route];
   const calls = data.trips[bus.index];
   if (!calls) return undefined;
+  if (alightPosition !== undefined) return fareTo(bus.route, calls[bus.position][0], calls[alightPosition][0]);
   for (let position = bus.position + 1; position < calls.length; position++) {
     if (data.stops[calls[position][0]].name !== alightName) continue;
     return fareTo(bus.route, calls[bus.position][0], calls[position][0]);
@@ -375,7 +387,13 @@ let itineraryFareLegs = [];
 // 区間は運賃が分かりません」と添える。全く分からなければ null。
 // 大人1人分が前提（乗り継ぎ割引などは反映しない目安）。
 function itineraryFareText(pairs) {
-  const prices = pairs.map(({ bus, alightName }) => itineraryLegFare(bus, alightName));
+  let tramCharged = false;
+  const prices = pairs.map(({ bus, alightName, alightPosition, tram }) => {
+    if (!tram) return itineraryLegFare(bus, alightName, alightPosition);
+    if (tramCharged) return 0;
+    tramCharged = true;
+    return tram.fare;
+  });
   const known = prices.filter(price => price !== undefined);
   if (!known.length) return null;
   const total = known.reduce((sum, price) => sum + price, 0);
@@ -453,7 +471,7 @@ function showItinerary(kind, item, walk = null) {
   currentItinerary = { kind, item, walk };
   // 帰り検索の候補を開いた時は、その便を「今日の帰り」に残す
   // （検索時点の先頭便より、実際に選んだ便を優先する）。
-  if (item?.returnKeep) {
+  if (item?.returnKeep && !item.hasTram) {
     saveReturnKeepPlan(kind, item, walk, item.returnKeep.startAt);
   }
   // 別の旅程の案内を開いたら、前に開いた帰りの表示は初期状態に戻す。
@@ -474,7 +492,7 @@ function showItinerary(kind, item, walk = null) {
   $("itinerary-title").textContent =
     `${item.originName} → ${kind === "walk" ? "行き先" : destName || item.arrStopName} の行き方`;
   $("itinerary-sub").textContent =
-    `所要 ${durationText((arrLast - depFirst) / 60)}${kind === "transfer" ? "・乗り換え1回" : ""}`;
+    `所要 ${durationText((arrLast - depFirst) / 60)}${kind === "transfer" ? "・乗り換え1回" : ""}${item.hasTram ? "・市電は時刻表のみ" : ""}`;
   const list = $("itinerary-steps");
   list.replaceChildren();
   const fareEl = $("itinerary-fare");
@@ -487,7 +505,9 @@ function showItinerary(kind, item, walk = null) {
   let prevStep = null;
   let lineStartPending = false;
   const farePairs = [];
-  let pendingFareBus = null;
+  let pendingFare = null;
+  itineraryLive = null;
+  itineraryLiveTripIndex = null;
   for (const step of steps) {
     const li = element("li");
     if (step.leg) li.classList.add("boarding");
@@ -519,7 +539,7 @@ function showItinerary(kind, item, walk = null) {
     if (step.caution) main.append(element("span", step.caution, "guide-caution"));
     if (step.leg) {
       const bus = itineraryLegBus(step.leg);
-      if (!legSeen) {
+      if (!legSeen && !step.leg.tram) {
         // 最初のバスの「今ここ」。開いた時点の表示で固定せず、span を
         // 常に置いて運行情報の更新に合わせて書き換える（A3）。根拠が
         // 無い間は隠す（空の行で余白だけ残さない）。
@@ -529,10 +549,10 @@ function showItinerary(kind, item, walk = null) {
         liveEl.hidden = !posText;
         main.append(liveEl);
         itineraryLive = { leg: step.leg, el: liveEl };
-        itineraryLiveTripIndex = step.leg.index;
+        itineraryLiveTripIndex = bus?.index ?? step.leg.index;
       }
-      if (bus) {
-        pendingFareBus = bus;
+      if (bus || step.leg.tram || item.hasTram) {
+        pendingFare = { bus, tram: step.leg.tram, alightPosition: step.leg.alightPosition };
         // 区間の行そのものをタップで詳細へ（独立ボタンは線の流れを
         // 切るので置かない）。キーボードでも開けるようにする。
         main.classList.add("guide-leg-link");
@@ -551,11 +571,11 @@ function showItinerary(kind, item, walk = null) {
         });
         if (subEl) subEl.append(element("span", "詳細 ›", "guide-more"));
       }
-      legSeen = true;
+      if (!step.leg.tram) legSeen = true;
     }
-    if (step.alightName && pendingFareBus) {
-      farePairs.push({ bus: pendingFareBus, alightName: step.alightName });
-      pendingFareBus = null;
+    if (step.alightName && pendingFare) {
+      farePairs.push({ ...pendingFare, alightName: step.alightName });
+      pendingFare = null;
     }
     li.append(main);
     list.append(li);
@@ -614,6 +634,7 @@ function buildItineraryShareText(kind, item, walk, now) {
   const arrLast = (kind === "direct" ? item.arr : kind === "walk" ? walk.total : item.destArrival)
     + (kind === "walk" ? 0 : (item.walkDestMinutes ?? 0) * 60);
   lines.push(`所要 ${durationText((arrLast - depFirst) / 60)}${kind === "transfer" ? "・乗り換え1回" : ""}`);
+  if (item.hasTram) lines.push(tramScheduleNote);
   lines.push(`Kumamoto BusDoko ${ITINERARY_SHARE_URL}`);
   return lines.join("\n");
 }
@@ -767,6 +788,12 @@ async function searchItineraryReturn(startAt) {
     && !$("itinerary").hidden;
   const { fromName, toName } = legs;
   const destination = itineraryReturnDestination(toName);
+  const includeTram = typeof routeIncludesTram === "function" && routeIncludesTram();
+  const returnOrigin = itinerary.item.ride2 ?? itinerary.item.ride1;
+  const fromTram = returnOrigin?.tram?.stops[returnOrigin.calls[returnOrigin.to][0]];
+  const toRide = itinerary.item.ride1;
+  const toTram = toRide?.tram?.stops[toRide.calls[toRide.from][0]];
+  if (toTram) destination.place = toTram;
   $("itinerary-title").textContent = `${fromName} → ${toName}`;
   $("itinerary-return-form").hidden = true;
   $("itinerary-return-results").hidden = false;
@@ -781,10 +808,15 @@ async function searchItineraryReturn(startAt) {
   let cards = [];
   for (const attempt of attempts) {
     cards = await collectRouteCards(fromName, attempt.destinationIds,
-      startAt, null, {}, destination, isCurrent);
+      startAt, null, {}, destination, isCurrent, includeTram);
     if (!isCurrent()) return;
     if (fullLoadFailed) break;
     if (cards.length) break;
+  }
+  if (includeTram && !fullLoadFailed) {
+    cards = await routeCardsWithTram(cards, fromName, destination.wideIds, startAt, null,
+      {}, destination, isCurrent, fromTram);
+    if (!isCurrent()) return;
   }
   if (fullLoadFailed) {
     box.append(element("p", "発車時刻のデータを読み込めませんでした。", "muted"));
@@ -824,13 +856,17 @@ async function searchItineraryReturn(startAt) {
   // タップして別の便の案内を開いた時は、そちらに残し直す
   // （showItinerary 側で returnKeep の印を見る）。
   for (const card of cards) {
-    if (card.candidate) card.candidate.returnKeep = { startAt };
+    if (card.candidate && !card.candidate.hasTram) card.candidate.returnKeep = { startAt };
   }
   const first = cards[0];
-  if (first?.candidate) {
+  if (first?.candidate && !first.candidate.hasTram) {
     saveReturnKeepPlan(first.kind, first.candidate, first.walk ?? null, startAt);
   }
-  for (const { node } of cards.slice(0, 5)) box.append(node);
+  const visible = cards.slice(0, 5);
+  const hasTram = includeTram && routeTramDisplay(visible, true);
+  if (hasTram) box.prepend(element("p", tramScheduleNote, "muted"));
+  for (const { node } of visible) box.append(node);
+  if (hasTram) box.append(element("p", tramAttribution, "muted"));
   status.textContent = `${timeText(startAt)}以降の便を表示しています。`;
 }
 
@@ -872,6 +908,7 @@ function itineraryMapModel(kind, item, walk, now) {
     pinsByName.set(name, { lat: point[0], lon: point[1], role, name });
   };
   const busLines = [];
+  const tramLines = [];
   const walks = [];
   const place = itineraryDestinationOf(item)?.place;
   const placeLat = Number(place?.lat);
@@ -882,18 +919,25 @@ function itineraryMapModel(kind, item, walk, now) {
   let pending = null;
   let sawLeg = false;
   let lastAlightPoint = null;
+  let firstBoardPoint = null;
+  let pendingTransfer = false;
   const closeSegment = alightStep => {
     const leg = pending;
     pending = null;
     if (!leg) return;
     const bus = itineraryLegBus(leg);
     let points = [];
-    if (bus) {
+    if (leg.tram) {
+      points = leg.calls.slice(leg.from, leg.to + 1).map(([idx]) => {
+        const stop = leg.tram.stops[idx];
+        return [stop.lat, stop.lon];
+      });
+    } else if (bus) {
       const calls = data.trips[bus.index] ?? [];
       // 降りる停留所の位置は、乗車位置より後ろで最初に同名になる停車。
       // 見つからなければ終点を降車位置とする（全体の時刻表と同じ）。
-      let alightPosition = calls.length - 1;
-      for (let position = bus.position + 1; position < calls.length; position++) {
+      let alightPosition = leg.alightPosition ?? calls.length - 1;
+      for (let position = bus.position + 1; leg.alightPosition === undefined && position < calls.length; position++) {
         if (data.stops[calls[position][0]].name === alightStep.alightName) {
           alightPosition = position;
           break;
@@ -913,8 +957,16 @@ function itineraryMapModel(kind, item, walk, now) {
     if (boardPoint && alightPoint && points.length < 2) points = [boardPoint, alightPoint];
     if (boardPoint) addPin(boardPoint, "board", leg.boardName);
     if (alightPoint) addPin(alightPoint, "alight", alightStep.alightName);
-    if (points.length >= 2) busLines.push(points);
+    if (!firstBoardPoint) firstBoardPoint = boardPoint;
+    if (pendingTransfer && lastAlightPoint && boardPoint) {
+      walks.push({ from: lastAlightPoint, to: boardPoint, origin: false });
+    }
+    if (points.length >= 2) {
+      if (leg.tram) tramLines.push({ points, color: leg.tram.routes[leg.route][1] });
+      else busLines.push(points);
+    }
     lastAlightPoint = alightPoint;
+    pendingTransfer = Boolean(item.hasTram && alightStep.link === "break" && item.transferWalkMinutes);
   };
   for (const step of steps) {
     if (step.leg) {
@@ -933,7 +985,8 @@ function itineraryMapModel(kind, item, walk, now) {
     if (step.divider === "walk") {
       if (!sawLeg) {
         // 出発側の徒歩。終点（乗るバス停）は区間を閉じた後に埋める。
-        walks.push({ from: null, to: null, origin: true });
+        const origin = item.originPoint;
+        walks.push({ from: origin ? [origin.lat, origin.lon] : null, to: null, origin: !origin });
       } else if (destPoint && lastAlightPoint) {
         walks.push({ from: lastAlightPoint, to: destPoint, origin: false });
       }
@@ -941,17 +994,16 @@ function itineraryMapModel(kind, item, walk, now) {
   }
   if (pending) closeSegment({ alightName: null });
   const pins = [...pinsByName.values()];
-  const firstBoard = pins.find(pin => pin.role === "board");
   for (const walkSeg of walks) {
-    if (walkSeg.origin) {
-      walkSeg.to = firstBoard ? [firstBoard.lat, firstBoard.lon] : null;
+    if (walkSeg.to === null) {
+      walkSeg.to = firstBoardPoint;
     }
   }
   const keptWalks = walks.filter(walkSeg => walkSeg.to);
-  if (destPoint && keptWalks.some(walkSeg => !walkSeg.origin)) {
+  if (destPoint && keptWalks.some(walkSeg => walkSeg.to === destPoint)) {
     pins.push({ lat: destPoint[0], lon: destPoint[1], role: "dest", name: destName ?? "行き先" });
   }
-  return { pins, busLines, walks: keptWalks };
+  return { pins, busLines, walks: keptWalks, ...(tramLines.length ? { tramLines } : {}) };
 }
 
 // 徒歩区間の道なりを OSRM の徒歩プロファイルで引く。詳細画面の
@@ -1169,7 +1221,7 @@ async function openItineraryMap() {
   await ensureGeo();
   if (request !== placeMapRequest) return;
   const model = itineraryMapModel(kind, item, walk, Date.now() / 1000);
-  if (!model.pins.length && !model.busLines.length) {
+  if (!model.pins.length && !model.busLines.length && !model.tramLines?.length) {
     status.hidden = false;
     status.textContent = "地図に出せる情報がありませんでした。";
     return;
@@ -1183,10 +1235,11 @@ async function openItineraryMap() {
   placeMapLayer?.remove();
   const group = L.layerGroup();
   const bounds = [];
-  for (const points of model.busLines) {
+  const lines = [...model.busLines.map(points => ({ points, color: "#0b5fff" })), ...(model.tramLines ?? [])];
+  for (const { points, color } of lines) {
     // 詳細画面の地図と同じく、白い縁取りを下に敷いて青の実線にする。
     L.polyline(points, { color: "#ffffff", weight: 9, opacity: 0.85 }).addTo(group);
-    L.polyline(points, { color: "#0b5fff", weight: 5 }).addTo(group);
+    L.polyline(points, { color, weight: 5 }).addTo(group);
     bounds.push(...points);
   }
   for (const pin of model.pins) {
@@ -1262,13 +1315,20 @@ function itineraryDetailPlan(kind, item, walk) {
     const { bus, step } = pending;
     pending = null;
     rows.push({ time: step.time, title: step.head, sub: step.sub, row: "board", link: "bus" });
-    if (bus) {
-      legs.push({ bus, alightName: alightStep.alightName });
+    const leg = step.leg;
+    if (leg.tram) {
+      legs.push({ tram: leg.tram });
+      for (const [idx, arrival] of leg.calls.slice(leg.from + 1, leg.to)) {
+        rows.push({ time: leg.start + arrival, title: leg.tram.stops[idx].name,
+          sub: null, row: "stop", link: "bus" });
+      }
+    } else if (bus) {
+      legs.push({ bus, alightName: alightStep.alightName, alightPosition: leg.alightPosition });
       const calls = data.trips[bus.index];
       // 降りる停留所の位置は、乗車位置より後ろで最初に同名になる停車。
       // 見つからなければ終点を降車位置とする。
-      let alightPosition = calls.length - 1;
-      for (let position = bus.position + 1; position < calls.length; position++) {
+      let alightPosition = leg.alightPosition ?? calls.length - 1;
+      for (let position = bus.position + 1; leg.alightPosition === undefined && position < calls.length; position++) {
         if (data.stops[calls[position][0]].name === alightStep.alightName) {
           alightPosition = position;
           break;
@@ -1431,7 +1491,7 @@ function destWalkMinutes(stopName, destination) {
 // 見つけた時に付ける徒歩の注記（出発バス停までの徒歩）。到着バス停
 // から目的地までの徒歩は、行き先が場所なら destWalkMinutes で常時
 // 埋める（marks には依存しない）。
-async function collectRouteCards(originName, destinationIds, now, deadline, marks, destination, isCurrent) {
+async function collectRouteCards(originName, destinationIds, now, deadline, marks, destination, isCurrent, withLive = false) {
   const pending = ensureStopDepartures(stopsByName.get(originName) ?? []);
   if ((pending && !await pending) || !isCurrent()) return [];
 
@@ -1462,7 +1522,7 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
     // （ここで改めて落とすと、徒歩込みで間に合う便が先に絞られて
     // 消える。レビュー第5弾・中3）。
     for (const candidate of arriveByOptions(originName, destinationIds, deadline, now,
-      { earliest, destWalkSeconds })) {
+      { earliest, destWalkSeconds, withLive })) {
       candidate.destIds = destinationIds;
       directs.push(candidate);
       cards.push({ arr: candidate.arr, dep: candidate.dep, dayStart: candidate.dayStart, arrStopName: candidate.arrStopName, kind: "direct", candidate, node: directCard(mark(candidate), now) });
@@ -1473,7 +1533,7 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
     // 出さない。直通より遅く出られる・早く着ける候補は残す。
     const dominatedByDirect = (dep, total) => directs.some(c => c.dep >= dep &&
       c.arr + destWalkSeconds(c.arrStopName) <= total);
-    for (const t of await transferOptions(originName, destinationIds, earliest ?? now, deadline, arrivalLimit, isCurrent)) {
+    for (const t of await transferOptions(originName, destinationIds, earliest ?? now, deadline, arrivalLimit, isCurrent, withLive)) {
       if (!isCurrent()) return [];
       const total = t.destArrival + destWalkSeconds(t.arrStopName);
       // 乗り換え地点で降りて歩く方が早く着く時は、乗り換えカードの
@@ -1490,7 +1550,7 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
     cards.sort((a, b) => b.arr - a.arr);
   } else {
     const directs = [];
-    for (const candidate of directOptions(originName, destinationIds, now)) {
+    for (const candidate of directOptions(originName, destinationIds, withLive ? earliest ?? now : now, withLive, destWalkSeconds)) {
       if (earliest !== null && candidate.dep < earliest) continue;
       candidate.destIds = destinationIds;
       directs.push(candidate);
@@ -1504,7 +1564,7 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
       bestDirectTotal = Math.min(bestDirectTotal,
         c.arr + destWalkSeconds(c.arrStopName));
     }
-    for (const t of await transferOptions(originName, destinationIds, now, null, undefined, isCurrent)) {
+    for (const t of await transferOptions(originName, destinationIds, withLive ? earliest ?? now : now, null, undefined, isCurrent, withLive)) {
       if (!isCurrent()) return [];
       if (earliest !== null && t.dep1 < earliest) continue;
       const total = t.destArrival + destWalkSeconds(t.arrStopName);
@@ -1522,6 +1582,82 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
     cards.sort((a, b) => a.arr - b.arr);
   }
   return cards;
+}
+
+const tramScheduleNote = "市電の時刻は時刻表どおりです。遅れは反映されません。";
+const tramAttribution = "市電データ：熊本市交通局（CC BY 2.1 JP）";
+const tramPreference = "kumamoto-bus-include-tram";
+const tramToggle = $("route-tram-toggle");
+let tramRequest = null;
+
+function routeIncludesTram() {
+  return tramToggle?.getAttribute("aria-pressed") === "true" && !document.body.classList.contains("simple-mode");
+}
+
+function loadTram() {
+  if (!tramRequest) tramRequest = fetch("/tram.json", { cache: "no-cache" })
+    .then(response => {
+      if (!response.ok) throw new Error("tram timetable unavailable");
+      return response.json();
+    }).catch(() => {
+      tramRequest = null;
+      return null;
+    });
+  return tramRequest;
+}
+
+function tramLineLabel(leg) {
+  return `市電 ${leg.tram.routes[leg.route][0]} ／ ${leg.head}行き`;
+}
+
+function tramRouteLine(leg) {
+  if (!leg.tram) return element("p", routeLineLabel(leg.bus.route, leg.bus.head), "line");
+  const line = element("p", undefined, "line");
+  const chip = element("span", "", "tram-color");
+  chip.style.backgroundColor = leg.tram.routes[leg.route][1];
+  chip.setAttribute("aria-hidden", "true");
+  line.append(chip, tramLineLabel(leg));
+  return line;
+}
+
+function addTramTags(card) {
+  const tags = element("p", undefined, "tram-tags");
+  tags.append(element("span", "市電", "itin-tag"), element("small", "時刻表のみ", "muted"));
+  card.prepend(tags);
+}
+
+async function routeCardsWithTram(cards, originName, destinationIds, now, deadline, marks,
+  destination, isCurrent, originPoint) {
+  const [tram, search] = await Promise.all([loadTram(), import("/js/tram.js").catch(() => null)]);
+  if (!isCurrent()) return [];
+  const tramCards = tram && search ? await search.collectTramCards(tram, originName, destinationIds, now,
+    deadline, marks, destination, isCurrent, originPoint) : [];
+  return [...cards, ...tramCards].sort((a, b) => routeCardArrival(a) - routeCardArrival(b));
+}
+
+function routeCardArrival(card) {
+  return card.total ?? (card.arr + (card.kind === "walk" ? 0 : (card.candidate.walkDestMinutes ?? 0) * 60));
+}
+
+// 市電と比較する便のうち、画面に近いバス便の運行情報を取得する。
+function refreshRouteBusTimes(cards, isCurrent) {
+  const buses = cards.slice(0, 12).flatMap(({ candidate }) =>
+    [candidate.ride1?.bus, candidate.ride2?.bus].filter(Boolean));
+  const ids = [...new Set(buses.flatMap(bus => (tripMap[bus.index] ?? []).map(([id]) => id)))];
+  if (!ids.length) return;
+  const before = buses.map(bus => currentTrip(bus).trip);
+  void refreshRealtime(ids).then(() => {
+    if (!isCurrent() || !routeIncludesTram() || !$("itinerary").hidden || !$("itin-detail").hidden) return;
+    if (buses.some((bus, i) => currentTrip(bus).trip !== before[i])) void renderRouteResults(false);
+  });
+}
+
+function routeTramDisplay(cards, enabled) {
+  if (enabled && cards.length) {
+    const fastest = cards.reduce((best, card) => routeCardArrival(card) < routeCardArrival(best) ? card : best);
+    fastest.node.prepend(element("p", "最速", "itin-fastest"));
+  }
+  return cards.some(card => card.candidate?.hasTram);
 }
 
 // 出発地の座標。現在地の時は GPS の座標、バス停名で選んだ時は
@@ -1557,6 +1693,10 @@ function walkCard(now, cards) {
   const walkArrival = now + distance / 80 * 60;
   let earliestBus = Infinity;
   for (const card of cards) {
+    if (card.total !== undefined) {
+      earliestBus = Math.min(earliestBus, card.total);
+      continue;
+    }
     const stopDistance = routeDestination.walkByName.get(card.arrStopName);
     const tail = stopDistance === undefined ? 0 : stopDistance / 80 * 60;
     earliestBus = Math.min(earliestBus, card.arr + tail);
@@ -1714,7 +1854,7 @@ function cardsStartTomorrow(cards, now) {
 // (2) 出発側を現在地近くの別のバス停に変える、(3) その両方、の順に
 // 自動で探し直す（幹線のバス停が少し離れた場所にあるケースを拾う）。
 let routeRenderGeneration = 0;
-async function renderRouteResults() {
+async function renderRouteResults(refreshBusTimes = true) {
   const generation = ++routeRenderGeneration;
   const isCurrent = () => generation === routeRenderGeneration;
   const box = $("route-results");
@@ -1739,6 +1879,7 @@ async function renderRouteResults() {
   const destination = routeDestination;
   const { ids, wideIds } = destination;
   const originName = routeOrigin.name;
+  const includeTram = typeof routeIncludesTram === "function" && routeIncludesTram();
   let deadline = null;
   // 探索の起点時刻。出発モードで未来の時刻が指定されていればその時刻
   // から探し、指定された時刻より前の便は出さない。
@@ -1750,7 +1891,7 @@ async function renderRouteResults() {
       return;
     }
     box.append(element("p",
-      `${dayPrefixOf(deadline, now)}${$("arrive-by-time").value} までに着く便（着く時刻が締切に近い順）`, "muted"));
+      `${dayPrefixOf(deadline, now)}${$("arrive-by-time").value} までに着く便${includeTram ? "（早く着く順）" : "（着く時刻が締切に近い順）"}`, "muted"));
   } else {
     const startAt = departStartAt(now, $("arrive-by-time").value);
     if (startAt !== null) {
@@ -1759,10 +1900,12 @@ async function renderRouteResults() {
     }
   }
   const hasWide = [...wideIds].some(id => !ids.has(id));
-  const attempts = [{ originName, destinationIds: ids, marks: {}, note: null }];
+  const originWalk = includeTram && routeOrigin.geo ? Math.ceil(routeOrigin.distance / 80) : 0;
+  const primaryMarks = originWalk ? { walkOriginMinutes: originWalk } : {};
+  const attempts = [{ originName, destinationIds: ids, marks: primaryMarks, note: null }];
   if (hasWide) {
     attempts.push({
-      originName, destinationIds: wideIds, marks: { walkDest: true },
+      originName, destinationIds: wideIds, marks: { ...primaryMarks, walkDest: true },
       note: "選んだバス停では見つからなかったため、行き先の徒歩圏内にあるバス停で探しました。",
     });
   }
@@ -1789,10 +1932,16 @@ async function renderRouteResults() {
   let usedNote = null;
   for (const attempt of attempts) {
     cards = await collectRouteCards(attempt.originName, attempt.destinationIds,
-      searchFrom, deadline, attempt.marks, destination, isCurrent);
+      searchFrom, deadline, attempt.marks, destination, isCurrent, includeTram);
     if (!isCurrent()) return;
     if (fullLoadFailed) break;
     if (cards.length) { usedNote = attempt.note; break; }
+  }
+  if (includeTram && !fullLoadFailed) {
+    const tramDestIds = new Set([...ids, ...wideIds]);
+    cards = await routeCardsWithTram(cards, originName, tramDestIds, searchFrom,
+      deadline, primaryMarks, destination, isCurrent, routeOrigin.geo ? routeOrigin : null);
+    if (!isCurrent()) return;
   }
   waiting.remove();
   if (fullLoadFailed) {
@@ -1826,9 +1975,37 @@ async function renderRouteResults() {
   const walk = lastBus ? null : walkCard(now, cards);
   if (walk) box.append(walk);
   if (usedNote) box.append(element("p", usedNote, "muted"));
-  for (const { node } of cards.slice(0, 5)) box.append(node);
-  box.append(element("p",
-    "時刻は時刻表ベースの目安です。バスの遅れは反映されません。カードを押すと、選んだ行き方の案内が開きます。", "muted"));
+  const visible = cards.slice(0, 5);
+  const hasTram = includeTram && routeTramDisplay(visible, true);
+  if (hasTram) box.prepend(element("p", tramScheduleNote, "muted"));
+  for (const { node } of visible) box.append(node);
+  if (hasTram) box.append(element("p", tramAttribution, "muted"));
+  box.append(element("p", includeTram
+    ? "カードを押すと、選んだ行き方の案内が開きます。"
+    : "時刻は時刻表ベースの目安です。バスの遅れは反映されません。カードを押すと、選んだ行き方の案内が開きます。", "muted"));
+  if (includeTram && refreshBusTimes && typeof refreshRealtime === "function") {
+    refreshRouteBusTimes(cards, isCurrent);
+  }
+}
+
+if (tramToggle) {
+  const note = $("route-tram-note");
+  let seen = false;
+  try {
+    seen = localStorage.getItem(`${tramPreference}-seen`) === "1";
+    tramToggle.setAttribute("aria-pressed", String(localStorage.getItem(tramPreference) === "1"));
+  } catch { /* 保存できない環境でも切り替えられる */ }
+  tramToggle.addEventListener("click", () => {
+    const on = tramToggle.getAttribute("aria-pressed") !== "true";
+    tramToggle.setAttribute("aria-pressed", String(on));
+    note.classList.toggle("tram-note-first", on && !seen);
+    if (on) seen = true;
+    try {
+      localStorage.setItem(tramPreference, on ? "1" : "0");
+      if (seen) localStorage.setItem(`${tramPreference}-seen`, "1");
+    } catch { /* 保存できない環境でも切り替えられる */ }
+    renderRouteResults();
+  });
 }
 
 // 時刻入力の初期値は現在時刻（JST）。type=time は値が空だと iOS Safari で

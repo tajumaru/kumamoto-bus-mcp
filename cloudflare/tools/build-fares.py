@@ -58,6 +58,20 @@ def read(archive, name):
     return csv.DictReader(io.StringIO(archive.read(name + ".txt").decode("utf-8-sig")))
 
 
+def tram_flat_fare(archive):
+    """市電全区間に適用される日本円の均一運賃を読む。"""
+    prices = {row["fare_id"]: int(row["price"]) for row in read(archive, "fare_attributes")
+              if row["currency_type"] == "JPY"}
+    rules = list(read(archive, "fare_rules"))
+    if any(any(rule.get(field) for field in ("route_id", "origin_id", "destination_id", "contains_id"))
+           for rule in rules):
+        raise ValueError("市電の運賃ルールが均一運賃ではありません")
+    global_prices = {prices.get(rule["fare_id"]) for rule in rules}
+    if len(global_prices) != 1 or None in global_prices:
+        raise ValueError("市電の均一運賃が確認できません")
+    return global_prices.pop()
+
+
 def base_route_id(route_id):
     return re.sub(r"_\d{8}$", "", route_id)
 
