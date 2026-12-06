@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 181;
+const APP_VERSION = 182;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -152,6 +152,100 @@ function importSettingsFromHash() {
   if (incoming["kumamoto-bus-font"]) document.documentElement.dataset.font = incoming["kumamoto-bus-font"];
   if (incoming["kumamoto-bus-romaji"]) document.documentElement.dataset.romaji = incoming["kumamoto-bus-romaji"];
 }
+// かんたんモードの「行きたい場所ボタン」の持ち運び。家族が行き先を
+// 最大3つまで選び、ボタンの名前を付けてリンク1本で本人の端末へ渡す
+// （設計書の軸D：本人が迷わない・失敗しない／家族が先に用意できる）。
+// 設定の持ち運び（#s=）と同じ Base64URL の流儀だが、行き先は設定と
+// 混ぜず #d= に分ける。受け取った側は確認ダイアログを出さず、保存
+// してかんたんモードのホームに大きなお知らせで知らせる（本人に
+// 操作させない）。壊れたリンクは黙って無視する。
+const simpleDestsKey = "kumamoto-bus-simple-dests";
+const SIMPLE_DESTS_MAX = 3;
+// リンクで取り込んだ直後だけ、かんたんホームに出すお知らせの材料
+// （ボタンの短い名前の並び）。取り込みが無ければ null のまま。
+let destImportNotice = null;
+
+// 行き先1件の検証と正規化。名前とボタン名は文字列、座標は有限の
+// 数値でなければ捨てる。ボタン名は本人が読む文字なので長さを絞る。
+function validateSimpleDest(entry) {
+  if (!entry || typeof entry !== "object") return null;
+  const label = typeof entry.label === "string" ? entry.label.trim() : "";
+  const name = typeof entry.name === "string" ? entry.name.trim() : "";
+  const lat = Number(entry.lat);
+  const lon = Number(entry.lon);
+  if (!label || label.length > 30 || !name || name.length > 60) return null;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return { label, name, lat, lon };
+}
+
+// 行き先の並びの検証。配列でなければ空にし、不正な件は落として
+// 上限（3件）までに絞る。
+function parseSimpleDests(value) {
+  if (!Array.isArray(value)) return [];
+  const dests = [];
+  for (const entry of value) {
+    const dest = validateSimpleDest(entry);
+    if (dest) dests.push(dest);
+    if (dests.length >= SIMPLE_DESTS_MAX) break;
+  }
+  return dests;
+}
+
+function loadSimpleDests() {
+  try {
+    return parseSimpleDests(JSON.parse(localStorage.getItem(simpleDestsKey) || "[]"));
+  } catch { return []; }
+}
+
+function saveSimpleDests(dests) {
+  try { localStorage.setItem(simpleDestsKey, JSON.stringify(parseSimpleDests(dests))); } catch {}
+}
+
+// お知らせ文用の短い名前。ボタン名の末尾の「へ行く」は落とす
+// （「市民病院へ行く」→「市民病院」）。それ以外の形はそのまま使う。
+function destShortName(dest) {
+  return dest.label.replace(/へ行く$/, "") || dest.label;
+}
+
+// 行き先リンクの組み立てと読み解き（#d=）。中身は { v: 1, dests }。
+function buildDestLinkUrl(dests) {
+  const payload = encodeSettingsText(JSON.stringify({ v: 1, dests: parseSimpleDests(dests) }));
+  const url = new URL(location.href);
+  url.search = "";
+  url.hash = `d=${payload}`;
+  return url.href;
+}
+
+function parseDestLinkPayload(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(decodeSettingsText(text));
+  } catch { return null; }
+  if (!parsed || parsed.v !== 1) return null;
+  const dests = parseSimpleDests(parsed.dests);
+  return dests.length ? dests : null;
+}
+
+// リンクを開いた側：#d= があれば検証して保存し、かんたんモードを
+// 有効にして、お知らせの材料を残す。本人の操作は要らない。
+// 設定の取り込み（#s=）がハッシュを消すより前に呼ぶ必要があるため、
+// importSettingsFromHash の直前で実行する。
+function importDestsFromHash() {
+  const match = /(?:^#|&)d=([A-Za-z0-9_-]+)/.exec(location.hash);
+  if (!match) return;
+  try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+  const dests = parseDestLinkPayload(match[1]);
+  if (!dests) return;
+  saveSimpleDests(dests);
+  destImportNotice = dests.map(destShortName);
+  // かんたんモードの有効化は head のスクリプトが dataset に読み込み
+  // 済みなので、そちらも上書きしておく（この後の simple.js の初期化
+  // が拾う）。保存キーも揃え、次回起動でも維持されるようにする。
+  document.documentElement.dataset.simple = "on";
+  try { localStorage.setItem("kumamoto-bus-simple", "on"); } catch {}
+}
+importDestsFromHash();
 importSettingsFromHash();
 // 音声認識を確実に止めるための見張りタイマー。結果が確定しても、
 // 端末によっては（iOS Safari 等）認識が止まらず end イベントも返ら

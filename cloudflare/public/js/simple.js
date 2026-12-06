@@ -34,6 +34,8 @@ function applySimpleMode(on, save = true) {
 
 function renderSimpleViews() {
   if (!simpleMode) return;
+  // 行き先が入ったお知らせはホームでだけ出す。ホームを離れたら消す。
+  if (simpleView !== "home") simpleDestNotice = null;
   $("simple-exit").hidden = false;
   $("simple-home").hidden = simpleView !== "home";
   $("simple-departures").hidden = simpleView !== "departures";
@@ -58,6 +60,9 @@ function renderSimpleHome() {
   if (!box) return;
   // 当番医のボタンは当番日とその前日だけ出す（対象日で文言も変える）。
   paintSimpleDutyButton();
+  // 行きたい場所のボタンと、届いた直後のお知らせは、時刻表の
+  // 読み込み前でも出す（押した時の行き方計算だけが data を要する）。
+  paintSimpleDests();
   box.replaceChildren();
   const hint = $("simple-home")?.querySelector(".simple-hint");
   if (!data) {
@@ -80,6 +85,59 @@ function renderSimpleHome() {
     btn.type = "button";
     attachSimpleStopPress(btn, name);
     box.append(btn);
+  }
+}
+
+// かんたんホームの「行きたい場所」ボタン。家族がリンクで用意した
+// 行き先（loadSimpleDests）を、ホームの一番上に大きな濃色ボタンで
+// 出す。本人は押すだけ（設計書の軸D）。リンクで届いた直後は、
+// 大きなお知らせをボタンの上に出す。お知らせの材料は core.js の
+// 取り込み（importDestsFromHash）が destImportNotice に残したもの。
+let simpleDestNotice = destImportNotice;
+
+function paintSimpleDests() {
+  const notice = $("simple-dest-notice");
+  if (notice) {
+    if (simpleDestNotice && simpleDestNotice.length) {
+      $("simple-dest-notice-names").textContent = `${simpleDestNotice.join("と、")}が入りました`;
+      notice.hidden = false;
+    } else {
+      notice.hidden = true;
+    }
+  }
+  const wrap = $("simple-dests");
+  const list = $("simple-dest-list");
+  if (!wrap || !list) return;
+  const dests = loadSimpleDests();
+  list.replaceChildren();
+  wrap.hidden = !dests.length;
+  for (const dest of dests) {
+    const btn = element("button", undefined, "simple-dest-btn");
+    btn.type = "button";
+    btn.append(element("span", dest.label, "simple-dest-label"));
+    // ボタン名に場所の名前が含まれない時だけ、場所名を下に添える
+    // （「スーパーへ行く」の下に「ゆめタウンはません」）。
+    if (!dest.label.includes(dest.name)) {
+      btn.append(element("span", dest.name, "simple-dest-sub"));
+    }
+    // 時刻表がまだ無い間は押せない形にしておく（読み込みが終われば
+    // 描き直しで押せるようになる）。
+    if (!data) btn.disabled = true;
+    btn.addEventListener("click", () => {
+      if (!data) return;
+      stopSpeech();
+      simpleDestNotice = null;
+      simpleView = "voice";
+      // 行き方の組み立てと大きな表示は、声の行き方と同じ流れ
+      // （simpleVoiceShowPlace）を使う。出発地は現在地の最寄り
+      // （取れなければいつものバス停）で自動に決まり、結果には
+      // 大きな時刻表示と「帰る」ボタンが出る。
+      void simpleVoiceShowPlace(
+        { name: dest.name, label: dest.name, lat: dest.lat, lon: dest.lon },
+        ++simpleVoiceRequest);
+      $("simple-voice").scrollIntoView({ block: "start" });
+    });
+    list.append(btn);
   }
 }
 
@@ -991,10 +1049,214 @@ $("simple-voice-back").addEventListener("click", () => {
   renderSimpleViews();
   window.scrollTo({ top: 0 });
 });
+// 家族が用意する画面：家族が自分のスマホ（通常モード）で行き先を
+// 最大3つまで選び、ボタンの名前を付けて、送るリンクを作る。
+// 本人の端末ではリンクを開くだけでボタンが入る（core.js の
+// importDestsFromHash）。家族側の操作はこのモーダルで完結させ、
+// 本人のかんたん画面には持ち込まない（設計書の軸D）。
+let familyPicked = []; // { name, lat, lon, label? }
+let familyResults = [];
+let familyLinkUrl = "";
+
+// 同じ場所かどうか（同名で座標が100m以内）。候補の重複除去
+// （dedupePlaces）と同じ物差し。
+function familySamePlace(a, b) {
+  return a.name === b.name &&
+    distanceMeters(Number(a.lat), Number(a.lon), { lat: Number(b.lat), lon: Number(b.lon) }) < 100;
+}
+
+function familyPickedIndex(place) {
+  return familyPicked.findIndex(dest => familySamePlace(dest, place));
+}
+
+async function familySearchPlaces(query) {
+  const status = $("family-status");
+  status.textContent = "探しています…";
+  status.hidden = false;
+  let results = [];
+  try {
+    // 同梱候補の検索は声の流れと同じ締切で待つ（無言で止まらない）。
+    results = await withLocalDeadline(searchLocalPlaces(query)) ?? [];
+  } catch {
+    results = [];
+  }
+  // 業種の言葉（「病院」「スーパー」など）は、通常の行き先検索と
+  // 同じ対応表でカテゴリ一覧を近い順に足す（設計書A1。声の流れと
+  // 同じ合成）。店名の完全一致があれば先に置く。中心（現在地や
+  // 開いているバス停）が取れず一覧が作れない時は、熊本の中心
+  // （緯度32.8039・経度130.7079）から近い順で代用する。家族は
+  // 名前を見て選ぶため、並びの中心が多少ずれても困らない。
+  const categoryKey = poiCategoryKeyForQuery(query);
+  if (categoryKey) {
+    let categoryResults =
+      await withLocalDeadline(categoryWordCandidates(categoryKey)) ?? [];
+    if (!categoryResults.length) {
+      try {
+        categoryResults = await poiCategoryResults(categoryKey, { lat: 32.8039, lon: 130.7079 });
+      } catch {
+        categoryResults = [];
+      }
+    }
+    if (categoryResults.length) {
+      const exact = results.filter(place => (place.matchTier ?? 2) === 0);
+      results = mergeCategoryWordResults(exact, categoryResults);
+    }
+  }
+  familyResults = dedupePlaces(results).slice(0, 8);
+  if (familyResults.length) {
+    status.hidden = true;
+  } else {
+    status.textContent = "見つかりませんでした。名前を変えて、もう一度探してください。";
+  }
+  renderFamilyResults();
+}
+
+function renderFamilyResults() {
+  const box = $("family-results");
+  box.replaceChildren();
+  for (const place of familyResults) {
+    const name = place.name || placeLabelOf(place);
+    const row = element("div", undefined, "family-result");
+    const texts = element("div", undefined, "family-result-texts");
+    texts.append(element("span", name, "family-result-name"));
+    const nearest = data ? nearestStopNameWide(Number(place.lat), Number(place.lon)) : null;
+    if (nearest) texts.append(element("span", `最寄り：${nearest}`, "family-result-sub"));
+    row.append(texts);
+    const picked = familyPickedIndex({ name, lat: place.lat, lon: place.lon }) >= 0;
+    const btn = element("button", picked ? "入ってます ✓" : "＋ 入れる", "family-add-btn");
+    btn.type = "button";
+    btn.disabled = picked;
+    btn.addEventListener("click", () => {
+      const lat = Number(place.lat);
+      const lon = Number(place.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      if (familyPicked.length >= SIMPLE_DESTS_MAX) {
+        const status = $("family-status");
+        status.textContent = "ボタンは3つまでです。先にどれかを外してください。";
+        status.hidden = false;
+        return;
+      }
+      familyPicked.push({ name, lat, lon });
+      renderFamilyResults();
+      renderFamilyPicked();
+    });
+    row.append(btn);
+    box.append(row);
+  }
+}
+
+function renderFamilyPicked() {
+  const box = $("family-picked");
+  box.replaceChildren();
+  familyPicked.forEach((dest, index) => {
+    const row = element("div", undefined, "family-picked-row");
+    row.append(
+      element("span", String(index + 1), "family-picked-num"),
+      element("span", dest.name, "family-picked-name"),
+    );
+    const remove = element("button", "外す", "family-remove-btn");
+    remove.type = "button";
+    remove.addEventListener("click", () => {
+      familyPicked.splice(index, 1);
+      renderFamilyResults();
+      renderFamilyPicked();
+    });
+    row.append(remove);
+    box.append(row);
+  });
+  if (familyPicked.length < SIMPLE_DESTS_MAX) {
+    box.append(element("p", `${familyPicked.length + 1}つ目は、まだ入れられます`, "family-slot-note"));
+  }
+  $("family-to-names").disabled = !familyPicked.length;
+}
+
+// 名前決めの入力欄を描く。前回入力した名前（dest.label）があれば
+// それを初期値にし、無ければ「（場所名）へ行く」を提案する。
+function renderFamilyNames() {
+  const box = $("family-names");
+  box.replaceChildren();
+  for (const dest of familyPicked) {
+    const block = element("div", undefined, "family-name-block");
+    block.append(element("p", `行き先：${dest.name}`, "family-name-place"));
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "family-name-input";
+    input.maxLength = 30;
+    input.value = dest.label || `${dest.name}へ行く`;
+    input.setAttribute("aria-label", `${dest.name}のボタンの名前`);
+    block.append(input);
+    box.append(block);
+  }
+}
+
+// 名前決めの入力を familyPicked へ写し取る（行き来で消えないように）。
+function familyCollectLabels() {
+  const inputs = $("family-names").querySelectorAll(".family-name-input");
+  familyPicked.forEach((dest, index) => {
+    const label = inputs[index]?.value.trim();
+    dest.label = label || `${dest.name}へ行く`;
+  });
+}
+
+function openFamilyModal() {
+  $("family-modal").hidden = false;
+  $("family-step1").hidden = false;
+  $("family-step2").hidden = true;
+  renderFamilyResults();
+  renderFamilyPicked();
+}
+
+$("family-dest-open")?.addEventListener("click", openFamilyModal);
+$("family-close").addEventListener("click", () => { $("family-modal").hidden = true; });
+$("family-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const query = $("family-query").value.trim();
+  if (!query) return;
+  if (!data) {
+    const status = $("family-status");
+    status.textContent = "時刻表を読み込み中です。少し待ってから、もう一度探してください。";
+    status.hidden = false;
+    return;
+  }
+  void familySearchPlaces(query);
+});
+$("family-to-names").addEventListener("click", () => {
+  if (!familyPicked.length) return;
+  renderFamilyNames();
+  $("family-step1").hidden = true;
+  $("family-step2").hidden = false;
+  $("family-link-box").hidden = true;
+});
+$("family-back").addEventListener("click", () => {
+  familyCollectLabels();
+  $("family-step2").hidden = true;
+  $("family-step1").hidden = false;
+});
+$("family-make-link").addEventListener("click", () => {
+  familyCollectLabels();
+  const dests = familyPicked.map(dest => ({
+    label: dest.label, name: dest.name, lat: dest.lat, lon: dest.lon,
+  }));
+  familyLinkUrl = buildDestLinkUrl(dests);
+  $("family-link-url").textContent = familyLinkUrl;
+  const text = `バスの行き先ボタンを用意しました。このリンクを開くと、ホームに大きなボタンが入ります。\n${familyLinkUrl}`;
+  $("family-line").href = `https://line.me/R/msg/text/?${encodeURIComponent(text)}`;
+  $("family-link-box").hidden = false;
+});
+$("family-copy").addEventListener("click", async () => {
+  const status = $("family-copy-status");
+  try {
+    await navigator.clipboard.writeText(familyLinkUrl);
+    status.textContent = "リンクをコピーしました。LINEなどで送ってください。";
+  } catch {
+    status.textContent = "上のリンクを長押ししてコピーしてください。";
+  }
+  status.hidden = false;
+});
+
 $("simple-form").addEventListener("submit", event => {
   event.preventDefault();
   renderSimpleResults();
 });
 $("simple-query").addEventListener("input", renderSimpleResults);
 applySimpleMode(document.documentElement.dataset.simple === "on", false);
-

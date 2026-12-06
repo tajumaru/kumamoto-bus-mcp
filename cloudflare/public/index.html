@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="181">
+<meta name="busdoko-app-version" content="182">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -217,6 +217,7 @@ function splashIsDay(now) {
     <button type="button" class="font-toggle" data-font-toggle aria-pressed="false">文字：標準</button>
     <button type="button" class="romaji-toggle" data-romaji-toggle aria-pressed="false">ローマ字：オフ</button>
     <button type="button" class="plain-toggle" id="settings-share">設定を移す</button>
+    <button type="button" class="plain-toggle" id="family-dest-open">行き先ボタンを作る</button>
   </div>
   <p class="header-note" id="settings-share-status" role="status" hidden></p>
 </header>
@@ -248,6 +249,15 @@ function splashIsDay(now) {
     <button type="button" class="simple-exit-btn" id="simple-off">通常モードに戻る</button>
   </section>
   <section class="simple-view" id="simple-home" hidden>
+    <div id="simple-dest-notice" class="simple-dest-notice" hidden>
+      <p class="simple-dest-notice-mark" aria-hidden="true">✓</p>
+      <p class="simple-dest-notice-title">行き先が入りました</p>
+      <p class="simple-dest-notice-names" id="simple-dest-notice-names"></p>
+    </div>
+    <div id="simple-dests" hidden>
+      <h2>行きたい場所</h2>
+      <div id="simple-dest-list"></div>
+    </div>
     <h2>いつものバス停</h2>
     <p class="simple-hint" hidden>長押しで消せます</p>
     <div id="simple-usual"></div>
@@ -607,6 +617,42 @@ function splashIsDay(now) {
   <span>新しい版があります</span>
   <button type="button" id="sw-update-button">更新する</button>
   <button type="button" id="sw-update-close">あとで</button>
+</div>
+<div id="family-modal" class="family-modal" role="dialog" aria-modal="true" aria-labelledby="family-title" hidden>
+  <div class="family-box">
+    <div class="family-head">
+      <p id="family-title" class="family-title">家族が用意する画面</p>
+      <button type="button" id="family-close">閉じる</button>
+    </div>
+    <div id="family-step1">
+      <h3 class="family-heading">行き先をさがして、ボタンに入れる</h3>
+      <p class="family-note">お母さんのスマホのホームに、大きなボタンとして並びます。</p>
+      <form id="family-form">
+        <input id="family-query" type="search" aria-label="行き先の名前" placeholder="例：病院">
+        <button type="submit" class="family-search-btn">検索</button>
+      </form>
+      <p id="family-status" class="muted" role="status" hidden></p>
+      <div id="family-results"></div>
+      <h3 class="family-heading">ボタンに入れた行き先（3つまで）</h3>
+      <div id="family-picked"></div>
+      <button type="button" id="family-to-names" class="family-primary">つぎへ：ボタンの名前を決める</button>
+    </div>
+    <div id="family-step2" hidden>
+      <h3 class="family-heading">ボタンの名前を決める</h3>
+      <p class="family-note">この名前が、そのまま本人の画面のボタンに出ます。本人が読んで分かる名前に。</p>
+      <div id="family-names"></div>
+      <button type="button" id="family-make-link" class="family-primary">送るリンクを作る</button>
+      <div id="family-link-box" hidden>
+        <p class="family-link-title">リンクができました</p>
+        <p class="family-link-url" id="family-link-url"></p>
+        <a id="family-line" class="family-line-btn" href="#" target="_blank" rel="noopener">LINEで送る</a>
+        <button type="button" id="family-copy" class="family-copy-btn">リンクをコピー</button>
+        <p id="family-copy-status" class="muted" role="status" hidden></p>
+      </div>
+      <button type="button" id="family-back" class="family-back-btn">もどる</button>
+      <p class="family-note">送り方は「いつものバス停」の家族共有と同じ仕組み。リンクを受け取った側は、登録や合言葉は要りません。</p>
+    </div>
+  </div>
 </div>
 <script src="/js/core.js"></script>
 <script src="/js/simple.js"></script>
