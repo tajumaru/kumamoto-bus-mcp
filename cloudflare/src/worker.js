@@ -2084,12 +2084,147 @@ async function dutyResponse(env) {
   return response;
 }
 
+// ===== 防災（気象庁の警報・注意報、熊本市） =====
+// 設計書：~/workspace/your_files/busdoko-bousai/design.md。
+// 取得元は気象庁ホームページが自身で使っている公開JSON（r8＝現在
+// 状態、熊本県 430000）。発表ごとのファイル
+// （warning/data/warning/430000.json）は新しい発表が無い期間は古い
+// 発表が残ることがあるため使わず、r8 だけを正とする。
+// r8 は現象のまとまりごとの最新電文が並ぶ形なので、熊本市
+// （二次細分区域 4310000）の kinds をコード単位で集め、同じコードは
+// 発表時刻が一番新しい電文を正とする。状態が「発表」「継続」の
+// ものだけが有効（「解除」は出さない）。
+const bousaiWarningUrl = "https://www.jma.go.jp/bosai/warning/data/r8/430000.json";
+const bousaiAreaCode = "4310000";
+// 当番医（3時間）と違い、防災は分単位で古くなる。目安5分。
+const bousaiCacheTtlSeconds = 300;
+
+// 警報コード→気象庁の正式名称と深刻さ。名称は言い換えずそのまま
+// 出す（設計書5章）。special は特別警報と土砂災害危険警報
+// （警戒レベル4・5相当）で、帯では紫〜濃赤の一段目立つ扱いにする。
+const bousaiWarningKinds = {
+  "01": { name: "暴風雪警報", level: "warning" },
+  "02": { name: "大雪警報", level: "warning" },
+  "03": { name: "大雨警報", level: "warning" },
+  "04": { name: "洪水警報", level: "warning" },
+  "05": { name: "暴風警報", level: "warning" },
+  "07": { name: "波浪警報", level: "warning" },
+  "08": { name: "高潮警報", level: "warning" },
+  "10": { name: "大雨注意報", level: "advisory" },
+  "12": { name: "大雪注意報", level: "advisory" },
+  "13": { name: "風雪注意報", level: "advisory" },
+  "14": { name: "雷注意報", level: "advisory" },
+  "15": { name: "強風注意報", level: "advisory" },
+  "16": { name: "波浪注意報", level: "advisory" },
+  "17": { name: "融雪注意報", level: "advisory" },
+  "18": { name: "洪水注意報", level: "advisory" },
+  "19": { name: "高潮注意報", level: "advisory" },
+  "20": { name: "濃霧注意報", level: "advisory" },
+  "21": { name: "乾燥注意報", level: "advisory" },
+  "22": { name: "なだれ注意報", level: "advisory" },
+  "23": { name: "低温注意報", level: "advisory" },
+  "24": { name: "霜注意報", level: "advisory" },
+  "25": { name: "着氷注意報", level: "advisory" },
+  "26": { name: "着雪注意報", level: "advisory" },
+  "29": { name: "土砂災害注意報", level: "advisory" },
+  "32": { name: "暴風特別警報", level: "special" },
+  "33": { name: "大雨特別警報", level: "special" },
+  "34": { name: "暴風雪特別警報", level: "special" },
+  "35": { name: "大雪特別警報", level: "special" },
+  "36": { name: "波浪特別警報", level: "special" },
+  "37": { name: "高潮特別警報", level: "special" },
+  "49": { name: "土砂災害危険警報", level: "special" },
+};
+const bousaiLevelRank = { special: 3, warning: 2, advisory: 1 };
+
+// r8 の電文一覧から、対象エリアにいま出ている警報・注意報を
+// 深刻さ順（同順位は発表時刻の新しい順）に並べて返す。
+export function parseBousaiWarnings(reports, areaCode = bousaiAreaCode) {
+  if (!Array.isArray(reports)) return [];
+  const byCode = new Map();
+  for (const report of reports) {
+    const items = report?.warning?.class20Items;
+    if (!Array.isArray(items)) continue;
+    const area = items.find(item => item?.areaCode === areaCode);
+    if (!area || !Array.isArray(area.kinds)) continue;
+    for (const kind of area.kinds) {
+      if (!kind?.code) continue;
+      const prev = byCode.get(kind.code);
+      const prevTime = prev ? Date.parse(prev.reportDatetime) : NaN;
+      const thisTime = Date.parse(report.reportDatetime);
+      if (prev && Number.isFinite(prevTime) && Number.isFinite(thisTime) && prevTime > thisTime) continue;
+      byCode.set(kind.code, {
+        code: kind.code,
+        status: kind.status,
+        reportDatetime: report.reportDatetime ?? null,
+        headlineText: report.headlineText ?? "",
+        office: report.publishingOffice ?? "",
+      });
+    }
+  }
+  return [...byCode.values()]
+    .filter(warning => warning.status === "発表" || warning.status === "継続")
+    .map(warning => {
+      // 表に無いコードは名前を捏造せず、一般名＋注意報扱いで残す
+      // （出ている事実自体は落とさない）。
+      const kind = bousaiWarningKinds[warning.code] ?? { name: "警報・注意報", level: "advisory" };
+      return {
+        code: warning.code,
+        name: kind.name,
+        level: kind.level,
+        status: warning.status,
+        reportDatetime: warning.reportDatetime,
+        headlineText: warning.headlineText,
+        office: warning.office,
+      };
+    })
+    .sort((a, b) =>
+      bousaiLevelRank[b.level] - bousaiLevelRank[a.level]
+      || (Date.parse(b.reportDatetime) || 0) - (Date.parse(a.reportDatetime) || 0));
+}
+
+export async function fetchBousaiWarnings(fetcher = fetch, nowMs = Date.now()) {
+  const response = await fetcher(bousaiWarningUrl, { headers: dutyFetchHeaders });
+  if (!response?.ok) throw new Error("気象庁の警報・注意報を取得できませんでした");
+  const reports = await response.json();
+  return { fetchedAt: nowMs, areaCode: bousaiAreaCode, warnings: parseBousaiWarnings(reports) };
+}
+
+async function bousaiResponse() {
+  const cacheKey = new Request("https://bousai.internal/api/bousai/v1");
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  if (cache) {
+    const hit = await cache.match(cacheKey);
+    if (hit) return hit;
+  }
+  let payload;
+  try {
+    payload = await fetchBousaiWarnings(fetch, Date.now());
+  } catch {
+    // 失敗時はエラー表示にせず「帯なし」を返す（設計書4章：失敗＝
+    // 沈黙）。「発表されていません」と偽る表示もしないので、返す
+    // のは単なる空の一覧。失敗応答はキャッシュしない。
+    return Response.json(
+      { fetchedAt: Date.now(), areaCode: bousaiAreaCode, warnings: [] },
+      { headers: { "Cache-Control": "no-store" } });
+  }
+  const response = Response.json(payload, {
+    headers: { "Cache-Control": `public, max-age=${bousaiCacheTtlSeconds}` },
+  });
+  if (cache) await cache.put(cacheKey, response.clone());
+  return response;
+}
+
 export default {
   async fetch(request, env) {
     const requestUrl = new URL(request.url);
     if (requestUrl.pathname === "/api/duty") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       return dutyResponse(env);
+    }
+    if (requestUrl.pathname === "/api/bousai") {
+      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      return bousaiResponse();
     }
     if (requestUrl.pathname === "/api/push/key") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });

@@ -748,7 +748,10 @@ function speechDelayText(seconds) {
 }
 
 function buildSpeechText() {
-  if (!speechBuses.length) return "この先のバスはなかよ。";
+  // 防災の帯が出ている時は、その文を先に読み上げる（home.js の
+  // bousaiSpeechText。警報名と見出し文は公式文言そのまま）。
+  const bousai = typeof bousaiSpeechText === "function" ? bousaiSpeechText() : "";
+  if (!speechBuses.length) return bousai + "この先のバスはなかよ。";
   const now = Date.now() / 1000;
   const sentence = (bus, lead) => {
     const main = `${lead}、${bus.head}行き、${bus.nextDay ? "翌日の" : ""}${speechTimeText(bus.predicted)}発、${speechCountdownText(bus.predicted, now)}。`;
@@ -756,7 +759,7 @@ function buildSpeechText() {
   };
   const parts = [sentence(speechBuses[0], "次のバスは")];
   if (speechBuses[1]) parts.push(sentence(speechBuses[1], "2本目は"));
-  return parts.join("");
+  return bousai + parts.join("");
 }
 
 function stopSpeech() {
