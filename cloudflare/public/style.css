@@ -680,3 +680,9 @@
   .simple-duty-notice { font-size: 1.1rem; font-weight: 700; color: var(--muted); line-height: 1.6; margin: .55rem 0 0; }
   .simple-duty-caution { font-size: 1.2rem; font-weight: 700; line-height: 1.6; margin-top: 1rem; }
   [hidden] { display: none !important; }
+  /* 新しい版の知らせバー：画面の下に小さく出し、本人のタップで
+     その場で最新版に切り替える（閉じて開き直す手間をなくす）。 */
+  #sw-update-bar { position: fixed; left: .75rem; right: .75rem; bottom: calc(.75rem + env(safe-area-inset-bottom, 0px)); z-index: 1500; display: flex; align-items: center; gap: .6rem; background: var(--primary); color: var(--primary-ink); border: 1.5px solid var(--accent); border-radius: .9rem; padding: .7rem .9rem; box-shadow: 0 4px 16px rgba(38, 36, 31, .35); font-weight: 700; }
+  #sw-update-bar span { flex: 1; }
+  #sw-update-button { flex: none; min-height: 44px; background: var(--accent); color: var(--primary-dark); border: 0; border-radius: .6rem; padding: .5rem 1rem; font-weight: 800; }
+  #sw-update-close { flex: none; min-height: 44px; background: transparent; color: var(--primary-ink); border: 1px solid var(--line); border-radius: .6rem; padding: .5rem .8rem; font-weight: 700; }
