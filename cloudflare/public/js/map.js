@@ -196,7 +196,7 @@ function showMyLocation(request) {
 
 // 地図ライブラリ（Leaflet）は起動時には読まず、「地図を見る」を開いた
 // 時だけ自前ホストのものを読み込む（外部CDNへの依存もなくなる）。
-// 読み込みは一度だけ行い、結果（成功・失敗とも）を共有する。
+// 読み込み中の処理と成功した結果を共有し、失敗時は次回に再試行する。
 let leafletPromise;
 function ensureLeaflet() {
   if (window.L) return Promise.resolve(true);
@@ -205,23 +205,29 @@ function ensureLeaflet() {
       const link = document.createElement("link");
       link.rel = "stylesheet";
       link.href = "/vendor/leaflet/leaflet.css";
-      document.head.append(link);
       const script = document.createElement("script");
       script.src = "/vendor/leaflet/leaflet.js";
+      const fail = () => {
+        link.remove();
+        script.remove();
+        leafletPromise = undefined;
+        resolve(false);
+      };
+      link.onload = () => document.head.append(script);
+      link.onerror = fail;
       script.onload = () => {
         // 既定マーカー画像の参照先を自前ホストに固定する
         // （通常は divIcon しか使わないが、保険として）。
-        if (window.L) {
-          L.Icon.Default.mergeOptions({
-            iconUrl: "/vendor/leaflet/images/marker-icon.png",
-            iconRetinaUrl: "/vendor/leaflet/images/marker-icon-2x.png",
-            shadowUrl: "/vendor/leaflet/images/marker-shadow.png",
-          });
-        }
-        resolve(!!window.L);
+        if (!window.L) return fail();
+        L.Icon.Default.mergeOptions({
+          iconUrl: "/vendor/leaflet/images/marker-icon.png",
+          iconRetinaUrl: "/vendor/leaflet/images/marker-icon-2x.png",
+          shadowUrl: "/vendor/leaflet/images/marker-shadow.png",
+        });
+        resolve(true);
       };
-      script.onerror = () => resolve(false);
-      document.head.append(script);
+      script.onerror = fail;
+      document.head.append(link);
     });
   }
   return leafletPromise;

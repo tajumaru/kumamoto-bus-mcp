@@ -52,32 +52,173 @@ assert.equal(six[0].entry.name, "施設0");
 assert.equal(six[5].entry.name, "施設5");
 console.log("test-mappick: OK（施設ピン：半径300m・近い順・最大6件・座標欠損）");
 
-// --- 配線の固定（ピッカー本体に施設ピンが組み込まれていること） ---
-assert.ok(source.includes("loadPoiData()"), "places.js が施設データを読み込んでいない");
-assert.ok(source.includes("poiIndexFor(poiData)"), "places.js が施設の索引を使っていない");
-assert.ok(source.includes("map-poi-pin"), "places.js に施設ピンの見た目がない");
-assert.ok(source.includes("pickedFacility"), "places.js に施設タップの選択がない");
-console.log("test-mappick: OK（施設ピンの配線）");
+// DOM と Leaflet の境界を代用し、実際のクリックハンドラと出発地選択を通す。
+const routeSource = await readFile(new URL("../public/js/route.js", import.meta.url), "utf8");
+const originSource = routeSource.slice(0, routeSource.indexOf('$("route-geo-button")'));
+const nodes = new Map();
+const $ = id => {
+  if (!nodes.has(id)) {
+    nodes.set(id, {
+      hidden: true,
+      children: [],
+      addEventListener(type, handler) { this[type] = handler; },
+      replaceChildren(...children) { this.children = children; },
+      querySelectorAll() { return []; },
+      setAttribute() {},
+      focus() {},
+    });
+  }
+  return nodes.get(id);
+};
 
-// --- バーの表示（降りるバス停だけ・歩く線と徒歩チップは無い） ---
-// 2026-12-06 作り替え：ピッカーは「バスでどこへ行くか」を決める画面。
-// バーは降りるバス停だけを出し、歩く線・「徒歩 約○分」チップは出さない
-// （行き方案内の地図の徒歩線は route.js 側に残る）。
-assert.ok(source.includes("降りるバス停：${nearest.stop.name}"),
-  "places.js のバーが「降りるバス停：○○」になっていない");
-assert.ok(!source.includes("最寄りのバス停："), "places.js のバーに旧い「最寄りのバス停」表示が残っている");
-assert.ok(!source.includes("mapWalkPane"), "places.js のピッカーに歩く線の pane が残っている");
-assert.ok(!source.includes("map-walk-label"), "places.js のピッカーに徒歩チップが残っている");
-assert.ok(!source.includes("resolveWalkLatLngs"), "places.js のピッカーが徒歩ルート解決を呼んでいる");
-assert.ok(!source.includes("mapPickWalkMinutes"), "places.js に歩く線用の徒歩分換算が残っている");
-console.log("test-mappick: OK（バーは降りるバス停のみ・歩く線なし）");
+function eventTarget() {
+  const handlers = new Map();
+  return {
+    on(type, handler) { handlers.set(type, handler); return this; },
+    off(type, handler) {
+      if (handlers.get(type) === handler) handlers.delete(type);
+      return this;
+    },
+    fire(type, event) { handlers.get(type)?.(event); },
+  };
+}
 
-// --- 確定後の流れ（現在地から出発する行き方案内） ---
-// 確定は showNearby(place, { fromMapPick: true }) で、ピンの周辺の
-// バス停一覧ではなく行き方パネルを主役にする。
-assert.ok(source.includes("showNearby(place, { fromMapPick: true })"),
-  "places.js の確定が fromMapPick 付きで showNearby を呼んでいない");
-assert.ok(source.includes("fromMapPick"), "places.js に fromMapPick の分岐がない");
-assert.ok(source.includes("への行き方です。"),
-  "places.js にピッカー確定後の状態文（○○への行き方です）がない");
-console.log("test-mappick: OK（確定後は現在地発の行き方案内）");
+const map = {
+  ...eventTarget(),
+  layers: [],
+  attributionControl: { setPrefix() {} },
+  invalidateSize() {},
+  fitBounds() {},
+};
+function layer(kind) {
+  return {
+    kind,
+    addTo(parent) { parent.layers.push(this); this.parent = parent; return this; },
+    remove() { this.parent.layers = this.parent.layers.filter(item => item !== this); },
+    bindTooltip(content, options) { this.tooltip = { content, options }; return this; },
+  };
+}
+
+const tap = { lat: 32.8, lng: 130.7049 };
+const shop = { name: "施設", lat: tap.lat, lon: 130.7051 };
+let geolocation;
+let renderedOrigin;
+const readOrigin = runInNewContext(originSource + source + "\n;() => routeOrigin", {
+  $,
+  document: { body: { style: {} }, addEventListener() {} },
+  L: {
+    map: () => map,
+    tileLayer: () => layer("tiles"),
+    layerGroup: () => ({
+      ...layer("group"), layers: [],
+      clearLayers() { this.layers = []; },
+    }),
+    divIcon: options => options,
+    marker: ([lat, lng], options) => ({
+      ...eventTarget(),
+      ...layer("marker"),
+      options,
+      position: { lat, lng },
+      getLatLng() { return this.position; },
+      setLatLng(position) {
+        this.position = Array.isArray(position) ? { lat: position[0], lng: position[1] } : position;
+        this.fire("move");
+        return this;
+      },
+    }),
+    polyline: () => layer("polyline"),
+    tooltip: options => ({ ...layer("tooltip"), options }),
+  },
+  ensureLeaflet: async () => true,
+  loadPoiData: async () => [shop],
+  poiIndexFor: entries => entries,
+  data: { stops: [east, west] },
+  geoPromise: null,
+  currentPosition: async () => null,
+  placeRequest: null,
+  hideDutyBlock() {},
+  stopsByName: new Map([[east.name, ["east"]], [west.name, ["west"]]]),
+  selection: null,
+  element: (tag, text, className) => ({ tag, text, className }),
+  placeLabelOf: place => place.label ?? place.name,
+  navigator: { geolocation: {
+    getCurrentPosition(success, failure) { geolocation = { success, failure }; },
+  } },
+  renderRouteResults() { renderedOrigin = readOrigin(); },
+});
+
+const trigger = $("place-map-pick");
+const bar = $("place-map-nearest");
+const openPicker = async () => {
+  trigger.click({ currentTarget: trigger });
+  await new Promise(resolve => setImmediate(resolve));
+};
+const assertBar = text => {
+  assert.equal(bar.textContent, text);
+  assert.equal(bar.title, text);
+};
+const assertPickerLayers = facilityNames => {
+  const [tiles, group] = map.layers;
+  assert.equal(map.layers.length, 2);
+  assert.equal(tiles.kind, "tiles");
+  assert.equal(group.kind, "group");
+  assert.deepEqual(group.layers.map(item => item.kind), ["marker", "group"]);
+  const [pin, facilities] = group.layers;
+  assert.equal(pin.tooltip, undefined);
+  assert.deepEqual(facilities.layers.map(item => item.kind), facilityNames.map(() => "marker"));
+  assert.deepEqual(
+    facilities.layers.map(({ tooltip }) => [tooltip.content.text, tooltip.options.className]),
+    facilityNames.map(name => [name, "map-poi-label"]),
+  );
+};
+
+await openPicker();
+map.fire("click", { latlng: tap, originalEvent: {} });
+assertBar("降りるバス停（候補）：西");
+assertPickerLayers(["施設"]);
+
+const facilityPin = map.layers[1].layers[1].layers[0];
+const originalEvent = {};
+facilityPin.fire("click", { originalEvent });
+map.fire("click", { latlng: tap, originalEvent });
+assertBar("降りるバス停（候補）：東");
+assertPickerLayers(["施設"]);
+map.fire("click", { latlng: tap, originalEvent: {} });
+assertBar("降りるバス停（候補）：西");
+facilityPin.fire("click", { originalEvent: {} });
+assertBar("降りるバス停（候補）：東");
+console.log("test-mappick: OK（バー全文・施設タップの伝播・地図レイヤー）");
+
+function confirmPicker() {
+  $("nearby").children = ["前回の周辺バス停"];
+  $("nearby-heading").hidden = false;
+  geolocation = undefined;
+  assert.equal($("place-map-confirm").disabled, false);
+  $("place-map-confirm").click();
+  assert.equal($("place-map-modal").hidden, true);
+  assert.deepEqual($("nearby").children, []);
+  assert.equal($("nearby-heading").hidden, true);
+  assert.equal($("route-panel").hidden, false);
+  assert.equal($("route-origin-form").hidden, true);
+  assert.ok(geolocation);
+}
+
+confirmPicker();
+assert.equal($("place-status").textContent, "施設 への行き方です。");
+geolocation.success({ coords: { latitude: west.lat, longitude: west.lon } });
+assert.equal(renderedOrigin, readOrigin());
+assert.equal(renderedOrigin.name, west.name);
+assert.equal(renderedOrigin.lat, west.lat);
+assert.equal(renderedOrigin.lon, west.lon);
+assert.equal(renderedOrigin.geo, true);
+assert.equal($("route-origin-form").hidden, true);
+
+for (const code of [1, 2]) {
+  await openPicker();
+  confirmPicker();
+  geolocation.failure({ code });
+  assert.equal(readOrigin(), null);
+  assert.equal($("route-origin-form").hidden, false);
+  assert.equal($("route-origin-status").hidden, false);
+}
+console.log("test-mappick: OK（確定後の周辺一覧・現在地での出発地選択・手入力への切り替え）");

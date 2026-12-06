@@ -225,6 +225,13 @@ function showNearby(place, { fromMapPick = false } = {}) {
 // 初期化は初めて開く時まで遅らせる（隠れた要素で作ると表示が崩れる）。
 let placeMap, placeMapLayer;
 let activeMapPick;
+let placeMapRequest = 0;
+
+function openPlaceMapModal() {
+  $("place-map-modal").hidden = false;
+  document.body.style.overflow = "hidden";
+  return ++placeMapRequest;
+}
 const mapPickName = "地図で選んだ場所";
 
 function placeMapTileLayer() {
@@ -250,14 +257,13 @@ async function openMapPick(trigger, previous) {
   confirm.disabled = true;
   bar.hidden = false;
   close.textContent = "やめる";
-  modal.hidden = false;
-  document.body.style.overflow = "hidden";
+  const request = openPlaceMapModal();
   close.focus();
 
   const pick = { trigger };
   activeMapPick = pick;
   const ready = await ensureLeaflet();
-  if (activeMapPick !== pick) return;
+  if (request !== placeMapRequest) return;
   if (!ready) {
     nearestLabel.textContent = "地図を読み込めませんでした。";
     nearestLabel.title = nearestLabel.textContent;
@@ -297,7 +303,7 @@ async function openMapPick(trigger, previous) {
   let facilityEntries = null;
   let facilitySignature = "";
   let pickedFacility = null;
-  let facilityTapAt = 0;
+  let facilityClick;
   const updateFacilities = () => {
     if (!facilityEntries) return;
     const { lat, lng } = marker.getLatLng();
@@ -320,10 +326,9 @@ async function openMapPick(trigger, previous) {
         }),
       }).addTo(facilityGroup).bindTooltip(element("span", label), {
         permanent: true, direction: "top", offset: [0, -8], className: "map-poi-label",
-      }).on("click", () => {
-        // 施設タップが地図クリック（ピン移動）として届く場合に備え、
-        // 直後の movePin を1回だけ見送るための時刻印。
-        facilityTapAt = performance.now();
+      }).on("click", event => {
+        // 地図に伝播した同じクリックだけを見送る。
+        facilityClick = event.originalEvent;
         markChanged();
         pickedFacility = { name: entry.name, label, lat: entry.lat, lon: entry.lon };
         marker.setLatLng([entry.lat, entry.lon]);
@@ -331,7 +336,7 @@ async function openMapPick(trigger, previous) {
     }
   };
   void loadPoiData().then(poiData => {
-    if (activeMapPick !== pick) return;
+    if (request !== placeMapRequest) return;
     facilityEntries = poiIndexFor(poiData);
     updateFacilities();
   }).catch(() => {});
@@ -343,12 +348,10 @@ async function openMapPick(trigger, previous) {
     // 施設を行き先にする。ピンを動かせば通常の「地図で選んだ場所」に戻る。
     const facility = pickedFacility && pickedFacility.lat === lat && pickedFacility.lon === lng
       ? pickedFacility : null;
-    // バーは「降りるバス停」だけを出す。ピンを動かすたびに、その
-    // 場所に一番近いバス停へ切り替わる（承認済みプレビューの形）。
-    // 歩く線や徒歩の目安はピッカーには出さない。
+    // ピンに一番近いバス停を降車候補として表示する。
     const label = !nearest
       ? "バス停の位置情報を利用できません。"
-      : `降りるバス停：${nearest.stop.name}`;
+      : `降りるバス停（候補）：${nearest.stop.name}`;
     // 表示は CSS で1行に省略されるため、全文は title にも入れておく。
     if (nearestLabel.textContent !== label) {
       nearestLabel.textContent = label;
@@ -363,7 +366,9 @@ async function openMapPick(trigger, previous) {
   let mapChanged = false;
   const markChanged = () => { mapChanged = true; };
   const movePin = event => {
-    if (performance.now() - facilityTapAt < 50) return;
+    const fromFacility = facilityClick && event.originalEvent === facilityClick;
+    facilityClick = undefined;
+    if (fromFacility) return;
     markChanged();
     pickedFacility = null;
     marker.setLatLng(event.latlng);
@@ -377,10 +382,10 @@ async function openMapPick(trigger, previous) {
   updateNearest();
   // 起動時に読み込みが始まっている場合は、その座標が入った後に表示を更新する。
   void geoPromise?.then(() => {
-    if (activeMapPick === pick) updateNearest();
+    if (request === placeMapRequest) updateNearest();
   });
   void currentPosition().then(position => {
-    if (!position || activeMapPick !== pick) return;
+    if (!position || request !== placeMapRequest) return;
     const { lat, lon } = position;
     L.marker([lat, lon], { icon: mePinIcon(), interactive: false, keyboard: false }).addTo(group);
     if (previous || mapChanged) return;
@@ -401,17 +406,16 @@ async function openPlaceMap() {
   const status = $("place-map-status");
   status.hidden = true;
   status.textContent = "";
-  $("place-map-modal").hidden = false;
-  document.body.style.overflow = "hidden";
-  if (!await ensureLeaflet()) {
+  const request = openPlaceMapModal();
+  const ready = await ensureLeaflet();
+  if (request !== placeMapRequest) return;
+  if (!ready) {
     status.hidden = false;
     status.textContent = "地図を読み込めませんでした。";
     return;
   }
-  // 読み込み中に閉じられていたら、隠れた要素で地図を作らない。
-  if ($("place-map-modal").hidden) return;
   await ensureGeo();
-  if ($("place-map-modal").hidden) return;
+  if (request !== placeMapRequest) return;
   if (!placeMap) {
     placeMap = L.map("place-map");
     // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
@@ -451,7 +455,7 @@ async function openPlaceMap() {
     addMe(lastPosition);
   } else {
     void currentPosition().then(position => {
-      if (!position || placeMapLayer !== group || $("place-map-modal").hidden) return;
+      if (!position || request !== placeMapRequest) return;
       addMe(position);
       placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
     });
@@ -480,15 +484,14 @@ async function openDutyMap(mapItems) {
   const status = $("place-map-status");
   status.hidden = true;
   status.textContent = "";
-  $("place-map-modal").hidden = false;
-  document.body.style.overflow = "hidden";
-  if (!await ensureLeaflet()) {
+  const request = openPlaceMapModal();
+  const ready = await ensureLeaflet();
+  if (request !== placeMapRequest) return;
+  if (!ready) {
     status.hidden = false;
     status.textContent = "地図を読み込めませんでした。";
     return;
   }
-  // 読み込み中に閉じられていたら、隠れた要素で地図を作らない。
-  if ($("place-map-modal").hidden) return;
   if (!placeMap) {
     placeMap = L.map("place-map");
     // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
@@ -528,7 +531,7 @@ async function openDutyMap(mapItems) {
     addMe(lastPosition);
   } else {
     void currentPosition().then(position => {
-      if (!position || placeMapLayer !== group || $("place-map-modal").hidden) return;
+      if (!position || request !== placeMapRequest) return;
       addMe(position);
       placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
     });
@@ -539,6 +542,7 @@ async function openDutyMap(mapItems) {
 }
 
 function closePlaceMap() {
+  ++placeMapRequest;
   $("place-map-modal").hidden = true;
   document.body.style.overflow = "";
   const pick = activeMapPick;
