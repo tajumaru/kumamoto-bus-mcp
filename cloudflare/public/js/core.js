@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 185;
+const APP_VERSION = 188;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -69,49 +69,9 @@ function decodeSettingsText(encoded) {
   return new TextDecoder().decode(bytes);
 }
 
-function collectSettings() {
-  const values = {};
-  for (const key of settingsTransferKeys) {
-    try {
-      const value = localStorage.getItem(key);
-      if (typeof value === "string") values[key] = value;
-    } catch {}
-  }
-  return values;
-}
-
-function buildSettingsUrl() {
-  const payload = encodeSettingsText(JSON.stringify({ v: 1, s: collectSettings() }));
-  const url = new URL(location.href);
-  url.search = "";
-  url.hash = `s=${payload}`;
-  return url.href;
-}
-
-async function shareSettings() {
-  const status = $("settings-share-status");
-  const showStatus = text => {
-    if (!status) return;
-    status.hidden = false;
-    status.textContent = text;
-  };
-  const url = buildSettingsUrl();
-  if (navigator.share) {
-    try {
-      await navigator.share({ title: document.title, url });
-    } catch { /* 共有をやめた時はそのまま */ }
-    return;
-  }
-  try {
-    await navigator.clipboard.writeText(url);
-    showStatus("設定リンクをコピーしました。移したい端末で開いてください。");
-  } catch {
-    showStatus(`設定リンク: ${url}`);
-  }
-}
-$("settings-share")?.addEventListener("click", shareSettings);
-
 // リンクを開いた側：#s= があれば中身を検証し、確認のうえで取り込む。
+// （リンクを作る入口ボタンは 2026-12-06 に本人の判断で画面から外した。
+// 既存の移行リンクを開いた時の受け取りは壊さないよう、こちらは残す。）
 // 他の設定読み込み（お気に入り等）より前に呼ぶ必要があるため、
 // スクリプトの冒頭で実行する。
 function importSettingsFromHash() {
