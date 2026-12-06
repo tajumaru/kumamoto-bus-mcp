@@ -516,6 +516,29 @@
   .simple-shelter-name { font-size: 1.5rem; font-weight: 900; margin: 0; line-height: 1.35; }
   .simple-shelter-meta, .simple-shelter-address { font-size: 1.15rem; line-height: 1.55; margin: .2rem 0 0; }
   .simple-shelter-note { font-size: 1.1rem; line-height: 1.6; margin: .6rem 0 0; }
+  /* 冠水に注意の場所：入口は帯・避難所とは別の警告色（黄＋黒）で、
+     雨系の警報が出ている時だけ出す。地図は共有モーダルの下に
+     凡例・注意書き・出典・一覧を付け足す。 */
+  #kansui-entry { background: #fff8e1; border: 2px solid #8a6d00; padding: 0; overflow: hidden; }
+  .kansui-entry-card { display: flex; flex-direction: column; gap: .15rem; padding: .8rem 1rem; }
+  .kansui-entry-title { font-weight: 900; font-size: 1.15rem; margin: 0; }
+  .kansui-note-text { font-size: .9rem; line-height: 1.6; margin: .15rem 0 0; }
+  .kansui-map-btn { width: 100%; min-height: 44px; font-weight: 700; margin-top: .6rem; }
+  #simple-kansui { margin-bottom: 1rem; }
+  .kansui-note { background: #fff8e1; border: 1px solid #8a6d00; border-radius: 10px; padding: .55rem .8rem; font-size: .92rem; font-weight: 700; line-height: 1.55; }
+  .kansui-note-strong { background: #fdecea; border-color: #b3261e; }
+  .kansui-map-caption { font-size: .9rem; font-weight: 700; line-height: 1.55; margin: .6rem 0 0; }
+  .kansui-legend { margin-top: .6rem; }
+  .kansui-legend-title { font-size: .88rem; font-weight: 700; margin: 0 0 .3rem; }
+  .kansui-legend-row { display: flex; flex-wrap: wrap; gap: .3rem .8rem; }
+  .kansui-legend-item { display: inline-flex; align-items: center; gap: .3rem; font-size: .85rem; }
+  .kansui-legend-swatch { width: 1.1rem; height: 1.1rem; border: 1px solid rgba(0, 0, 0, .35); border-radius: 3px; display: inline-block; }
+  .kansui-source { font-size: .85rem; color: var(--muted); margin: .5rem 0 0; }
+  .kansui-list-title { font-weight: 800; font-size: 1rem; margin: .9rem 0 .4rem; }
+  .kansui-list { display: flex; flex-direction: column; gap: .5rem; }
+  .kansui-row { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; background: white; border: 1px solid var(--line); border-radius: 12px; padding: .6rem .8rem; color: inherit; cursor: pointer; min-height: 44px; }
+  .kansui-row-name { font-weight: 800; font-size: .98rem; }
+  .kansui-row-address { font-size: .85rem; color: var(--muted); }
   /* 休日当番医ブロック：病院カテゴリの先頭に出す。当番がある日だけ
      表示し、病院の一覧とは分けて見せる。 */
   #duty-block { background: var(--warn); border: 1px solid var(--line); border-radius: 14px; padding: .7rem .8rem; margin-top: .6rem; }
