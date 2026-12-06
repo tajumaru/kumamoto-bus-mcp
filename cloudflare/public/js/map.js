@@ -249,6 +249,9 @@ async function loadMap(bus, request) {
   $("map").hidden = false;
   if (!map) {
     map = L.map("map");
+    // 左下の旗＋Leaflet 表記（attribution の prefix）は出さない。
+    // © OpenStreetMap のクレジットはタイル側の設定で残る。
+    map.attributionControl.setPrefix("");
     // タイルは OSM 標準。色が淡く道路と川が読み取りやすいため、
     // 青い路線ラインやマーカーが埋もれにくい。
     // 路線ラインやマーカーはタイルとは別レイヤーなので影響を受けない。
