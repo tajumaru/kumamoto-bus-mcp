@@ -237,6 +237,8 @@ let placeMapRequest = 0;
 function openPlaceMapModal() {
   $("place-map-modal").hidden = false;
   document.body.style.overflow = "hidden";
+  // 雨雲レーダーは行き方の地図専用。前の地図で重ねたままにしない。
+  hideRainRadarUi();
   return ++placeMapRequest;
 }
 const mapPickName = "地図で選んだ場所";
@@ -552,6 +554,8 @@ function closePlaceMap() {
   ++placeMapRequest;
   $("place-map-modal").hidden = true;
   document.body.style.overflow = "";
+  // 雨雲レーダーも一緒に片付ける（重ねたまま閉じない）。
+  hideRainRadarUi();
   const pick = activeMapPick;
   if (!pick) return;
   activeMapPick = null;

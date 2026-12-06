@@ -991,6 +991,93 @@ function walkLineOptions(road) {
     : { color: "#cf3a00", weight: 4, opacity: 0.9, dashArray: "6 8" };
 }
 
+// 雨雲レーダー（RainViewer の公開データ）。行き方の地図にだけ
+// 重ねる。最新フレームのタイルを半透明で敷き、もう一度押すと消す。
+// 取得に失敗した時はレイヤーを足さず、状態欄で知らせる（地図自体は
+// そのまま使える）。地図を閉じる・別の地図を開く時の片付けは
+// places.js の openPlaceMapModal / closePlaceMap から hideRainRadarUi
+// を呼ぶ。
+let rainRadarLayer = null;
+const RAIN_RADAR_FAIL_MESSAGE = "雨雲レーダーを読み込めませんでした。";
+
+function rainRadarTileUrl(frame) {
+  return `https://tilecache.rainviewer.com${frame.path}/256/{z}/{x}/{y}/2/1_1.png`;
+}
+
+function rainRadarTimeLabel(timeSec) {
+  const date = new Date(timeSec * 1000);
+  return `${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}ごろの雨雲`;
+}
+
+async function fetchLatestRainFrame(fetchFn = fetch) {
+  try {
+    const response = await fetchFn("https://api.rainviewer.com/public/weather-maps.json");
+    if (!response.ok) return null;
+    const result = await response.json();
+    const past = result?.radar?.past;
+    if (!past?.length) return null;
+    return past[past.length - 1];
+  } catch {
+    return null;
+  }
+}
+
+function clearRainRadar() {
+  rainRadarLayer?.remove();
+  rainRadarLayer = null;
+  const button = $("place-map-radar-btn");
+  if (button) button.setAttribute("aria-pressed", "false");
+  const time = $("place-map-radar-time");
+  if (time) time.hidden = true;
+  const legend = $("place-map-radar-legend");
+  if (legend) legend.hidden = true;
+}
+
+// レーダーの操作部品ごと隠す。行き方の地図以外では出さない。
+function hideRainRadarUi() {
+  clearRainRadar();
+  const ui = $("place-map-radar-ui");
+  if (ui) ui.hidden = true;
+}
+
+async function toggleRainRadar() {
+  if (rainRadarLayer) {
+    clearRainRadar();
+    return;
+  }
+  const button = $("place-map-radar-btn");
+  const request = placeMapRequest;
+  button.disabled = true;
+  const frame = await fetchLatestRainFrame();
+  button.disabled = false;
+  // 取得を待つ間に地図が閉じたり切り替わったりしていたら重ねない。
+  if (request !== placeMapRequest || $("place-map-modal").hidden) return;
+  const status = $("place-map-status");
+  if (!frame || !placeMap) {
+    status.hidden = false;
+    status.textContent = RAIN_RADAR_FAIL_MESSAGE;
+    return;
+  }
+  if (status.textContent === RAIN_RADAR_FAIL_MESSAGE) {
+    status.hidden = true;
+    status.textContent = "";
+  }
+  rainRadarLayer = L.tileLayer(rainRadarTileUrl(frame), {
+    opacity: 0.65,
+    zIndex: 2,
+    // RainViewer の無料タイルはズーム7までしか無い。地図を拡大した
+    // 時は7のタイルを引き伸ばして重ねる（雨雲の形を見る用途には
+    // 足りる。プレビュー承認時にも伝えた割り切り）。
+    maxNativeZoom: 7,
+    attribution: '雨雲: <a href="https://www.rainviewer.com/">RainViewer</a>',
+  }).addTo(placeMap);
+  button.setAttribute("aria-pressed", "true");
+  const time = $("place-map-radar-time");
+  time.textContent = rainRadarTimeLabel(frame.time);
+  time.hidden = false;
+  $("place-map-radar-legend").hidden = false;
+}
+
 // 案内の「地図で見る」。場所の地図・当番医の地図と同じモーダルと
 // 地図インスタンスを使い回し、レイヤーだけ差し替える。徒歩の線は
 // 道なりの取得を待ってから重ねる（閉じたり別の地図に切り替わった
@@ -1057,6 +1144,8 @@ async function openItineraryMap() {
   }
   placeMapLayer = group.addTo(placeMap);
   placeMap.invalidateSize();
+  // 雨雲ボタンは行き方の地図でだけ出す（他の地図では隠したまま）。
+  $("place-map-radar-ui").hidden = false;
   if (bounds.length) {
     placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
   }
@@ -1760,6 +1849,7 @@ $("itin-detail-back")?.addEventListener("click", closeItineraryDetail);
 // 同じ旅程を送る。ボタンが無い画面との混在時は配線だけ休む。
 $("share-itinerary")?.addEventListener("click", shareItinerary);
 $("share-itin-detail")?.addEventListener("click", shareItinerary);
+$("place-map-radar-btn")?.addEventListener("click", () => { void toggleRainRadar(); });
 $("itinerary-map-open")?.addEventListener("click", openItineraryMap);
 $("itin-detail-map-open")?.addEventListener("click", openItineraryMap);
 // 案内の「帰りを見る」まわりの配線。古い画面との混在で要素が無い
