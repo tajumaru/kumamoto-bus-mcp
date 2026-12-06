@@ -219,6 +219,7 @@ async function openMapPick(trigger, previous) {
   status.hidden = true;
   status.textContent = "";
   nearestLabel.textContent = "地図を読み込んでいます…";
+  nearestLabel.title = nearestLabel.textContent;
   confirm.disabled = true;
   bar.hidden = false;
   close.textContent = "やめる";
@@ -232,6 +233,7 @@ async function openMapPick(trigger, previous) {
   if (activeMapPick !== pick) return;
   if (!ready) {
     nearestLabel.textContent = "地図を読み込めませんでした。";
+    nearestLabel.title = nearestLabel.textContent;
     return;
   }
 
@@ -264,7 +266,11 @@ async function openMapPick(trigger, previous) {
     const label = nearest
       ? `最寄りのバス停：${nearest.stop.name}（約${Math.round(nearest.distance)}m）`
       : "バス停の位置情報を利用できません。";
-    if (nearestLabel.textContent !== label) nearestLabel.textContent = label;
+    // 表示は CSS で1行に省略されるため、全文は title にも入れておく。
+    if (nearestLabel.textContent !== label) {
+      nearestLabel.textContent = label;
+      nearestLabel.title = label;
+    }
     confirm.disabled = !nearest;
     pick.place = nearest ? { name: mapPickName, lat, lon: lng } : null;
   };

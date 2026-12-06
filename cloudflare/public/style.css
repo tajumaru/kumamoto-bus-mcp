@@ -502,7 +502,11 @@
   .place-map-title { font-weight: 800; font-size: 1.05rem; margin: 0; flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   #place-map { height: min(68vh, 34rem); height: min(68dvh, 34rem); min-height: 18rem; border-radius: .65rem; }
   #place-map-pick-bar { margin-top: .65rem; }
-  #place-map-nearest { margin: 0 0 .5rem; }
+  /* 「最寄りのバス停」は常に1行分の高さに固定する。長いバス停名で
+     2行に折り返すと下のボタンが上下に動いて画面がチラつくため、
+     名前は1行で省略（…）表示にする（名前の1行省略の統一ルール）。
+     高さは em 指定なので文字サイズ切り替えにも追従する。 */
+  #place-map-nearest { margin: 0 0 .5rem; line-height: 1.5; height: 1.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #place-map-confirm { width: 100%; min-height: 44px; background: var(--accent); color: #26251f; font-weight: 800; }
   /* 家族が用意する画面：行き先ボタンの作成モーダル。行き先の地図と
      同じ全画面モーダルの形で、家族側の操作をここで完結させる。
