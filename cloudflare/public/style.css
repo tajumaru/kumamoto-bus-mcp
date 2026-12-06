@@ -104,7 +104,9 @@
      タイトルが従来どおり読めるよう、暗さは黒に寄せてある。 */
   .led.dow-sat { background: linear-gradient(180deg, #1e3a6e, #0d1e3d); }
   .led.dow-sun, .led.dow-holiday { background: linear-gradient(180deg, #5e2126, #331216); }
-  .themes { display: flex; gap: .4rem; flex-wrap: nowrap; margin-top: .7rem; }
+  /* ボタンが増えると nowrap では重なって右端からはみ出す（2026-12-06 実機で確認）。
+     入り切らない時は2段に折り返す。大きな文字（112.5%）でも同じ。 */
+  .themes { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .7rem; }
   .themes button { white-space: nowrap; min-width: 0; }
   .themes button { display: inline-flex; align-items: center; gap: .35rem; background: transparent; color: var(--primary-ink); border: 1.5px solid var(--primary-ink); opacity: .85; padding: .28rem .6rem; border-radius: 999px; font-size: .82rem; }
   .themes button[aria-pressed="true"] { background: var(--primary-ink); color: var(--primary); opacity: 1; font-weight: 700; }
