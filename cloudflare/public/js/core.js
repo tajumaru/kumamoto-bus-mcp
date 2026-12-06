@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 189;
+const APP_VERSION = 190;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -127,6 +127,10 @@ let destImportNotice = null;
 
 // 行き先1件の検証と正規化。名前とボタン名は文字列、座標は有限の
 // 数値でなければ捨てる。ボタン名は本人が読む文字なので長さを絞る。
+// 乗るバス停（boardName / boardLat / boardLon）は任意：家族が決めた
+// 時だけ入り、3つ揃って正しい時だけ残す。欠けたり不正なら乗る
+// バス停だけを落とし、行き先そのものは従来どおり受ける（古い
+// リンクや保存との互換のため）。
 function validateSimpleDest(entry) {
   if (!entry || typeof entry !== "object") return null;
   const label = typeof entry.label === "string" ? entry.label.trim() : "";
@@ -136,7 +140,18 @@ function validateSimpleDest(entry) {
   if (!label || label.length > 30 || !name || name.length > 60) return null;
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
-  return { label, name, lat, lon };
+  const dest = { label, name, lat, lon };
+  const boardName = typeof entry.boardName === "string" ? entry.boardName.trim() : "";
+  const boardLat = Number(entry.boardLat);
+  const boardLon = Number(entry.boardLon);
+  if (boardName && boardName.length <= 60 &&
+      Number.isFinite(boardLat) && Number.isFinite(boardLon) &&
+      boardLat >= -90 && boardLat <= 90 && boardLon >= -180 && boardLon <= 180) {
+    dest.boardName = boardName;
+    dest.boardLat = boardLat;
+    dest.boardLon = boardLon;
+  }
+  return dest;
 }
 
 // 行き先の並びの検証。配列でなければ空にし、不正な件は落として
