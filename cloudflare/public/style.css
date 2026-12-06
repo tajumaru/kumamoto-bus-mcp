@@ -113,6 +113,11 @@
   .romaji { display: block; font-size: .75em; font-weight: 400; color: var(--muted); letter-spacing: .03em; }
   h1, h2, h3 { margin: 0 0 .7rem; line-height: 1.3; }
   h1 { font-size: clamp(1.65rem, 5vw, 2.3rem); }
+  /* セクション見出しの大きさは全画面で1つに固定する（2026-12-06 洗練）。
+     ブラウザ既定（1.5em）任せだと置かれた文脈で微妙にずれうるため、
+     ホームのモックと同じ 1.55rem を明示する。カードの余白は
+     section, aside の padding: 1rem で既に統一されている。 */
+  h2 { font-size: 1.55rem; }
   .led h1 { margin: 0; }
   main, footer { max-width: 54rem; margin: auto; padding: 1rem; }
   /* 追従中の細い帯の下に、scrollIntoView で先頭へ寄せた要素が隠れないように。 */
@@ -171,11 +176,11 @@
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3'/%3E%3C/svg%3E") center / contain no-repeat;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3'/%3E%3C/svg%3E") center / contain no-repeat; }
   #route-voice-button:hover { background: var(--hover); }
-  /* 現在地ボタンはバーの下のテキストリンク風（A案）。 */
-  #geo-button { background: none; border: 0; box-shadow: none; border-radius: 0; padding: .3rem .1rem;
-    color: var(--primary); font-weight: 650; display: inline-flex; align-items: center; gap: .3rem; }
-  #geo-button span { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: .25em; }
-  #geo-button:hover { background: none; }
+  /* 現在地ボタンは、他のボタンと同じピル型にそろえる（2026-12-06 洗練）。
+     以前は金の下線つき文字リンクで、押しものに見えにくかった。地・枠・
+     影は通常の button の流儀そのままに、幅いっぱいのピルにする。 */
+  #geo-button { display: flex; align-items: center; gap: .5rem; width: 100%;
+    margin-top: .6rem; padding: .75rem 1.1rem; font-weight: 600; text-align: left; }
   #geo-button:disabled { opacity: .55; }
   /* ①のまとまり：入力→行き先カード→時間指定を1つの枠に収め、
      「行き先と時間を決める」段として見せる。枠の中では要素どうしを
