@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="180">
+<meta name="busdoko-app-version" content="181">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -244,10 +244,14 @@ function splashIsDay(now) {
     <p class="muted">文字が大きく、操作がかんたんな画面になります。</p>
     <button type="button" class="simple-entry-btn" id="simple-on">かんたんモード</button>
   </section>
+  <section id="return-keep-section" hidden>
+    <div id="return-keep"></div>
+  </section>
   <section class="simple-view" id="simple-exit" hidden>
     <button type="button" class="simple-exit-btn" id="simple-off">通常モードに戻る</button>
   </section>
   <section class="simple-view" id="simple-home" hidden>
+    <div id="simple-return-keep"></div>
     <h2>いつものバス停</h2>
     <p class="simple-hint" hidden>長押しで消せます</p>
     <div id="simple-usual"></div>
@@ -285,6 +289,11 @@ function splashIsDay(now) {
     <div id="simple-voice-candidates"></div>
     <div id="simple-voice-buses"></div>
     <div id="simple-voice-actions"></div>
+  </section>
+  <section class="simple-view" id="simple-return-view" hidden>
+    <button type="button" class="simple-back" id="simple-return-back">← もどる</button>
+    <h2 id="simple-return-title" tabindex="-1">帰りのバス</h2>
+    <div id="simple-return-detail"></div>
   </section>
   <section class="simple-view" id="simple-duty-view" hidden>
     <button type="button" class="simple-back" id="simple-duty-back">← もどる</button>

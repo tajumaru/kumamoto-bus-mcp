@@ -7,7 +7,7 @@
 // セクションは hidden のままで、既存画面には一切影響しない。
 const simpleKey = "kumamoto-bus-simple";
 let simpleMode = false;
-let simpleView = "home"; // home | departures | details | voice | duty
+let simpleView = "home"; // home | departures | details | voice | duty | return
 
 function applySimpleMode(on, save = true) {
   // モードを切り替えたら、聞き取り中の音声認識は止める（監査ラウンド
@@ -25,7 +25,7 @@ function applySimpleMode(on, save = true) {
     renderSimpleViews();
     window.scrollTo({ top: 0 });
   } else {
-    for (const id of ["simple-exit", "simple-home", "simple-departures", "simple-details", "simple-voice", "simple-duty-view"]) {
+    for (const id of ["simple-exit", "simple-home", "simple-departures", "simple-details", "simple-voice", "simple-duty-view", "simple-return-view"]) {
       $(id).hidden = true;
     }
     window.scrollTo({ top: 0 });
@@ -40,11 +40,13 @@ function renderSimpleViews() {
   $("simple-details").hidden = simpleView !== "details";
   $("simple-voice").hidden = simpleView !== "voice";
   $("simple-duty-view").hidden = simpleView !== "duty";
+  $("simple-return-view").hidden = simpleView !== "return";
   if (simpleView === "home") renderSimpleHome();
   else if (simpleView === "departures") renderSimpleDepartures();
   else if (simpleView === "details") renderSimpleDetails();
   else if (simpleView === "voice") renderSimpleVoice();
   else if (simpleView === "duty") renderSimpleDuty();
+  else if (simpleView === "return") renderSimpleReturnDetail();
 }
 
 // かんたんホームで削除確認を出しているバス停名（再描画をまたいで保持する）。
@@ -56,6 +58,9 @@ let simpleDeleteConfirm = null;
 function renderSimpleHome() {
   const box = $("simple-usual");
   if (!box) return;
+  // 「今日の帰り」のカードはいつものバス停より上に大きく出す
+  // （通常モードで探した帰りと共通の予定）。
+  renderSimpleReturnKeep();
   // 当番医のボタンは当番日とその前日だけ出す（対象日で文言も変える）。
   paintSimpleDutyButton();
   box.replaceChildren();
@@ -897,6 +902,59 @@ if (SimpleStopVoiceRecognition && $("simple-stop-voice-button") && $("simple-sto
   });
 }
 
+// かんたんモードの「今日の帰り」詳細：ホームのカードをタップした時に
+// 開く、帰りのバスだけに絞った大きな表示。保存した予定（通常モードと
+// 共通）から組み立てるので、探し直しはしない。予定が失効していたら
+// その旨だけを大きく伝える。
+function renderSimpleReturnDetail() {
+  const box = $("simple-return-detail");
+  if (!box) return;
+  box.replaceChildren();
+  const plan = loadReturnKeepPlan();
+  if (!plan) {
+    box.append(element("p", "今日の帰りは、もう終わったよ。", "simple-none"));
+    return;
+  }
+  const now = Date.now() / 1000;
+  const band = element("div", undefined, "simple-return-band");
+  band.append(
+    element("span", "バスまで", "simple-return-band-small"),
+    element("span", countdownText(plan.dep, now), "simple-return-band-big"),
+    element("span", `${timeText(plan.dep)}のバスに乗ってください`, "simple-return-band-sub"));
+  box.append(band);
+  const card = element("div", undefined, "simple-return-timeline");
+  const boardRow = element("div", undefined, "simple-return-row");
+  boardRow.append(
+    element("span", timeText(plan.dep), "simple-return-row-time"),
+    element("span", plan.fromName, "simple-return-row-stop"),
+    element("span", "のります", "simple-return-row-act"));
+  card.append(boardRow);
+  const item = plan.item ?? {};
+  if (plan.kind === "transfer") {
+    card.append(element("p",
+      `${item.transferName ?? ""}で乗り換え（${timeText(item.dep2)}発）`, "simple-return-bus"));
+  } else if (plan.kind === "walk") {
+    card.append(element("p", `${item.transferName ?? ""}で降りて歩きます`, "simple-return-bus"));
+  } else {
+    card.append(element("p", `${plan.toName}行き ・ 乗り換えなし`, "simple-return-bus"));
+  }
+  const arrRow = element("div", undefined, "simple-return-row");
+  arrRow.append(
+    element("span", timeText(plan.arr), "simple-return-row-time"),
+    element("span", plan.toName, "simple-return-row-stop"),
+    element("span", "つきます", "simple-return-row-act"));
+  card.append(arrRow);
+  box.append(card);
+  const clear = button("この予定を消す", () => {
+    clearReturnKeepPlan();
+    simpleView = "home";
+    renderSimpleViews();
+    window.scrollTo({ top: 0 });
+  });
+  clear.classList.add("simple-return-clearbtn");
+  box.append(clear);
+}
+
 // かんたんホームの当番医ボタンの表示と文言。対象日（/api/duty が
 // 返した date）が今日なら「今日あいてる病院」、明日なら「明日
 // あいてる病院」。それ以外の日は出さない（かんたんモードは物を
@@ -967,6 +1025,11 @@ $("simple-duty-open").addEventListener("click", () => {
 });
 $("simple-duty-back").addEventListener("click", () => {
   simpleDutyRequest++;
+  simpleView = "home";
+  renderSimpleViews();
+  window.scrollTo({ top: 0 });
+});
+$("simple-return-back")?.addEventListener("click", () => {
   simpleView = "home";
   renderSimpleViews();
   window.scrollTo({ top: 0 });
