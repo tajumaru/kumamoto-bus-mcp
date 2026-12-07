@@ -5,10 +5,11 @@ import { performance } from "node:perf_hooks";
 
 const root = new URL("../", import.meta.url);
 const read = path => readFile(new URL(path, root), "utf8");
-const [route, departures, places, html, sw, dataSource, startup, tramText, dataText, routesText, tramJs] =
+const [route, departures, places, html, sw, dataSource, startup, tramText, dataText, routesText, tramJs, style] =
   await Promise.all(["route", "departures", "places"].map(name => read(`public/js/${name}.js`)).concat([
     read("public/index.html"), read("public/sw.js"), read("public/js/data.js"),
     read("public/js/startup.js"), read("public/tram.json"), read("public/data.json"), read("public/stops-routes.json"), read("public/js/tram.js"),
+    read("public/style.css"),
   ]));
 const tram = JSON.parse(tramText);
 const data = JSON.parse(dataText);
@@ -139,6 +140,9 @@ const toggleMark = html.match(/id="route-tram-toggle"[^>]*><svg[^>]*>([\s\S]*?)<
 const timelineMark = route.match(/const TRAM_ICON_SVG = '<svg[^>]*>([\s\S]*?)<\/svg>'/)?.[1];
 assert.ok(toggleMark, "切替ボタンに市電マークが無い");
 assert.equal(toggleMark, timelineMark);
+// 切替が入っている時は、市電の色＝緑で塗られる（本人の希望 2026-12-07）。
+assert.match(style, /\.route-tram button\[aria-pressed="true"\] \{ background: #1b7a43; border-color: #1b7a43; \}/,
+  "市電の切替 ON は緑で塗る");
 assert.equal(tram.fare, 200);
 assert.deepEqual(tram.routes, [["A系統", "#E50014"], ["B系統", "#005BAC"]]);
 assert.ok(tram.trips.length > 1000 && tram.groups.length && tram.start < tram.end);
