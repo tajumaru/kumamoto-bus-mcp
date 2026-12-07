@@ -609,9 +609,48 @@ function setTimeMode(arrive) {
   renderRouteResults();
 }
 
+// 日付も2択チップで選ぶ（今日／明日）。状態は「明日」チップの
+// aria-pressed が持ち、既定は「今日」。明日のボタンには曜日を
+// 併記し、日付の取り違えを減らす。古い画面との混在でボタンが
+// 無い時は「今日」として扱う。
+function tomorrowSelected() {
+  return $("time-day-tomorrow")?.getAttribute("aria-pressed") === "true";
+}
+
+function setTimeDay(tomorrow) {
+  $("time-day-today")?.setAttribute("aria-pressed", String(!tomorrow));
+  $("time-day-tomorrow")?.setAttribute("aria-pressed", String(tomorrow));
+  renderRouteResults();
+}
+
+// 曜日1文字（日月火水木金土）。JST の日番号から求める
+// （1970-01-01 は木曜）。
+const weekdayChars = "日月火水木金土";
+function weekdayCharOf(seconds) {
+  const dayIndex = Math.floor((seconds + jst) / daySeconds);
+  return weekdayChars[(((dayIndex + 4) % 7) + 7) % 7];
+}
+
+function updateDayChips(now = Date.now() / 1000) {
+  const button = $("time-day-tomorrow");
+  if (button) button.textContent = `明日（${weekdayCharOf(now + daySeconds)}）`;
+}
+
+// 結果の見出し用に、その時刻が今日・明日・それより後かを言葉で
+// 返す（カードの時刻表示用の dayPrefixOf とは別に、見出しでは
+// 「明日」とはっきり言う）。今日なら空文字。
+function dayNameOf(seconds, now) {
+  const dayOf = value => Math.floor((value + jst) / daySeconds);
+  const diff = dayOf(seconds) - dayOf(now);
+  if (diff <= 0) return "";
+  return diff === 1 ? "明日 " : "翌日 ";
+}
+
 // 到着時刻の逆算（行き先から探す用）。時刻表ベースで計算し、遅れは
-// 反映されない。締切は今日の指定時刻とし、すでに過ぎていたら翌日の
-// 同じ時刻として扱う（例：夜に「8時までに着く」と指定したら翌朝）。
+// 反映されない。日付チップが「明日」なら締切は明日の指定時刻。
+// 「今日」で、すでに過ぎていたら翌日の同じ時刻として扱う
+// （例：夜に「8時までに着く」と指定したら翌朝）。読み替えた場合も
+// 結果の見出しで「明日」と明示される（renderRouteResults の見出し）。
 function arriveByDeadline(now) {
   if (!arriveBySelected()) return null;
   const value = $("arrive-by-time").value;
@@ -619,19 +658,21 @@ function arriveByDeadline(now) {
   const [hours, minutes] = value.split(":").map(Number);
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
   let deadline = midnight + hours * 3600 + minutes * 60;
-  if (deadline <= now) deadline += daySeconds;
+  if (tomorrowSelected()) deadline += daySeconds;
+  else if (deadline <= now) deadline += daySeconds;
   return deadline;
 }
 
-// 「出発する時間」の入力を、その日の絶対時刻（秒）に直す。未入力・
-// 書式が不正・すでに過ぎている場合は null（＝いまから探す）。
-// 出発モードではこの時刻より前に出る便は候補にしない。
-function departStartAt(now, value) {
+// 「出発する時間」の入力を絶対時刻（秒）に直す。dayOffset は日付
+// チップの分（明日なら1）。未入力・書式が不正・すでに過ぎている
+// 場合は null（＝いまから探す）。出発モードではこの時刻より前に
+// 出る便は候補にしない。
+function departStartAt(now, value, dayOffset = 0) {
   if (!value) return null;
   const [hours, minutes] = value.split(":").map(Number);
   if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
-  const at = midnight + hours * 3600 + minutes * 60;
+  const at = midnight + dayOffset * daySeconds + hours * 3600 + minutes * 60;
   return at > now ? at : null;
 }
 
@@ -690,6 +731,59 @@ function arriveByOptions(originName, destinationIds, deadline, now, walk = {}) {
     const total = card => card.arr + (walk.destWalkSeconds?.(card.arrStopName) ?? 0);
     found.sort((a, b) => total(a) - total(b) || b.dep - a.dep);
   } else found.sort((a, b) => b.arr - a.arr || b.dep - a.dep);
+  return found.slice(0, 3);
+}
+
+// 指定時刻までに着く直通便が1件も無い時に使う「いちばん近い便」。
+// arriveByOptions と同じ材料・同じ物差しで、目的地まで（降りて
+// からの徒歩込み）の到着が指定時刻より後になる便のうち、到着が
+// 早い順に最大3件返す。呼び出し側は「間に合いません」と明示して
+// 先頭の1件だけを出す。
+function afterDeadlineOptions(originName, destinationIds, deadline, now, walk = {}) {
+  const originIds = stopsByName.get(originName) ?? [];
+  if (!originIds.length || !destinationIds.size) return [];
+  const deadlineMidnight = Math.floor((deadline + jst) / daySeconds) * daySeconds - jst;
+  const days = [serviceDay(deadlineMidnight - daySeconds), serviceDay(deadlineMidnight)];
+  const found = [];
+  const seen = new Set();
+  for (const id of originIds) {
+    for (const [group, rows] of Object.entries(data.times[id] ?? {})) {
+      const runningDays = days.filter(day => runsOn(data.groups[group], day));
+      if (!runningDays.length) continue;
+      for (const [minutes, route, head, index] of rows) {
+        const calls = data.trips[index];
+        if (!calls) continue;
+        const position = calls.findIndex(([stopIndex, time]) =>
+          data.stops[stopIndex].id === id && time === minutes);
+        if (position < 0) continue;
+        const rest = calls.slice(position + 1);
+        const destOffset = rest.findIndex(([stopIndex, , noDrop]) =>
+          noDrop !== 1 && destinationIds.has(data.stops[stopIndex].id));
+        if (destOffset < 0) continue;
+        for (const day of runningDays) {
+          const bus = walk.withLive ? { route, head, index, day, position, stopId: id } : null;
+          const live = bus ? currentTrip(bus) : null;
+          const dep = live?.trip ? estimate(bus, position, true, live).predicted : day.start + minutes * 60;
+          const alightPosition = position + 1 + destOffset;
+          const arr = live?.trip ? estimate(bus, alightPosition, false, live).predicted
+            : day.start + rest[destOffset][1] * 60;
+          if (dep < now) continue;
+          const arrStopName = data.stops[rest[destOffset][0]].name;
+          if (walk.earliest != null && dep < walk.earliest) continue;
+          // 徒歩込みで指定時刻に間に合う便は、間に合う側の探索が
+          // 拾っている。ここで拾うのは徒歩込みでも過ぎる便だけ。
+          if (arr + (walk.destWalkSeconds?.(arrStopName) ?? 0) <= deadline) continue;
+          const key = `${index}|${day.key}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          found.push({ originName, dep, arr, route, head, index, arrStopName, dayStart: day.start,
+            ...(bus ? { ride1: { bus, alightPosition } } : {}) });
+        }
+      }
+    }
+  }
+  const total = card => card.arr + (walk.destWalkSeconds?.(card.arrStopName) ?? 0);
+  found.sort((a, b) => total(a) - total(b) || a.dep - b.dep);
   return found.slice(0, 3);
 }
 

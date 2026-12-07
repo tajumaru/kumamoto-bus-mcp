@@ -63,12 +63,13 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     "walkTransferCard", "itineraryLegBus", "itineraryDestinationOf", "itineraryGuideSteps",
     "itineraryLegFare", "itineraryFareText", "buildItineraryShareText", "itineraryStopPoint",
     "itineraryMapModel", "itineraryDetailPlan", "destWalkMinutes", "collectRouteCards", "routeOriginPoint",
-    "walkCard", "cardsStartTomorrow", "renderRouteResults",
+    "walkCard", "cardsStartTomorrow", "renderRouteResults", "nearestMissCards",
   ];
   const departuresMethods = [
     "serviceDay", "runsOn", "callAllowsDrop", "transferWalkMinutes", "transferMarginMinutes",
     "transferCautionText", "secondLeg", "transferOptions", "arriveByOptions", "directOptions",
     "dayPrefixOf", "arriveBySelected", "arriveByDeadline", "departStartAt",
+    "tomorrowSelected", "dayNameOf", "weekdayCharOf", "updateDayChips", "afterDeadlineOptions",
   ];
   const factory = new Function("data", "stopsById", "stopsByName", "element", "routesAtStops", "$", "document", "fetch",
     "liveTrips", "stopRoutes", "stopIndexById", `
