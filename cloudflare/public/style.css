@@ -489,8 +489,9 @@
   /* 通知の設定パネルは開いた時だけ、要約ボタンの代わりに出す。
      いつ／タイミングの選択と設定ボタンを1つに集約する。 */
   .push-panel { flex-basis: 100%; border: 1px solid var(--line); border-radius: 14px; padding: .6rem .7rem; display: flex; flex-direction: column; gap: .5rem; }
-  /* 近くの施設カテゴリ：1行に収まる控えめな並びにする。 */
-  .poi-cats { flex-wrap: nowrap; gap: .35rem; margin-top: .6rem; overflow-x: auto; scrollbar-width: none; }
+  /* 近くの施設カテゴリ：見出しを1行だけ添え、チップは1行に収まる控えめな並びにする。 */
+  .poi-cats-label { font-size: .82rem; color: var(--muted); margin: .6rem 0 0; }
+  .poi-cats { flex-wrap: nowrap; gap: .35rem; margin-top: .3rem; overflow-x: auto; scrollbar-width: none; }
   .poi-cats::-webkit-scrollbar { display: none; }
   .poi-chip { padding: .28rem .5rem; font-size: .82rem; white-space: nowrap; }
   /* お気に入りの場所：登録がある時だけ、行き先から探すの先頭に小さく並べる。 */
