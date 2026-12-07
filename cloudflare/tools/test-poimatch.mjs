@@ -136,6 +136,21 @@ const nikko = await searchPoiPlaces("ホテル日航熊本");
 assert.ok(nikko.some(place => place.name === "ホテル日航熊本"),
   "「ホテル日航熊本」が候補に出る");
 
+// --- 5. 日本政策金融公庫（EXTRA_PLACES収録分が名前・略称・読みで引ける） ---
+const kouko = await searchPoiPlaces("日本政策金融公庫");
+assert.ok(kouko.some(place => place.name === "日本政策金融公庫 熊本支店"),
+  "「日本政策金融公庫」で熊本支店が候補に出る");
+assert.ok(kouko.some(place => place.name === "日本政策金融公庫 八代支店"),
+  "「日本政策金融公庫」で八代支店が候補に出る");
+const koukoShort = await searchPoiPlaces("公庫");
+assert.ok(koukoShort.some(place => place.name === "日本政策金融公庫 熊本支店"),
+  "「公庫」でも熊本支店が候補に出る");
+assert.ok(koukoShort.some(place => place.name === "日本政策金融公庫 八代支店"),
+  "「公庫」でも八代支店が候補に出る");
+const koukoYomi = await searchPoiPlaces("にっぽんせいさくきんゆうこうこ");
+assert.ok(koukoYomi.some(place => place.name === "日本政策金融公庫 熊本支店"),
+  "読み「にっぽんせいさくきんゆうこうこ」でも公庫が出る");
+
 // 美容室はチップ対象の独立カテゴリ。名前検索でも引ける。
 const salon = await searchPoiPlaces("BEAUTY SALON DOLL");
 assert.ok(salon.some(place => place.name === "BEAUTY SALON DOLL"),
