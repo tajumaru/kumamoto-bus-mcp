@@ -140,7 +140,10 @@ function applyPoiPlaceHints(matches, hints) {
       match.hint = true;
     }
   }
-  matches.sort((a, b) => (b.hint ? 1 : 0) - (a.hint ? 1 : 0) || a.rank - b.rank);
+  // 並びは ヒント > 段 > 現在地からの距離（距離は searchPoiPlaces が
+  // 現在地を持っている時だけ付ける。無い候補同士は従来どおり元の順）。
+  matches.sort((a, b) => (b.hint ? 1 : 0) - (a.hint ? 1 : 0) || a.rank - b.rank ||
+    (a.distance ?? Infinity) - (b.distance ?? Infinity));
   for (const match of matches) delete match.hint;
 }
 
@@ -163,6 +166,20 @@ async function searchPoiPlaces(query) {
     const exact = matches.some(match => match.rank === 0);
     if (!matches.length || (matches.length > 10 && !exact)) continue;
     matches.sort((a, b) => a.rank - b.rank);
+    // 現在地が分かっていれば、同じ段の中では近い順に寄せる（段の
+    // 強さ自体は崩さない：名前が強く合う遠い店が、弱い一致の近所の
+    // 店に負けることはない）。位置はアプリが既に持っている最後の
+    // もの（5分以内）だけを使い、新しい取得はしない。切り出しテスト
+    // の環境には lastPosition が無いので typeof で守り、その場合は
+    // 従来の並びのままにする。
+    const center = typeof lastPosition !== "undefined" && lastPosition &&
+      Date.now() - lastPosition.at < 300000 ? lastPosition : null;
+    if (center) {
+      for (const match of matches) {
+        match.distance = distanceMeters(center.lat, center.lon, match);
+      }
+      matches.sort((a, b) => a.rank - b.rank || a.distance - b.distance);
+    }
     // 「地名 施設名」の形（最後の語で当たった）なら、地名に近い候補を
     // 前に出す。地名を捨てて別地域の店舗が先頭に来るのを防ぐ。
     if (term !== query && tokens.length > 1) {
@@ -172,7 +189,7 @@ async function searchPoiPlaces(query) {
     // 作るため、返す最大10件に絞ってから作る。全エントリ分を作ると
     // 検索のたびに数秒固まる（実測: 約3,200件×全バス停走査）。
     // label は候補・選択後で共通に使う表示名（支店名・補足つき）。
-    return matches.slice(0, 10).map(({ rank, ...place }) => {
+    return matches.slice(0, 10).map(({ rank, distance, ...place }) => {
       const label = poiLabel(place.name, place.branch, place.lat, place.lon);
       return { ...place, matchTier: rank, label, display_name: label };
     });
@@ -225,9 +242,18 @@ async function searchStopPlaces(query) {
   // 座標は別ファイル（stops-geo.json）から後付けされる。行き先候補は
   // 座標が要るので、ここで読み込みを待つ（取れなければ候補なし）。
   await ensureGeo();
+  // 施設候補と同じく、現在地が分かっていれば同じ段の中では近い順に
+  // 寄せる（段の強さは崩さない）。位置はアプリが既に持っている最後
+  // のもの（5分以内）だけを使い、新しい取得はしない。切り出しテスト
+  // の環境には lastPosition が無いので typeof で守る。
+  const center = typeof lastPosition !== "undefined" && lastPosition &&
+    Date.now() - lastPosition.at < 300000 ? lastPosition : null;
   const located = matches
     .filter(match => Number.isFinite(match.stop.lat) && Number.isFinite(match.stop.lon))
-    .sort((a, b) => a.tier - b.tier);
+    .sort((a, b) => a.tier - b.tier || (center
+      ? distanceMeters(center.lat, center.lon, a.stop) -
+        distanceMeters(center.lat, center.lon, b.stop)
+      : 0));
   // 同名でも座標が離れたバス停は別の候補として残し、同一地点だけを
   // 1件にまとめる（A6）。同一地点の判定は「近いもの同士が連なる
   // 範囲」で行う：バスターミナルの乗り場群のように、端同士は100m
