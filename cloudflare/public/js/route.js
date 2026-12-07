@@ -1926,6 +1926,39 @@ function cardsStartTomorrow(cards, now) {
 // (2) 出発側を現在地近くの別のバス停に変える、(3) その両方、の順に
 // 自動で探し直す（幹線のバス停が少し離れた場所にあるケースを拾う）。
 let routeRenderGeneration = 0;
+// バス候補の並び（市電の注記・カード・出典・末尾の案内）を結果欄に
+// 足す。歩いた方が早い時（徒歩カードが出る時）は、候補を最初から
+// 並べず畳んで出し、開くボタンだけを置く（徒歩3分＋バス1分の案に
+// 「最速」が付いて並ぶ不自然さを避ける）。畳むかどうかは呼び出し側が
+// 徒歩カードの有無だけで決める。ここでは新しい閾値は持たない。
+function appendRouteCards(box, visible, hasTram, tailText, fold) {
+  if (!fold) {
+    if (hasTram) box.prepend(element("p", tramScheduleNote, "muted"));
+    for (const { node } of visible) box.append(node);
+    if (hasTram) box.append(element("p", tramAttribution, "muted"));
+    box.append(element("p", tailText, "muted"));
+    return;
+  }
+  const group = element("div", undefined, "route-cards-folded");
+  group.hidden = true;
+  if (hasTram) group.append(element("p", tramScheduleNote, "muted"));
+  for (const { node } of visible) group.append(node);
+  if (hasTram) group.append(element("p", tramAttribution, "muted"));
+  group.append(element("p", tailText, "muted"));
+  // aria-pressed は付けない（全体の濃色スタイルが効いてしまうため）。
+  // 開閉状態は aria-expanded で伝える。
+  const chev = element("span", "›", "fold-chev");
+  const toggle = button("バスで行きたい人はこちら", () => {
+    group.hidden = !group.hidden;
+    toggle.setAttribute("aria-expanded", String(!group.hidden));
+    chev.textContent = group.hidden ? "›" : "‹";
+  });
+  toggle.classList.add("route-cards-toggle");
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.append(chev);
+  box.append(toggle, group);
+}
+
 async function renderRouteResults(refreshBusTimes = true) {
   const generation = ++routeRenderGeneration;
   const isCurrent = () => generation === routeRenderGeneration;
@@ -2121,14 +2154,13 @@ async function renderRouteResults(refreshBusTimes = true) {
   if (usedNote) box.append(element("p", usedNote, "muted"));
   const visible = cards.slice(0, 5);
   const hasTram = includeTram && routeTramDisplay(visible, true);
-  if (hasTram) box.prepend(element("p", tramScheduleNote, "muted"));
-  for (const { node } of visible) box.append(node);
-  if (hasTram) box.append(element("p", tramAttribution, "muted"));
   // 到着指定では正直な注記を見出し直下に出したので、末尾では
   // 繰り返さない。
-  box.append(element("p", includeTram || deadline !== null
+  const tailText = includeTram || deadline !== null
     ? "カードを押すと、選んだ行き方の案内が開きます。"
-    : "時刻は時刻表ベースの目安です。バスの遅れは反映されません。カードを押すと、選んだ行き方の案内が開きます。", "muted"));
+    : "時刻は時刻表ベースの目安です。バスの遅れは反映されません。カードを押すと、選んだ行き方の案内が開きます。";
+  // 歩いた方が早い時は、バス候補は畳んで出す（開けば従来どおり）。
+  appendRouteCards(box, visible, hasTram, tailText, Boolean(walk));
   if (includeTram && refreshBusTimes && typeof refreshRealtime === "function") {
     refreshRouteBusTimes(cards, isCurrent);
   }

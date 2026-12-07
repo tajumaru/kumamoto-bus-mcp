@@ -63,7 +63,7 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     "walkTransferCard", "itineraryLegBus", "itineraryDestinationOf", "itineraryGuideSteps",
     "itineraryLegFare", "itineraryFareText", "buildItineraryShareText", "itineraryStopPoint",
     "itineraryMapModel", "itineraryDetailPlan", "destWalkMinutes", "collectRouteCards", "routeOriginPoint",
-    "walkCard", "cardsStartTomorrow", "renderRouteResults", "nearestMissCards",
+    "walkCard", "cardsStartTomorrow", "appendRouteCards", "renderRouteResults", "nearestMissCards",
   ];
   const departuresMethods = [
     "serviceDay", "runsOn", "callAllowsDrop", "transferWalkMinutes", "transferMarginMinutes",
@@ -84,6 +84,7 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     const placeShortLabel = place => ({ main: place.name });
     const ITINERARY_SHARE_URL = "https://example.test/";
     const skeletonCard = () => element("div");
+    const button = (label, action) => { const n = element("button", label); n.type = "button"; n.addEventListener("click", action); return n; };
     const lastBusPanel = async () => null;
     const TRANSFER_CAUTION_MARGIN_MINUTES = 3;
     let routeDestination, routeOrigin, routeRenderGeneration = 0;
