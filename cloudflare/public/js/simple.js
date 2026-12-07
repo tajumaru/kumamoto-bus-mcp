@@ -1386,7 +1386,10 @@ function renderFamilyPicked() {
   if (familyPicked.length < SIMPLE_DESTS_MAX) {
     box.append(element("p", `${familyPicked.length + 1}つ目は、まだ入れられます`, "family-slot-note"));
   }
-  $("family-to-names").disabled = !familyPicked.length && !familyHomeStop;
+  // 「つぎへ」は行き先が1件以上ある時だけ押せる（本人の決定
+  // 2026-12-08：行き先がないと次へは押せない。自宅のバス停が入って
+  // いても、行き先0件なら押せない）。
+  $("family-to-names").disabled = !familyPicked.length;
 }
 
 // 自宅のバス停の欄（任意）。決めてあれば名前と「やめる」を、無ければ
@@ -1708,16 +1711,10 @@ function renderFamilyNames() {
   box.replaceChildren();
   if (familyHomeStop) {
     box.append(element("p", `自宅のバス停：${familyHomeStop.name}`, "family-name-place"));
-    if (!familyPicked.length) {
-      box.append(element("p", "行き先ボタンはありません。自宅のバス停だけを送ります。", "family-note"));
-    }
   }
-  // 自宅だけの時は名前決めが無いので、見出し下の注記も寄せる。
   const namesNote = $("family-names-note");
   if (namesNote) {
-    namesNote.textContent = familyPicked.length
-      ? "この名前が、そのまま本人の画面のボタンに出ます。本人が読んで分かる名前に。"
-      : "自宅のバス停だけの時は、名前決めはありません。そのままリンクを作ってください。";
+    namesNote.textContent = "この名前が、そのまま本人の画面のボタンに出ます。本人が読んで分かる名前に。";
   }
   familyPicked.forEach((dest, index) => {
     const block = element("div", undefined, "family-name-block");
@@ -1819,7 +1816,7 @@ $("family-form").addEventListener("submit", event => {
   void familySearchPlaces(query);
 });
 $("family-to-names").addEventListener("click", () => {
-  if (!familyPicked.length && !familyHomeStop) return;
+  if (!familyPicked.length) return;
   familyBoardIndex = -1;
   familyBoardEditIndex = -1;
   familyBoardResults = [];
@@ -1835,6 +1832,9 @@ $("family-back").addEventListener("click", () => {
 });
 $("family-make-link").addEventListener("click", async () => {
   familyCollectLabels();
+  // 行き先0件ではリンクを作らない（本人の決定 2026-12-08）。
+  // リンク作成後にもう一度押した場合も、ここで止まる。
+  if (!familyPicked.length) return;
   // 乗るバス停は実効値（行き先ごとの指定が無ければ自宅のバス停が
   // 既定）で載せる。画面に出ている「乗るバス停」と中身を揃える。
   const dests = familyPicked.map(dest => {
@@ -1851,11 +1851,10 @@ $("family-make-link").addEventListener("click", async () => {
   familySentDests = dests;
   familySentHome = familyHomeStop;
   familyLinkUrl = await buildDestLinkUrl(dests, familyHomeStop);
+  if (!familyLinkUrl) return;
   // リンクの文字列そのものは画面に出さない（長くて読めない）。
   // 送るのは「LINEで送る」と「リンクをコピー」のボタンで足りる。
-  const text = dests.length
-    ? `バスの行き先ボタンを用意しました。このリンクを開くと、ホームに大きなボタンが入ります。\n${familyLinkUrl}`
-    : `自宅のバス停を用意しました。このリンクを開くと、ホームの一番上に大きなボタンが入ります。\n${familyLinkUrl}`;
+  const text = `バスの行き先ボタンを用意しました。このリンクを開くと、ホームに大きなボタンが入ります。\n${familyLinkUrl}`;
   $("family-line").href = `https://line.me/R/msg/text/?${encodeURIComponent(text)}`;
   $("family-link-box").hidden = false;
   // 番号で渡すのは行き先がある時だけ（自宅だけの時は出さない）。

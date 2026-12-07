@@ -189,7 +189,8 @@ function saveSimpleDests(dests) {
 }
 
 // 「自宅のバス停」1件の検証と正規化（利用者の声への改善 2026-12-08）。
-// 家族が #d= リンクで行き先と一緒に、または自宅だけを渡せる。
+// 家族が #d= リンクで行き先と一緒に渡せる。受け取り側は、すでに
+// 配られた自宅だけの旧リンクも従来どおり受ける。
 // バス停名と座標が揃って正しい時だけ受ける（行き先と違い、ボタン
 // 名は持たない）。不正なら自宅だけを落とし、行き先は従来どおり受ける。
 function validateSimpleHomeStop(entry) {
@@ -279,8 +280,11 @@ async function decodeDestLinkText(encoded) {
 }
 
 // 行き先リンクの組み立てと読み解き（#d=）。中身は { v: 1, dests }。
-// 自宅のバス停（homeStop）がある時だけ home を足す。行き先0件でも
-// 自宅だけのリンクを作れる（家族が自宅だけを渡したい場合）。
+// 自宅のバス停（homeStop）がある時だけ home を足す。行き先0件では
+// リンクを作らない（null を返す。本人の決定 2026-12-08：自宅だけを
+// 渡す使い方は廃止し、自宅のバス停は行き先への任意の付け足しに
+// した）。受け取り側は、すでに配られた自宅だけの旧リンクも従来
+// どおり取り込める。
 // 新しく作るリンクは圧縮形式を試みるが、材料が小さいと圧縮の
 // 頭打ちで逆に長くなるため、従来形式より短くなる時だけ圧縮形式に
 // し、圧縮が使えない環境でも従来形式に倒す。
@@ -295,6 +299,8 @@ function buildDestPayload(dests, homeStop = null) {
 
 async function buildDestLinkUrl(dests, homeStop = null) {
   const payload = buildDestPayload(dests, homeStop);
+  // 行き先0件ではリンクを作らない（番号方式と揃える）。
+  if (!payload.dests.length) return null;
   const text = JSON.stringify(payload);
   const plain = encodeSettingsText(text);
   const compressed = await encodeDestLinkText(text);
