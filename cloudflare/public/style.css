@@ -752,9 +752,10 @@
   .family-title { font-weight: 800; font-size: 1.05rem; margin: 0; flex: 1 1 auto; }
   .family-heading { font-size: 1.1rem; margin: 1rem 0 .4rem; }
   .family-note { color: var(--muted); line-height: 1.6; margin: .3rem 0 .6rem; }
-  #family-form { display: flex; gap: .5rem; }
-  #family-query { flex: 1 1 auto; min-width: 0; font-size: 1rem; padding: .6rem .7rem; }
-  .family-search-btn { flex: none; font-weight: 800; padding: .6rem 1.1rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+  /* ①の行き先検索は通常フォームと同じ .bar（丸いバー＋バー内の
+     「検索」ボタン）を使う。入力の文字サイズだけ iOS の自動拡大を
+     避けるため 1rem に固定する。 */
+  #family-query { font-size: 1rem; }
   .family-result { display: flex; align-items: center; gap: .6rem; background: white; border: 1px solid var(--line); border-radius: .7rem; padding: .7rem .8rem; margin: .5rem 0; }
   .family-result-texts { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
   .family-result-name { font-weight: 800; font-size: 1.02rem; }
@@ -785,10 +786,14 @@
   /* 乗るバス停の欄（名前決めの各欄の下、任意）。 */
   .family-board { margin-top: .7rem; border-top: 1px dashed var(--line); padding-top: .6rem; }
   .family-board-label { color: var(--muted); margin: 0 0 .45rem; }
-  .family-board-form { display: flex; gap: .5rem; }
-  .family-board-input { flex: 1 1 auto; min-width: 0; box-sizing: border-box; font-size: 1rem; padding: .55rem .7rem; }
-  .family-board-search-btn { flex: none; font-weight: 800; padding: .55rem 1rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
-  .family-board-near-btn { flex: none; font-weight: 700; font-size: .92rem; padding: .55rem .6rem; background: transparent; border: 1.5px solid var(--line); color: var(--muted); box-shadow: none; }
+  /* バス停探しも通常フォームと同じ .bar で組み、「近くのバス停」は
+     通常フォームの補助ピル（地図から選ぶ）と同じ全幅ピルにして
+     バーの下に置く（2026-12-08 統一）。 */
+  .family-board-input { font-size: 1rem; }
+  .family-board-near-btn { display: flex; align-items: center; gap: .5rem; width: 100%; margin-top: .5rem; font-weight: 700; text-align: left; }
+  .family-board-near-btn svg { flex: none; }
+  .family-board-near-btn small { margin-left: auto; color: var(--muted); font-weight: 400; }
+  .family-board-near-btn:disabled { opacity: .55; }
   .family-board-results { margin-top: .5rem; }
   .family-board-result-btn { display: block; width: 100%; text-align: left; font-weight: 700; padding: .6rem .7rem; margin: .35rem 0; background: var(--warn); border: 1px solid var(--line); border-radius: .6rem; }
   .family-board-none { color: var(--muted); margin: .3rem 0 0; }
