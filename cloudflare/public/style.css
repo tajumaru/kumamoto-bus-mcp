@@ -230,10 +230,11 @@
   .tram-color { display: inline-block; width: .7em; height: .7em; border-radius: 50%; margin-right: .4em; }
   .itin-fastest { width: max-content; margin: 0 0 .35rem; padding: .08rem .55rem;
     border-radius: 999px; background: #ffe5a0; color: #482e00; font-size: .78rem; font-weight: 800; }
-  /* 時刻入力は全幅に伸ばさず、時刻が1つ入る内容相応の幅にする。 */
+  /* 時刻入力は全幅に伸ばさず、時刻が1つ入る内容相応の幅にする。
+     横の見出しは出さない（切替チップと同じ言葉が重なるため）ので、
+     入力欄は行の中央に置いて上の切替と並びを揃える。 */
+  .route-time .row { justify-content: center; }
   #arrive-by-time { flex: none; width: 8.4rem; text-align: center; border: 1px solid var(--line); border-radius: 999px; padding: .5rem .6rem; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }
-  /* 時刻入力の見出し：出発／着きたいのどちらを探しているか常時示す。 */
-  .time-label { font-weight: 700; }
   /* 行き先から探す：手順（1→2→3）を数字で追えるようにする。 */
   .route-step { display: flex; align-items: center; gap: .45rem; font-weight: 700; margin: .9rem 0 .55rem; }
   .route-step:first-of-type { margin-top: 0; }
