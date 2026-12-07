@@ -178,6 +178,12 @@ assert.ok(!pageHtml.includes("つぎへ："), "ボタンに次の画面の説明
   assert.ok(builder.includes('element("button", "検索", "bar-go")'), "バス停探しの検索ボタンが通常側と揃っていない");
   assert.ok(builder.indexOf("wrap.append(bar)") < builder.indexOf("wrap.append(nearBtn)"), "「近くのバス停」がバーの下に置かれていない");
   assert.ok(builder.includes("familyNearPinSvg"), "補助ピルにピンのアイコンが無い");
+  // ピンのパスは通常フォーム「地図から選ぶ」（index.html）と完全一致。
+  // 第2円弧の終端の誤記でピンが潰れて見えた（2026-12-08 実機指摘）。
+  const pinPathOf = text => (text.match(/<svg width="18" height="18" viewBox="0 0 24 24" fill="var\(--accent\)"[^>]*><path d="([^"]+)"/) || [])[1];
+  assert.ok(pinPathOf(simpleJs), "家族画面にピンのパスが無い");
+  assert.equal(pinPathOf(simpleJs), pinPathOf(pageHtml), "家族画面のピンが通常フォーム「地図から選ぶ」と一致しない");
+  assert.ok(!simpleJs.includes("0 1 12 6.5z"), "ピンの穴の円弧に誤記が残っている");
   assert.ok(!simpleJs.includes('"探す", "family-board-search-btn"'), "旧い「探す」ボタンが残っている");
   assert.ok(!style.includes(".family-board-search-btn"), "旧い検索ボタンの CSS が残っている");
   assert.ok(!style.includes(".family-search-btn"), "旧い①検索ボタンの CSS が残っている");
