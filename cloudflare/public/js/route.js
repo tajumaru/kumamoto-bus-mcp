@@ -517,6 +517,8 @@ function showItinerary(kind, item, walk = null) {
   let pendingFare = null;
   itineraryLive = null;
   itineraryLiveTripIndex = null;
+  // 日付の印は日が変わる行にだけ付ける（毎行は付けない）。
+  const nextDayPrefixOf = dayPrefixSequence(now);
   for (const step of steps) {
     const li = element("li");
     if (step.leg) li.classList.add("boarding");
@@ -535,7 +537,7 @@ function showItinerary(kind, item, walk = null) {
       prevLi.classList.add("line-end");
       lineStartPending = true;
     }
-    const prefix = step.time !== null ? dayPrefixOf(step.time, now) : "";
+    const prefix = step.time !== null ? nextDayPrefixOf(step.time) : "";
     li.append(element("time", step.time !== null ? timeText(step.time) : ""));
     li.append(timelineDot(step.walk, !!step.leg?.tram));
     const main = element("span", undefined, "tl-main");
@@ -621,8 +623,10 @@ function buildItineraryShareText(kind, item, walk, now) {
   const destName = place ? placeShortLabel(place).main : item.arrStopName ?? "行き先";
   const steps = itineraryGuideSteps(kind, item, walk, now);
   const lines = [`${item.originName} → ${destName} の行き方`];
+  // 画面のタイムラインと揃え、日付の印は日が変わる行にだけ付ける。
+  const nextDayPrefixOf = dayPrefixSequence(now);
   for (const step of steps) {
-    const prefix = step.time !== null ? `${dayPrefixOf(step.time, now)}${timeText(step.time)} ` : "";
+    const prefix = step.time !== null ? `${nextDayPrefixOf(step.time)}${timeText(step.time)} ` : "";
     if (step.leg) {
       // 乗る行：路線と行き先を括弧で添える（「に乗ります」は落とす）。
       lines.push(`${prefix}${step.head}（${step.sub.replace(/ に乗ります$/, "")}）`);
@@ -1413,6 +1417,8 @@ function showItineraryDetail() {
   let prevLi = null;
   let prevLink = null;
   let lineStartPending = false;
+  // 日付の印は日が変わる行にだけ付ける（毎行は付けない）。
+  const nextDayPrefixOf = dayPrefixSequence(now);
   for (const row of plan.rows) {
     const li = element("li");
     if (row.row === "divider") {
@@ -1431,7 +1437,7 @@ function showItineraryDetail() {
       li.classList.add("line-start");
       lineStartPending = false;
     }
-    const prefix = row.time !== null ? dayPrefixOf(row.time, now) : "";
+    const prefix = row.time !== null ? nextDayPrefixOf(row.time) : "";
     li.append(element("time", row.time !== null ? timeText(row.time) : ""));
     li.append(timelineDot(row.walk, row.tram));
     const main = element("span", undefined, "tl-main");

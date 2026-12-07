@@ -844,6 +844,21 @@ function dayPrefixOf(seconds, now) {
   return Math.floor((seconds + jst) / daySeconds) > Math.floor((now + jst) / daySeconds) ? "翌日 " : "";
 }
 
+// 時刻の並びを上から順に描く時の日付の印。同じ旅程の行が並ぶ
+// タイムラインでは毎行「翌日」と付くとノイズになるので、印は日が
+// 前の行から変わる行にだけ付ける（翌日の便なら最初の行だけ、日を
+// またぐ便ならまたぎ目の行だけ）。印を付けるかどうかの判定は
+// dayPrefixOf と同じ（実際の暦日が今日より後か）。
+function dayPrefixSequence(now) {
+  let prevDay = Math.floor((now + jst) / daySeconds);
+  return seconds => {
+    const day = Math.floor((seconds + jst) / daySeconds);
+    if (day === prevDay) return "";
+    prevDay = day;
+    return dayPrefixOf(seconds, now);
+  };
+}
+
 function routeBadge(bus) {
   const text = `${data.routes[bus.route]} ${data.heads[bus.head]}`;
   if (text.includes("特急")) return "特急";

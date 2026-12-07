@@ -165,7 +165,7 @@ assert.ok(cautionDecl, "TRANSFER_CAUTION_MARGIN_MINUTES の宣言が無い");
 const itinFactory = new Function(
   "data", "routeDestination", "timeText", "jst", "daySeconds",
   [itinUrlDecl[0], sliceFunction("routeLineLabel"), sliceFunction("durationText"),
-    sliceFunction("dayPrefixOf"), sliceFunction("placeShortLabel"),
+    sliceFunction("dayPrefixOf"), sliceFunction("dayPrefixSequence"), sliceFunction("placeShortLabel"),
     cautionDecl[0], sliceFunction("transferMarginMinutes"), sliceFunction("transferCautionText"),
     sliceFunction("itineraryGuideSteps"), sliceFunction("itineraryDestinationOf"),
     sliceFunction("buildItineraryShareText")].join("\n") +
