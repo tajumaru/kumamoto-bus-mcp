@@ -207,6 +207,10 @@
   .route-tram { --toggle-ink: var(--primary); --toggle-fill: var(--primary-ink);
     display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .7rem; margin-top: .9rem; }
   .route-tram .tram-note-first { font-size: .95rem; font-weight: 700; }
+  /* 切替ボタンの文字のそばに添える市電マーク。行程表示の市電ピクトグラム
+     （route.js の TRAM_ICON_SVG）と同じ絵で、色は currentColor でボタンの
+     文字色に寄せ、大きさは文字より少し大きい程度に抑える。 */
+  .route-tram button svg { flex: none; width: 1rem; height: 1rem; }
   .tram-tags { display: flex; align-items: center; gap: .45rem; margin: 0 0 .35rem; }
   .tram-tags .itin-tag { margin-left: 0; }
   .tram-color { display: inline-block; width: .7em; height: .7em; border-radius: 50%; margin-right: .4em; }
