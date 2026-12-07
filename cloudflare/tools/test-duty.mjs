@@ -11,7 +11,8 @@
 //   ページ=detail2.php）ので、両経路で電話が付くことも見る
 // - 画面側は isDutyDay（日曜・祝日判定は既存の祝日表と serviceDay を
 //   再利用）、当番日に通常の病院一覧を止めるかの判定
-//   （dutySuppressesHospitalList）、対象日と今日の関係（dutyDateRelation）と見出し
+//   （dutySuppressesHospitalList）、当番医を出す対象日のゲート
+//   （dutyInShowWindow：今日か明日だけ）、対象日と今日の関係（dutyDateRelation）と見出し
 //   （dutyHeading）、見出しの曜日の色分け（dutyDowColorClass、帯と
 //   同じ対応）、科目の絞り込み、施設名の照合（dutyPlaceFor）を
 //   切り出して検証し、index.html の配線（ブロックと かんたんモードの
@@ -595,14 +596,15 @@ const clientFactory = new Function(
   `${sliceBetween(poiSource, "function dutyDateLabel", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyDowColorClass", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyHeading", "\n}\n")}\n` +
+  `${sliceBetween(poiSource, "function dutyInShowWindow", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutySuppressesHospitalList", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutySubjectMatches", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyMappable", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyPlaceFor", "\n}\n")}\n` +
-  "return { isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutySuppressesHospitalList, dutySubjectMatches, dutyMappable, dutyPlaceFor };",
+  "return { isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutyInShowWindow, dutySuppressesHospitalList, dutySubjectMatches, dutyMappable, dutyPlaceFor };",
 );
 const {
-  isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutySuppressesHospitalList, dutySubjectMatches, dutyMappable, dutyPlaceFor,
+  isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutyInShowWindow, dutySuppressesHospitalList, dutySubjectMatches, dutyMappable, dutyPlaceFor,
 } = clientFactory(9 * 3600, 86400);
 
 {
@@ -638,6 +640,29 @@ const {
     Date.now = () => Date.UTC(2026, 11, 6, 1, 0, 0); // JST 2026-12-06（日）10:00
     assert.equal(dutyDateRelation("2026-12-06"), "today", "当日は当日");
     assert.equal(dutyHeading("2026-12-06"), "今日の当番医（熊本市）");
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+{
+  // 当番医を出す対象日のゲート（今日か明日だけ出す。月曜に次の
+  // 日曜分＝6日先が出てしまった 2026-12-07 の実機報告の固定）。
+  const realNow = Date.now;
+  try {
+    Date.now = () => Date.UTC(2026, 11, 6, 15, 0, 0); // JST 2026-12-07（月）
+    assert.equal(dutyInShowWindow("2026-12-07"), true, "今日の当番医は出す");
+    assert.equal(dutyInShowWindow("2026-12-08"), true, "明日の当番医は出す（前日表示）");
+    assert.equal(dutyInShowWindow("2026-12-09"), false, "明後日の当番医はまだ出さない");
+    assert.equal(dutyInShowWindow("2026-12-13"), false,
+      "次の日曜（6日先）の当番医はまだ出さない");
+    assert.equal(dutyInShowWindow("2026-12-06"), false, "過去のデータは出さない");
+    assert.equal(dutyInShowWindow(undefined), false, "日付が無ければ出さない");
+    Date.now = () => Date.UTC(2026, 11, 5, 1, 0, 0); // JST 2026-12-05（土）10:00
+    assert.equal(dutyInShowWindow("2026-12-06"), true,
+      "土曜から見た日曜（明日）は出す");
+    Date.now = () => Date.UTC(2026, 11, 6, 1, 0, 0); // JST 2026-12-06（日）10:00
+    assert.equal(dutyInShowWindow("2026-12-06"), true, "当日は出す");
   } finally {
     Date.now = realNow;
   }
@@ -744,6 +769,8 @@ assert.ok(poiSource.includes("dutyDowColorClass(dateKey)"),
   "見出しの曜日の字に色クラスが付いていない");
 assert.ok(poiSource.includes("dutySuppressesHospitalList(isDutyDay(), shown)"),
   "病院カテゴリで当番日の一覧抑制が配線されていない");
+assert.ok(poiSource.includes("if (!dutyInShowWindow(duty?.date)) return null;"),
+  "当番医ブロックに対象日のゲート（今日か明日だけ）が配線されていない");
 assert.ok(poiSource.includes("return { dateKey, count: items.length };"),
   "showDutyBlock が表示結果（対象日と件数）を返していない");
 const simpleSource = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
@@ -751,6 +778,8 @@ assert.ok(simpleSource.includes("明日あいてる病院"),
   "かんたんモードに前日のボタン文言が無い");
 assert.ok(simpleSource.includes("paintSimpleDutyButton"),
   "かんたんモードの当番医ボタンの出し分けが無い");
+assert.ok(simpleSource.includes("dutyInShowWindow(duty?.date)"),
+  "かんたんモードの当番医表示が通常モードと同じゲートになっていない");
 
 // --- 地図バッチ（通常モードのカードごと） ---
 const placesSource = await readFile(new URL("../public/js/places.js", import.meta.url), "utf8");

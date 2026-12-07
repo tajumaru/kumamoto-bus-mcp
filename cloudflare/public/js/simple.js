@@ -1053,13 +1053,13 @@ function paintSimpleDutyButton() {
     return;
   }
   loadDutyData().then(duty => {
-    const relation = dutyDateRelation(duty?.date);
-    if (relation !== "today" && relation !== "tomorrow") {
+    // 通常モードのブロックと同じゲート（今日か明日だけ出す）。
+    if (!dutyInShowWindow(duty?.date)) {
       dutyBox.hidden = true;
       return;
     }
     $("simple-duty-open").textContent =
-      relation === "today" ? "今日あいてる病院" : "明日あいてる病院";
+      dutyDateRelation(duty?.date) === "today" ? "今日あいてる病院" : "明日あいてる病院";
     dutyBox.hidden = false;
   }).catch(() => { dutyBox.hidden = true; });
 }
@@ -1088,6 +1088,12 @@ async function renderSimpleDuty() {
   // 対象日が明日なら、題と文言も明日に合わせる。
   const duty = await loadDutyData().catch(() => null);
   if (request !== simpleDutyRequest || !simpleMode) return;
+  // 出すのは対象日が今日か明日の時だけ（通常モードのブロックと
+  // 同じゲート）。それより先の当番日はまだ出さない。
+  if (!dutyInShowWindow(duty?.date)) {
+    message.textContent = "今日と明日の当番医は見つからなかったよ。";
+    return;
+  }
   const tomorrow = dutyDateRelation(duty?.date) === "tomorrow";
   const title = $("simple-duty-title");
   if (title) title.textContent = tomorrow ? "明日あいてる病院" : "今日あいてる病院";
