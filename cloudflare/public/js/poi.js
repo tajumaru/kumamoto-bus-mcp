@@ -499,6 +499,17 @@ function withLocalDeadline(promise, limitMs = 10000) {
   ]);
 }
 
+// 行政区域の境界そのもの（区・市町村など）は行き先の候補にしない。
+// Nominatim は区域名の検索で境界（category=boundary）を返し、その
+// 代表点は区域のだいたいの中心でしかなく、選んでも意味がない。
+// 実際に熊本市の5区（中央区・東区・南区・北区・西区）が候補ボタン
+// として並び、近くのバス停一覧の上を5行も埋めた（2026-12-08 実機
+// 報告）。本人の「区の絞り込みを消す」決定により、区域は候補から
+// 外す。施設・駅・バス停など実際の場所は従来どおり候補に残る。
+function isAdminAreaResult(place) {
+  return (place?.category ?? place?.class) === "boundary";
+}
+
 async function fetchNominatim(query, signal) {
   const params = new URLSearchParams({
     q: query, format: "jsonv2", limit: "5", countrycodes: "jp", addressdetails: "1",
@@ -507,7 +518,8 @@ async function fetchNominatim(query, signal) {
   const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`,
     { signal: anySignal([signal, timeoutSignal(8000)]) });
   if (!response.ok) throw new Error();
-  return response.json();
+  const results = await response.json();
+  return Array.isArray(results) ? results.filter(place => !isAdminAreaResult(place)) : results;
 }
 
 async function waitPlaceSlot() {
@@ -544,9 +556,12 @@ async function overpassQuery(ql, signal, timeoutMs = 20000) {
 }
 
 // Overpass の要素を、地名検索の結果と同じ {lat, lon, display_name} に揃える。
+// 行政区域の境界リレーション（boundary=administrative）は、Nominatim
+// 側と同じ理由で行き先の候補にしない（isAdminAreaResult 参照）。
 function overpassPlaces(json) {
   const places = [];
   for (const el of json?.elements ?? []) {
+    if (el.tags?.boundary === "administrative" || el.tags?.type === "boundary") continue;
     const name = el.tags?.name;
     const lat = el.lat ?? el.center?.lat;
     const lon = el.lon ?? el.center?.lon;
