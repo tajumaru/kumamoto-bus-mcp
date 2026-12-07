@@ -594,7 +594,8 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
 }
 
 // 時刻の探し方は2択チップで選ぶ。状態は「着きたい時間で探す」チップの
-// aria-pressed が持ち、時刻入力の見出しも選んだ方に合わせて切り替える。
+// aria-pressed が持つ。時刻入力の横に見出しは出さず（チップと同じ言葉が
+// 重なるため）、読み上げ向けに input の aria-label だけ連動させる。
 // 既定は「出発する時間で探す」（いまから乗れる便を探す）。
 function arriveBySelected() {
   return $("time-mode-arrive").getAttribute("aria-pressed") === "true";
@@ -604,7 +605,6 @@ function setTimeMode(arrive) {
   $("time-mode-depart").setAttribute("aria-pressed", String(!arrive));
   $("time-mode-arrive").setAttribute("aria-pressed", String(arrive));
   const label = arrive ? "着きたい時間" : "出発する時間";
-  $("time-label").textContent = label;
   $("arrive-by-time").setAttribute("aria-label", label);
   renderRouteResults();
 }
