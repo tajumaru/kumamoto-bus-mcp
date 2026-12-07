@@ -1418,16 +1418,16 @@ async function renderNearbyHome() {
 
 // ===== 避難所（熊本県防災ポータル「防災情報くまもと」） =====
 // Worker の /api/shelters が、県ポータルの公開データから熊本市分
-// の開設判定まで済ませて返す。本筋は「いま開設されている避難所」
-// で、開設中が1件も無い時は指定避難所・指定緊急避難場所の一覧を
-// 「指定」と明示して出す（開設中と誤認させない文言と、県ポータル
-// への確認リンクを必ず添える）。
+// の開設判定まで済ませて返す。入口は「いま開設されている避難所」
+// が1件以上ある時だけ出す。開設中が無い時に指定避難所の一覧を
+// 出すと、開いていると誤解されるため出さない（2026-12-07 本人
+// の指摘で変更。それまでは指定の一覧に倒していた）。
 // 入口は防災の帯が出ている時だけ出し、データもその時だけ取りに
 // 行く（普段の初回読み込みには足さない）。鮮度ルールは帯と同じ
 // 30分：古いデータでは「開設中」を言わない。
 const shelterStaleMs = 30 * 60 * 1000;
 const shelterListLimit = 10;
-const shelterMapLimit = { open: 100, designated: 30 };
+const shelterMapLimit = 100;
 let shelterData = null;
 let shelterPanelOpen = false;
 let simpleShelterPanelOpen = false;
@@ -1442,13 +1442,12 @@ function shelterVisibleData(payload, nowMs = Date.now()) {
   return payload;
 }
 
-// 開設中があれば開設中の一覧、無ければ指定の一覧、というデータの
-// 出し分け。どちらも無ければ null（入口を出さない）。
+// 開設中の避難所がある時だけ、その一覧を返す。開設中が無ければ
+// null（入口を出さない）。指定避難所の一覧には倒さない。
 function shelterEntryModel(payload, nowMs = Date.now()) {
   const data = shelterVisibleData(payload, nowMs);
   if (!data) return null;
   if (data.open.length) return { mode: "open", list: data.open, total: data.open.length };
-  if (data.shelters.length) return { mode: "designated", list: data.shelters, total: data.shelters.length };
   return null;
 }
 
@@ -1491,8 +1490,8 @@ function ensureShelterPosition() {
   });
 }
 
-// 避難所の一覧（通常・かんたん共通の組み立て）。開設中は開始時刻
-// と混雑、指定は種別と対応する災害を併記する（情報を落とさない）。
+// 避難所の一覧（通常・かんたん共通の組み立て）。開始時刻と混雑を
+// 併記する（情報を落とさない）。
 function shelterListElement(sorted, model, simple) {
   const list = element("div", undefined, simple ? "simple-shelter-list" : "shelter-list");
   const shown = sorted.slice(0, shelterListLimit);
@@ -1501,21 +1500,11 @@ function shelterListElement(sorted, model, simple) {
     card.append(element("p", item.name, simple ? "simple-shelter-name" : "shelter-name"));
     const meta = [];
     if (item.distance != null) meta.push(shelterDistanceLabel(item.distance));
-    if (model.mode === "open") {
-      const started = shelterStartedLabel(item.startedAt);
-      if (started) meta.push(`${started}から開設`);
-      if (item.crowded) meta.push(`混雑：${item.crowded}`);
-    } else {
-      const kinds = [];
-      if (item.designated) kinds.push("指定避難所");
-      if (item.emergency) kinds.push("指定緊急避難場所");
-      if (kinds.length) meta.push(kinds.join("・"));
-    }
+    const started = shelterStartedLabel(item.startedAt);
+    if (started) meta.push(`${started}から開設`);
+    if (item.crowded) meta.push(`混雑：${item.crowded}`);
     if (meta.length) card.append(element("p", meta.join("　"), simple ? "simple-shelter-meta" : "shelter-meta"));
     card.append(element("p", item.address, simple ? "simple-shelter-address" : "shelter-address"));
-    if (model.mode === "designated" && Array.isArray(item.hazards) && item.hazards.length) {
-      card.append(element("p", `対応：${item.hazards.join("・")}`, simple ? "simple-shelter-meta" : "shelter-meta"));
-    }
     list.append(card);
   }
   if (sorted.length > shown.length) {
@@ -1524,13 +1513,10 @@ function shelterListElement(sorted, model, simple) {
   return list;
 }
 
-// 注意書きと出典（通常・かんたん共通）。開設中と指定では言い方を
-// 変え、指定の時は「開設している避難所ではない」と必ず明示する。
+// 注意書きと出典（通常・かんたん共通）。
 function shelterNoteElements(model, simple) {
   const note = element("p",
-    model.mode === "open"
-      ? "開設の状況は変わります。行く前に、熊本県防災ポータルで最新の情報を確認してください。"
-      : "これは指定避難所・指定緊急避難場所の一覧で、いま開設している避難所ではありません。開設の状況は熊本県防災ポータルで確認してください。",
+    "開設の状況は変わります。行く前に、熊本県防災ポータルで最新の情報を確認してください。",
     simple ? "simple-shelter-note" : "shelter-note");
   const source = element("p", undefined, simple ? "simple-shelter-note" : "shelter-note");
   source.append(document.createTextNode("出典：熊本県防災ポータル「防災情報くまもと」　"));
@@ -1543,7 +1529,7 @@ function shelterNoteElements(model, simple) {
 }
 
 function shelterMapItems(sorted, model) {
-  return sorted.slice(0, shelterMapLimit[model.mode] ?? 30);
+  return sorted.slice(0, shelterMapLimit);
 }
 
 // 通常モードの入口と一覧。帯の直下に出す。
@@ -1564,16 +1550,11 @@ function paintShelterEntry() {
   const toggle = element("button", undefined, "shelter-entry-card");
   toggle.type = "button";
   toggle.setAttribute("aria-expanded", String(shelterPanelOpen));
-  if (model.mode === "open") {
-    toggle.append(element("span", `開設中の避難所（${model.total}件）`, "shelter-entry-title"));
-    const nearest = sorted[0];
-    toggle.append(element("span",
-      `近いところ：${nearest.name}${nearest.distance != null ? `（${shelterDistanceLabel(nearest.distance)}）` : ""}`,
-      "shelter-entry-sub"));
-  } else {
-    toggle.append(element("span", "近くの避難所", "shelter-entry-title"));
-    toggle.append(element("span", "指定避難所・指定緊急避難場所の一覧です", "shelter-entry-sub"));
-  }
+  toggle.append(element("span", `開設中の避難所（${model.total}件）`, "shelter-entry-title"));
+  const nearest = sorted[0];
+  toggle.append(element("span",
+    `近いところ：${nearest.name}${nearest.distance != null ? `（${shelterDistanceLabel(nearest.distance)}）` : ""}`,
+    "shelter-entry-sub"));
   toggle.addEventListener("click", () => {
     shelterPanelOpen = !shelterPanelOpen;
     if (shelterPanelOpen) ensureShelterPosition();
@@ -1609,7 +1590,7 @@ function paintSimpleShelter() {
   const sorted = shelterSorted(model.list, shelterPosition);
   box.replaceChildren();
   const toggle = element("button",
-    model.mode === "open" ? `開設中の避難所（${model.total}件）` : "近くの避難所",
+    `開設中の避難所（${model.total}件）`,
     "simple-duty-btn");
   toggle.type = "button";
   toggle.setAttribute("aria-expanded", String(simpleShelterPanelOpen));
