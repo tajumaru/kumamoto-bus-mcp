@@ -1605,7 +1605,7 @@ $("family-back").addEventListener("click", () => {
   $("family-step2").hidden = true;
   $("family-step1").hidden = false;
 });
-$("family-make-link").addEventListener("click", () => {
+$("family-make-link").addEventListener("click", async () => {
   familyCollectLabels();
   const dests = familyPicked.map(dest => ({
     label: dest.label, name: dest.name, lat: dest.lat, lon: dest.lon,
@@ -1613,7 +1613,7 @@ $("family-make-link").addEventListener("click", () => {
       ? { boardName: dest.boardName, boardLat: dest.boardLat, boardLon: dest.boardLon }
       : {}),
   }));
-  familyLinkUrl = buildDestLinkUrl(dests, familyHomeStop);
+  familyLinkUrl = await buildDestLinkUrl(dests, familyHomeStop);
   // リンクの文字列そのものは画面に出さない（長くて読めない）。
   // 送るのは「LINEで送る」と「リンクをコピー」のボタンで足りる。
   const text = dests.length
@@ -1643,3 +1643,14 @@ $("simple-form").addEventListener("submit", event => {
 });
 $("simple-query").addEventListener("input", renderSimpleResults);
 applySimpleMode(document.documentElement.dataset.simple === "on", false);
+// 圧縮形式の行き先リンクは解凍が非同期のため、初期化が終わった
+// ここで取り込む。取り込めたら かんたんモードを有効にして、
+// お知らせつきでホームを描き直す。
+if (pendingDestLink) {
+  void resolvePendingDestLink().then(applied => {
+    if (!applied) return;
+    simpleDestNotice = destImportNotice;
+    simpleHomeNotice = homeImportNotice;
+    applySimpleMode(true, false);
+  });
+}

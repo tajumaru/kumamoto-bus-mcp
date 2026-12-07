@@ -2,6 +2,8 @@
 // テスト。リンクの検証・保存（壊れたリンクを黙って捨てる、上限3件）、
 // リンクの往復（作る→開く→保存される）、取り込み時の かんたん
 // モード有効化とお知らせの材料、ボタン名の短縮を検証する。
+// リンクの圧縮形式（gzip＋目印）と旧形式の両対応、圧縮が使えない
+// 環境での従来形式への倒れ方もここで固定する。
 // 画面の配線は文字列の存在で固定する（他のスイートと同じ方式）。
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -30,8 +32,10 @@ function sliceConst(name) {
 }
 
 // localStorage・location・history・document を差し替えて、core.js の
-// 行き先まわりの関数群を評価するハーネス。
-function makeHarness() {
+// 行き先まわりの関数群を評価するハーネス。圧縮の仕組み
+// （CompressionStream / DecompressionStream）も差し替えられるよう
+// にし、使えない環境での従来形式への倒れ方も検証する。
+function makeHarness(options = {}) {
   const store = new Map();
   const localStorage = {
     getItem: key => (store.has(key) ? store.get(key) : null),
@@ -42,15 +46,24 @@ function makeHarness() {
   const replaced = [];
   const history = { replaceState: (...args) => replaced.push(args) };
   const document = { documentElement: { dataset: {} } };
+  const compression = "compression" in options ? options.compression : globalThis.CompressionStream;
+  const decompression = "decompression" in options ? options.decompression : globalThis.DecompressionStream;
   const factory = new Function(
-    "localStorage", "location", "history", "document",
+    "localStorage", "location", "history", "document", "CompressionStream", "DecompressionStream",
     sliceConst("simpleDestsKey") +
     sliceConst("simpleHomeKey") +
     sliceConst("SIMPLE_DESTS_MAX") +
+    sliceConst("destLinkCompressedPrefix") +
     "let destImportNotice = null;\n" +
     "let homeImportNotice = null;\n" +
+    "let pendingDestLink = null;\n" +
     sliceFunction("encodeSettingsText") +
     sliceFunction("decodeSettingsText") +
+    sliceFunction("bytesToBase64Url") +
+    sliceFunction("base64UrlToBytes") +
+    sliceFunction("pipeBytesThroughStream") +
+    sliceFunction("encodeDestLinkText") +
+    sliceFunction("decodeDestLinkText") +
     sliceFunction("validateSimpleDest") +
     sliceFunction("parseSimpleDests") +
     sliceFunction("loadSimpleDests") +
@@ -62,13 +75,21 @@ function makeHarness() {
     sliceFunction("buildDestLinkUrl") +
     sliceFunction("parseDestLinkPayload") +
     sliceFunction("parseDestLinkHome") +
+    sliceFunction("parseDestLinkDecoded") +
+    sliceFunction("applyDestLink") +
+    sliceFunction("resolvePendingDestLink") +
     sliceFunction("importDestsFromHash") +
     "\nreturn { validateSimpleDest, parseSimpleDests, loadSimpleDests, saveSimpleDests," +
     " validateSimpleHomeStop, loadSimpleHomeStop, saveSimpleHomeStop," +
-    " destShortName, buildDestLinkUrl, parseDestLinkPayload, parseDestLinkHome, importDestsFromHash," +
-    " notice: () => destImportNotice, homeNotice: () => homeImportNotice };",
+    " destShortName, buildDestLinkUrl, parseDestLinkPayload, parseDestLinkHome," +
+    " parseDestLinkDecoded, resolvePendingDestLink, importDestsFromHash," +
+    " notice: () => destImportNotice, homeNotice: () => homeImportNotice," +
+    " pending: () => pendingDestLink };",
   );
-  return { api: factory(localStorage, location, history, document), store, location, replaced, document };
+  return {
+    api: factory(localStorage, location, history, document, compression, decompression),
+    store, location, replaced, document,
+  };
 }
 
 const destA = { label: "市民病院へ行く", name: "市民病院", lat: 32.8, lon: 130.7 };
@@ -136,23 +157,35 @@ const destBoard = {
   assert.equal(api.loadSimpleDests().length, 3, "保存時にも検証と上限が効く");
 }
 
-// --- リンクの往復（buildDestLinkUrl → parseDestLinkPayload） ---
+// --- リンクの往復（buildDestLinkUrl → 読み解き） ---
 {
   const { api } = makeHarness();
-  const url = api.buildDestLinkUrl([destA, destB]);
-  const match = /#d=([A-Za-z0-9_-]+)/.exec(url);
-  assert.ok(match, "リンクに #d= が付く");
-  assert.deepEqual(api.parseDestLinkPayload(match[1]), [destA, destB],
-    "作ったリンクを開くと行き先がそのまま戻る（日本語のボタン名も含む）");
-  const boardUrl = api.buildDestLinkUrl([destBoard]);
-  const boardMatch = /#d=([A-Za-z0-9_-]+)/.exec(boardUrl);
-  assert.ok(boardMatch, "乗るバス停付きでもリンクに #d= が付く");
-  assert.deepEqual(api.parseDestLinkPayload(boardMatch[1]), [destBoard],
-    "乗るバス停もリンクで往復する");
-  assert.equal(api.parseDestLinkPayload("AAAA"), null, "壊れたリンクは null");
-  assert.equal(api.parseDestLinkPayload(""), null, "空は null");
   const encode = obj => Buffer.from(JSON.stringify(obj), "utf8").toString("base64")
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  // 新しく作るリンクは圧縮形式（目印 "z" つき）で、旧形式より短い。
+  const url = await api.buildDestLinkUrl([destA, destB]);
+  const match = /#d=([A-Za-z0-9_-]+)/.exec(url);
+  assert.ok(match, "リンクに #d= が付く");
+  assert.ok(match[1].startsWith("z"), "新しいリンクには圧縮形式の目印が付く");
+  const oldEncoded = encode({ v: 1, dests: [destA, destB] });
+  assert.ok(match[1].length < oldEncoded.length, "圧縮形式は旧形式より短い");
+  assert.deepEqual((await api.parseDestLinkDecoded(match[1])).dests, [destA, destB],
+    "作ったリンクを開くと行き先がそのまま戻る（日本語のボタン名も含む）");
+  assert.equal(api.parseDestLinkPayload(match[1]), null,
+    "圧縮形式は同期の読み解きでは受けない（解凍を待つ経路でのみ受ける）");
+  const boardUrl = await api.buildDestLinkUrl([destBoard]);
+  const boardMatch = /#d=([A-Za-z0-9_-]+)/.exec(boardUrl);
+  assert.ok(boardMatch, "乗るバス停付きでもリンクに #d= が付く");
+  assert.deepEqual((await api.parseDestLinkDecoded(boardMatch[1])).dests, [destBoard],
+    "乗るバス停もリンクで往復する");
+  // 旧形式（すでに配られたリンク）は従来どおり同期でも非同期でも読める。
+  assert.deepEqual(api.parseDestLinkPayload(oldEncoded), [destA, destB],
+    "旧形式のリンクは同期の読み解きでそのまま戻る");
+  assert.deepEqual((await api.parseDestLinkDecoded(oldEncoded)).dests, [destA, destB],
+    "旧形式のリンクは非同期の読み解きでも戻る");
+  assert.equal(api.parseDestLinkPayload("AAAA"), null, "壊れたリンクは null");
+  assert.equal(api.parseDestLinkPayload(""), null, "空は null");
+  assert.equal(await api.parseDestLinkDecoded("zAAAA"), null, "壊れた圧縮リンクは null");
   assert.equal(api.parseDestLinkPayload(encode({ v: 2, dests: [destA] })), null,
     "版が違うリンクは受けない");
   assert.equal(api.parseDestLinkPayload(encode({ v: 1, dests: [] })), null,
@@ -173,18 +206,37 @@ const destBoard = {
 // --- リンクを開いた側（importDestsFromHash） ---
 {
   const { api, store, location, replaced, document } = makeHarness();
-  const url = api.buildDestLinkUrl([destA, destB]);
+  const encode = obj => Buffer.from(JSON.stringify(obj), "utf8").toString("base64")
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  // 旧形式のリンクは従来どおり、その場で取り込まれる。
+  location.hash = `#d=${encode({ v: 1, dests: [destA, destB] })}`;
+  api.importDestsFromHash();
+  assert.deepEqual(api.loadSimpleDests(), [destA, destB], "旧形式リンクの行き先が保存される");
+  assert.deepEqual(api.notice(), ["市民病院", "スーパー"], "お知らせの材料（短い名前）が残る");
+  assert.equal(api.pending(), null, "旧形式では解凍待ちは残らない");
+  // 圧縮形式のリンクは材料だけ控えられ、解凍が終わってから取り込まれる。
+  const url = await api.buildDestLinkUrl([destBoard, destB]);
   location.hash = url.slice(url.indexOf("#"));
   api.importDestsFromHash();
-  assert.deepEqual(api.loadSimpleDests(), [destA, destB], "リンクの行き先が保存される");
-  assert.deepEqual(api.notice(), ["市民病院", "スーパー"], "お知らせの材料（短い名前）が残る");
-  const boardUrl = api.buildDestLinkUrl([destBoard]);
-  location.hash = boardUrl.slice(boardUrl.indexOf("#"));
-  api.importDestsFromHash();
-  assert.deepEqual(api.loadSimpleDests(), [destBoard], "乗るバス停付きのリンクも保存される");
+  assert.ok(api.pending(), "圧縮形式では解凍待ちの材料が残る");
+  assert.deepEqual(api.loadSimpleDests(), [destA, destB], "解凍が終わるまでは保存されない");
+  assert.equal(await api.resolvePendingDestLink(), true, "解凍後の取り込みが成立する");
+  assert.equal(api.pending(), null, "取り込み後は解凍待ちが消える");
+  assert.deepEqual(api.loadSimpleDests(), [destBoard, destB], "乗るバス停付きのリンクも保存される");
   assert.equal(document.documentElement.dataset.simple, "on", "かんたんモードが有効になる");
   assert.equal(store.get("kumamoto-bus-simple"), "on", "次回起動でも かんたんモードが維持される");
   assert.ok(replaced.length >= 1, "リンクは一度だけ処理するようハッシュを消す");
+}
+{
+  // 壊れた圧縮リンクは解凍に失敗し、何も取り込まれない。
+  const { api, store, location, document } = makeHarness();
+  location.hash = "#d=zAAAA";
+  api.importDestsFromHash();
+  assert.equal(await api.resolvePendingDestLink(), false, "壊れた圧縮リンクは取り込めない");
+  assert.deepEqual(api.loadSimpleDests(), [], "壊れたリンクでは何も保存されない");
+  assert.equal(api.notice(), null, "壊れたリンクではお知らせも出ない");
+  assert.equal(document.documentElement.dataset.simple, undefined, "モードも変わらない");
+  assert.ok(!store.has("kumamoto-bus-simple"), "保存キーも書かれない");
 }
 {
   const { api, store, location, document } = makeHarness();
@@ -227,41 +279,74 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
 }
 {
   const { api } = makeHarness();
+  const encode = obj => Buffer.from(JSON.stringify(obj), "utf8").toString("base64")
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   // 自宅だけのリンク：行き先は null、自宅は往復する。
-  const homeOnlyUrl = api.buildDestLinkUrl([], homeStop);
+  const homeOnlyUrl = await api.buildDestLinkUrl([], homeStop);
   const homeOnlyMatch = /#d=([A-Za-z0-9_-]+)/.exec(homeOnlyUrl);
   assert.ok(homeOnlyMatch, "自宅だけでもリンクに #d= が付く");
-  assert.equal(api.parseDestLinkPayload(homeOnlyMatch[1]), null,
-    "自宅だけのリンクでは行き先は無い");
-  assert.deepEqual(api.parseDestLinkHome(homeOnlyMatch[1]), homeStop,
-    "自宅だけのリンクで自宅が往復する");
+  const homeOnly = await api.parseDestLinkDecoded(homeOnlyMatch[1]);
+  assert.equal(homeOnly.dests, null, "自宅だけのリンクでは行き先は無い");
+  assert.deepEqual(homeOnly.home, homeStop, "自宅だけのリンクで自宅が往復する");
   // 行き先＋自宅のリンク：両方往復する。
-  const bothUrl = api.buildDestLinkUrl([destA], homeStop);
+  const bothUrl = await api.buildDestLinkUrl([destA], homeStop);
   const bothMatch = /#d=([A-Za-z0-9_-]+)/.exec(bothUrl);
-  assert.deepEqual(api.parseDestLinkPayload(bothMatch[1]), [destA], "行き先も従来どおり戻る");
-  assert.deepEqual(api.parseDestLinkHome(bothMatch[1]), homeStop, "自宅も一緒に往復する");
-  // 古いリンク（自宅なし）では自宅は null。
-  const oldUrl = api.buildDestLinkUrl([destA]);
-  const oldMatch = /#d=([A-Za-z0-9_-]+)/.exec(oldUrl);
-  assert.equal(api.parseDestLinkHome(oldMatch[1]), null, "自宅の無いリンクでは null");
+  const both = await api.parseDestLinkDecoded(bothMatch[1]);
+  assert.deepEqual(both.dests, [destA], "行き先も従来どおり戻る");
+  assert.deepEqual(both.home, homeStop, "自宅も一緒に往復する");
+  // 旧形式のリンク（自宅つき・自宅なし）も従来どおり読める。
+  const oldBoth = encode({ v: 1, dests: [destA], home: homeStop });
+  assert.deepEqual(api.parseDestLinkPayload(oldBoth), [destA], "旧形式の行き先が戻る");
+  assert.deepEqual(api.parseDestLinkHome(oldBoth), homeStop, "旧形式の自宅が戻る");
+  const oldPlain = encode({ v: 1, dests: [destA] });
+  assert.equal(api.parseDestLinkHome(oldPlain), null, "自宅の無いリンクでは null");
   assert.equal(api.parseDestLinkHome("AAAA"), null, "壊れたリンクでは自宅も null");
 }
 {
   const { api, location, document } = makeHarness();
-  const homeOnlyUrl = api.buildDestLinkUrl([], homeStop);
+  // 自宅だけのリンクは材料が小さいので圧縮せず従来形式で作られ、
+  // 開いた側ではその場で取り込まれる。
+  const homeOnlyUrl = await api.buildDestLinkUrl([], homeStop);
+  assert.ok(!homeOnlyUrl.includes("#d=z"), "材料が小さいリンクは圧縮形式にしない");
   location.hash = homeOnlyUrl.slice(homeOnlyUrl.indexOf("#"));
   api.importDestsFromHash();
+  assert.equal(api.pending(), null, "従来形式では解凍待ちは残らない");
   assert.deepEqual(api.loadSimpleHomeStop(), homeStop, "自宅だけのリンクで自宅が保存される");
   assert.deepEqual(api.loadSimpleDests(), [], "自宅だけのリンクでは行き先は空のまま");
   assert.equal(api.homeNotice(), "帯山中学前", "自宅のお知らせの材料が残る");
   assert.equal(api.notice(), null, "行き先のお知らせは出ない");
   assert.equal(document.documentElement.dataset.simple, "on", "自宅だけでも かんたんモードが有効になる");
   // 続けて行き先だけのリンクを開いても、自宅は消えない。
-  const destUrl = api.buildDestLinkUrl([destA]);
+  const destUrl = await api.buildDestLinkUrl([destA]);
   location.hash = destUrl.slice(destUrl.indexOf("#"));
   api.importDestsFromHash();
+  await api.resolvePendingDestLink();
   assert.deepEqual(api.loadSimpleDests(), [destA], "行き先が保存される");
   assert.deepEqual(api.loadSimpleHomeStop(), homeStop, "行き先だけのリンクで自宅は消えない");
+}
+
+// --- 圧縮が使えない環境 ---
+{
+  // 作る側に圧縮の仕組みが無ければ、従来形式のリンクを作る。
+  const { api } = makeHarness({ compression: undefined });
+  const url = await api.buildDestLinkUrl([destA, destB]);
+  const match = /#d=([A-Za-z0-9_-]+)/.exec(url);
+  assert.ok(match, "圧縮が無くてもリンクは作れる");
+  assert.ok(!match[1].startsWith("z"), "圧縮が無い時は従来形式で作る");
+  assert.deepEqual(api.parseDestLinkPayload(match[1]), [destA, destB],
+    "従来形式のリンクはそのまま往復する");
+}
+{
+  // 開く側に解凍の仕組みが無ければ、圧縮リンクは黙って無視される
+  // （旧形式のリンクは従来どおり取り込める）。
+  const { api, location } = makeHarness({ decompression: undefined });
+  const url = await api.buildDestLinkUrl([destA, destB]);
+  assert.ok(url.includes("#d=z"), "材料が大きいリンクは圧縮形式で作られる");
+  location.hash = url.slice(url.indexOf("#"));
+  api.importDestsFromHash();
+  assert.equal(await api.resolvePendingDestLink(), false,
+    "解凍の仕組みが無い環境では圧縮リンクは取り込めない");
+  assert.deepEqual(api.loadSimpleDests(), [], "何も保存されない");
 }
 
 // --- 画面と配線の存在 ---
@@ -317,6 +402,14 @@ assert.ok(simpleJs.includes("boardStopName"), "行き方の出発地に乗るバ
 // 取り込みは設定の取り込みより先（ハッシュを消される前に処理する）。
 assert.ok(coreJs.includes("importDestsFromHash();\nimportSettingsFromHash();"),
   "行き先の取り込みが設定の取り込みより前に呼ばれていない");
+// 圧縮形式：作る側は圧縮を待ち、開く側は初期化の後に解凍して取り込む。
+assert.ok(coreJs.includes("destLinkCompressedPrefix"), "圧縮形式の目印がない");
+assert.ok(coreJs.includes("new CompressionStream(\"gzip\")"), "gzip 圧縮の経路がない");
+assert.ok(coreJs.includes("new DecompressionStream(\"gzip\")"), "gzip 解凍の経路がない");
+assert.ok(simpleJs.includes("await buildDestLinkUrl(dests, familyHomeStop)"),
+  "リンク作成が圧縮（非同期）を待っていない");
+assert.ok(simpleJs.includes("resolvePendingDestLink()"),
+  "圧縮リンクの後取り込みが配線されていない");
 // 自宅のバス停：家族側でバス停名から探して決め、リンクに同梱し、
 // 本人側はホーム先頭の大きなボタンで開く。
 assert.ok(simpleJs.includes("renderFamilyHome"), "家族画面の自宅のバス停の欄がない");
