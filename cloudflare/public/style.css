@@ -207,6 +207,7 @@
      見えないよう段間を広げる。切替は横幅いっぱいにせず、左右にも
      少し余白を持たせてカードの縁から離す。 */
   .route-time .seg { margin: 0 .35rem; }
+  .route-time .seg + .seg { margin-top: .9rem; }
   .route-time .seg + .row { margin-top: .9rem; }
   /* 出発／到着の切り替えは、1本のバーに収めたセグメント型にする。 */
   .seg { display: flex; border: 1.5px solid var(--primary); border-radius: 999px; overflow: hidden; }

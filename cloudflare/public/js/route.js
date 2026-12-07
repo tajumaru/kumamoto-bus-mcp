@@ -1597,6 +1597,59 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
   return cards;
 }
 
+// 指定時刻までに着く便が無い時（到着指定で候補0件）の「いちばん
+// 近い便」を探す。collectRouteCards の到着指定と同じ材料・同じ
+// 物差しで、目的地まで（降りてからの徒歩込み）の到着が指定時刻
+// より後になる便を、種類（直通・乗り換え・歩く案）を混ぜて到着が
+// 早い順に返す。呼び出し側は「間に合いません」と明示して先頭の
+// 1件だけを出す。乗り換え地点で降りて歩く案だけは、歩けば指定
+// 時刻に間に合うことがありうるため、その場合は到着が指定時刻
+// 以内でも候補に含める（呼び出し側が見出しを使い分ける）。
+async function nearestMissCards(originName, destinationIds, now, deadline, marks, destination, isCurrent, withLive = false) {
+  const pending = ensureStopDepartures(stopsByName.get(originName) ?? []);
+  if ((pending && !await pending) || !isCurrent()) return [];
+  const mark = candidate => {
+    if (marks.walkOriginMinutes) candidate.walkOriginMinutes = marks.walkOriginMinutes;
+    const walkDest = destWalkMinutes(candidate.arrStopName, destination);
+    if (walkDest !== undefined) candidate.walkDestMinutes = walkDest;
+    candidate.destination = destination;
+    return candidate;
+  };
+  const earliest = marks.walkOriginMinutes ? now + marks.walkOriginMinutes * 60 : null;
+  const destWalkSeconds = stopName => {
+    const minutes = destWalkMinutes(stopName, destination);
+    return minutes === undefined ? 0 : minutes * 60;
+  };
+  const cards = [];
+  const directs = [];
+  for (const candidate of afterDeadlineOptions(originName, destinationIds, deadline, now,
+    { earliest, destWalkSeconds, withLive })) {
+    candidate.destIds = destinationIds;
+    directs.push(candidate);
+    cards.push({ arr: candidate.arr, dep: candidate.dep, dayStart: candidate.dayStart, arrStopName: candidate.arrStopName, kind: "direct", candidate, node: directCard(mark(candidate), now) });
+  }
+  const dominatedByDirect = (dep, total) => directs.some(c => c.dep >= dep &&
+    c.arr + destWalkSeconds(c.arrStopName) <= total);
+  // 乗り換えは、指定時刻の3時間前から出る便を起点に探す（市内の
+  // 乗り換え旅程はその範囲に収まる）。
+  const anchor = Math.max(earliest ?? now, deadline - 3 * 3600);
+  for (const t of await transferOptions(originName, destinationIds, anchor, null, undefined, isCurrent, withLive)) {
+    if (!isCurrent()) return [];
+    const total = t.destArrival + destWalkSeconds(t.arrStopName);
+    if (total <= deadline) continue;
+    const walk = transferWalkOption(t, destination);
+    if (walk && walk.total < total) {
+      if (dominatedByDirect(t.dep1, walk.total)) continue;
+      cards.push({ arr: walk.total, dep: t.dep1, dayStart: t.dayStart, arrStopName: "", kind: "walk", candidate: t, walk, node: walkTransferCard(mark(t), walk, now) });
+      continue;
+    }
+    if (dominatedByDirect(t.dep1, total)) continue;
+    cards.push({ arr: t.destArrival, dep: t.dep1, dayStart: t.dayStart, arrStopName: t.arrStopName, kind: "transfer", candidate: t, node: transferCard(mark(t), now) });
+  }
+  cards.sort((a, b) => routeCardArrival(a) - routeCardArrival(b));
+  return cards;
+}
+
 const tramScheduleNote = "市電の時刻は時刻表どおりです。遅れは反映されません。";
 const tramAttribution = "市電データ：熊本市交通局（CC BY 2.1 JP）";
 const tramPreference = "kumamoto-bus-include-tram";
@@ -1889,6 +1942,7 @@ async function renderRouteResults(refreshBusTimes = true) {
     return;
   }
   const now = Date.now() / 1000;
+  updateDayChips(now);
   const destination = routeDestination;
   const { ids, wideIds } = destination;
   const originName = routeOrigin.name;
@@ -1897,21 +1951,38 @@ async function renderRouteResults(refreshBusTimes = true) {
   // 探索の起点時刻。出発モードで未来の時刻が指定されていればその時刻
   // から探し、指定された時刻より前の便は出さない。
   let searchFrom = now;
+  // 結果の見出しは、候補が確定してから付ける（到着指定で1件も
+  // 間に合わない時に「までに着く便」と「間に合いません」が並んで
+  // 矛盾しないように）。選んだ日付・時刻を文章で言い直し、利用者
+  // が自分の指定を確認できるようにする。
+  let headingText = null;
   if (arriveBySelected()) {
     deadline = arriveByDeadline(now);
     if (deadline === null) {
       box.append(element("p", "着きたい時刻を入力してください。", "muted"));
       return;
     }
-    box.append(element("p",
-      `${dayPrefixOf(deadline, now)}${$("arrive-by-time").value} までに着く便${includeTram ? "（早く着く順）" : "（着く時刻が締切に近い順）"}`, "muted"));
+    headingText = `${dayNameOf(deadline, now)}${$("arrive-by-time").value} までに着く便（遅く出られる順）`;
+    // 「明日」を選んだ時は明日の便だけを探す。今日の残りの便は
+    // 締切より前に着いてしまうが、利用者が探しているのは明日の
+    // 旅程なので、探索の起点を明日の0時に移す（今日＋過ぎた時刻の
+    // 自動読み替えでは起点は今のままで、今夜の便も候補に残す）。
+    if (tomorrowSelected()) {
+      const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+      searchFrom = midnight + daySeconds;
+    }
   } else {
-    const startAt = departStartAt(now, $("arrive-by-time").value);
+    const startAt = departStartAt(now, $("arrive-by-time").value, tomorrowSelected() ? 1 : 0);
     if (startAt !== null) {
       searchFrom = startAt;
-      box.append(element("p", `${timeText(searchFrom)} から出発する便`, "muted"));
+      headingText = `${dayNameOf(searchFrom, now)}${timeText(searchFrom)} から出発する便`;
     }
   }
+  // 到着指定では「間に合う」が商品そのものなので、正直な注記を
+  // 見出しのすぐ下に普通の大きさで出す（従来は結果欄の末尾の
+  // 小さい文字だけだった）。
+  const honestNote = deadline !== null
+    ? "時刻表での計算です。バスが遅れると、着く時刻も遅れます。" : null;
   const hasWide = [...wideIds].some(id => !ids.has(id));
   const originWalk = includeTram && routeOrigin.geo ? Math.ceil(routeOrigin.distance / 80) : 0;
   const primaryMarks = originWalk ? { walkOriginMinutes: originWalk } : {};
@@ -1956,10 +2027,61 @@ async function renderRouteResults(refreshBusTimes = true) {
       deadline, primaryMarks, destination, isCurrent, routeOrigin.geo ? routeOrigin : null);
     if (!isCurrent()) return;
   }
+  // 到着指定では、市電込みでも並びを「着く時刻が指定時刻に近い順」
+  // （遅く出られる順）にそろえる。routeCardsWithTram は着くのが
+  // 早い順に並べ直すため、ここで目的地への到着（徒歩込み）で
+  // 並べ直す。バスだけの時も同じ物差しでそろえる。
+  if (deadline !== null && cards.length) {
+    cards.sort((a, b) => routeCardArrival(b) - routeCardArrival(a));
+  }
   waiting.remove();
   if (fullLoadFailed) {
     box.append(element("p", "発車時刻のデータを読み込めませんでした。", "muted"));
     return;
+  }
+  if (!cards.length && deadline !== null) {
+    // 指定時刻までに着く便が1件も無い時は、無言で0件にせず、
+    // 「間に合いません」と明示して、いちばん近い便を1件だけ出す。
+    let miss = null;
+    let missNote = null;
+    for (const attempt of attempts) {
+      const found = await nearestMissCards(attempt.originName, attempt.destinationIds,
+        now, deadline, attempt.marks, destination, isCurrent, includeTram);
+      if (!isCurrent()) return;
+      if (found.length) { miss = found[0]; missNote = attempt.note; break; }
+    }
+    if (includeTram) {
+      const tramMiss = await routeCardsWithTram([], originName, new Set([...ids, ...wideIds]),
+        Math.max(now, deadline - 5 * 3600), null, primaryMarks, destination, isCurrent,
+        routeOrigin.geo ? routeOrigin : null);
+      if (!isCurrent()) return;
+      if (tramMiss.length && (!miss || routeCardArrival(tramMiss[0]) < routeCardArrival(miss))) {
+        miss = tramMiss[0];
+        missNote = null;
+      }
+    }
+    if (miss) {
+      const missTotal = routeCardArrival(miss);
+      if (missTotal <= deadline) {
+        // 乗り換え地点から歩く案だけは、歩けば間に合うことがある。
+        // その場合は通常の見出しで出す。
+        box.append(element("p", headingText, "muted"));
+      } else {
+        box.append(element("p",
+          `${dayNameOf(deadline, now)}${$("arrive-by-time").value} には間に合いません。いちばん近い便は ${dayNameOf(missTotal, now)}${timeText(missTotal)} 着です。`));
+      }
+      box.append(element("p", honestNote));
+      if (missNote) box.append(element("p", missNote, "muted"));
+      const missHasTram = includeTram && routeTramDisplay([miss], true);
+      if (missHasTram) box.prepend(element("p", tramScheduleNote, "muted"));
+      box.append(miss.node);
+      if (missHasTram) box.append(element("p", tramAttribution, "muted"));
+      box.append(element("p", "カードを押すと、選んだ行き方の案内が開きます。", "muted"));
+      return;
+    }
+    // 近い便すら無い時は、見出しと注記を添えてから従来の文言へ。
+    box.append(element("p", headingText, "muted"));
+    box.append(element("p", honestNote));
   }
   if (!cards.length) {
     // いまから探す形（到着指定でなく、出発時刻の指定も今より後でない）
@@ -1976,6 +2098,8 @@ async function renderRouteResults(refreshBusTimes = true) {
     box.append(element("p", "出発時刻や行き先を変えると、見つかることがあります。", "muted"));
     return;
   }
+  if (headingText) box.append(element("p", headingText, "muted"));
+  if (honestNote) box.append(element("p", honestNote));
   // カードが翌日分だけの時も、今日の便が終わった案内として次善策
   // パネルを出す（A4）。パネルには徒歩の目安も入っているので、
   // 徒歩カードは重ねない。
@@ -1985,7 +2109,8 @@ async function renderRouteResults(refreshBusTimes = true) {
     if (!isCurrent()) return;
   }
   if (lastBus) box.append(lastBus);
-  const walk = lastBus ? null : walkCard(now, cards);
+  // 「明日」を選んだ時は、「今から歩く」案内は意味が違うので出さない。
+  const walk = lastBus || tomorrowSelected() ? null : walkCard(now, cards);
   if (walk) box.append(walk);
   if (usedNote) box.append(element("p", usedNote, "muted"));
   const visible = cards.slice(0, 5);
@@ -1993,7 +2118,9 @@ async function renderRouteResults(refreshBusTimes = true) {
   if (hasTram) box.prepend(element("p", tramScheduleNote, "muted"));
   for (const { node } of visible) box.append(node);
   if (hasTram) box.append(element("p", tramAttribution, "muted"));
-  box.append(element("p", includeTram
+  // 到着指定では正直な注記を見出し直下に出したので、末尾では
+  // 繰り返さない。
+  box.append(element("p", includeTram || deadline !== null
     ? "カードを押すと、選んだ行き方の案内が開きます。"
     : "時刻は時刻表ベースの目安です。バスの遅れは反映されません。カードを押すと、選んだ行き方の案内が開きます。", "muted"));
   if (includeTram && refreshBusTimes && typeof refreshRealtime === "function") {
@@ -2024,8 +2151,11 @@ if (tramToggle) {
 // 時刻入力の初期値は現在時刻（JST）。type=time は値が空だと iOS Safari で
 // 空白の pill に見えてしまうため、読み込み時に必ず値を入れておく。
 $("arrive-by-time").value = timeText(Date.now() / 1000);
+updateDayChips();
 $("time-mode-depart").addEventListener("click", () => setTimeMode(false));
 $("time-mode-arrive").addEventListener("click", () => setTimeMode(true));
+$("time-day-today")?.addEventListener("click", () => setTimeDay(false));
+$("time-day-tomorrow")?.addEventListener("click", () => setTimeDay(true));
 $("arrive-by-time").addEventListener("change", () => {
   routeTimeChanged = true;
   renderRouteResults();
@@ -2044,6 +2174,7 @@ function routeSearchDirty() {
     || !$("route-panel").hidden
     || !$("place-status").hidden
     || arriveBySelected()
+    || tomorrowSelected()
     || routeTimeChanged;
 }
 
@@ -2082,6 +2213,9 @@ function resetRouteSearch() {
   selectedButton.hidden = true;
   selectedButton.onclick = null;
   routeTimeChanged = false;
+  // 日付も「今日」に戻す（古い画面との混在でボタンが無い時は触らない）。
+  $("time-day-today")?.setAttribute("aria-pressed", "true");
+  $("time-day-tomorrow")?.setAttribute("aria-pressed", "false");
   // 探し方を「出発する時間で探す」に戻し、時刻は今の時刻を入れ直す。
   // setTimeMode 経由の renderRouteResults は目的地が無いため結果欄を
   // 空にして終わる。
@@ -2138,6 +2272,8 @@ $("detail-back-itinerary")?.addEventListener("click", returnToItinerary);
 $("place-query")?.addEventListener("input", updateRouteResetVisibility);
 $("time-mode-depart")?.addEventListener("click", updateRouteResetVisibility);
 $("time-mode-arrive")?.addEventListener("click", updateRouteResetVisibility);
+$("time-day-today")?.addEventListener("click", updateRouteResetVisibility);
+$("time-day-tomorrow")?.addEventListener("click", updateRouteResetVisibility);
 // 候補・近くのバス停・出発地パネル・状態文は検索や選択のたびに変わる。
 // 各処理に呼び出しを散らさず、変わり目を監視して出し分けに追随させる。
 // 監視対象も要素があるものだけにする（A9）。
