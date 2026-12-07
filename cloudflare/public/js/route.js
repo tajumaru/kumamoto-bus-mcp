@@ -15,8 +15,8 @@ function setRouteOrigin(origin) {
 function routeOriginFallback(message) {
   $("route-origin-label").textContent = "出発地が決まっていません。";
   const status = $("route-origin-status");
-  status.hidden = false;
-  status.textContent = message;
+  // 出発地が決まらないのは失敗なので、帯状に目立たせる。
+  showStatusError(status, message);
   $("route-origin-form").hidden = false;
 }
 
@@ -86,7 +86,7 @@ $("route-origin-form").addEventListener("submit", event => {
     }));
   }
   if (!unique.length) {
-    listItem(results, "該当するバス停が見つかりませんでした。");
+    listItem(results, "該当するバス停が見つかりませんでした。").classList.add("status-error");
     listItem(results, element("span", "バス停名の一部や、読み（ひらがな）でも探せます。", "muted"));
   }
 });
@@ -2241,6 +2241,7 @@ function resetRouteSearch() {
   const status = $("place-status");
   status.hidden = true;
   status.textContent = "";
+  clearStatusError(status);
   routeDestination = null;
   routeOrigin = null;
   $("route-panel").hidden = true;
@@ -2341,6 +2342,7 @@ $("place-form").addEventListener("submit", async event => {
   if (!data || !query) return;
   const status = $("place-status");
   status.hidden = false;
+  clearStatusError(status);
   const places = $("places");
   places.replaceChildren();
   hideDutyBlock();
@@ -2403,7 +2405,7 @@ $("place-form").addEventListener("submit", async event => {
     }
     if (!results && !categoryAppendix) {
       if (performance.now() - placeLastRequest < 1000) {
-        status.textContent = "少し待ってから再検索してください。";
+        showStatusError(status, "少し待ってから再検索してください。", true);
         return;
       }
       placeLastRequest = performance.now();
@@ -2435,7 +2437,7 @@ $("place-form").addEventListener("submit", async event => {
       // 制限時間を過ぎていたら、0件や失敗とは分けて時間切れの案内を
       // 出す。中途半端な結果は候補にもキャッシュにもしない。
       if (onlineTimedOut()) {
-        status.textContent = onlineTimeoutMessage;
+        showStatusError(status, onlineTimeoutMessage, true);
         return;
       }
       // フォールバックの途中で通信に失敗して候補が無いまま終わった
@@ -2444,14 +2446,19 @@ $("place-form").addEventListener("submit", async event => {
       if (searchFailed && !results.length) {
         // 古い検索の失敗で、新しい検索の案内を上書きしない。
         if (request.signal.aborted) return;
-        status.textContent = "地名検索に接続できませんでした。通信状態を確認して、もう一度試してみてください。";
+        showStatusError(status, "地名検索に接続できませんでした。通信状態を確認して、もう一度試してみてください。", true);
         return;
       }
       if (!searchFailed && !request.signal.aborted) placeCache.set(query, results);
     }
     if (request.signal.aborted) return;
     const display = dedupePlaces(results);
-    status.textContent = display.length ? "行き先を選んでください。" : "周辺に該当する地名が見つかりませんでした。地名や施設名を変えて試してみてください。";
+    if (display.length) {
+      status.textContent = "行き先を選んでください。";
+    } else {
+      // 0件は失敗として帯状に目立たせ、文の位置へ画面を寄せる。
+      showStatusError(status, "周辺に該当する地名が見つかりませんでした。地名や施設名を変えて試してみてください。", true);
+    }
     const supplements = placeSupplements(display);
     const candidateItems = [];
     for (const place of display) {
@@ -2494,9 +2501,9 @@ $("place-form").addEventListener("submit", async event => {
     if (categoryAppendix) {
       const { word, kind } = categoryAppendix;
       if (kind === "noCenter") {
-        status.textContent = "現在地が分からないため、近くの施設を探せませんでした。位置情報を許可するか、地名で検索してください。";
+        showStatusError(status, "現在地が分からないため、近くの施設を探せませんでした。位置情報を許可するか、地名で検索してください。", true);
       } else if (kind === "failed") {
-        status.textContent = "施設データを読み込めませんでした。ページを再読み込みしてください。";
+        showStatusError(status, "施設データを読み込めませんでした。ページを再読み込みしてください。", true);
       } else if (kind === "dutyOnly") {
         // 当番医だけの日は、チップと同じ案内文にする（当番医
         // ブロックは表示済み）。
@@ -2514,7 +2521,7 @@ $("place-form").addEventListener("submit", async event => {
             markSelectedPlace(item);
           });
         } else if (!display.length) {
-          status.textContent = `${categoryAppendix.centerNote}の半径10km以内に${word}が見つかりませんでした。施設名が分かれば、上の入力欄からも探せます。`;
+          showStatusError(status, `${categoryAppendix.centerNote}の半径10km以内に${word}が見つかりませんでした。施設名が分かれば、上の入力欄からも探せます。`, true);
         }
       }
     }
@@ -2522,9 +2529,9 @@ $("place-form").addEventListener("submit", async event => {
     if (request.signal.aborted) return;
     // 制限時間による中断は「接続できない」とは言わず、時間切れの
     // 案内にする（利用者が次の行動を選べるように）。
-    status.textContent = onlineTimedOut()
+    showStatusError(status, onlineTimedOut()
       ? onlineTimeoutMessage
-      : "地名検索に接続できませんでした。";
+      : "地名検索に接続できませんでした。", true);
   }
 });
 

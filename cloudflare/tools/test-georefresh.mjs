@@ -25,7 +25,7 @@ function makeEnv({ geoImpl, stops }) {
   const elements = new Map();
   const el = id => {
     if (!elements.has(id)) {
-      elements.set(id, { hidden: true, textContent: "", scrollIntoView() {} });
+      elements.set(id, { hidden: true, textContent: "", scrollIntoView() {}, classList: { add() {}, remove() {} } });
     }
     return elements.get(id);
   };
@@ -47,6 +47,8 @@ function makeEnv({ geoImpl, stops }) {
   const factory = new Function(
     "$", "navigator", "data", "stopsByName", "selectStop",
     sliceFunction("distanceMeters") + "\n" +
+    sliceFunction("showStatusError") + "\n" +
+    sliceFunction("clearStatusError") + "\n" +
     sliceFunction("locateNearbyStops") +
     "\nreturn { locateNearbyStops };",
   );

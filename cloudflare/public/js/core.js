@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 230;
+const APP_VERSION = 231;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -120,10 +120,13 @@ function importSettingsFromHash() {
 // してかんたんモードのホームに大きなお知らせで知らせる（本人に
 // 操作させない）。壊れたリンクは黙って無視する。
 const simpleDestsKey = "kumamoto-bus-simple-dests";
+const simpleHomeKey = "kumamoto-bus-simple-home";
 const SIMPLE_DESTS_MAX = 3;
 // リンクで取り込んだ直後だけ、かんたんホームに出すお知らせの材料
 // （ボタンの短い名前の並び）。取り込みが無ければ null のまま。
 let destImportNotice = null;
+// 自宅のバス停がリンクで届いた直後だけのお知らせの材料（バス停名）。
+let homeImportNotice = null;
 
 // 行き先1件の検証と正規化。名前とボタン名は文字列、座標は有限の
 // 数値でなければ捨てる。ボタン名は本人が読む文字なので長さを絞る。
@@ -177,6 +180,35 @@ function saveSimpleDests(dests) {
   try { localStorage.setItem(simpleDestsKey, JSON.stringify(parseSimpleDests(dests))); } catch {}
 }
 
+// 「自宅のバス停」1件の検証と正規化（利用者の声への改善 2026-12-08）。
+// 家族が #d= リンクで行き先と一緒に、または自宅だけを渡せる。
+// バス停名と座標が揃って正しい時だけ受ける（行き先と違い、ボタン
+// 名は持たない）。不正なら自宅だけを落とし、行き先は従来どおり受ける。
+function validateSimpleHomeStop(entry) {
+  if (!entry || typeof entry !== "object") return null;
+  const name = typeof entry.name === "string" ? entry.name.trim() : "";
+  const lat = Number(entry.lat);
+  const lon = Number(entry.lon);
+  if (!name || name.length > 60) return null;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return { name, lat, lon };
+}
+
+function loadSimpleHomeStop() {
+  try {
+    return validateSimpleHomeStop(JSON.parse(localStorage.getItem(simpleHomeKey) || "null"));
+  } catch { return null; }
+}
+
+function saveSimpleHomeStop(stop) {
+  const valid = validateSimpleHomeStop(stop);
+  try {
+    if (valid) localStorage.setItem(simpleHomeKey, JSON.stringify(valid));
+    else localStorage.removeItem(simpleHomeKey);
+  } catch {}
+}
+
 // お知らせ文用の短い名前。ボタン名の末尾の「へ行く」は落とす
 // （「市民病院へ行く」→「市民病院」）。それ以外の形はそのまま使う。
 function destShortName(dest) {
@@ -184,11 +216,16 @@ function destShortName(dest) {
 }
 
 // 行き先リンクの組み立てと読み解き（#d=）。中身は { v: 1, dests }。
-function buildDestLinkUrl(dests) {
-  const payload = encodeSettingsText(JSON.stringify({ v: 1, dests: parseSimpleDests(dests) }));
+// 自宅のバス停（homeStop）がある時だけ home を足す。行き先0件でも
+// 自宅だけのリンクを作れる（家族が自宅だけを渡したい場合）。
+function buildDestLinkUrl(dests, homeStop = null) {
+  const payload = { v: 1, dests: parseSimpleDests(dests) };
+  const home = validateSimpleHomeStop(homeStop);
+  if (home) payload.home = home;
+  const encoded = encodeSettingsText(JSON.stringify(payload));
   const url = new URL(location.href);
   url.search = "";
-  url.hash = `d=${payload}`;
+  url.hash = `d=${encoded}`;
   return url.href;
 }
 
@@ -202,6 +239,18 @@ function parseDestLinkPayload(text) {
   return dests.length ? dests : null;
 }
 
+// リンクの中の「自宅のバス停」だけを読み解く。行き先が空のリンク
+// でも自宅は受けられるよう、行き先の読み解きとは分けて用意する。
+// 古いリンク（home 無し）では null になる。
+function parseDestLinkHome(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(decodeSettingsText(text));
+  } catch { return null; }
+  if (!parsed || parsed.v !== 1) return null;
+  return validateSimpleHomeStop(parsed.home);
+}
+
 // リンクを開いた側：#d= があれば検証して保存し、かんたんモードを
 // 有効にして、お知らせの材料を残す。本人の操作は要らない。
 // 設定の取り込み（#s=）がハッシュを消すより前に呼ぶ必要があるため、
@@ -211,9 +260,18 @@ function importDestsFromHash() {
   if (!match) return;
   try { history.replaceState(null, "", location.pathname + location.search); } catch {}
   const dests = parseDestLinkPayload(match[1]);
-  if (!dests) return;
-  saveSimpleDests(dests);
-  destImportNotice = dests.map(destShortName);
+  const home = parseDestLinkHome(match[1]);
+  if (!dests && !home) return;
+  // 行き先と自宅は別々に保存する（自宅だけのリンクで、前に届いた
+  // 行き先を消したりはしない）。
+  if (dests) {
+    saveSimpleDests(dests);
+    destImportNotice = dests.map(destShortName);
+  }
+  if (home) {
+    saveSimpleHomeStop(home);
+    homeImportNotice = home.name;
+  }
   // かんたんモードの有効化は head のスクリプトが dataset に読み込み
   // 済みなので、そちらも上書きしておく（この後の simple.js の初期化
   // が拾う）。保存キーも揃え、次回起動でも維持されるようにする。
@@ -466,6 +524,23 @@ function element(tag, content, className) {
   if (content !== undefined) node.textContent = content;
   if (className) node.className = className;
   return node;
+}
+
+// 失敗の状態文の出し方（利用者の声への改善 2026-12-08）。失敗は
+// 小さな薄い文字だと気づかれないため、帯状の見た目（.status-error）
+// で出す。成功・案内の文は従来どおりで、この関数を通さない。
+// scroll=true の時（検索ボタンを押した直後の失敗）は、文の位置へ
+// 画面を寄せて「押した結果がここに出た」と分かるようにする。
+function showStatusError(el, text, scroll = false) {
+  el.textContent = text;
+  el.hidden = false;
+  el.classList.add("status-error");
+  if (scroll) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+// 帯状の見た目を落とす（同じ要素に案内文を出す前に呼ぶ）。
+function clearStatusError(el) {
+  el.classList.remove("status-error");
 }
 
 // 読み込み中の骨組み（スケルトン）。発車行（時刻・行き先・カウントダウン）

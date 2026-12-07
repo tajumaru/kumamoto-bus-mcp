@@ -181,8 +181,10 @@ function showNearby(place, { fromMapPick = false } = {}) {
   if (fromMapPick) {
     status.hidden = true;
     status.textContent = "";
+    clearStatusError(status);
   } else {
     status.hidden = false;
+    clearStatusError(status);
     status.textContent = "距離と徒歩時間は直線距離からの目安です。";
   }
   $("nearby-heading").hidden = fromMapPick;

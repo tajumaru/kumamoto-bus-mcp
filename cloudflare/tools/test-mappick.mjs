@@ -138,6 +138,10 @@ const readOrigin = runInNewContext(originSource + source + "\n;() => routeOrigin
   placeRequest: null,
   hideDutyBlock() {},
   hideRainRadarUi() {},
+  clearStatusError() {},
+  // 本物と同じく、文を入れて要素を出すところまでを再現する
+  // （帯クラスとスクロールは このハーネスでは扱わない）。
+  showStatusError(el, text) { el.textContent = text; el.hidden = false; },
   stopsByName: new Map([[east.name, ["east"]], [west.name, ["west"]]]),
   selection: null,
   element: (tag, text, className) => ({ tag, text, className }),
