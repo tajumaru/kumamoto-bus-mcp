@@ -198,9 +198,20 @@ assert.ok(!homeSource.includes('"designated"'),
   "画面側に指定モードの出し分けが残っている");
 assert.ok(homeSource.includes("出典：熊本県防災ポータル"), "出典表示が無い");
 assert.ok(placesSource.includes("async function openShelterMap"), "避難所の地図（openShelterMap）が places.js にない");
+// 各カードの地図バッチ：押すと、その避難所を中心に地図が開く。
+assert.ok(homeSource.includes("shelter-map-icon-btn"), "避難所カードに地図バッチがない");
+assert.ok(homeSource.includes("を地図で見る"), "地図バッチの aria-label（○○を地図で見る）がない");
+assert.ok(homeSource.includes("openShelterMap(shelterMapItems(sorted, model), model.mode, item)"),
+  "地図バッチが対象の避難所を渡して地図を開いていない");
+assert.ok(placesSource.includes("focusItem = null"), "openShelterMap が中心の避難所を受け取っていない");
+assert.ok(placesSource.includes("placeMap.setView([focus.lat, focus.lon], 16)"),
+  "地図が対象の避難所を中心に開いていない");
+assert.ok(placesSource.includes("focusMarker.openPopup()"),
+  "中心の避難所のポップアップが開いていない");
+assert.ok(placesSource.includes("ensurePlaceMap();"), "地図の初期化が ensurePlaceMap に寄っていない");
 assert.ok(simpleSource.includes("paintSimpleShelter()"), "かんたんホームが避難所の入口を描いていない");
 assert.ok(workerSource.includes('"/api/shelters"'), "Worker に /api/shelters の経路が無い");
-for (const cls of ["shelter-entry-card", "shelter-card", "simple-shelter-card", "map-pin-shelter"]) {
+for (const cls of ["shelter-entry-card", "shelter-card", "simple-shelter-card", "map-pin-shelter", "shelter-map-icon-btn"]) {
   assert.ok(css.includes(`.${cls}`), `.${cls} が CSS にない`);
 }
 

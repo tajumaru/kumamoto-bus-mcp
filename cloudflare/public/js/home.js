@@ -1492,20 +1492,33 @@ function ensureShelterPosition() {
 }
 
 // 避難所の一覧（通常・かんたん共通の組み立て）。開始時刻と混雑を
-// 併記する（情報を落とさない）。
+// 併記する（情報を落とさない）。各カードには地図バッチ（☆と同格
+// の .icon-btn）を置き、その避難所を中心に地図を開ける（一覧の
+// 下の「地図で見る」は全体表示のまま）。座標が無い施設には
+// バッチを置かない。
 function shelterListElement(sorted, model, simple) {
   const list = element("div", undefined, simple ? "simple-shelter-list" : "shelter-list");
   const shown = sorted.slice(0, shelterListLimit);
   for (const item of shown) {
     const card = element("div", undefined, simple ? "simple-shelter-card" : "shelter-card");
-    card.append(element("p", item.name, simple ? "simple-shelter-name" : "shelter-name"));
+    const main = element("div", undefined, simple ? "simple-shelter-main" : "shelter-main");
+    main.append(element("p", item.name, simple ? "simple-shelter-name" : "shelter-name"));
     const meta = [];
     if (item.distance != null) meta.push(shelterDistanceLabel(item.distance));
     const started = shelterStartedLabel(item.startedAt);
     if (started) meta.push(`${started}から開設`);
     if (item.crowded) meta.push(`混雑：${item.crowded}`);
-    if (meta.length) card.append(element("p", meta.join("　"), simple ? "simple-shelter-meta" : "shelter-meta"));
-    card.append(element("p", item.address, simple ? "simple-shelter-address" : "shelter-address"));
+    if (meta.length) main.append(element("p", meta.join("　"), simple ? "simple-shelter-meta" : "shelter-meta"));
+    main.append(element("p", item.address, simple ? "simple-shelter-address" : "shelter-address"));
+    card.append(main);
+    if (Number.isFinite(item.lat) && Number.isFinite(item.lon)) {
+      const mapBtn = button("", () =>
+        openShelterMap(shelterMapItems(sorted, model), model.mode, item));
+      mapBtn.classList.add("icon-btn", "shelter-map-icon-btn");
+      mapBtn.setAttribute("aria-label", `${item.name}を地図で見る`);
+      mapBtn.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>';
+      card.append(mapBtn);
+    }
     list.append(card);
   }
   if (sorted.length > shown.length) {

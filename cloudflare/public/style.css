@@ -529,7 +529,12 @@
   .shelter-entry-title { font-weight: 900; font-size: 1.15rem; color: #14632e; }
   .shelter-entry-sub { font-size: .9rem; font-weight: 700; }
   .shelter-list { display: flex; flex-direction: column; gap: .75rem; }
-  .shelter-card { background: white; border-radius: 14px; padding: .875rem 1rem; box-shadow: 0 1px 3px rgba(60, 50, 20, .12); }
+  .shelter-card { display: flex; align-items: flex-start; gap: .5rem; background: white; border-radius: 14px; padding: .875rem 1rem; box-shadow: 0 1px 3px rgba(60, 50, 20, .12); }
+  .shelter-main { flex: 1 1 auto; min-width: 0; }
+  /* カードの地図バッチ：☆と同格の .icon-btn（44px）。カード内の
+     横並びで潰れないよう大きさを固定する（当番医の地図バッチと
+     同じ流儀）。 */
+  .shelter-map-icon-btn { flex: none; width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
   .shelter-name { font-weight: 800; font-size: 1.05rem; margin: 0; }
   .shelter-meta, .shelter-address { font-size: .9rem; color: var(--muted); line-height: 1.55; margin: .15rem 0 0; }
   .shelter-more { font-size: .9rem; margin: 0; }
@@ -540,7 +545,8 @@
      一覧は大きな文字のカードで出す。 */
   #simple-shelter { margin-bottom: 1rem; }
   #simple-shelter-panel { margin-bottom: 1rem; }
-  .simple-shelter-card { background: white; border-radius: 1rem; padding: 1rem; margin-bottom: .75rem; box-shadow: 0 1px 3px rgba(60, 50, 20, .12); }
+  .simple-shelter-card { display: flex; align-items: flex-start; gap: .5rem; background: white; border-radius: 1rem; padding: 1rem; margin-bottom: .75rem; box-shadow: 0 1px 3px rgba(60, 50, 20, .12); }
+  .simple-shelter-main { flex: 1 1 auto; min-width: 0; }
   .simple-shelter-name { font-size: 1.5rem; font-weight: 900; margin: 0; line-height: 1.35; }
   .simple-shelter-meta, .simple-shelter-address { font-size: 1.15rem; line-height: 1.55; margin: .2rem 0 0; }
   .simple-shelter-note { font-size: 1.1rem; line-height: 1.6; margin: .6rem 0 0; }

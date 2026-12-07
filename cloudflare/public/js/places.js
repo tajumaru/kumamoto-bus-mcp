@@ -258,6 +258,16 @@ function placeMapTileLayer() {
   });
 }
 
+// 共有モーダルの地図インスタンスは初回だけ作る。開く側ごとに
+// 初期化を書くと流儀がずれていくため、ここに寄せる。
+function ensurePlaceMap() {
+  if (placeMap) return;
+  placeMap = L.map("place-map");
+  // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
+  placeMap.attributionControl.setPrefix("");
+  placeMapTileLayer().addTo(placeMap);
+}
+
 async function openMapPick(trigger, previous) {
   const modal = $("place-map-modal");
   const bar = $("place-map-pick-bar");
@@ -287,12 +297,7 @@ async function openMapPick(trigger, previous) {
     return;
   }
 
-  if (!placeMap) {
-    placeMap = L.map("place-map");
-    // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
-    placeMap.attributionControl.setPrefix("");
-    placeMapTileLayer().addTo(placeMap);
-  }
+  ensurePlaceMap();
   placeMapLayer?.remove();
   const group = L.layerGroup();
   const initial = previous ? [Number(previous.lat), Number(previous.lon)] : [32.8032, 130.7058];
@@ -435,12 +440,7 @@ async function openPlaceMap() {
   }
   await ensureGeo();
   if (request !== placeMapRequest) return;
-  if (!placeMap) {
-    placeMap = L.map("place-map");
-    // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
-    placeMap.attributionControl.setPrefix("");
-    placeMapTileLayer().addTo(placeMap);
-  }
+  ensurePlaceMap();
   placeMapLayer?.remove();
   const group = L.layerGroup();
   const bounds = [[lat, lon]];
@@ -513,12 +513,7 @@ async function openDutyMap(mapItems) {
     status.textContent = "地図を読み込めませんでした。";
     return;
   }
-  if (!placeMap) {
-    placeMap = L.map("place-map");
-    // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
-    placeMap.attributionControl.setPrefix("");
-    placeMapTileLayer().addTo(placeMap);
-  }
+  ensurePlaceMap();
   placeMapLayer?.remove();
   const group = L.layerGroup();
   const bounds = [];
@@ -564,7 +559,8 @@ async function openDutyMap(mapItems) {
   $("place-map-radar-ui").hidden = false;
 }
 
-// 避難所を地図で見る（入口の一覧から開く）。当番医の地図と同じ
+// 避難所を地図で見る（入口の一覧、または各カードの地図バッチ
+// から開く。バッチから開いた時はその避難所を中心に出す）。当番医の地図と同じ
 // モーダル・同じ地図インスタンスを使い回し、レイヤーだけ差し
 // 替える。ピンは緑の丸に白い家形（避難所と一目で分かる形）。
 // 開設中の一覧では開始時刻と混雑を、指定の一覧では種別を
@@ -573,10 +569,16 @@ function shelterPinIcon() {
   return pinIcon("map-pin-shelter", 26);
 }
 
-async function openShelterMap(mapItems, mode) {
+async function openShelterMap(mapItems, mode, focusItem = null) {
   const targets = (mapItems ?? []).filter(item =>
     item && Number.isFinite(item.lat) && Number.isFinite(item.lon));
   if (!targets.length) return;
+  // カードの地図バッチから開いた時は、その避難所を中心に出す
+  // （ピンは全件のまま、寄せる先だけ変える）。対象が一覧に
+  // 無ければ通常の全体表示に倒す。
+  const focus = focusItem && targets.some(item =>
+    item.name === focusItem.name && item.lat === focusItem.lat && item.lon === focusItem.lon)
+    ? focusItem : null;
   $("place-map-title").textContent = "開設中の避難所の地図";
   const status = $("place-map-status");
   status.hidden = true;
@@ -589,15 +591,11 @@ async function openShelterMap(mapItems, mode) {
     status.textContent = "地図を読み込めませんでした。";
     return;
   }
-  if (!placeMap) {
-    placeMap = L.map("place-map");
-    // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
-    placeMap.attributionControl.setPrefix("");
-    placeMapTileLayer().addTo(placeMap);
-  }
+  ensurePlaceMap();
   placeMapLayer?.remove();
   const group = L.layerGroup();
   const bounds = [];
+  let focusMarker = null;
   for (const item of targets) {
     const popup = element("div", undefined, "duty-popup");
     popup.append(element("p", item.name, "duty-popup-name"));
@@ -607,8 +605,11 @@ async function openShelterMap(mapItems, mode) {
     if (item.crowded) sub.push(`混雑：${item.crowded}`);
     if (sub.length) popup.append(element("p", sub.join("　"), "duty-popup-sub"));
     popup.append(element("p", item.address, "duty-popup-sub"));
-    L.marker([item.lat, item.lon], { icon: shelterPinIcon() })
+    const marker = L.marker([item.lat, item.lon], { icon: shelterPinIcon() })
       .addTo(group).bindPopup(popup);
+    if (focus && item.name === focus.name && item.lat === focus.lat && item.lon === focus.lon) {
+      focusMarker = marker;
+    }
     bounds.push([item.lat, item.lon]);
   }
   // 現在地：分かっていれば重ね、無ければ開いたついでに取りに行く
@@ -624,12 +625,19 @@ async function openShelterMap(mapItems, mode) {
     void currentPosition().then(position => {
       if (!position || request !== placeMapRequest) return;
       addMe(position);
-      placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
+      // 中心を決めた開き方では、現在地が取れても表示範囲を
+      // 動かさない（中心が避難所から外れてしまうため）。
+      if (!focus) placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
     });
   }
   placeMapLayer = group.addTo(placeMap);
   placeMap.invalidateSize();
-  placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
+  if (focusMarker) {
+    placeMap.setView([focus.lat, focus.lon], 16);
+    focusMarker.openPopup();
+  } else {
+    placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
+  }
   // 雨雲ボタンを出す（各地図を開く側で揃える）。
   $("place-map-radar-ui").hidden = false;
 }
@@ -681,12 +689,7 @@ async function openKansuiMap(spots) {
     status.textContent = "地図を読み込めませんでした。";
     return;
   }
-  if (!placeMap) {
-    placeMap = L.map("place-map");
-    // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
-    placeMap.attributionControl.setPrefix("");
-    placeMapTileLayer().addTo(placeMap);
-  }
+  ensurePlaceMap();
   placeMapLayer?.remove();
   // ピンは置かないので中身は空のグループ（差し替えの作法だけ揃える）。
   placeMapLayer = L.layerGroup().addTo(placeMap);
