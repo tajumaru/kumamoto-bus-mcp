@@ -186,9 +186,10 @@ const now = start + 400 * 60;
   });
   assert.equal(none, null);
   assert.equal(called, 0, "始点が無い徒歩は取得を試みない");
-  // 見た目：道なりは実線、直線は破線。色は濃いオレンジ（#cf3a00、
-  // 地図ピッカーの歩く線と統一。2026-12-06 色比べで決定）。
-  assert.equal(env.walkLineOptions(true).dashArray, undefined);
+  // 見た目：徒歩はバス・市電の実線と形で区別できるよう破線にし、
+  // 道なりは長い破線、直線は短い破線で見分ける。色は濃いオレンジ
+  // （#cf3a00、地図ピッカーの歩く線と統一。2026-12-06 色比べで決定）。
+  assert.equal(env.walkLineOptions(true).dashArray, "12 8");
   assert.equal(env.walkLineOptions(false).dashArray, "6 8");
   assert.equal(env.walkLineOptions(true).color, "#cf3a00");
   assert.equal(env.walkLineOptions(false).color, "#cf3a00");

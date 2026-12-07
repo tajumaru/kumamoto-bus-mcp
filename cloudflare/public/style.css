@@ -687,8 +687,10 @@
   .map-pin { border-radius: 50%; box-sizing: border-box; box-shadow: 0 1px 4px rgba(38, 36, 31, .45); }
   /* バス停：黒地に金の縁。小さいので縁を太めにして視認性を優先する。 */
   .map-pin-stop { width: 15px; height: 15px; background: #26251f; border: 2.5px solid var(--accent); }
-  /* 通過済み：色を落として未通過と判別できるようにする。 */
-  .map-pin-stop.passed { background: #8a8a8a; border-color: #d8d2bd; opacity: .75; box-shadow: none; }
+  /* 通過済み：色を落とすのに加え、ひと回り小さい中抜きの輪にして、
+     色だけでなく形でも未通過（黒い丸）と判別できるようにする
+     （色覚点検 2026-12-07。通過済みかどうかが灰色化だけに頼っていた）。 */
+  .map-pin-stop.passed { width: 11px; height: 11px; background: rgba(251, 249, 243, .45); border: 2.5px solid #8a8a8a; opacity: .85; box-shadow: none; }
   /* 終点：ひと回り大きく、金の芯。 */
   .map-pin-stop.end { width: 19px; height: 19px; background: radial-gradient(circle, var(--accent) 0 32%, #26251f 38% 100%); }
   /* 乗車停留所：金地に黒の縁と黒の芯で一番目立たせる。 */
@@ -879,7 +881,9 @@
   .tomarimasu::before { top: .3rem; }
   .tomarimasu::after { bottom: .3rem; }
   .tomarimasu-window { display: block; padding: .5rem .2rem .55rem; border-radius: .75rem; background: #170609; color: rgba(255, 96, 96, .3); font-size: 1.55rem; font-weight: 800; letter-spacing: .14em; text-align: center; box-shadow: inset 0 2px 8px rgba(0, 0, 0, .9); transition: background-color .45s ease, color .45s ease, text-shadow .45s ease, box-shadow .45s ease; }
-  .tomarimasu.lit .tomarimasu-window { background: #d8113f; color: #fff; text-shadow: 0 0 6px #fff, 0 0 16px #ff8fab, 0 0 26px #ff4d6d; box-shadow: inset 0 0 20px rgba(255, 130, 160, .95), inset 0 2px 6px rgba(120, 0, 30, .55), 0 0 18px rgba(255, 45, 85, .55); animation: tomarimasu-glow 1.6s ease-in-out infinite; }
+  /* 点灯時は窓に白い枠も出す。点灯の手がかりが明るさだけだと、赤が
+     暗く見える色覚では点いたかどうか判別しにくいため（色覚点検 2026-12-07）。 */
+  .tomarimasu.lit .tomarimasu-window { background: #d8113f; color: #fff; text-shadow: 0 0 6px #fff, 0 0 16px #ff8fab, 0 0 26px #ff4d6d; box-shadow: inset 0 0 20px rgba(255, 130, 160, .95), inset 0 2px 6px rgba(120, 0, 30, .55), 0 0 18px rgba(255, 45, 85, .55); outline: 3px solid #fff; outline-offset: 2px; animation: tomarimasu-glow 1.6s ease-in-out infinite; }
   @keyframes tomarimasu-glow { 0%, 100% { box-shadow: inset 0 0 20px rgba(255, 130, 160, .95), inset 0 2px 6px rgba(120, 0, 30, .55), 0 0 14px rgba(255, 45, 85, .45); } 50% { box-shadow: inset 0 0 24px rgba(255, 160, 185, 1), inset 0 2px 6px rgba(120, 0, 30, .55), 0 0 24px rgba(255, 45, 85, .7); } }
   .tomarimasu-plate { display: block; margin-top: .55rem; padding: .45rem .3rem; border-radius: .55rem; background: linear-gradient(180deg, #f8b04a, #ef8f1d); color: #3a1c05; font-size: .82rem; font-weight: 700; line-height: 1.45; text-align: center; box-shadow: inset 0 1px 2px rgba(255, 255, 255, .55), inset 0 -2px 3px rgba(120, 60, 0, .35); }
   @media (prefers-reduced-motion: reduce) { .tomarimasu.lit .tomarimasu-window { animation: none; } }
