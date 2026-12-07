@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="233">
+<meta name="busdoko-app-version" content="234">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -738,8 +738,8 @@ function splashIsDay(now) {
       <button type="button" id="family-close">閉じる</button>
     </div>
     <div id="family-step1">
-      <h3 class="family-heading">行き先をさがして、ボタンに入れる</h3>
-      <p class="family-note">お母さんのスマホのホームに、大きなボタンとして並びます。</p>
+      <h3 class="family-heading">① 行き先をさがして、ボタンに入れる</h3>
+      <p class="family-note">相手のスマホのホームに、大きなボタンとして並びます。</p>
       <form id="family-form">
         <input id="family-query" type="search" aria-label="行き先の名前" placeholder="例：病院">
         <button type="submit" class="family-search-btn">検索</button>
@@ -748,16 +748,16 @@ function splashIsDay(now) {
       <div id="family-results"></div>
       <h3 class="family-heading">ボタンに入れた行き先（3つまで）</h3>
       <div id="family-picked"></div>
-      <h3 class="family-heading">自宅のバス停（任意）</h3>
+      <h3 class="family-heading">② 自宅のバス停（任意）</h3>
       <p class="family-note">行き先がなくても、自宅のバス停だけを渡せます。受け取った側のホームの一番上に、大きなボタンで出ます。</p>
       <div id="family-home"></div>
-      <button type="button" id="family-to-names" class="family-primary">つぎへ：ボタンの名前を決める</button>
+      <button type="button" id="family-to-names" class="family-primary">つぎへ</button>
     </div>
     <div id="family-step2" hidden>
-      <h3 class="family-heading">ボタンの名前を決める</h3>
+      <h3 class="family-heading">③ ボタンの名前を決める</h3>
       <p class="family-note" id="family-names-note">この名前が、そのまま本人の画面のボタンに出ます。本人が読んで分かる名前に。</p>
       <div id="family-names"></div>
-      <button type="button" id="family-make-link" class="family-primary">送るリンクを作る</button>
+      <button type="button" id="family-make-link" class="family-primary">④ 送るリンクを作る</button>
       <div id="family-link-box" hidden>
         <p class="family-link-title">リンクができました</p>
         <div class="family-send-row">
