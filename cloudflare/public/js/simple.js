@@ -1878,8 +1878,8 @@ $("family-make-code").addEventListener("click", async () => {
     status.hidden = false;
     return;
   }
-  // 3桁ずつに区切って大きく出す（読み間違い・伝え間違いを減らす）。
-  $("family-code-text").textContent = `${code.slice(0, 3)} ${code.slice(3)}`;
+  // 4桁をそのまま大きく出す。
+  $("family-code-text").textContent = code;
   $("family-code-box").hidden = false;
 });
 $("family-copy").addEventListener("click", async () => {
@@ -1897,6 +1897,18 @@ $("simple-form").addEventListener("submit", event => {
   event.preventDefault();
   renderSimpleResults(true);
 });
+// 番号のボタン（画面のキーパッド）：OS のキーボードを出さなく
+// ても、大きなボタンを押して番号を入れられる。押した数字は入力
+// 欄に足し、「消す」は末尾の1桁を消す。4桁を超えては入れない。
+// 「入れる」は従来どおりフォームの送信ボタンから。
+$("simple-code-pad").addEventListener("click", event => {
+  const key = event.target.closest("[data-digit], [data-del]");
+  if (!key) return;
+  const input = $("simple-code-input");
+  const digits = input.value.replace(/\D/g, "");
+  if (key.dataset.del) input.value = digits.slice(0, -1);
+  else if (digits.length < 4) input.value = digits + key.dataset.digit;
+});
 // 番号の受け取り（番号で渡す）。成功したらリンク取り込みと同じ
 // 後処理（applyDestLink）で保存し、お知らせつきでホームを描き
 // 直す。失敗は大きな文字で出し、読み上げでも伝える（かんたん
@@ -1911,10 +1923,10 @@ $("simple-code-form").addEventListener("submit", async event => {
     status.hidden = false;
     if (speech) speakSimpleText(speech);
   };
-  // 送る側は「123 456」と区切って出すため、数字以外は落として読む。
+  // 数字以外（空白など）は落として読む。
   const code = input.value.replace(/\D/g, "");
-  if (code.length !== 6) {
-    say("番号は6つの数字です。確かめてください。", "番号は6つの数字だよ。確かめてね。");
+  if (code.length !== 4) {
+    say("番号は4つの数字です。確かめてください。", "番号は4つの数字だよ。確かめてね。");
     return;
   }
   submit.disabled = true;

@@ -1061,16 +1061,26 @@
   .simple-dest-notice-title { font-size: 1.6rem; font-weight: 800; margin: .3rem 0; }
   .simple-dest-notice-names { font-size: 1.3rem; font-weight: 700; line-height: 1.5; margin: 0; }
   .simple-dest-line-note { font-size: 1.15rem; font-weight: 700; line-height: 1.5; margin: .6rem 0 0; }
-  /* かんたんホームの「番号を入れる」：家族から聞いた番号を入れる
-     入口。入力欄とボタンはバス停を探す検索と同じ大きさに揃え、
-     番号は数字だけを大きく打てる形にする。 */
+  /* かんたんホームの「家族から番号を聞いたら」：家族から聞いた
+     番号を入れる入口。入力欄とボタンはバス停を探す検索と同じ
+     大きさに揃え、番号は数字だけを大きく打てる形にする。 */
   .simple-code-note { font-size: 1.2rem; font-weight: 700; line-height: 1.5; }
   #simple-code-form { display: flex; gap: .5rem; }
   #simple-code-input { flex: 1; min-width: 0; font-size: 1.5rem; font-weight: 800; letter-spacing: .12em; padding: .9rem 1rem; font-variant-numeric: tabular-nums; }
+  /* 例の placeholder は欄の幅に収まる大きさにする（打つ数字の
+     大きさは変えない）。 */
+  #simple-code-input::placeholder { font-size: 1.1rem; letter-spacing: 0; }
   .simple-code-btn { flex: none; font-size: 1.3rem; font-weight: 800; padding: .9rem 1.4rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
   .simple-code-btn:hover { background: var(--primary-dark); }
   .simple-code-btn:disabled { opacity: .55; }
   .simple-code-status { font-size: 1.3rem; font-weight: 800; line-height: 1.5; }
+  /* 番号のボタン（画面のキーパッド）：OS のキーボードを出さずに
+     押せる大きな数字キー。3列に並べ、誤タップしにくい間隔と
+     大きさにする。 */
+  .simple-code-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin-top: .8rem; }
+  .simple-code-key { font-size: 1.7rem; font-weight: 800; font-variant-numeric: tabular-nums; min-height: 4.4rem; padding: .7rem 0; border: 2px solid var(--line); border-radius: 1rem; background: var(--surface); color: var(--ink); cursor: pointer; }
+  .simple-code-key:active { background: var(--hover); }
+  .simple-code-key-del { font-size: 1.25rem; }
   [hidden] { display: none !important; }
   /* 新しい版の知らせバー：画面の下に小さく出し、本人のタップで
      その場で最新版に切り替える（閉じて開き直す手間をなくす）。 */

@@ -1696,7 +1696,7 @@ export class PushStore {
 // iPhone では Safari とホーム画面アプリで保存場所が別々のため、
 // リンク方式ではホーム画面に配置済みのアプリへ行き先を取り込め
 // ない。そこで、家族が用意する画面で行き先ペイロード（#d= リンク
-// と同じ中身）を Worker に一時的に預け、6桁の番号だけを口頭や
+// と同じ中身）を Worker に一時的に預け、4桁の番号だけを口頭や
 // LINE で伝える方式を足す。受け取る側は かんたんモードのホームで
 // 番号を入れると、その端末に保存される。
 // 個人情報の扱い：預かるのは行き先とバス停のペイロードだけ。
@@ -1765,10 +1765,10 @@ export class HandoffStore {
     }
     const now = Date.now();
     await this.sweepExpired(now);
-    // 6桁の番号。未使用（または期限切れ）の番号が引けるまで数回試す。
+    // 4桁の番号。未使用（または期限切れ）の番号が引けるまで数回試す。
     let code = null;
     for (let i = 0; i < 10 && !code; i++) {
-      const candidate = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+      const candidate = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, "0");
       const existing = await this.state.storage.get(`c:${candidate}`);
       if (!existing || existing.expiresAt <= now) code = candidate;
     }
@@ -1786,7 +1786,7 @@ export class HandoffStore {
       return Response.json({ error: "bad_request" }, { status: 400, headers: { "Cache-Control": "no-store" } });
     }
     const code = String(body?.code ?? "").replace(/\D/g, "");
-    if (!/^\d{6}$/.test(code)) {
+    if (!/^\d{4}$/.test(code)) {
       return Response.json({ error: "bad_code" }, { status: 400, headers: { "Cache-Control": "no-store" } });
     }
     // 総当たりへの歯止め：成否にかかわらず受け取りの試行を数える。
