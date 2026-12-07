@@ -63,18 +63,24 @@ let simpleDeleteConfirm = null;
 function renderSimpleHome() {
   const box = $("simple-usual");
   if (!box) return;
+  // home.js で定義される描画（今日の帰り・防災・避難所・冠水）は、
+  // simple.js の方が先に読み込まれるため、起動直後の描画ではまだ
+  // 関数が無い。その場合は飛ばし、データ読み込み後の再描画
+  // （startup.js の renderSimpleViews）で出す。ここで例外になると
+  // simple.js の残りの初期化（圧縮リンクの取り込み等）まで止まって
+  // しまうため、未定義の間は呼ばない。
   // 「今日の帰り」のカードはいつものバス停より上に大きく出す
   // （通常モードで探した帰りと共通の予定）。
-  renderSimpleReturnKeep();
+  if (typeof renderSimpleReturnKeep === "function") renderSimpleReturnKeep();
   // 当番医のボタンは当番日とその前日だけ出す（対象日で文言も変える）。
   paintSimpleDutyButton();
   // 防災の帯は行き先ボタン等より上に出す（home.js の paintSimpleBousai）。
-  paintSimpleBousai();
+  if (typeof paintSimpleBousai === "function") paintSimpleBousai();
   // 避難所の入口も帯の下に出す（home.js の paintSimpleShelter）。
-  paintSimpleShelter();
+  if (typeof paintSimpleShelter === "function") paintSimpleShelter();
   // 冠水の入口も帯の下に出す（雨系の警報時だけ。home.js の
   // paintSimpleKansui）。
-  paintSimpleKansui();
+  if (typeof paintSimpleKansui === "function") paintSimpleKansui();
   // 行きたい場所のボタンと、届いた直後のお知らせは、時刻表の
   // 読み込み前でも出す（押した時の行き方計算だけが data を要する）。
   paintSimpleDests();
@@ -1841,10 +1847,12 @@ $("simple-form").addEventListener("submit", event => {
   renderSimpleResults(true);
 });
 $("simple-query").addEventListener("input", renderSimpleResults);
-applySimpleMode(document.documentElement.dataset.simple === "on", false);
 // 圧縮形式の行き先リンクは解凍が非同期のため、初期化が終わった
 // ここで取り込む。取り込めたら かんたんモードを有効にして、
-// お知らせつきでホームを描き直す。
+// お知らせつきでホームを描き直す。初期描画（applySimpleMode）より
+// 先に仕掛ける：初期描画側で何かあっても、取り込みの約束ごと
+// 止まらないようにするため。取り込みの失敗は黙って無視し、
+// かんたんホーム自体の描画には一切影響させない。
 if (pendingDestLink) {
   void resolvePendingDestLink().then(applied => {
     if (!applied) return;
@@ -1852,5 +1860,8 @@ if (pendingDestLink) {
     simpleHomeNotice = homeImportNotice;
     simpleLineNotice = lineImportNotice;
     applySimpleMode(true, false);
-  });
+  }).catch(() => { /* 解凍・取り込みの失敗は無視する */ });
 }
+try {
+  applySimpleMode(document.documentElement.dataset.simple === "on", false);
+} catch { /* 初期描画の失敗は、データ読み込み後の再描画で回復する */ }

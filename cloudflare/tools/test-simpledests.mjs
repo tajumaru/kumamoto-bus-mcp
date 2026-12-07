@@ -456,4 +456,70 @@ assert.ok(simpleJs.includes("simpleOpenStop(stop.name)"), "自宅ボタンから
   assert.ok(homeStopAt > homeAt && homeStopAt < destAt, "自宅のバス停は行きたい場所より上（ホーム先頭側）");
 }
 
+// --- 起動直後のホーム描画（home.js 未読み込みでも止まらない） ---
+// simple.js は home.js より先に読み込まれるため、かんたんモードが
+// 有効な状態で開くと、起動直後の renderSimpleHome では home.js の
+// 描画関数がまだ無い。以前はここで例外になり、simple.js の残りの
+// 初期化（圧縮リンクの取り込み）が止まって、圧縮リンクが黙って
+// 捨てられていた（v233 の実機不具合）。未定義の間は飛ばし、
+// 行き先ボタンの描画まで到達することを固定する。
+function makeRenderHomeHarness(homeFns) {
+  const calls = [];
+  const record = name => () => { calls.push(name); };
+  const box = { replaceChildren: () => {}, append: () => {} };
+  const homeEl = { querySelector: () => null };
+  const $ = id => (id === "simple-usual" ? box : id === "simple-home" ? homeEl : null);
+  const factory = new Function(
+    "$", "data", "element",
+    "renderSimpleReturnKeep", "paintSimpleDutyButton", "paintSimpleBousai",
+    "paintSimpleShelter", "paintSimpleKansui", "paintSimpleDests", "paintSimpleHomeStop",
+    "let simpleDeleteConfirm = null;\n" +
+    sliceFunction("renderSimpleHome") +
+    "\nreturn { renderSimpleHome };",
+  );
+  const api = factory(
+    $, null, () => ({}),
+    homeFns.renderSimpleReturnKeep, record("paintSimpleDutyButton"),
+    homeFns.paintSimpleBousai, homeFns.paintSimpleShelter, homeFns.paintSimpleKansui,
+    record("paintSimpleDests"), record("paintSimpleHomeStop"),
+  );
+  return { api, calls };
+}
+{
+  // home.js の関数がまだ無い状態：例外なく、行き先ボタンまで描く。
+  const { api, calls } = makeRenderHomeHarness({});
+  api.renderSimpleHome();
+  assert.deepEqual(calls, ["paintSimpleDutyButton", "paintSimpleDests", "paintSimpleHomeStop"],
+    "home.js の描画が未定義でも、行き先ボタンの描画まで到達する");
+}
+{
+  // home.js の関数が揃った状態：従来どおり全部が順に呼ばれる。
+  const record = (calls, name) => () => { calls.push(name); };
+  const calls = [];
+  const { api } = makeRenderHomeHarness({
+    renderSimpleReturnKeep: record(calls, "renderSimpleReturnKeep"),
+    paintSimpleBousai: record(calls, "paintSimpleBousai"),
+    paintSimpleShelter: record(calls, "paintSimpleShelter"),
+    paintSimpleKansui: record(calls, "paintSimpleKansui"),
+  });
+  api.renderSimpleHome();
+  assert.deepEqual(calls, [
+    "renderSimpleReturnKeep", "paintSimpleBousai", "paintSimpleShelter", "paintSimpleKansui",
+  ], "home.js の描画が揃えば従来どおり呼ばれる");
+}
+// 圧縮リンクの取り込みは、初期描画より先に仕掛け、失敗を握りつぶす
+// （取り込みの成否がホーム描画に影響しないことの配線固定）。
+{
+  const pendingAt = simpleJs.indexOf("if (pendingDestLink) {");
+  const applyAt = simpleJs.indexOf("applySimpleMode(document.documentElement.dataset.simple");
+  assert.ok(pendingAt >= 0 && applyAt > pendingAt,
+    "圧縮リンクの取り込みが初期描画より後に置かれている");
+  const tail = simpleJs.slice(pendingAt, applyAt);
+  assert.ok(tail.includes("resolvePendingDestLink()"), "末尾で圧縮リンクの取り込みが配線されていない");
+  assert.ok(tail.includes(".catch("), "取り込みの失敗を握りつぶしていない");
+  for (const name of ["renderSimpleReturnKeep", "paintSimpleBousai", "paintSimpleShelter", "paintSimpleKansui"]) {
+    assert.ok(simpleJs.includes(`typeof ${name} === "function"`), `${name} の未定義ガードがない`);
+  }
+}
+
 console.log("test-simpledests: OK（検証・保存・往復・取り込み・配線）");
