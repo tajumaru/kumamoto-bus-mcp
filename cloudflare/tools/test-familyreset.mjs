@@ -17,8 +17,8 @@ function sliceFunction(name) {
 }
 
 // --- 配線の固定（文字列） ---
-assert.ok(simpleJs.includes('$("family-close").addEventListener("click", () => {\n  $("family-modal").hidden = true;\n  resetFamilyForm();\n});'),
-  "閉じるボタンでモーダルを閉じ、入力をリセットしていない");
+assert.ok(simpleJs.includes('$("family-close").addEventListener("click", () => {\n  $("family-modal").hidden = true;\n  unlockBodyScroll();\n  resetFamilyForm();\n});'),
+  "閉じるボタンでモーダルを閉じ、背景の固定を解き、入力をリセットしていない");
 {
   const open = sliceFunction("openFamilyModal");
   assert.ok(open.includes("resetFamilyForm();"), "開く時にリセットしていない");
