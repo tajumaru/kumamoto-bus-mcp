@@ -1528,17 +1528,57 @@ function familyCollectLabels() {
   });
 }
 
-function openFamilyModal() {
-  $("family-modal").hidden = false;
-  $("family-step1").hidden = false;
-  $("family-step2").hidden = true;
+// 用意する側の入力途中の内容（行き先・自宅のバス停・検索結果）を
+// 消す。受け取り側に保存された行き先ボタンや自宅のバス停
+// （localStorage 側）には触れない。ステップ1の欄も空で描き直す。
+function clearFamilyInputs() {
+  familyPicked = [];
+  familyResults = [];
+  familyHomeStop = null;
+  familyHomeResults = [];
+  familyHomeSearched = false;
+  familyBoardResults = [];
+  familyBoardIndex = -1;
+  $("family-query").value = "";
+  const status = $("family-status");
+  status.textContent = "";
+  status.hidden = true;
   renderFamilyResults();
   renderFamilyPicked();
   renderFamilyHome();
 }
 
+// モーダルを開く・閉じる時は入力を残さず、空の状態から始める
+// （本人の実機指摘 2026-12-08「閉じた後に情報が残るのはうざい」）。
+// 作ったリンクも閉じる時に消す（コピーと LINE 送信は、閉じる
+// まではできる）。
+function resetFamilyForm() {
+  clearFamilyInputs();
+  familyLinkUrl = "";
+  $("family-names").replaceChildren();
+  const namesNote = $("family-names-note");
+  if (namesNote) {
+    namesNote.textContent = "この名前が、そのまま本人の画面のボタンに出ます。本人が読んで分かる名前に。";
+  }
+  $("family-link-box").hidden = true;
+  $("family-line").href = "#";
+  const copyStatus = $("family-copy-status");
+  copyStatus.textContent = "";
+  copyStatus.hidden = true;
+}
+
+function openFamilyModal() {
+  resetFamilyForm();
+  $("family-modal").hidden = false;
+  $("family-step1").hidden = false;
+  $("family-step2").hidden = true;
+}
+
 $("family-dest-open")?.addEventListener("click", openFamilyModal);
-$("family-close").addEventListener("click", () => { $("family-modal").hidden = true; });
+$("family-close").addEventListener("click", () => {
+  $("family-modal").hidden = true;
+  resetFamilyForm();
+});
 $("family-form").addEventListener("submit", event => {
   event.preventDefault();
   const query = $("family-query").value.trim();
@@ -1581,6 +1621,10 @@ $("family-make-link").addEventListener("click", () => {
     : `自宅のバス停を用意しました。このリンクを開くと、ホームの一番上に大きなボタンが入ります。\n${familyLinkUrl}`;
   $("family-line").href = `https://line.me/R/msg/text/?${encodeURIComponent(text)}`;
   $("family-link-box").hidden = false;
+  // リンクができたら、用意する側の入力は残さない（閉じた時と同じ
+  // 扱い）。リンクそのもの（familyLinkUrl と LINE の宛先）は、
+  // 閉じるまでコピー・送信に使うので残す。
+  clearFamilyInputs();
 });
 $("family-copy").addEventListener("click", async () => {
   const status = $("family-copy-status");
