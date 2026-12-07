@@ -369,6 +369,10 @@
   /* 畳んだ行き先候補と、それを開くボタン（破線のピル）。 */
   #places li.place-folded { display: none; }
   #places button.place-more { width: 100%; background: transparent; border: 1.5px dashed #c6bfa8; color: var(--muted); font-weight: 600; text-align: center; box-shadow: none; }
+  /* 畳んだ翌日分の発車カードと、それを開くボタン（行き先候補の畳みと
+     同じ破線のピル）。 */
+  .bus.nextday-folded { display: none; }
+  button.nextday-more { width: 100%; background: transparent; border: 1.5px dashed #c6bfa8; color: var(--muted); font-weight: 600; text-align: center; box-shadow: none; margin-top: .6rem; }
   .near-badge { font-size: .72rem; font-weight: 700; border-radius: 999px; padding: .08rem .55rem; background: var(--primary); color: var(--primary-ink); margin-right: .45rem; }
   /* バス停検索の候補だけ、縦の間延びを抑える：候補同士の間隔と
      ボタンの上下の余白を少し締める（行き先候補など他のリストは対象外）。 */

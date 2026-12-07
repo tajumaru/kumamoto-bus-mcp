@@ -99,6 +99,8 @@ const factory = new Function(
     sliceFunction("nearbyWalkMinutes"),
     sliceFunction("nearbyCatchable"),
     sliceFunction("orderNearbyBuses"),
+    sliceLine("const nextDayCardLimit"),
+    sliceFunction("nextDayFoldFlags"),
     // 状態とスタブ
     "let selection = null;",
     "let fullLoaded = true;",
