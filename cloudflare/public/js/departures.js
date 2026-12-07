@@ -227,6 +227,16 @@ function fulldayBuses(target, now) {
   return { buses, midnight };
 }
 
+// 今日の便が無い時の案内文。本日分が終わったことと翌日分も無い
+// ことを、別々の文で出すと同じことを2回言っているように聞こえる
+// （2026-12-07 本人の指摘「同じこといってない？」）ので、1つの
+// 流れにまとめる。翌日分がある時は、この文の下に翌日の始発一覧が
+// 続くので本日分の文だけにする。
+function emptyDayMessage(hadService, hasNextDay) {
+  const todayPart = hadService ? "本日の終バスは出発済みです。" : "本日の残りの便はありません。";
+  return hasNextDay ? todayPart : `${todayPart}翌日の便も時刻表にありません。`;
+}
+
 // 終バスの判定単位は「日・バス停名」だけ（行き先では分けない）。
 // 行き先ごとの最終便にも印を付けると、その行き先では最後でも他の
 // 行き先が夜まで走っているバス停で「今日の最終便」と誤読される。
@@ -1388,19 +1398,10 @@ function renderDepartures() {
   } else {
     if (!today.length) {
       const hadService = matches.some(bus => bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds);
-      list.append(element("p", hadService ? "本日の終バスは出発済みです。" : "本日の残りの便はありません。"));
-      // 本日分が終わった時は、今日の全便（時刻表）を確認できる導線を
-      // ここにも出す。翌日分がある場合は「翌日の始発」の見出しが下に
-      // 続くので、そちらとは役割を分ける。
-      const fulldayButton = button("本日の全便を見る", () => {
-        fulldayMode = true;
-        renderDepartures();
-        $("buses").querySelector(".fd-next")?.scrollIntoView({ block: "center" });
-      });
-      fulldayButton.classList.add("chip", "small");
-      list.append(fulldayButton);
+      // 今日の全便への導線は上部のモード切替で足りるので、ここには
+      // ボタンを重ねて出さない。
+      list.append(element("p", emptyDayMessage(hadService, upcoming.length > 0)));
     }
-    if (!upcoming.length) list.append(element("p", "翌日までの時刻表に出発便がありません。"));
   }
   // 始発前（今日の便がまだ1本も出ていない）かどうか。終バス後の
   // 翌日分と同じ見出しで、始発のまとまりだと分かるようにする。
