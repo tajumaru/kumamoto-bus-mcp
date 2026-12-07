@@ -863,8 +863,9 @@ for (const chip of document.querySelectorAll("[data-poi]")) {
 // ===== 休日当番医（熊本市） =====
 // データは Worker の /api/duty（熊本市医師会と熊本県歯科医師会の公開
 // ページを読み解いたもの）。病院カテゴリの先頭（通常モード）と
-// かんたんモードのホームに出す。対象日は当番日当日か次の当番日で、
-// /api/duty が返した date で見出しを切り替える（前日から見られる）。
+// かんたんモードのホームに出す。出すのは対象日（/api/duty が返した
+// date）が今日か明日の時だけ（前日から見られる、が本来の意図）。
+// それより先の当番日（月曜に次の日曜分など）はまだ出さない。
 // 日付の判定はヘッダーの曜日色分けと同じ祝日表（jpHolidays）と
 // serviceDay を使い、表を二重に持たない。
 const dutySources = [
@@ -1043,6 +1044,15 @@ function dutySourceLine() {
   return line;
 }
 
+// 当番医を出す対象日か（通常モードのブロック・かんたんモードの
+// ボタンと一覧で共用するゲート）。出すのは対象日が今日か明日の
+// 時だけ。それより先の当番日と、過去のデータ（日付をまたいだ
+// キャッシュなど）は出さない。
+function dutyInShowWindow(dateKey) {
+  const relation = dutyDateRelation(dateKey);
+  return relation === "today" || relation === "tomorrow";
+}
+
 // 当番日に通常の病院一覧を止めるか。当番日で、かつ当番医ブロックが
 // 当日分を1件以上表示できた時だけ止める。取得の失敗（shown が null）・
 // 対象日が当日でない・当番医0件の時は止めず、従来どおり一覧を出す。
@@ -1053,7 +1063,7 @@ function dutySuppressesHospitalList(dutyDay, shown) {
 
 // 当番医ブロック（通常モード）。病院カテゴリを開いた時だけ呼ばれ、
 // 取得の成否に関わらず病院カテゴリ自体は通常どおり使える。対象日は
-// /api/duty が返した date（当日か次の当番日）で、見出しはその日付に
+// /api/duty が返した date（今日か明日）で、見出しはその日付に
 // 応じて切り替える。取得に失敗した時は、その旨をブロックに出して
 // 正直に伝える。戻り値は、ブロックを表示した時は { dateKey, count }、
 // 表示しなかった時は null（当番日に通常の病院一覧を止めるかの判定用）。
@@ -1064,8 +1074,8 @@ async function showDutyBlock(request) {
   let dateKey;
   try {
     const duty = await loadDutyData();
-    // 対象日が過去のデータ（日付をまたいだキャッシュなど）は出さない。
-    if (dutyDateRelation(duty?.date) === "past") return null;
+    // 出すのは対象日が今日か明日の時だけ（dutyInShowWindow）。
+    if (!dutyInShowWindow(duty?.date)) return null;
     dateKey = duty.date;
     items = await dutyItems();
   } catch {
