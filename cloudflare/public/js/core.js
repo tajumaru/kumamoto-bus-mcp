@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 233;
+const APP_VERSION = 234;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -125,6 +125,10 @@ const SIMPLE_DESTS_MAX = 3;
 // リンクで取り込んだ直後だけ、かんたんホームに出すお知らせの材料
 // （ボタンの短い名前の並び）。取り込みが無ければ null のまま。
 let destImportNotice = null;
+// リンクを LINE のアプリ内ブラウザで開いた時は true。保存が内
+// ブラウザ側に残ってホーム画面のアプリに出ないので、受け取り側で
+// 標準ブラウザへの開き直しを案内する材料にする。
+let lineImportNotice = false;
 // 自宅のバス停がリンクで届いた直後だけのお知らせの材料（バス停名）。
 let homeImportNotice = null;
 // 圧縮形式の行き先リンクは解凍が非同期のため、ハッシュから抜いた
@@ -289,7 +293,11 @@ async function buildDestLinkUrl(dests, homeStop = null) {
   const compressed = await encodeDestLinkText(text);
   const encoded = compressed && compressed.length < plain.length ? compressed : plain;
   const url = new URL(location.href);
-  url.search = "";
+  // 行き先リンクは主に LINE で送られる。LINE のアプリ内ブラウザで
+  // 開くと保存が内ブラウザ側に残り、ホーム画面のアプリにボタンが
+  // 出ないので、公式パラメータ（openExternalBrowser=1）で端末の
+  // 標準ブラウザで開かれるようにする（ハッシュとは両立する）。
+  url.search = "?openExternalBrowser=1";
   url.hash = `d=${encoded}`;
   return url.href;
 }
@@ -331,6 +339,11 @@ async function parseDestLinkDecoded(encoded) {
   };
 }
 
+// LINE のアプリ内ブラウザかどうか（UA に「Line/」を含む）。
+function isLineInAppBrowser() {
+  return typeof navigator !== "undefined" && /Line\//.test(navigator.userAgent || "");
+}
+
 // 読み解いた行き先と自宅の保存と、かんたんモードの有効化。同期で
 // 読めた旧形式と、解凍を待った圧縮形式の共通の後処理。
 function applyDestLink(dests, home) {
@@ -345,6 +358,9 @@ function applyDestLink(dests, home) {
     saveSimpleHomeStop(home);
     homeImportNotice = home.name;
   }
+  // LINE の内ブラウザで開いた時は、標準ブラウザへの開き直しを
+  // 案内する（保存が内ブラウザ側に残るため）。
+  if (isLineInAppBrowser()) lineImportNotice = true;
   // かんたんモードの有効化は head のスクリプトが dataset に読み込み
   // 済みなので、そちらも上書きしておく（この後の simple.js の初期化
   // が拾う）。保存キーも揃え、次回起動でも維持されるようにする。

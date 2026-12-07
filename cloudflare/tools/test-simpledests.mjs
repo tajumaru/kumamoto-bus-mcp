@@ -35,6 +35,7 @@ function sliceConst(name) {
 // 行き先まわりの関数群を評価するハーネス。圧縮の仕組み
 // （CompressionStream / DecompressionStream）も差し替えられるよう
 // にし、使えない環境での従来形式への倒れ方も検証する。
+// navigator も差し替え、LINE 内ブラウザの UA を再現できる。
 function makeHarness(options = {}) {
   const store = new Map();
   const localStorage = {
@@ -42,6 +43,7 @@ function makeHarness(options = {}) {
     setItem: (key, value) => store.set(key, String(value)),
     removeItem: key => store.delete(key),
   };
+  const navigator = { userAgent: options.userAgent ?? "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15" };
   const location = { hash: "", href: "https://norukuma.com/", pathname: "/", search: "" };
   const replaced = [];
   const history = { replaceState: (...args) => replaced.push(args) };
@@ -49,7 +51,7 @@ function makeHarness(options = {}) {
   const compression = "compression" in options ? options.compression : globalThis.CompressionStream;
   const decompression = "decompression" in options ? options.decompression : globalThis.DecompressionStream;
   const factory = new Function(
-    "localStorage", "location", "history", "document", "CompressionStream", "DecompressionStream",
+    "localStorage", "location", "history", "document", "CompressionStream", "DecompressionStream", "navigator",
     sliceConst("simpleDestsKey") +
     sliceConst("simpleHomeKey") +
     sliceConst("SIMPLE_DESTS_MAX") +
@@ -57,6 +59,7 @@ function makeHarness(options = {}) {
     "let destImportNotice = null;\n" +
     "let homeImportNotice = null;\n" +
     "let pendingDestLink = null;\n" +
+    "let lineImportNotice = false;\n" +
     sliceFunction("encodeSettingsText") +
     sliceFunction("decodeSettingsText") +
     sliceFunction("bytesToBase64Url") +
@@ -78,16 +81,18 @@ function makeHarness(options = {}) {
     sliceFunction("parseDestLinkDecoded") +
     sliceFunction("applyDestLink") +
     sliceFunction("resolvePendingDestLink") +
+    sliceFunction("isLineInAppBrowser") +
     sliceFunction("importDestsFromHash") +
     "\nreturn { validateSimpleDest, parseSimpleDests, loadSimpleDests, saveSimpleDests," +
     " validateSimpleHomeStop, loadSimpleHomeStop, saveSimpleHomeStop," +
     " destShortName, buildDestLinkUrl, parseDestLinkPayload, parseDestLinkHome," +
     " parseDestLinkDecoded, resolvePendingDestLink, importDestsFromHash," +
+    " isLineInAppBrowser," +
     " notice: () => destImportNotice, homeNotice: () => homeImportNotice," +
-    " pending: () => pendingDestLink };",
+    " pending: () => pendingDestLink, lineNotice: () => lineImportNotice };",
   );
   return {
-    api: factory(localStorage, location, history, document, compression, decompression),
+    api: factory(localStorage, location, history, document, compression, decompression, navigator),
     store, location, replaced, document,
   };
 }
@@ -166,6 +171,8 @@ const destBoard = {
   const url = await api.buildDestLinkUrl([destA, destB]);
   const match = /#d=([A-Za-z0-9_-]+)/.exec(url);
   assert.ok(match, "リンクに #d= が付く");
+  assert.ok(url.includes("?openExternalBrowser=1#d="),
+    "リンクには LINE の標準ブラウザ起動パラメータが付く（ハッシュと両立）");
   assert.ok(match[1].startsWith("z"), "新しいリンクには圧縮形式の目印が付く");
   const oldEncoded = encode({ v: 1, dests: [destA, destB] });
   assert.ok(match[1].length < oldEncoded.length, "圧縮形式は旧形式より短い");
@@ -252,6 +259,30 @@ const destBoard = {
   location.hash = "";
   api.importDestsFromHash();
   assert.equal(api.notice(), null, "リンクが無ければ何もしない");
+}
+
+// --- LINE のアプリ内ブラウザ対策 ---
+{
+  // 通常のブラウザでは案内の材料は立たない。
+  const { api, location } = makeHarness();
+  const url = await api.buildDestLinkUrl([destA]);
+  location.hash = url.slice(url.indexOf("#"));
+  api.importDestsFromHash();
+  await api.resolvePendingDestLink();
+  assert.equal(api.isLineInAppBrowser(), false, "通常の UA は LINE 内ブラウザではない");
+  assert.equal(api.lineNotice(), false, "通常のブラウザでは開き直しの案内は出ない");
+}
+{
+  // LINE 内ブラウザ（UA に Line/ を含む）で開くと案内の材料が立つ。
+  const lineUa = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Line/14.0.0";
+  const { api, location } = makeHarness({ userAgent: lineUa });
+  const url = await api.buildDestLinkUrl([destA]);
+  location.hash = url.slice(url.indexOf("#"));
+  api.importDestsFromHash();
+  await api.resolvePendingDestLink();
+  assert.equal(api.isLineInAppBrowser(), true, "Line/ を含む UA を検知する");
+  assert.equal(api.lineNotice(), true, "LINE 内ブラウザでは開き直しの案内の材料が立つ");
+  assert.deepEqual(api.loadSimpleDests(), [destA], "取り込み自体は通常どおり行われる");
 }
 
 // --- 自宅のバス停（検証・保存・往復・取り込み） ---
@@ -396,7 +427,8 @@ assert.ok(simpleJs.includes("SIMPLE_DESTS_MAX"), "家族画面の上限が共通
 // 決めてあればそこから乗る。
 assert.ok(simpleJs.includes("familySearchBoardStops"), "家族画面の乗るバス停検索がない");
 assert.ok(simpleJs.includes("乗るバス停を決める（任意）"), "乗るバス停の欄がない");
-assert.ok(simpleJs.includes("boardName: dest.boardName"), "リンクに乗るバス停が入っていない");
+assert.ok(simpleJs.includes("boardName: board.name"), "リンクに乗るバス停が入っていない");
+assert.ok(simpleJs.includes("familyBoardFor(dest)"), "リンクの乗るバス停が実効値（自宅のバス停の既定を含む）で組み立てられていない");
 assert.ok(simpleJs.includes("dest.boardName ?? null"), "ボタン押下で乗るバス停が渡っていない");
 assert.ok(simpleJs.includes("boardStopName"), "行き方の出発地に乗るバス停が効いていない");
 // 取り込みは設定の取り込みより先（ハッシュを消される前に処理する）。
