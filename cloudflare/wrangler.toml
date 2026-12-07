@@ -22,6 +22,7 @@ binding = "ASSETS"
 bindings = [
   { name = "RT_STORE", class_name = "RtStore" },
   { name = "PUSH_STORE", class_name = "PushStore" },
+  { name = "HANDOFF_STORE", class_name = "HandoffStore" },
 ]
 
 [[migrations]]
@@ -31,6 +32,10 @@ new_sqlite_classes = ["RtStore"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["PushStore"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["HandoffStore"]
 
 # Web Push の定期送信: 毎分、発車10分前に入った購読へ通知を送る。
 [triggers]

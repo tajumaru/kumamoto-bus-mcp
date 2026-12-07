@@ -284,10 +284,17 @@ async function decodeDestLinkText(encoded) {
 // 新しく作るリンクは圧縮形式を試みるが、材料が小さいと圧縮の
 // 頭打ちで逆に長くなるため、従来形式より短くなる時だけ圧縮形式に
 // し、圧縮が使えない環境でも従来形式に倒す。
-async function buildDestLinkUrl(dests, homeStop = null) {
+// 行き先の受け渡しの材料（リンクと番号で共用）。{ v: 1, dests } に、
+// 自宅のバス停がある時だけ home を足す。
+function buildDestPayload(dests, homeStop = null) {
   const payload = { v: 1, dests: parseSimpleDests(dests) };
   const home = validateSimpleHomeStop(homeStop);
   if (home) payload.home = home;
+  return payload;
+}
+
+async function buildDestLinkUrl(dests, homeStop = null) {
+  const payload = buildDestPayload(dests, homeStop);
   const text = JSON.stringify(payload);
   const plain = encodeSettingsText(text);
   const compressed = await encodeDestLinkText(text);
@@ -324,6 +331,18 @@ function parseDestLinkHome(text) {
   return validateSimpleHomeStop(parsed.home);
 }
 
+// 読み解いた材料（オブジェクト）から、行き先と自宅を取り出す。
+// 版が違う・形が壊れている時は null。行き先が空でも自宅だけの
+// 材料は受けられるよう、{ dests: null, home } の形も返す。
+function destLinkParts(parsed) {
+  if (!parsed || parsed.v !== 1) return null;
+  const dests = parseSimpleDests(parsed.dests);
+  return {
+    dests: dests.length ? dests : null,
+    home: validateSimpleHomeStop(parsed.home),
+  };
+}
+
 // 圧縮形式も含めて行き先リンクを読み解く（非同期）。行き先と自宅を
 // まとめて返す。解けない・壊れている時は null。
 async function parseDestLinkDecoded(encoded) {
@@ -331,12 +350,54 @@ async function parseDestLinkDecoded(encoded) {
   if (text === null) return null;
   let parsed;
   try { parsed = JSON.parse(text); } catch { return null; }
-  if (!parsed || parsed.v !== 1) return null;
-  const dests = parseSimpleDests(parsed.dests);
-  return {
-    dests: dests.length ? dests : null,
-    home: validateSimpleHomeStop(parsed.home),
-  };
+  return destLinkParts(parsed);
+}
+
+// 番号で渡す（2026-12-08）：iPhone では Safari とホーム画面アプリ
+// で保存場所が別々のため、リンクではホーム画面に配置済みのアプリ
+// へ取り込めない。材料を Worker に一時的に預けて6桁の番号だけを
+// 伝え、受け取る側はその番号で材料を取りに来る。預かりは10分だけ
+// で、受け取りが完了したらサーバー側でも消える。作れたら番号の
+// 文字列、作れなければ null を返す（呼び出し側はリンクに倒す）。
+async function createHandoffCode(dests, homeStop = null) {
+  const payload = buildDestPayload(dests, homeStop);
+  // 番号方式は行き先が1件以上ある時だけ（自宅だけでは作らない）。
+  if (!payload.dests.length) return null;
+  try {
+    const response = await fetch("/api/handoff", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payload }),
+    });
+    if (!response.ok) return null;
+    const body = await response.json().catch(() => null);
+    return typeof body?.code === "string" && /^\d{6}$/.test(body.code) ? body.code : null;
+  } catch { return null; }
+}
+
+// 番号の受け取り。成功したら { ok: true, dests, home }、失敗したら
+// { ok: false, reason } を返す（reason は expired / not_found /
+// limited / error）。保存そのものは呼び出し側が applyDestLink で
+// 行う（リンク取り込みと後処理を揃えるため）。
+async function claimHandoffCode(code) {
+  let response;
+  try {
+    response = await fetch("/api/handoff/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+  } catch { return { ok: false, reason: "error" }; }
+  if (response.status === 200) {
+    const body = await response.json().catch(() => null);
+    const parts = body ? destLinkParts(body.payload) : null;
+    if (!parts || (!parts.dests && !parts.home)) return { ok: false, reason: "error" };
+    return { ok: true, dests: parts.dests, home: parts.home };
+  }
+  if (response.status === 410) return { ok: false, reason: "expired" };
+  if (response.status === 404) return { ok: false, reason: "not_found" };
+  if (response.status === 429) return { ok: false, reason: "limited" };
+  return { ok: false, reason: "error" };
 }
 
 // LINE のアプリ内ブラウザかどうか（UA に「Line/」を含む）。

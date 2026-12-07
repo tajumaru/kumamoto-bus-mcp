@@ -1692,6 +1692,140 @@ export class PushStore {
   }
 }
 
+// --- 番号で渡す（行き先の受け渡し） ---
+// iPhone では Safari とホーム画面アプリで保存場所が別々のため、
+// リンク方式ではホーム画面に配置済みのアプリへ行き先を取り込め
+// ない。そこで、家族が用意する画面で行き先ペイロード（#d= リンク
+// と同じ中身）を Worker に一時的に預け、6桁の番号だけを口頭や
+// LINE で伝える方式を足す。受け取る側は かんたんモードのホームで
+// 番号を入れると、その端末に保存される。
+// 個人情報の扱い：預かるのは行き先とバス停のペイロードだけ。
+// 有効期限は10分（本人の指定：保存の消滅期間は短く）。受け取りが
+// 完了したらその場で消し、期限を超えたものは受け取り時と新規
+// 発行時の掃除で消す。番号は推測されにくい乱数にし、試行回数に
+// 歯止めをかけて総当たりを防ぐ。
+export const HANDOFF_TTL_MS = 10 * 60 * 1000;
+export const HANDOFF_ATTEMPT_LIMIT = 20;
+const HANDOFF_ATTEMPT_WINDOW_MS = 10 * 60 * 1000;
+const HANDOFF_MAX_PAYLOAD_BYTES = 4096;
+
+export class HandoffStore {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+  }
+
+  // 試行回数の歯止め（接続元 IP ごと・種別ごと）。窓（10分）の中の
+  // 試行を数え、上限を超えたら false を返す。番号の総当たりと、
+  // 発行の濫用（保存場所の占有）の両方に使う。
+  async attemptAllowed(request, kind) {
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    const key = `${kind === "create" ? "rc" : "ra"}:${ip}`;
+    const now = Date.now();
+    let record = await this.state.storage.get(key);
+    if (!record || now - record.start >= HANDOFF_ATTEMPT_WINDOW_MS) {
+      record = { start: now, count: 0 };
+    }
+    record.count++;
+    await this.state.storage.put(key, record);
+    return record.count <= HANDOFF_ATTEMPT_LIMIT;
+  }
+
+  // 期限を超えた番号を掃除する（発行のついでに走らせ、誰にも
+  // 受け取られなかった番号も残り続けないようにする）。
+  async sweepExpired(now) {
+    const entries = await this.state.storage.list({ prefix: "c:" });
+    const dead = [];
+    for (const [key, record] of entries) {
+      if (!record || typeof record.expiresAt !== "number" || record.expiresAt <= now) dead.push(key);
+    }
+    if (dead.length) await this.state.storage.delete(dead);
+  }
+
+  async create(request) {
+    let body;
+    try { body = await request.json(); } catch {
+      return Response.json({ error: "bad_request" }, { status: 400, headers: { "Cache-Control": "no-store" } });
+    }
+    const payload = body?.payload ?? body;
+    // 形の軽い検証だけ行う（中身の厳密な検証は受け取り側の
+    // クライアントがリンク取り込みと同じ関数で行う）。番号方式は
+    // 行き先が1件以上あることが前提（本人の決定 2026-12-08：
+    // 自宅だけを番号で渡すのはなし）。自宅のバス停は行き先と一緒
+    // に渡す任意項目として、材料に含まれて構わない。
+    const dests = payload?.dests;
+    const valid = payload && typeof payload === "object" && payload.v === 1
+      && Array.isArray(dests) && dests.length >= 1 && dests.length <= 3;
+    const text = valid ? JSON.stringify(payload) : "";
+    if (!valid || new TextEncoder().encode(text).length > HANDOFF_MAX_PAYLOAD_BYTES) {
+      return Response.json({ error: "bad_payload" }, { status: 400, headers: { "Cache-Control": "no-store" } });
+    }
+    if (!await this.attemptAllowed(request, "create")) {
+      return Response.json({ error: "limited" }, { status: 429, headers: { "Cache-Control": "no-store" } });
+    }
+    const now = Date.now();
+    await this.sweepExpired(now);
+    // 6桁の番号。未使用（または期限切れ）の番号が引けるまで数回試す。
+    let code = null;
+    for (let i = 0; i < 10 && !code; i++) {
+      const candidate = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+      const existing = await this.state.storage.get(`c:${candidate}`);
+      if (!existing || existing.expiresAt <= now) code = candidate;
+    }
+    if (!code) {
+      return Response.json({ error: "busy" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
+    const expiresAt = now + HANDOFF_TTL_MS;
+    await this.state.storage.put(`c:${code}`, { payload: text, expiresAt });
+    return Response.json({ code, expiresAt }, { headers: { "Cache-Control": "no-store" } });
+  }
+
+  async claim(request) {
+    let body;
+    try { body = await request.json(); } catch {
+      return Response.json({ error: "bad_request" }, { status: 400, headers: { "Cache-Control": "no-store" } });
+    }
+    const code = String(body?.code ?? "").replace(/\D/g, "");
+    if (!/^\d{6}$/.test(code)) {
+      return Response.json({ error: "bad_code" }, { status: 400, headers: { "Cache-Control": "no-store" } });
+    }
+    // 総当たりへの歯止め：成否にかかわらず受け取りの試行を数える。
+    if (!await this.attemptAllowed(request, "claim")) {
+      return Response.json({ error: "limited" }, { status: 429, headers: { "Cache-Control": "no-store" } });
+    }
+    const key = `c:${code}`;
+    const record = await this.state.storage.get(key);
+    if (!record) {
+      return Response.json({ error: "not_found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
+    }
+    if (typeof record.expiresAt !== "number" || record.expiresAt <= Date.now()) {
+      // 期限切れは「無かった」と区別して返し、その場で消す（画面が
+      // 「期限が切れています」と案内できるようにするため）。
+      await this.state.storage.delete(key);
+      return Response.json({ error: "expired" }, { status: 410, headers: { "Cache-Control": "no-store" } });
+    }
+    // 受け取りが完了したら即時に消す（同じ番号は二度使えない）。
+    await this.state.storage.delete(key);
+    let payload = null;
+    try { payload = JSON.parse(record.payload); } catch { /* 壊れた材料は error として返す */ }
+    if (!payload) {
+      return Response.json({ error: "bad_payload" }, { status: 500, headers: { "Cache-Control": "no-store" } });
+    }
+    return Response.json({ payload }, { headers: { "Cache-Control": "no-store" } });
+  }
+
+  async fetch(request) {
+    const pathname = new URL(request.url).pathname;
+    if (pathname !== "/api/handoff" && pathname !== "/api/handoff/claim") {
+      return Response.json({ error: "not found" }, { status: 404 });
+    }
+    if (request.method !== "POST") {
+      return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    }
+    return pathname === "/api/handoff" ? this.create(request) : this.claim(request);
+  }
+}
+
 // /api/rt の条件付き取得（ETag / 304）用に、応答本文から検証子を作る。
 // 本文がそのまま材料なので、?trips= などの絞り条件が違えば本文が違い、
 // ETag も自然に変わる。本文が一致すれば ETag も一致する。
@@ -2435,6 +2569,13 @@ export default {
     if (requestUrl.pathname === "/api/visit") {
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
       const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
+      return stub.fetch(request);
+    }
+    if (requestUrl.pathname === "/api/handoff" || requestUrl.pathname === "/api/handoff/claim") {
+      // 番号で渡す受け渡し（発行と受け取り）。接続元 IP の引き継ぎが
+      // 要るため、元のリクエストをそのまま DO へ渡す。
+      if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+      const stub = env.HANDOFF_STORE.get(env.HANDOFF_STORE.idFromName("global"));
       return stub.fetch(request);
     }
     if (requestUrl.pathname !== "/api/rt" && requestUrl.pathname !== "/api/diag"
