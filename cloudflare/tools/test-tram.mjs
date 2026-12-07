@@ -133,6 +133,12 @@ assert.doesNotMatch(sw, /tram\.(?:json|js)/);
 assert.doesNotMatch(html + dataSource + startup, /tram\.(?:json|js)/);
 assert.equal((route.match(/fetch\("\/tram\.json"/g) ?? []).length, 1);
 assert.equal((html.match(/id="route-tram-toggle"/g) ?? []).length, 1);
+// 切替ボタンの文字のそばには、行程表示の市電ピクトグラム（TRAM_ICON_SVG）と
+// 同じ絵のマークが添えられている。
+const toggleMark = html.match(/id="route-tram-toggle"[^>]*><svg[^>]*>([\s\S]*?)<\/svg>市電も含める/)?.[1];
+const timelineMark = route.match(/const TRAM_ICON_SVG = '<svg[^>]*>([\s\S]*?)<\/svg>'/)?.[1];
+assert.ok(toggleMark, "切替ボタンに市電マークが無い");
+assert.equal(toggleMark, timelineMark);
 assert.equal(tram.fare, 200);
 assert.deepEqual(tram.routes, [["A系統", "#E50014"], ["B系統", "#005BAC"]]);
 assert.ok(tram.trips.length > 1000 && tram.groups.length && tram.start < tram.end);
