@@ -5,6 +5,7 @@
 // 4. バス停入力の補助：現在地から近いバス停を一覧から選べる
 // 5. 文言：「お母さん」決め打ちを相手を限定しない言い方に
 // 6. 取り消し（外す・やめる）は赤文字テキストではなく✕のアイコンボタンに
+// 7. バス停探しの見た目を通常フォーム（丸いバー＋補助ピル）に統一
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -115,9 +116,10 @@ function sliceFunction(name) {
     "近い順・同名まとめ・座標なし除外が効いていない");
   assert.ok(near.every(s => Number.isFinite(s.distance)), "距離が付いていない");
   assert.deepEqual(familyNearbyStops(null), [], "位置が無ければ空");
-  // 両方のバス停入力欄に「近くのバス停」ボタンがある。
-  const nearBtnCount = simpleJs.split('"family-board-near-btn"').length - 1;
-  assert.ok(nearBtnCount >= 2, "「近くのバス停」ボタンが自宅・乗るバス停の両方に無い");
+  // 両方のバス停入力欄が、共通の検索欄部品（近くのバス停ボタン込み）で作られる。
+  assert.ok(simpleJs.includes("function familyStopSearchForm"), "バス停探しの共通部品が無い");
+  assert.ok(sliceFunction("renderFamilyHome").includes("familyStopSearchForm("), "自宅のバス停が共通部品で作られていない");
+  assert.ok(sliceFunction("renderFamilyBoard").includes("familyStopSearchForm("), "乗るバス停が共通部品で作られていない");
   assert.ok(simpleJs.includes("familyLocateNearbyStops"), "近くのバス停を探す共通処理が無い");
   assert.ok(simpleJs.includes("現在地を使えませんでした。名前で探してください。"), "現在地が取れない時の案内が無い");
   assert.ok(style.includes(".family-board-near-btn"), "「近くのバス停」ボタンの CSS が無い");
@@ -161,4 +163,25 @@ assert.ok(pageHtml.includes('id="family-to-names" class="family-primary">つぎ�
   "進むボタンは「つぎへ」だけ");
 assert.ok(!pageHtml.includes("つぎへ："), "ボタンに次の画面の説明を付けない");
 
-console.log("test-familyfix: OK（候補の畳み・乗るバス停の既定・手順番号・近くのバス停・文言・✕ボタン）");
+// --- 9. バス停探しの見た目を通常フォームに統一 ---
+{
+  // ①の行き先検索：通常フォームと同じ丸いバー＋虫眼鏡＋バー内の「検索」。
+  const formAt = pageHtml.indexOf('id="family-form"');
+  const form = pageHtml.slice(formAt, formAt + 700);
+  assert.ok(form.includes('<div class="bar">'), "①の行き先検索が丸いバーになっていない");
+  assert.ok(form.includes('class="bar-icon"'), "①のバーに虫眼鏡アイコンが無い");
+  assert.ok(form.includes('<button type="submit" class="bar-go">検索</button>'), "①の検索ボタンがバー内の形になっていない");
+  assert.ok(!pageHtml.includes("family-search-btn"), "旧い四角い検索ボタンが残っている");
+  // バス停探しの共通部品：バー→補助ピルの順で組み、検索ボタンは「検索」。
+  const builder = sliceFunction("familyStopSearchForm");
+  assert.ok(builder.includes('element("div", undefined, "bar")'), "バス停探しが丸いバーで組まれていない");
+  assert.ok(builder.includes('element("button", "検索", "bar-go")'), "バス停探しの検索ボタンが通常側と揃っていない");
+  assert.ok(builder.indexOf("wrap.append(bar)") < builder.indexOf("wrap.append(nearBtn)"), "「近くのバス停」がバーの下に置かれていない");
+  assert.ok(builder.includes("familyNearPinSvg"), "補助ピルにピンのアイコンが無い");
+  assert.ok(!simpleJs.includes('"探す", "family-board-search-btn"'), "旧い「探す」ボタンが残っている");
+  assert.ok(!style.includes(".family-board-search-btn"), "旧い検索ボタンの CSS が残っている");
+  assert.ok(!style.includes(".family-search-btn"), "旧い①検索ボタンの CSS が残っている");
+  assert.ok(style.includes(".family-board-near-btn { display: flex;"), "補助ピルが全幅ピルの形になっていない");
+}
+
+console.log("test-familyfix: OK（候補の畳み・乗るバス停の既定・手順番号・近くのバス停・文言・✕ボタン・バー統一）");

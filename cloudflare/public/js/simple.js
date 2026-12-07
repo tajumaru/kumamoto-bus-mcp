@@ -1385,6 +1385,56 @@ function renderFamilyPicked() {
 }
 
 // 自宅のバス停の欄（任意）。決めてあれば名前と「やめる」を、無ければ
+// バス停探しの検索欄（自宅のバス停・乗るバス停で共用）。見た目は
+// 通常の「行き先から探す」と同じ丸いバー（虫眼鏡＋入力＋バー内の
+// 「検索」ボタン）に揃え、「近くのバス停」は通常フォームの補助
+// ピル（地図から選ぶ）と同じ形でバーの下に置く（本人の指摘
+// 2026-12-08：形も文言もバラバラだったバス停探しを通常側に統一）。
+const familySearchIconSvg = '<svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
+const familyNearPinSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="var(--accent)" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 12 6.5z"/></svg>';
+function familyStopSearchForm({ placeholder, ariaLabel, onSearch, onNearby, beforeNearby }) {
+  const wrap = element("div", undefined, "family-board-form");
+  const bar = element("div", undefined, "bar");
+  bar.innerHTML = familySearchIconSvg;
+  const input = document.createElement("input");
+  input.type = "search";
+  input.className = "family-board-input";
+  input.placeholder = placeholder;
+  input.setAttribute("aria-label", ariaLabel);
+  const searchBtn = element("button", "検索", "bar-go");
+  searchBtn.type = "button";
+  const runSearch = () => {
+    const query = input.value.trim();
+    if (!query) return;
+    onSearch(query);
+  };
+  searchBtn.addEventListener("click", runSearch);
+  input.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      runSearch();
+    }
+  });
+  bar.append(input, searchBtn);
+  wrap.append(bar);
+  // 名前を打たなくても、現在地から近いバス停を一覧から選べる補助。
+  const nearBtn = element("button", "", "family-board-near-btn");
+  nearBtn.type = "button";
+  nearBtn.innerHTML = familyNearPinSvg;
+  const nearLabel = element("span", "近くのバス停");
+  const nearNote = element("small", "現在地から近い順");
+  nearBtn.append(nearLabel, nearNote);
+  nearBtn.addEventListener("click", async () => {
+    if (beforeNearby) beforeNearby();
+    nearBtn.disabled = true;
+    nearLabel.textContent = "探しています…";
+    const stops = await familyLocateNearbyStops();
+    onNearby(stops);
+  });
+  wrap.append(nearBtn);
+  return wrap;
+}
+
 // バス停名の検索欄を出す。検索は乗るバス停と同じ索引（familySearch-
 // BoardStops）を使う。行き先が0件でも、この欄だけで次へ進める。
 function renderFamilyHome() {
@@ -1407,42 +1457,22 @@ function renderFamilyHome() {
     box.append(wrap);
     return;
   }
-  const form = element("div", undefined, "family-board-form");
-  const input = document.createElement("input");
-  input.type = "search";
-  input.className = "family-board-input";
-  input.placeholder = "例：帯山中学前";
-  input.setAttribute("aria-label", "自宅のバス停の名前");
-  const searchBtn = element("button", "探す", "family-board-search-btn");
-  searchBtn.type = "button";
-  const runSearch = () => {
-    const query = input.value.trim();
-    if (!query) return;
-    familyHomeSearched = true;
-    familyHomeNote = "";
-    familyHomeResults = data ? familySearchBoardStops(query) : [];
-    renderFamilyHome();
-  };
-  searchBtn.addEventListener("click", runSearch);
-  input.addEventListener("keydown", event => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      runSearch();
-    }
+  const form = familyStopSearchForm({
+    placeholder: "例：帯山中学前",
+    ariaLabel: "自宅のバス停の名前",
+    onSearch(query) {
+      familyHomeSearched = true;
+      familyHomeNote = "";
+      familyHomeResults = data ? familySearchBoardStops(query) : [];
+      renderFamilyHome();
+    },
+    onNearby(stops) {
+      familyHomeSearched = true;
+      familyHomeResults = stops ?? [];
+      familyHomeNote = stops ? "" : "現在地を使えませんでした。名前で探してください。";
+      renderFamilyHome();
+    },
   });
-  // 名前を打たなくても、現在地から近いバス停を一覧から選べる補助。
-  const nearBtn = element("button", "近くのバス停", "family-board-near-btn");
-  nearBtn.type = "button";
-  nearBtn.addEventListener("click", async () => {
-    nearBtn.disabled = true;
-    nearBtn.textContent = "探しています…";
-    const stops = await familyLocateNearbyStops();
-    familyHomeSearched = true;
-    familyHomeResults = stops ?? [];
-    familyHomeNote = stops ? "" : "現在地を使えませんでした。名前で探してください。";
-    renderFamilyHome();
-  });
-  form.append(input, searchBtn, nearBtn);
   box.append(form);
   if (familyHomeSearched) {
     const results = element("div", undefined, "family-board-results");
@@ -1590,44 +1620,26 @@ function renderFamilyBoard(dest, index) {
     return wrap;
   }
   wrap.append(element("p", "乗るバス停を決める（任意）", "family-board-label"));
-  const form = element("div", undefined, "family-board-form");
-  const input = document.createElement("input");
-  input.type = "search";
-  input.className = "family-board-input";
-  input.placeholder = "例：桜町バスターミナル";
-  input.setAttribute("aria-label", `${dest.name}へ乗るバス停の名前`);
-  const searchBtn = element("button", "探す", "family-board-search-btn");
-  searchBtn.type = "button";
-  const runSearch = () => {
-    const query = input.value.trim();
-    if (!query) return;
-    familyCollectLabels();
-    familyBoardIndex = index;
-    familyBoardNote = "";
-    familyBoardResults = data ? familySearchBoardStops(query) : [];
-    renderFamilyNames();
-  };
-  searchBtn.addEventListener("click", runSearch);
-  input.addEventListener("keydown", event => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      runSearch();
-    }
+  const form = familyStopSearchForm({
+    placeholder: "例：桜町バスターミナル",
+    ariaLabel: `${dest.name}へ乗るバス停の名前`,
+    beforeNearby() {
+      familyCollectLabels();
+    },
+    onSearch(query) {
+      familyCollectLabels();
+      familyBoardIndex = index;
+      familyBoardNote = "";
+      familyBoardResults = data ? familySearchBoardStops(query) : [];
+      renderFamilyNames();
+    },
+    onNearby(stops) {
+      familyBoardIndex = index;
+      familyBoardResults = stops ?? [];
+      familyBoardNote = stops ? "" : "現在地を使えませんでした。名前で探してください。";
+      renderFamilyNames();
+    },
   });
-  // 名前を打たなくても、現在地から近いバス停を一覧から選べる補助。
-  const nearBtn = element("button", "近くのバス停", "family-board-near-btn");
-  nearBtn.type = "button";
-  nearBtn.addEventListener("click", async () => {
-    familyCollectLabels();
-    nearBtn.disabled = true;
-    nearBtn.textContent = "探しています…";
-    const stops = await familyLocateNearbyStops();
-    familyBoardIndex = index;
-    familyBoardResults = stops ?? [];
-    familyBoardNote = stops ? "" : "現在地を使えませんでした。名前で探してください。";
-    renderFamilyNames();
-  });
-  form.append(input, searchBtn, nearBtn);
   wrap.append(form);
   if (familyBoardIndex === index) {
     const results = element("div", undefined, "family-board-results");
