@@ -1,6 +1,7 @@
-// 使われ具合（ホームの数字だけ表示）の単体テスト。
-// 本人の決め（2026-12-07）：置き場所は現在地付近のバスの直下、
-// 言葉は一切付けず数字だけを置く（「数字だけいうたやん」）。
+// 使われ具合（ヘッダーの数字だけ表示）の単体テスト。
+// 本人の決め（2026-12-07）：置き場所はヘッダー（看板の小見出し
+// の下）にさりげなく、言葉は一切付けず数字だけを置く
+// （「数字だけいうたやん」「ヘッダーにさりげなく」）。
 // 数字は利用カウント（/api/diag の visits と同じ元データ）の
 // 直近7日合計。取れない時・記録が無い時は出さない（0や推定は
 // 出さない）。かんたんモードには出さない。
@@ -47,14 +48,16 @@ assert.ok(workerSource.includes('url.pathname === "/api/visits"'),
 assert.ok(workerSource.includes("visitsWeek()"),
   "DO が直近7日の合計（visitsWeek）で答える");
 
-// --- 配線：置き場所は現在地付近のバスの直下 ---
+// --- 配線：置き場所はヘッダー（看板の小見出しの下） ---
 assert.ok(pageHtml.includes('id="usage-week"'),
   "使われ具合の置き場（#usage-week）が index.html にない");
-assert.ok(pageHtml.indexOf('id="nearby-home-section"') < pageHtml.indexOf('id="usage-week"'),
-  "使われ具合は現在地付近のバスの下に置く");
-assert.ok(pageHtml.indexOf('id="usage-week"') < pageHtml.indexOf('id="status"'),
-  "使われ具合は確認ゾーンの直下（従来の並びより上）に置く");
-assert.ok(/<section id="usage-week"[^>]*\shidden>/.test(pageHtml),
+assert.ok(pageHtml.indexOf('class="led-sub"') < pageHtml.indexOf('id="usage-week"'),
+  "使われ具合は看板の小見出しの下に置く");
+assert.ok(pageHtml.indexOf('id="usage-week"') < pageHtml.indexOf("<main"),
+  "使われ具合はヘッダー側（<main> より前）に置く");
+assert.ok(!pageHtml.includes('<section id="usage-week"'),
+  "旧置き場所（現在地付近のバス直下のセクション）は残さない（二重に出さない）");
+assert.ok(/id="usage-week"[^>]*\shidden>/.test(pageHtml),
   "初期状態では隠す（数字が取れた時だけ出す）");
 
 // --- 文の形：言葉は一切付けず、数字だけを出す ---
@@ -76,12 +79,12 @@ assert.ok(homeSource.includes("usageWeek = null"),
   "取得に失敗したら数字を落とす（前の値や推定を残さない）");
 
 // --- かんたんモードには出さない ---
-assert.ok(!/<section id="usage-week"[^>]*class="[^"]*simple-view/.test(pageHtml),
-  "使われ具合は通常モード側のセクション（simple-view ではない）");
-assert.ok(css.includes("body.simple-mode main > section:not(.simple-view)"),
-  "かんたんモードでは通常セクションが隠れる既存ルールに乗る");
+assert.ok(css.includes("body.simple-mode .usage-week"),
+  "かんたんモードでは CSS で隠す（ヘッダーは共通部品のため）");
 assert.ok(homeSource.includes("if (simpleMode) return;"),
   "かんたんモードでは取りに行かない");
+assert.ok(homeSource.includes("simpleMode || !Number.isFinite(usageWeek)"),
+  "かんたんモードでは描かない（paintUsageWeek のガード）");
 assert.ok(css.includes(".usage-week"), "書式（.usage-week）が CSS にない");
 
 console.log("test-usageweek: ok");
