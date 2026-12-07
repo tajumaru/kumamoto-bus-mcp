@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 232;
+const APP_VERSION = 233;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -127,6 +127,10 @@ const SIMPLE_DESTS_MAX = 3;
 let destImportNotice = null;
 // 自宅のバス停がリンクで届いた直後だけのお知らせの材料（バス停名）。
 let homeImportNotice = null;
+// 圧縮形式の行き先リンクは解凍が非同期のため、ハッシュから抜いた
+// 材料だけをここに控えておき、初期化の後に resolvePendingDestLink
+// が取り込む（simple.js の初期化の最後で呼ばれる）。
+let pendingDestLink = null;
 
 // 行き先1件の検証と正規化。名前とボタン名は文字列、座標は有限の
 // 数値でなければ捨てる。ボタン名は本人が読む文字なので長さを絞る。
@@ -215,14 +219,75 @@ function destShortName(dest) {
   return dest.label.replace(/へ行く$/, "") || dest.label;
 }
 
+// 行き先リンクの圧縮形式（2026-12-08）。行き先が増えると無圧縮の
+// リンクが LINE で何行にもなるため、新しく作るリンクは JSON を
+// gzip 圧縮してから Base64URL にし、先頭に目印の "z" を付ける。
+// 旧形式は JSON の Base64URL で先頭が必ず "eyJ" になるので混ざら
+// ない。受け取り側は両形式を読める（すでに配られた旧リンクを壊さ
+// ない）。圧縮・解凍はブラウザ標準の CompressionStream /
+// DecompressionStream を使い、サーバーや外部の短縮サービスには
+// 一切置かない（行き先は個人情報に近いので端末間だけで運ぶ）。
+const destLinkCompressedPrefix = "z";
+
+function bytesToBase64Url(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 4096) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 4096));
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlToBytes(encoded) {
+  const binary = atob(encoded.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(binary, ch => ch.charCodeAt(0));
+}
+
+async function pipeBytesThroughStream(bytes, transform) {
+  const stream = new Blob([bytes]).stream().pipeThrough(transform);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+// テキストを gzip 圧縮して、目印つきの Base64URL にする。圧縮の
+// 仕組みが無い・失敗した時は null を返し、呼び出し側が従来形式に
+// 倒す。
+async function encodeDestLinkText(text) {
+  if (typeof CompressionStream !== "function") return null;
+  try {
+    const gz = await pipeBytesThroughStream(
+      new TextEncoder().encode(text), new CompressionStream("gzip"));
+    return destLinkCompressedPrefix + bytesToBase64Url(gz);
+  } catch { return null; }
+}
+
+// 行き先リンクの中身を JSON テキストに戻す。目印が無ければ旧形式
+// としてそのまま解く。解凍できない・壊れている時は null。
+async function decodeDestLinkText(encoded) {
+  if (!encoded.startsWith(destLinkCompressedPrefix)) {
+    try { return decodeSettingsText(encoded); } catch { return null; }
+  }
+  if (typeof DecompressionStream !== "function") return null;
+  try {
+    const bytes = await pipeBytesThroughStream(
+      base64UrlToBytes(encoded.slice(destLinkCompressedPrefix.length)),
+      new DecompressionStream("gzip"));
+    return new TextDecoder().decode(bytes);
+  } catch { return null; }
+}
+
 // 行き先リンクの組み立てと読み解き（#d=）。中身は { v: 1, dests }。
 // 自宅のバス停（homeStop）がある時だけ home を足す。行き先0件でも
 // 自宅だけのリンクを作れる（家族が自宅だけを渡したい場合）。
-function buildDestLinkUrl(dests, homeStop = null) {
+// 新しく作るリンクは圧縮形式を試みるが、材料が小さいと圧縮の
+// 頭打ちで逆に長くなるため、従来形式より短くなる時だけ圧縮形式に
+// し、圧縮が使えない環境でも従来形式に倒す。
+async function buildDestLinkUrl(dests, homeStop = null) {
   const payload = { v: 1, dests: parseSimpleDests(dests) };
   const home = validateSimpleHomeStop(homeStop);
   if (home) payload.home = home;
-  const encoded = encodeSettingsText(JSON.stringify(payload));
+  const text = JSON.stringify(payload);
+  const plain = encodeSettingsText(text);
+  const compressed = await encodeDestLinkText(text);
+  const encoded = compressed && compressed.length < plain.length ? compressed : plain;
   const url = new URL(location.href);
   url.search = "";
   url.hash = `d=${encoded}`;
@@ -251,16 +316,24 @@ function parseDestLinkHome(text) {
   return validateSimpleHomeStop(parsed.home);
 }
 
-// リンクを開いた側：#d= があれば検証して保存し、かんたんモードを
-// 有効にして、お知らせの材料を残す。本人の操作は要らない。
-// 設定の取り込み（#s=）がハッシュを消すより前に呼ぶ必要があるため、
-// importSettingsFromHash の直前で実行する。
-function importDestsFromHash() {
-  const match = /(?:^#|&)d=([A-Za-z0-9_-]+)/.exec(location.hash);
-  if (!match) return;
-  try { history.replaceState(null, "", location.pathname + location.search); } catch {}
-  const dests = parseDestLinkPayload(match[1]);
-  const home = parseDestLinkHome(match[1]);
+// 圧縮形式も含めて行き先リンクを読み解く（非同期）。行き先と自宅を
+// まとめて返す。解けない・壊れている時は null。
+async function parseDestLinkDecoded(encoded) {
+  const text = await decodeDestLinkText(encoded);
+  if (text === null) return null;
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { return null; }
+  if (!parsed || parsed.v !== 1) return null;
+  const dests = parseSimpleDests(parsed.dests);
+  return {
+    dests: dests.length ? dests : null,
+    home: validateSimpleHomeStop(parsed.home),
+  };
+}
+
+// 読み解いた行き先と自宅の保存と、かんたんモードの有効化。同期で
+// 読めた旧形式と、解凍を待った圧縮形式の共通の後処理。
+function applyDestLink(dests, home) {
   if (!dests && !home) return;
   // 行き先と自宅は別々に保存する（自宅だけのリンクで、前に届いた
   // 行き先を消したりはしない）。
@@ -277,6 +350,35 @@ function importDestsFromHash() {
   // が拾う）。保存キーも揃え、次回起動でも維持されるようにする。
   document.documentElement.dataset.simple = "on";
   try { localStorage.setItem("kumamoto-bus-simple", "on"); } catch {}
+}
+
+// 圧縮形式の行き先リンクの取り込み。解凍が終わるまで待ってから
+// 保存し、取り込めたかどうかを返す（呼び出し側が かんたんモードの
+// 描き直しに使う）。
+async function resolvePendingDestLink() {
+  const encoded = pendingDestLink;
+  pendingDestLink = null;
+  if (!encoded) return false;
+  const decoded = await parseDestLinkDecoded(encoded);
+  if (!decoded) return false;
+  applyDestLink(decoded.dests, decoded.home);
+  return !!(decoded.dests || decoded.home);
+}
+
+// リンクを開いた側：#d= があれば検証して保存し、かんたんモードを
+// 有効にして、お知らせの材料を残す。本人の操作は要らない。
+// 設定の取り込み（#s=）がハッシュを消すより前に呼ぶ必要があるため、
+// importSettingsFromHash の直前で実行する。
+function importDestsFromHash() {
+  const match = /(?:^#|&)d=([A-Za-z0-9_-]+)/.exec(location.hash);
+  if (!match) return;
+  try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+  // 圧縮形式は解凍が非同期なので、材料だけ控えて初期化の後に回す。
+  if (match[1].startsWith(destLinkCompressedPrefix)) {
+    pendingDestLink = match[1];
+    return;
+  }
+  applyDestLink(parseDestLinkPayload(match[1]), parseDestLinkHome(match[1]));
 }
 importDestsFromHash();
 importSettingsFromHash();
