@@ -4,7 +4,7 @@
    読み込みが終わるまで描画されず FOUC は起きない。 */
   :root { color-scheme: light; font-family: system-ui, sans-serif;
     --ink: #26241f; --bg: #eceae4; --surface: #fbf9f3; --primary: #33322e; --primary-dark: #26251f;
-    --primary-ink: #f3efe4; --accent: #c9a227; --line: #d8d2bd; --muted: #6f6a5c; --warn: #f5edd3; --hover: #e8e2cf; --alert: #b3261e;
+    --primary-ink: #f3efe4; --accent: #c9a227; --line: #d8d2bd; --muted: #6f6a5c; --warn: #f5edd3; --hover: #e8e2cf; --alert: #b3261e; --alert-bg: #fbeae8; --alert-ink: #7c1a14;
     color: var(--ink); background: var(--bg); }
   :root[data-font="large"] { font-size: 112.5%; }
   * { box-sizing: border-box; }
@@ -380,6 +380,12 @@
   #stop-results button { padding-top: .4rem; padding-bottom: .4rem; }
   .route-heading { font-weight: 700; color: var(--primary); }
   .muted, small, footer { color: var(--muted); }
+  /* 失敗の状態文だけ帯状に目立たせる（利用者の声への改善 2026-12-08）。
+     成功・案内の文は従来どおり薄い文字のままにし、失敗（0件・取得
+     失敗・現在地が取れない等）の時だけこのクラスを付ける。降車
+     アラームの帯（.alight-banner）と同じく、赤系＋太字で「失敗だ」
+     と一目で分かる形にする。 */
+  .status-error { background: var(--alert-bg); color: var(--alert-ink); border: 2px solid var(--alert); border-radius: .6rem; padding: .55rem .7rem; font-weight: 700; }
   /* 出典の明記は、ヘッダーの看板と対になる黒いプレートに収める。 */
   /* 下の白い余白（margin-bottom）が帯の切れ目に見えるため、フッターは
      ヘッダーと同じく画面の下端まで届かせる。下の角丸も外す。 */

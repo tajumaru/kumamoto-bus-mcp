@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="230">
+<meta name="busdoko-app-version" content="231">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -21,7 +21,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192-v4.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="BusDoko">
+<meta name="apple-mobile-web-app-title" content="バスどこ">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script>
 // スプラッシュの昼夜は、熊本（緯度32.8039・経度130.7079）の実際の
@@ -252,6 +252,7 @@ function splashIsDay(now) {
     <p class="guide-step"><span class="guide-num">1</span>バス停を入れる</p>
     <p class="guide-step"><span class="guide-num">2</span>バスを選ぶ</p>
     <p class="guide-step"><span class="guide-num">3</span>「ここで降りる」を押すと、近づいたら知らせます</p>
+    <button type="button" id="guide-simple">大きな文字で見たい方はこちら</button>
     <button type="button" id="guide-close">わかった</button>
   </section>
   <aside id="install-guide" aria-label="ホーム画面への追加のご案内" hidden>
@@ -265,7 +266,7 @@ function splashIsDay(now) {
       <span class="simple-entry-icon" aria-hidden="true">あ</span>
       <span class="simple-entry-text">
         <span class="simple-entry-title">かんたんモード</span>
-        <span class="simple-entry-sub">大きな文字で、かんたんに見る</span>
+        <span class="simple-entry-sub">文字が大きく、ボタンが少ない画面です</span>
       </span>
       <span class="simple-entry-chev" aria-hidden="true">›</span>
     </button>
@@ -283,10 +284,14 @@ function splashIsDay(now) {
     <div id="simple-kansui" hidden></div>
     <div id="simple-dest-notice" class="simple-dest-notice" hidden>
       <p class="simple-dest-notice-mark" aria-hidden="true">✓</p>
-      <p class="simple-dest-notice-title">行き先が入りました</p>
+      <p class="simple-dest-notice-title" id="simple-dest-notice-title">行き先が入りました</p>
       <p class="simple-dest-notice-names" id="simple-dest-notice-names"></p>
     </div>
     <div id="simple-return-keep"></div>
+    <div id="simple-home-stop" hidden>
+      <h2>自宅のバス停</h2>
+      <div id="simple-home-stop-body"></div>
+    </div>
     <div id="simple-dests" hidden>
       <h2>行きたい場所</h2>
       <div id="simple-dest-list"></div>
@@ -743,11 +748,14 @@ function splashIsDay(now) {
       <div id="family-results"></div>
       <h3 class="family-heading">ボタンに入れた行き先（3つまで）</h3>
       <div id="family-picked"></div>
+      <h3 class="family-heading">自宅のバス停（任意）</h3>
+      <p class="family-note">行き先がなくても、自宅のバス停だけを渡せます。受け取った側のホームの一番上に、大きなボタンで出ます。</p>
+      <div id="family-home"></div>
       <button type="button" id="family-to-names" class="family-primary">つぎへ：ボタンの名前を決める</button>
     </div>
     <div id="family-step2" hidden>
       <h3 class="family-heading">ボタンの名前を決める</h3>
-      <p class="family-note">この名前が、そのまま本人の画面のボタンに出ます。本人が読んで分かる名前に。</p>
+      <p class="family-note" id="family-names-note">この名前が、そのまま本人の画面のボタンに出ます。本人が読んで分かる名前に。</p>
       <div id="family-names"></div>
       <button type="button" id="family-make-link" class="family-primary">送るリンクを作る</button>
       <div id="family-link-box" hidden>

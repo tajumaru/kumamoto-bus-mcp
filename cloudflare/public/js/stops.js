@@ -205,7 +205,8 @@ $("stop-form").addEventListener("submit", event => {
   const count = renderStopResults(query, 40);
   const list = $("stop-results");
   if (!count) {
-    listItem(list, "バス停が見つかりませんでした。");
+    // 0件は失敗として帯状に目立たせる（小さい文字だと気づかれない）。
+    listItem(list, "バス停が見つかりませんでした。").classList.add("status-error");
     listItem(list, element("span", "バス停名の一部や、読み（ひらがな）でも探せます。言葉を変えて試してみてください。", "muted"));
   }
   if (count > 40) listItem(list, "先頭40件を表示しています。バス停名を絞り込んでください。");
@@ -324,9 +325,9 @@ function locateNearbyStops(fresh, onSettled) {
   if (!data) { onSettled?.(); return; }
   const status = $("geo-status");
   status.hidden = false;
+  clearStatusError(status);
   if (!navigator.geolocation) {
-    status.textContent = "この端末では現在地を使えません。バス停名から探してください。";
-    status.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    showStatusError(status, "この端末では現在地を使えません。バス停名から探してください。", true);
     onSettled?.();
     return;
   }
@@ -346,8 +347,7 @@ function locateNearbyStops(fresh, onSettled) {
     }
     const near = picked.filter((item, index) => item.distance <= 800 || index < 2).slice(0, 4);
     if (!near.length) {
-      status.textContent = "近くにバス停が見つかりませんでした。バス停名からも探せます。";
-      status.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      showStatusError(status, "近くにバス停が見つかりませんでした。バス停名からも探せます。", true);
       onSettled?.();
       return;
     }
@@ -368,11 +368,10 @@ function locateNearbyStops(fresh, onSettled) {
     onSettled?.();
   }, error => {
     // 「探しています…」の表示はここで必ず置き換える（残さない）。
-    status.textContent = (error && error.code === error.TIMEOUT
+    showStatusError(status, (error && error.code === error.TIMEOUT
       ? "現在地の取得に時間がかかりすぎました。"
       : "現在地を取得できませんでした。位置情報の許可を確認してください。")
-      + "バス停名からも探せます。";
-    status.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      + "バス停名からも探せます。", true);
     onSettled?.();
   }, { timeout: 10000, maximumAge: fresh ? 0 : 60000 });
 }

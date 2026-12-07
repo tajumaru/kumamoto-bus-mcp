@@ -45,21 +45,28 @@ function makeHarness() {
   const factory = new Function(
     "localStorage", "location", "history", "document",
     sliceConst("simpleDestsKey") +
+    sliceConst("simpleHomeKey") +
     sliceConst("SIMPLE_DESTS_MAX") +
     "let destImportNotice = null;\n" +
+    "let homeImportNotice = null;\n" +
     sliceFunction("encodeSettingsText") +
     sliceFunction("decodeSettingsText") +
     sliceFunction("validateSimpleDest") +
     sliceFunction("parseSimpleDests") +
     sliceFunction("loadSimpleDests") +
     sliceFunction("saveSimpleDests") +
+    sliceFunction("validateSimpleHomeStop") +
+    sliceFunction("loadSimpleHomeStop") +
+    sliceFunction("saveSimpleHomeStop") +
     sliceFunction("destShortName") +
     sliceFunction("buildDestLinkUrl") +
     sliceFunction("parseDestLinkPayload") +
+    sliceFunction("parseDestLinkHome") +
     sliceFunction("importDestsFromHash") +
     "\nreturn { validateSimpleDest, parseSimpleDests, loadSimpleDests, saveSimpleDests," +
-    " destShortName, buildDestLinkUrl, parseDestLinkPayload, importDestsFromHash," +
-    " notice: () => destImportNotice };",
+    " validateSimpleHomeStop, loadSimpleHomeStop, saveSimpleHomeStop," +
+    " destShortName, buildDestLinkUrl, parseDestLinkPayload, parseDestLinkHome, importDestsFromHash," +
+    " notice: () => destImportNotice, homeNotice: () => homeImportNotice };",
   );
   return { api: factory(localStorage, location, history, document), store, location, replaced, document };
 }
@@ -195,13 +202,77 @@ const destBoard = {
   assert.equal(api.notice(), null, "リンクが無ければ何もしない");
 }
 
+// --- 自宅のバス停（検証・保存・往復・取り込み） ---
+const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
+{
+  const { api } = makeHarness();
+  assert.deepEqual(api.validateSimpleHomeStop({ ...homeStop, name: " 帯山中学前 " }), homeStop,
+    "自宅のバス停は前後の空白を落として受ける");
+  assert.deepEqual(api.validateSimpleHomeStop({ ...homeStop, lat: "32.81", lon: "130.74" }), homeStop,
+    "自宅の座標も文字列から数値に直す");
+  assert.equal(api.validateSimpleHomeStop(null), null);
+  assert.equal(api.validateSimpleHomeStop({ ...homeStop, name: "" }), null, "バス停名が空なら捨てる");
+  assert.equal(api.validateSimpleHomeStop({ ...homeStop, name: "あ".repeat(61) }), null, "バス停名が長すぎれば捨てる");
+  assert.equal(api.validateSimpleHomeStop({ ...homeStop, lat: 91 }), null, "緯度の範囲外は捨てる");
+  assert.equal(api.validateSimpleHomeStop({ ...homeStop, lon: "abc" }), null, "座標が数値でなければ捨てる");
+}
+{
+  const { api, store } = makeHarness();
+  api.saveSimpleHomeStop(homeStop);
+  assert.deepEqual(api.loadSimpleHomeStop(), homeStop, "保存した自宅のバス停がそのまま戻る");
+  api.saveSimpleHomeStop(null);
+  assert.equal(api.loadSimpleHomeStop(), null, "null で保存すると消える");
+  store.set("kumamoto-bus-simple-home", "{壊れたJSON");
+  assert.equal(api.loadSimpleHomeStop(), null, "保存が壊れていれば無しに倒す");
+}
+{
+  const { api } = makeHarness();
+  // 自宅だけのリンク：行き先は null、自宅は往復する。
+  const homeOnlyUrl = api.buildDestLinkUrl([], homeStop);
+  const homeOnlyMatch = /#d=([A-Za-z0-9_-]+)/.exec(homeOnlyUrl);
+  assert.ok(homeOnlyMatch, "自宅だけでもリンクに #d= が付く");
+  assert.equal(api.parseDestLinkPayload(homeOnlyMatch[1]), null,
+    "自宅だけのリンクでは行き先は無い");
+  assert.deepEqual(api.parseDestLinkHome(homeOnlyMatch[1]), homeStop,
+    "自宅だけのリンクで自宅が往復する");
+  // 行き先＋自宅のリンク：両方往復する。
+  const bothUrl = api.buildDestLinkUrl([destA], homeStop);
+  const bothMatch = /#d=([A-Za-z0-9_-]+)/.exec(bothUrl);
+  assert.deepEqual(api.parseDestLinkPayload(bothMatch[1]), [destA], "行き先も従来どおり戻る");
+  assert.deepEqual(api.parseDestLinkHome(bothMatch[1]), homeStop, "自宅も一緒に往復する");
+  // 古いリンク（自宅なし）では自宅は null。
+  const oldUrl = api.buildDestLinkUrl([destA]);
+  const oldMatch = /#d=([A-Za-z0-9_-]+)/.exec(oldUrl);
+  assert.equal(api.parseDestLinkHome(oldMatch[1]), null, "自宅の無いリンクでは null");
+  assert.equal(api.parseDestLinkHome("AAAA"), null, "壊れたリンクでは自宅も null");
+}
+{
+  const { api, location, document } = makeHarness();
+  const homeOnlyUrl = api.buildDestLinkUrl([], homeStop);
+  location.hash = homeOnlyUrl.slice(homeOnlyUrl.indexOf("#"));
+  api.importDestsFromHash();
+  assert.deepEqual(api.loadSimpleHomeStop(), homeStop, "自宅だけのリンクで自宅が保存される");
+  assert.deepEqual(api.loadSimpleDests(), [], "自宅だけのリンクでは行き先は空のまま");
+  assert.equal(api.homeNotice(), "帯山中学前", "自宅のお知らせの材料が残る");
+  assert.equal(api.notice(), null, "行き先のお知らせは出ない");
+  assert.equal(document.documentElement.dataset.simple, "on", "自宅だけでも かんたんモードが有効になる");
+  // 続けて行き先だけのリンクを開いても、自宅は消えない。
+  const destUrl = api.buildDestLinkUrl([destA]);
+  location.hash = destUrl.slice(destUrl.indexOf("#"));
+  api.importDestsFromHash();
+  assert.deepEqual(api.loadSimpleDests(), [destA], "行き先が保存される");
+  assert.deepEqual(api.loadSimpleHomeStop(), homeStop, "行き先だけのリンクで自宅は消えない");
+}
+
 // --- 画面と配線の存在 ---
 for (const id of [
   "simple-dests", "simple-dest-list", "simple-dest-notice", "simple-dest-notice-names",
+  "simple-dest-notice-title", "simple-home-stop", "simple-home-stop-body",
   "family-dest-open", "family-modal", "family-close", "family-step1", "family-step2",
   "family-form", "family-query", "family-status", "family-results", "family-picked",
   "family-to-names", "family-names", "family-make-link", "family-link-box",
   "family-line", "family-copy", "family-copy-status", "family-back",
+  "family-home", "family-names-note",
 ]) {
   assert.ok(pageHtml.includes(`id="${id}"`), `id="${id}" が index.html にない`);
 }
@@ -233,7 +304,7 @@ assert.ok(simpleJs.includes("searchLocalPlaces(query)"), "家族画面の行き�
 assert.ok(simpleJs.includes("poiCategoryKeyForQuery(query)"), "家族画面で業種の言葉が効いていない");
 assert.ok(simpleJs.includes("categoryWordCandidates(categoryKey)"), "家族画面にカテゴリ一覧の合成がない");
 assert.ok(simpleJs.includes("mergeCategoryWordResults(exact, categoryResults)"), "家族画面で完全一致が先に置かれていない");
-assert.ok(simpleJs.includes("buildDestLinkUrl(dests)"), "送るリンクの組み立てがない");
+assert.ok(simpleJs.includes("buildDestLinkUrl(dests, familyHomeStop)"), "送るリンクの組み立てがない");
 assert.ok(simpleJs.includes("https://line.me/R/msg/text/?"), "LINEで送る導線がない");
 assert.ok(simpleJs.includes("SIMPLE_DESTS_MAX"), "家族画面の上限が共通の上限を見ていない");
 // 乗るバス停（任意）：家族側で探して決め、リンクに同梱し、本人側は
@@ -246,5 +317,18 @@ assert.ok(simpleJs.includes("boardStopName"), "行き方の出発地に乗るバ
 // 取り込みは設定の取り込みより先（ハッシュを消される前に処理する）。
 assert.ok(coreJs.includes("importDestsFromHash();\nimportSettingsFromHash();"),
   "行き先の取り込みが設定の取り込みより前に呼ばれていない");
+// 自宅のバス停：家族側でバス停名から探して決め、リンクに同梱し、
+// 本人側はホーム先頭の大きなボタンで開く。
+assert.ok(simpleJs.includes("renderFamilyHome"), "家族画面の自宅のバス停の欄がない");
+assert.ok(simpleJs.includes("buildDestLinkUrl(dests, familyHomeStop)"), "リンクに自宅のバス停が入っていない");
+assert.ok(simpleJs.includes("paintSimpleHomeStop();"), "かんたんホームで自宅のバス停が描かれていない");
+assert.ok(simpleJs.includes("loadSimpleHomeStop()"), "保存済みの自宅のバス停を読んでいない");
+assert.ok(simpleJs.includes("simpleOpenStop(stop.name)"), "自宅ボタンからバス停が開かない");
+{
+  const homeAt = pageHtml.indexOf('id="simple-home"');
+  const homeStopAt = pageHtml.indexOf('id="simple-home-stop"', homeAt);
+  const destAt = pageHtml.indexOf('id="simple-dests"', homeAt);
+  assert.ok(homeStopAt > homeAt && homeStopAt < destAt, "自宅のバス停は行きたい場所より上（ホーム先頭側）");
+}
 
 console.log("test-simpledests: OK（検証・保存・往復・取り込み・配線）");

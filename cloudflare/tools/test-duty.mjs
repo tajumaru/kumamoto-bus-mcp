@@ -969,7 +969,7 @@ try {
     if (withDutyBlock) elements["duty-block"].hidden = false; // 表示中
     elements["place-status"].hidden = false;
     const factory = new Function(
-      "$", "placeRequest", "setTimeMode", "timeText", "updateRouteResetVisibility",
+      "$", "placeRequest", "setTimeMode", "timeText", "updateRouteResetVisibility", "clearStatusError",
       "let routeDestination = { place: {} };\n" +
       "let routeOrigin = { stop: {} };\n" +
       "let routeTimeChanged = true;\n" +
@@ -983,6 +983,7 @@ try {
       { abort() {} },
       () => {},
       () => "06:10",
+      () => {},
       () => {},
     );
     return { elements, state };
@@ -1038,7 +1039,7 @@ try {
     const factory = new Function(
       "$", "data", "stopsByName", "stopsById", "selection", "distanceMeters",
       "placeLabelOf", "button", "element", "listItem", "placeRequest",
-      "setRouteOriginFromGeo", "updatePlaceFavoriteToggle",
+      "setRouteOriginFromGeo", "updatePlaceFavoriteToggle", "clearStatusError",
       "let routeDestination = null;\n" +
       "let routeOrigin = null;\n" +
       `${sliceBetween(poiSource, "function hideDutyBlock", "\n}\n")}\n` +
@@ -1059,6 +1060,7 @@ try {
       () => fakeElement(),
       (list, item) => { list.children.push(item); },
       { abort() {} },
+      () => {},
       () => {},
       () => {},
     );

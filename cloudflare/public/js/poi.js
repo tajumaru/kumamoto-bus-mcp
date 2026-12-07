@@ -802,6 +802,7 @@ async function searchPoiCategory(key) {
   if (!category || !data) return;
   const status = $("place-status");
   status.hidden = false;
+  clearStatusError(status);
   const places = $("places");
   places.replaceChildren();
   $("nearby").replaceChildren();
@@ -821,7 +822,7 @@ async function searchPoiCategory(key) {
   const found = await poiCategoryCenter();
   if (request.signal.aborted) return;
   if (!found) {
-    status.textContent = "現在地が分からないため、近くの施設を探せませんでした。位置情報を許可するか、地名で検索してください。";
+    showStatusError(status, "現在地が分からないため、近くの施設を探せませんでした。位置情報を許可するか、地名で検索してください。", true);
     return;
   }
   status.textContent = `近くの${category.label}を探しています…`;
@@ -841,7 +842,7 @@ async function searchPoiCategory(key) {
     const results = await poiCategoryResults(key, found.center, request.signal);
     if (request.signal.aborted) return;
     if (!results.length) {
-      status.textContent = `${found.centerNote}の半径10km以内に${category.label}が見つかりませんでした。施設名が分かれば、上の入力欄からも探せます。`;
+      showStatusError(status, `${found.centerNote}の半径10km以内に${category.label}が見つかりませんでした。施設名が分かれば、上の入力欄からも探せます。`, true);
       return;
     }
     status.textContent = `${found.centerNote}の近くの${category.label}です。行き先を選んでください。`;
@@ -851,7 +852,7 @@ async function searchPoiCategory(key) {
     });
   } catch {
     if (!request.signal.aborted) {
-      status.textContent = "施設データを読み込めませんでした。ページを再読み込みしてください。";
+      showStatusError(status, "施設データを読み込めませんでした。ページを再読み込みしてください。", true);
     }
   }
 }

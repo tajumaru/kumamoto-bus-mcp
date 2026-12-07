@@ -53,6 +53,15 @@ $("guide-close").addEventListener("click", () => {
   try { localStorage.setItem(guideSeenKey, "1"); } catch {}
 });
 
+// 使い方カードから かんたんモードへの分岐（利用者の声への改善
+// 2026-12-08）。大きな文字を望む人は、入口カードを探さず初回の
+// 案内から直接入れる。押したらカードは閉じ、初回扱いも終える。
+$("guide-simple").addEventListener("click", () => {
+  $("guide-card").hidden = true;
+  try { localStorage.setItem(guideSeenKey, "1"); } catch {}
+  applySimpleMode(true);
+});
+
 $("guide-open").addEventListener("click", () => {
   $("guide-card").hidden = false;
   $("guide-card").scrollIntoView({ behavior: "smooth", block: "start" });
