@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="239">
+<meta name="busdoko-app-version" content="240">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -297,12 +297,26 @@ function splashIsDay(now) {
       <div id="simple-dest-list"></div>
     </div>
     <div id="simple-code">
-      <h2>番号を入れる</h2>
-      <p class="simple-code-note">家族から聞いた番号を入れると、行き先ボタンが入ります。</p>
+      <h2>家族から番号を聞いたら</h2>
+      <p class="simple-code-note">家族から番号を聞いた時だけ使います。聞いた番号を入れると、行き先のボタンが入ります。</p>
       <form id="simple-code-form">
-        <input id="simple-code-input" type="text" inputmode="numeric" autocomplete="off" aria-label="6つの数字の番号" placeholder="例：123456">
+        <input id="simple-code-input" type="text" inputmode="numeric" autocomplete="off" aria-label="4つの数字の番号" placeholder="例：1234">
         <button type="submit" class="simple-code-btn" id="simple-code-submit">入れる</button>
       </form>
+      <div class="simple-code-pad" id="simple-code-pad" role="group" aria-label="番号のボタン">
+        <button type="button" class="simple-code-key" data-digit="1">1</button>
+        <button type="button" class="simple-code-key" data-digit="2">2</button>
+        <button type="button" class="simple-code-key" data-digit="3">3</button>
+        <button type="button" class="simple-code-key" data-digit="4">4</button>
+        <button type="button" class="simple-code-key" data-digit="5">5</button>
+        <button type="button" class="simple-code-key" data-digit="6">6</button>
+        <button type="button" class="simple-code-key" data-digit="7">7</button>
+        <button type="button" class="simple-code-key" data-digit="8">8</button>
+        <button type="button" class="simple-code-key" data-digit="9">9</button>
+        <span class="simple-code-key-spacer" aria-hidden="true"></span>
+        <button type="button" class="simple-code-key" data-digit="0">0</button>
+        <button type="button" class="simple-code-key simple-code-key-del" data-del="1" aria-label="1つ消す">消す</button>
+      </div>
       <p id="simple-code-status" class="simple-code-status" role="status" hidden></p>
     </div>
     <h2>いつものバス停</h2>
@@ -783,7 +797,7 @@ function splashIsDay(now) {
           <div id="family-code-box" hidden>
             <p class="family-code-label">この番号を伝えてください（10分だけ有効です）</p>
             <p class="family-code-text" id="family-code-text"></p>
-            <p class="family-note">相手の かんたんモードの「番号を入れる」で、この番号を入れてもらいます。受け取ると、この番号は使えなくなります。</p>
+            <p class="family-note">相手の かんたんモードの「家族から番号を聞いたら」の欄で、この番号を入れてもらいます。受け取ると、この番号は使えなくなります。</p>
           </div>
           <p id="family-code-status" class="muted" role="status" hidden></p>
         </div>

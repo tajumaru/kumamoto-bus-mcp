@@ -49,7 +49,7 @@ const post = (store, path, body, ip = "203.0.113.10") => store.fetch(new Request
   const created = await post(store, "/api/handoff", { payload });
   assert.equal(created.status, 200, "発行できる");
   const { code, expiresAt } = await created.json();
-  assert.match(code, /^\d{6}$/, "番号は6桁の数字");
+  assert.match(code, /^\d{4}$/, "番号は4桁の数字");
   assert.ok(Math.abs(expiresAt - (Date.now() + HANDOFF_TTL_MS)) < 5000, "期限は10分後に付く");
   const record = storage.map.get(`c:${code}`);
   assert.ok(record, "番号が保存される");
@@ -68,7 +68,7 @@ const post = (store, path, body, ip = "203.0.113.10") => store.fetch(new Request
 {
   const storage = new FakeStorage();
   const store = new HandoffStore({ storage }, {});
-  const miss = await post(store, "/api/handoff/claim", { code: "999999" });
+  const miss = await post(store, "/api/handoff/claim", { code: "9999" });
   assert.equal(miss.status, 404, "無い番号は not_found");
   const bad = await post(store, "/api/handoff/claim", { code: "12345" });
   assert.equal(bad.status, 400, "桁が違う番号は bad_code");
@@ -116,13 +116,13 @@ const post = (store, path, body, ip = "203.0.113.10") => store.fetch(new Request
   const storage = new FakeStorage();
   const store = new HandoffStore({ storage }, {});
   for (let i = 0; i < HANDOFF_ATTEMPT_LIMIT; i++) {
-    const res = await post(store, "/api/handoff/claim", { code: "000000" });
+    const res = await post(store, "/api/handoff/claim", { code: "0000" });
     assert.equal(res.status, 404, `${i + 1}回目の試行は通常どおり`);
   }
-  const over = await post(store, "/api/handoff/claim", { code: "000000" });
+  const over = await post(store, "/api/handoff/claim", { code: "0000" });
   assert.equal(over.status, 429, "上限を超えたら 429");
   assert.equal((await over.json()).error, "limited");
-  const otherIp = await post(store, "/api/handoff/claim", { code: "000000" }, "203.0.113.99");
+  const otherIp = await post(store, "/api/handoff/claim", { code: "0000" }, "203.0.113.99");
   assert.equal(otherIp.status, 404, "歯止めは接続元ごと（別の接続元は影響を受けない）");
 }
 
@@ -206,7 +206,7 @@ function makeClient() {
   const dests = [{ label: "市民病院へ行く", name: "熊本市民病院", lat: 32.79, lon: 130.72 }];
   const home = { name: "帯山中学前", lat: 32.8, lon: 130.74 };
   const code = await api.createHandoffCode(dests, home);
-  assert.match(code, /^\d{6}$/, "クライアントから番号を作れる");
+  assert.match(code, /^\d{4}$/, "クライアントから番号を作れる");
   const claimed = await api.claimHandoffCode(code);
   assert.equal(claimed.ok, true, "クライアントから受け取れる");
   assert.equal(claimed.dests[0].name, "熊本市民病院");
@@ -217,7 +217,7 @@ function makeClient() {
   const again = await api.claimHandoffCode(code);
   assert.deepEqual(again, { ok: false, reason: "not_found" }, "受け取り済みの番号は not_found");
 
-  const miss = await api.claimHandoffCode("424242");
+  const miss = await api.claimHandoffCode("4242");
   assert.deepEqual(miss, { ok: false, reason: "not_found" }, "間違った番号は not_found");
   const none = await api.createHandoffCode([], null);
   assert.equal(none, null, "材料が空なら番号は作らない");
@@ -241,6 +241,11 @@ assert.ok(pageHtml.includes('id="family-code-text"'), "家族画面に番号の�
 assert.ok(pageHtml.includes("10分だけ有効"), "家族画面に期限（10分）の明記が無い");
 assert.ok(pageHtml.includes('id="simple-code-form"'), "かんたんホームに番号の入力が無い");
 assert.ok(pageHtml.includes('id="simple-code-input"'), "かんたんホームに番号の入力欄が無い");
+assert.ok(pageHtml.includes("家族から番号を聞いたら"), "かんたんホームの見出しが「家族から番号を聞いた時」の言い方になっていない");
+assert.ok(pageHtml.includes('id="simple-code-pad"'), "かんたんホームに番号のボタン（キーパッド）が無い");
+assert.ok(pageHtml.includes('data-digit="1"') && pageHtml.includes('data-digit="0"'), "番号のボタンに数字キーが無い");
+assert.ok(pageHtml.includes('data-del="1"'), "番号のボタンに「消す」キーが無い");
+assert.ok(simpleJs.includes('$("simple-code-pad").addEventListener("click"'), "番号のボタンの配線が無い");
 assert.ok(simpleJs.includes('$("family-make-code").addEventListener("click"'), "「番号で渡す」の配線が無い");
 assert.ok(simpleJs.includes('$("simple-code-form").addEventListener("submit"'), "番号の受け取りの配線が無い");
 assert.ok(simpleJs.includes("createHandoffCode(familySentDests"), "番号の発行が材料の控えに繋がっていない");

@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 239;
+const APP_VERSION = 240;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -355,7 +355,7 @@ async function parseDestLinkDecoded(encoded) {
 
 // 番号で渡す（2026-12-08）：iPhone では Safari とホーム画面アプリ
 // で保存場所が別々のため、リンクではホーム画面に配置済みのアプリ
-// へ取り込めない。材料を Worker に一時的に預けて6桁の番号だけを
+// へ取り込めない。材料を Worker に一時的に預けて4桁の番号だけを
 // 伝え、受け取る側はその番号で材料を取りに来る。預かりは10分だけ
 // で、受け取りが完了したらサーバー側でも消える。作れたら番号の
 // 文字列、作れなければ null を返す（呼び出し側はリンクに倒す）。
@@ -371,7 +371,7 @@ async function createHandoffCode(dests, homeStop = null) {
     });
     if (!response.ok) return null;
     const body = await response.json().catch(() => null);
-    return typeof body?.code === "string" && /^\d{6}$/.test(body.code) ? body.code : null;
+    return typeof body?.code === "string" && /^\d{4}$/.test(body.code) ? body.code : null;
   } catch { return null; }
 }
 
