@@ -1085,6 +1085,24 @@ function appendServiceBadges(row, bus, last, first) {
   if (badge) row.append(element("span", badge, "badge"));
 }
 
+// 発車一覧で最初に出す翌日分の本数。翌日分はこの本数まで出し、
+// 残りは畳む（夜に今日の便が終わると、翌日の始発が一覧の枠いっぱいに
+// 並んでしまう出しすぎ対策 2026-12-07）。今日の分の並びと本数は
+// 変えない。「本日の始発」のまとまりは今日の分なので対象にしない。
+const nextDayCardLimit = 5;
+
+// 表示する便の列に対応する「畳むか」の列を返す。翌日分（dayBoundary
+// 以後の発車）のうち、nextDayCardLimit 本を超えた分だけ true。
+// 境界の判定は「翌日の始発」の見出しと同じ（scheduled が境界以後）。
+function nextDayFoldFlags(buses, dayBoundary) {
+  let nextDaySeen = 0;
+  return buses.map(bus => {
+    if (bus.scheduled < dayBoundary) return false;
+    nextDaySeen += 1;
+    return nextDaySeen > nextDayCardLimit;
+  });
+}
+
 function renderDepartures() {
   if (!selection) return;
   kickTripMap();
@@ -1408,7 +1426,10 @@ function renderDepartures() {
   const todaysPool = matches.filter(bus => bus.scheduled < midnight + daySeconds);
   const dayNotStarted = todaysPool.length > 0 && todaysPool.every(bus => bus.predicted >= now);
   let dayHeadingShown = false;
-  for (const bus of upcoming.slice(0, 16)) {
+  const shown = upcoming.slice(0, 16);
+  const foldFlags = nextDayFoldFlags(shown, midnight + daySeconds);
+  const foldedCards = [];
+  for (const [shownIndex, bus] of shown.entries()) {
     if (!dayHeadingShown) {
       if (bus.scheduled >= midnight + daySeconds) {
         list.append(element("h3", "翌日の始発", "day-heading"));
@@ -1460,7 +1481,25 @@ function renderDepartures() {
     }
     clickableCard(card, () => showBus(bus),
       `${timeText(bus.predicted)}発 ${data.heads[bus.head]}行きの経由を見る`);
+    if (foldFlags[shownIndex]) {
+      card.classList.add("nextday-folded");
+      foldedCards.push(card);
+    }
     list.append(card);
+  }
+  // 畳んだ翌日分がある時は、行き先候補の畳みと同じ流儀のボタンで
+  // 開けるようにする（破線のピル＋本数の明示＋aria-expanded）。
+  if (foldedCards.length) {
+    const moreLabel = `翌日の便をもっと見る（あと${foldedCards.length}本） ▽`;
+    const more = button(moreLabel, () => {
+      const open = foldedCards[0].classList.contains("nextday-folded");
+      for (const card of foldedCards) card.classList.toggle("nextday-folded", !open);
+      more.textContent = open ? "翌日の便を畳む △" : moreLabel;
+      more.setAttribute("aria-expanded", String(open));
+    });
+    more.classList.add("nextday-more");
+    more.setAttribute("aria-expanded", "false");
+    list.append(more);
   }
 }
 
