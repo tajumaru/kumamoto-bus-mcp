@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="217">
+<meta name="busdoko-app-version" content="218">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本市内の4社のバスをまとめて探せます。今どこを走っているか、運行情報で確認できます。">
@@ -664,6 +664,29 @@ function splashIsDay(now) {
   <button type="button" id="guide-open" class="guide-link">使い方</button>
   </div>
   <p class="footer-simple">データ：バスきたくまさん（熊本県バス協会）・各事業者（熊本バス GTFS <a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）／地図 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></p>
+  <!-- フッターはバスの車体の下半分（2026-12-07 本人承認の意匠）：両端の車輪は
+       詳細画面の #detail-bus の車輪と同じ平たい描き方（黒タイヤ＋グレーの
+       ハブ＋ボルト6点）を拡大したもの。 -->
+  <svg class="footer-wheel footer-wheel-l" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+    <circle cx="50" cy="50" r="46" fill="#14171a"/>
+    <circle cx="50" cy="50" r="41.4" fill="none" stroke="#262b30" stroke-width="6.1"/>
+    <g class="footer-wheel-hub">
+      <circle cx="50" cy="50" r="26.1" fill="#c9d3da"/>
+      <circle cx="50" cy="50" r="26.1" fill="none" stroke="#7c8890" stroke-width="4.2"/>
+      <g fill="#7c8890"><circle cx="65.7" cy="50" r="3.3"/><circle cx="57.9" cy="63.6" r="3.3"/><circle cx="42.1" cy="63.6" r="3.3"/><circle cx="34.3" cy="50" r="3.3"/><circle cx="42.1" cy="36.4" r="3.3"/><circle cx="57.9" cy="36.4" r="3.3"/></g>
+      <circle cx="50" cy="50" r="8.8" fill="#8b979e"/>
+    </g>
+  </svg>
+  <svg class="footer-wheel footer-wheel-r" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+    <circle cx="50" cy="50" r="46" fill="#14171a"/>
+    <circle cx="50" cy="50" r="41.4" fill="none" stroke="#262b30" stroke-width="6.1"/>
+    <g class="footer-wheel-hub">
+      <circle cx="50" cy="50" r="26.1" fill="#c9d3da"/>
+      <circle cx="50" cy="50" r="26.1" fill="none" stroke="#7c8890" stroke-width="4.2"/>
+      <g fill="#7c8890"><circle cx="65.7" cy="50" r="3.3"/><circle cx="57.9" cy="63.6" r="3.3"/><circle cx="42.1" cy="63.6" r="3.3"/><circle cx="34.3" cy="50" r="3.3"/><circle cx="42.1" cy="36.4" r="3.3"/><circle cx="57.9" cy="36.4" r="3.3"/></g>
+      <circle cx="50" cy="50" r="8.8" fill="#8b979e"/>
+    </g>
+  </svg>
 </footer>
 <button id="to-top" type="button" aria-label="トップへ戻る" hidden>↑</button>
 <div id="place-map-modal" class="place-map-modal" role="dialog" aria-modal="true" aria-labelledby="place-map-title" hidden>

@@ -146,7 +146,7 @@
   #guide-card .guide-step { display: flex; align-items: baseline; gap: .55rem; margin: .45rem 0; font-size: 1.08rem; font-weight: 700; line-height: 1.45; }
   #guide-card .guide-num { flex: none; color: var(--accent); font-size: 1.25rem; font-weight: 800; }
   #guide-card button { margin-top: .5rem; padding: .3rem .6rem; }
-  footer .guide-link { background: none; border: 0; box-shadow: none; padding: 0; font-size: inherit; color: var(--accent); text-decoration: underline; }
+  footer .guide-link { background: none; border: 0; box-shadow: none; padding: 0; font-size: inherit; color: #fff; text-decoration: underline; }
   form, .row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
   input, button { font: inherit; }
   input { min-width: 0; flex: 1 1 12rem; background: white; border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; }
@@ -369,8 +369,19 @@
   /* 出典の明記は、ヘッダーの看板と対になる黒いプレートに収める。 */
   /* 下の白い余白（margin-bottom）が帯の切れ目に見えるため、フッターは
      ヘッダーと同じく画面の下端まで届かせる。下の角丸も外す。 */
-  footer { background: linear-gradient(180deg, #171713, #0b0b0d); color: #cfc7ae; border-top: 3px solid var(--accent); border-radius: .6rem .6rem 0 0; padding: 1rem 1.1rem calc(1rem + env(safe-area-inset-bottom)); font-size: .8rem; line-height: 1.75; margin-bottom: 0; }
-  footer a { color: var(--accent); }
+  /* フッターはバスの車体の下半分（2026-12-07 本人承認の意匠）：金の上ラインの
+     下に産交バスの境目の水色ストライプ、その下は濃青 #004b93 の車体。
+     文字は車体の上に白で載せる。車輪は .footer-wheel（両端下、下端で切れる）。 */
+  footer { position: relative; overflow: hidden; background: linear-gradient(180deg, #8fd0f0 0, #8fd0f0 .55rem, #004b93 .55rem, #004b93 100%); color: #fff; border-top: 3px solid var(--accent); border-radius: .6rem .6rem 0 0; padding: 1rem 1.1rem calc(1rem + env(safe-area-inset-bottom)); font-size: .8rem; line-height: 1.75; margin-bottom: 0; }
+  footer a { color: #fff; }
+  .footer-wheel { position: absolute; bottom: -2.5rem; width: 7rem; height: 7rem; pointer-events: none; }
+  .footer-wheel-l { left: .3rem; }
+  .footer-wheel-r { right: .3rem; }
+  /* 車輪のハブ（ボルトごと）がゆっくり回り続ける（2026-12-07 本人の追加指示）。
+     車体とタイヤは動かさない。速度は1周10秒で、うるさくならない控えめさに。 */
+  .footer-wheel-hub { transform-box: fill-box; transform-origin: center; animation: footer-wheel-spin 10s linear infinite; }
+  @keyframes footer-wheel-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .footer-wheel-hub { animation: none; } }
   #data-period { display: block; color: #f3ead2; font-weight: 700; margin-bottom: .25rem; }
   .bus { background: white; border: 1px solid var(--line); border-radius: 1rem; padding: .8rem .9rem; margin-top: .6rem; box-shadow: 0 3px 10px rgba(38, 36, 31, .09); }
   .bus .row .go { margin-left: auto; }
@@ -861,8 +872,10 @@
      小さめにし、出る条件は JS 側で「スクロール中だけ」に絞る。 */
   #to-top { position: fixed; right: .85rem; bottom: calc(.85rem + env(safe-area-inset-bottom, 0px)); z-index: 900; width: 2.5rem; height: 2.5rem; padding: 0; border-radius: 50%; border: 1.5px solid var(--accent); background: var(--primary); color: var(--primary-ink); font-size: 1.05rem; line-height: 1; display: grid; place-items: center; opacity: .92; box-shadow: 0 2px 8px rgba(38, 36, 31, .3); }
   /* ページ末尾は「トップへ戻る」ボタンの居場所ぶんだけ余白を空け、
-     フッターの帰属リンクなどがボタンの裏に隠れたままにならないようにする。 */
-  footer { padding-bottom: 4.5rem; }
+     フッターの帰属リンクなどがボタンの裏に隠れたままにならないようにする。
+     車輪（下から 4.5rem まで顔を出す）の上にも文字が重ならないよう、
+     余白は車輪の高さより少し大きく取る。 */
+  footer { padding-bottom: 5.4rem; }
   #to-top:hover { background: var(--primary-dark); }
   /* かんたんモード（試作）：高齢者向けに情報量を絞り、文字とボタンを
      大きくした専用画面。通常モードのセクションは丸ごと隠し、
@@ -880,6 +893,9 @@
   body.simple-mode footer a { color: var(--muted); }
   body.simple-mode .footer-full { display: none; }
   body.simple-mode .footer-simple { display: block; margin: 0; }
+  /* かんたんモードのフッターは従来どおり無地の1行クレジットのままにする
+     （車体の意匠と車輪は通常モードだけ）。 */
+  body.simple-mode .footer-wheel { display: none; }
   /* かんたんモードでは、ヘッダーの設定ボタン行（文字／ローマ字／
      設定を移す）は出さない。設定値そのものは変えず、通常モードに
      戻れば今までどおり出る。 */
