@@ -75,9 +75,11 @@ function makeHarness(options = {}) {
     sliceFunction("loadSimpleHomeStop") +
     sliceFunction("saveSimpleHomeStop") +
     sliceFunction("destShortName") +
+    sliceFunction("buildDestPayload") +
     sliceFunction("buildDestLinkUrl") +
     sliceFunction("parseDestLinkPayload") +
     sliceFunction("parseDestLinkHome") +
+    sliceFunction("destLinkParts") +
     sliceFunction("parseDestLinkDecoded") +
     sliceFunction("applyDestLink") +
     sliceFunction("resolvePendingDestLink") +

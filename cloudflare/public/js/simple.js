@@ -1223,6 +1223,11 @@ let familyResultsOpen = false;
 // 同じく最初の5件まで。残りは「ほかの候補を見る」に畳む。
 const familyResultLimit = 5;
 let familyLinkUrl = "";
+// 番号で渡すための、作った直後の材料の控え。リンク作成で入力は
+// 消える（clearFamilyInputs）ため、「番号で渡す」を押す時に使う
+// 材料はこちらに残す。モーダルを閉じたら控えも消す。
+let familySentDests = null;
+let familySentHome = null;
 // 自宅のバス停（任意、1件だけ）。行き先0件でもこれだけでリンクを
 // 作れる。検索結果と「探したか」は欄の描き直しで戻せるよう控える。
 let familyHomeStop = null; // { name, lat, lon }
@@ -1766,6 +1771,14 @@ function clearFamilyInputs() {
 function resetFamilyForm() {
   clearFamilyInputs();
   familyLinkUrl = "";
+  familySentDests = null;
+  familySentHome = null;
+  $("family-code-box").hidden = true;
+  $("family-code-text").textContent = "";
+  const codeStatus = $("family-code-status");
+  codeStatus.textContent = "";
+  codeStatus.hidden = true;
+  $("family-make-code").disabled = false;
   $("family-names").replaceChildren();
   const namesNote = $("family-names-note");
   if (namesNote) {
@@ -1830,6 +1843,10 @@ $("family-make-link").addEventListener("click", async () => {
         : {}),
     };
   });
+  // 番号で渡す時に使う材料の控え（この後の clearFamilyInputs で
+  // 入力は消えるため、先に残しておく）。
+  familySentDests = dests;
+  familySentHome = familyHomeStop;
   familyLinkUrl = await buildDestLinkUrl(dests, familyHomeStop);
   // リンクの文字列そのものは画面に出さない（長くて読めない）。
   // 送るのは「LINEで送る」と「リンクをコピー」のボタンで足りる。
@@ -1838,10 +1855,30 @@ $("family-make-link").addEventListener("click", async () => {
     : `自宅のバス停を用意しました。このリンクを開くと、ホームの一番上に大きなボタンが入ります。\n${familyLinkUrl}`;
   $("family-line").href = `https://line.me/R/msg/text/?${encodeURIComponent(text)}`;
   $("family-link-box").hidden = false;
+  // 番号で渡すのは行き先がある時だけ（自宅だけの時は出さない）。
+  $("family-code-area").hidden = !dests.length;
+  $("family-code-box").hidden = true;
   // リンクができたら、用意する側の入力は残さない（閉じた時と同じ
   // 扱い）。リンクそのもの（familyLinkUrl と LINE の宛先）は、
   // 閉じるまでコピー・送信に使うので残す。
   clearFamilyInputs();
+});
+$("family-make-code").addEventListener("click", async () => {
+  const status = $("family-code-status");
+  const button = $("family-make-code");
+  if (!familySentDests && !familySentHome) return;
+  button.disabled = true;
+  status.hidden = true;
+  const code = await createHandoffCode(familySentDests ?? [], familySentHome);
+  button.disabled = false;
+  if (!code) {
+    status.textContent = "番号を作れませんでした。もう一度押すか、リンクで送ってください。";
+    status.hidden = false;
+    return;
+  }
+  // 3桁ずつに区切って大きく出す（読み間違い・伝え間違いを減らす）。
+  $("family-code-text").textContent = `${code.slice(0, 3)} ${code.slice(3)}`;
+  $("family-code-box").hidden = false;
 });
 $("family-copy").addEventListener("click", async () => {
   const status = $("family-copy-status");
@@ -1857,6 +1894,52 @@ $("family-copy").addEventListener("click", async () => {
 $("simple-form").addEventListener("submit", event => {
   event.preventDefault();
   renderSimpleResults(true);
+});
+// 番号の受け取り（番号で渡す）。成功したらリンク取り込みと同じ
+// 後処理（applyDestLink）で保存し、お知らせつきでホームを描き
+// 直す。失敗は大きな文字で出し、読み上げでも伝える（かんたん
+// モードの失敗の流儀に合わせる）。
+$("simple-code-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const input = $("simple-code-input");
+  const status = $("simple-code-status");
+  const submit = $("simple-code-submit");
+  const say = (text, speech) => {
+    status.textContent = text;
+    status.hidden = false;
+    if (speech) speakSimpleText(speech);
+  };
+  // 送る側は「123 456」と区切って出すため、数字以外は落として読む。
+  const code = input.value.replace(/\D/g, "");
+  if (code.length !== 6) {
+    say("番号は6つの数字です。確かめてください。", "番号は6つの数字だよ。確かめてね。");
+    return;
+  }
+  submit.disabled = true;
+  status.hidden = true;
+  try {
+    const result = await claimHandoffCode(code);
+    if (result.ok) {
+      applyDestLink(result.dests, result.home);
+      simpleDestNotice = destImportNotice;
+      simpleHomeNotice = homeImportNotice;
+      simpleLineNotice = lineImportNotice;
+      input.value = "";
+      renderSimpleViews();
+      return;
+    }
+    if (result.reason === "expired") {
+      say("番号の期限が切れています。もう一度作ってもらってください。", "番号の期限が切れているよ。もう一度作ってもらってね。");
+    } else if (result.reason === "not_found") {
+      say("番号がちがうようです。確かめてください。", "番号がちがうみたい。確かめてね。");
+    } else if (result.reason === "limited") {
+      say("何度もまちがえたので、しばらく使えません。少し待ってください。", "何度もまちがえたので、少し待ってね。");
+    } else {
+      say("つながりませんでした。もう一度押してください。", "つながらなかったよ。もう一度押してね。");
+    }
+  } finally {
+    submit.disabled = false;
+  }
 });
 $("simple-query").addEventListener("input", renderSimpleResults);
 // 圧縮形式の行き先リンクは解凍が非同期のため、初期化が終わった

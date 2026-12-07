@@ -1,0 +1,255 @@
+// 番号で渡す（行き先の受け渡し）のテスト。
+// - Worker（HandoffStore）：番号の発行→受け取り→即時削除、10分の
+//   期限（切れたら expired として区別し、その場で消す）、間違った
+//   番号、試行回数の歯止め、期限切れの掃除、材料の検証
+// - クライアント（core.js）：実物の HandoffStore を fetch の裏に
+//   置いた往復（作る→受け取る→保存される）、期限切れの理由分け
+// - 画面の配線は文字列の存在で固定する（他のスイートと同じ方式）
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { HandoffStore, HANDOFF_TTL_MS, HANDOFF_ATTEMPT_LIMIT } from "../src/worker.js";
+
+// 期限は本人の指定で10分。24時間などに伸びたらここで落ちる。
+assert.equal(HANDOFF_TTL_MS, 10 * 60 * 1000, "番号の有効期限は10分");
+
+// --- インメモリの疑似 DO ストレージ ---
+class FakeStorage {
+  constructor() { this.map = new Map(); }
+  async get(key) { return this.map.get(key); }
+  async put(key, value) {
+    if (typeof key === "object") {
+      for (const [k, v] of Object.entries(key)) this.map.set(k, v);
+    } else this.map.set(key, value);
+  }
+  async delete(keys) {
+    for (const key of Array.isArray(keys) ? keys : [keys]) this.map.delete(key);
+  }
+  async list({ prefix } = {}) {
+    const out = new Map();
+    for (const [k, v] of this.map) if (!prefix || k.startsWith(prefix)) out.set(k, v);
+    return out;
+  }
+}
+
+const payload = {
+  v: 1,
+  dests: [{ label: "市民病院へ行く", name: "熊本市民病院", lat: 32.79, lon: 130.72 }],
+  home: { name: "帯山中学前", lat: 32.8, lon: 130.74 },
+};
+const post = (store, path, body, ip = "203.0.113.10") => store.fetch(new Request(`https://handoff.internal${path}`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip },
+  body: JSON.stringify(body),
+}));
+
+// --- 発行→受け取り→即時削除 ---
+{
+  const storage = new FakeStorage();
+  const store = new HandoffStore({ storage }, {});
+  const created = await post(store, "/api/handoff", { payload });
+  assert.equal(created.status, 200, "発行できる");
+  const { code, expiresAt } = await created.json();
+  assert.match(code, /^\d{6}$/, "番号は6桁の数字");
+  assert.ok(Math.abs(expiresAt - (Date.now() + HANDOFF_TTL_MS)) < 5000, "期限は10分後に付く");
+  const record = storage.map.get(`c:${code}`);
+  assert.ok(record, "番号が保存される");
+  assert.equal(JSON.parse(record.payload).dests[0].name, "熊本市民病院", "材料がそのまま保存される");
+
+  const claimed = await post(store, "/api/handoff/claim", { code });
+  assert.equal(claimed.status, 200, "受け取れる");
+  assert.deepEqual((await claimed.json()).payload, payload, "材料がそのまま戻る");
+  assert.equal(storage.map.has(`c:${code}`), false, "受け取ったら即時に消える");
+  const again = await post(store, "/api/handoff/claim", { code });
+  assert.equal(again.status, 404, "同じ番号は二度使えない");
+  assert.equal((await again.json()).error, "not_found");
+}
+
+// --- 間違った番号・自宅だけの材料は発行しない ---
+{
+  const storage = new FakeStorage();
+  const store = new HandoffStore({ storage }, {});
+  const miss = await post(store, "/api/handoff/claim", { code: "999999" });
+  assert.equal(miss.status, 404, "無い番号は not_found");
+  const bad = await post(store, "/api/handoff/claim", { code: "12345" });
+  assert.equal(bad.status, 400, "桁が違う番号は bad_code");
+  assert.equal((await bad.json()).error, "bad_code");
+
+  // 番号方式は行き先1件以上が前提（本人の決定：自宅だけはなし）。
+  // 自宅のバス停は行き先と一緒なら材料に含まれてよい。
+  const homeOnly = await post(store, "/api/handoff", { payload: { v: 1, dests: [], home: payload.home } });
+  assert.equal(homeOnly.status, 400, "自宅だけの材料では発行しない");
+  const withHome = await post(store, "/api/handoff", { payload });
+  assert.equal(withHome.status, 200, "行き先＋自宅の材料は発行できる");
+  const { code } = await withHome.json();
+  const claimed = await post(store, "/api/handoff/claim", { code });
+  assert.equal(claimed.status, 200);
+  assert.deepEqual((await claimed.json()).payload.home, payload.home, "自宅も一緒に届く");
+}
+
+// --- 期限切れ：expired として区別し、その場で消す ---
+{
+  const storage = new FakeStorage();
+  const store = new HandoffStore({ storage }, {});
+  const { code } = await (await post(store, "/api/handoff", { payload })).json();
+  const record = storage.map.get(`c:${code}`);
+  storage.map.set(`c:${code}`, { ...record, expiresAt: Date.now() - 1 });
+  const res = await post(store, "/api/handoff/claim", { code });
+  assert.equal(res.status, 410, "期限切れは 410");
+  assert.equal((await res.json()).error, "expired", "期限切れは not_found と区別する");
+  assert.equal(storage.map.has(`c:${code}`), false, "期限切れは受け取りの試行で消える");
+}
+
+// --- 期限切れの掃除（発行のついで） ---
+{
+  const storage = new FakeStorage();
+  const store = new HandoffStore({ storage }, {});
+  const { code: stale } = await (await post(store, "/api/handoff", { payload })).json();
+  const record = storage.map.get(`c:${stale}`);
+  storage.map.set(`c:${stale}`, { ...record, expiresAt: Date.now() - 1 });
+  const { code: fresh } = await (await post(store, "/api/handoff", { payload })).json();
+  assert.equal(storage.map.has(`c:${stale}`), false, "期限切れは次の発行で掃除される");
+  assert.equal(storage.map.has(`c:${fresh}`), true, "新しい番号は残る");
+}
+
+// --- 試行回数の歯止め（総当たり対策） ---
+{
+  const storage = new FakeStorage();
+  const store = new HandoffStore({ storage }, {});
+  for (let i = 0; i < HANDOFF_ATTEMPT_LIMIT; i++) {
+    const res = await post(store, "/api/handoff/claim", { code: "000000" });
+    assert.equal(res.status, 404, `${i + 1}回目の試行は通常どおり`);
+  }
+  const over = await post(store, "/api/handoff/claim", { code: "000000" });
+  assert.equal(over.status, 429, "上限を超えたら 429");
+  assert.equal((await over.json()).error, "limited");
+  const otherIp = await post(store, "/api/handoff/claim", { code: "000000" }, "203.0.113.99");
+  assert.equal(otherIp.status, 404, "歯止めは接続元ごと（別の接続元は影響を受けない）");
+}
+
+// --- 材料の検証 ---
+{
+  const storage = new FakeStorage();
+  const store = new HandoffStore({ storage }, {});
+  const wrongVersion = await post(store, "/api/handoff", { payload: { v: 2, dests: [] } });
+  assert.equal(wrongVersion.status, 400, "版が違う材料は受けない");
+  const empty = await post(store, "/api/handoff", { payload: { v: 1 } });
+  assert.equal(empty.status, 400, "行き先が無い材料は受けない");
+  const big = await post(store, "/api/handoff", {
+    payload: { v: 1, dests: [{ label: "あ".repeat(3000), name: "病院", lat: 32.8, lon: 130.7 }] },
+  });
+  assert.equal(big.status, 400, "大きすぎる材料は受けない");
+}
+
+// --- クライアント：実物の Worker を裏に置いた往復 ---
+const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+const scriptParts = [];
+for (const match of pageHtml.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/script>/g)) {
+  scriptParts.push(await readFile(new URL(`../public/js/${match[1]}.js`, import.meta.url), "utf8"));
+}
+const html = pageHtml + "\n" + scriptParts.join("\n");
+const coreJs = await readFile(new URL("../public/js/core.js", import.meta.url), "utf8");
+const simpleJs = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
+
+function sliceFunction(name) {
+  let start = html.indexOf(`function ${name}`);
+  assert.ok(start >= 0, `${name} が無い`);
+  if (html.slice(start - 6, start) === "async ") start -= 6;
+  return html.slice(start, html.indexOf("\n}\n", start) + 3);
+}
+function sliceConst(name) {
+  const start = html.indexOf(`const ${name} =`);
+  assert.ok(start >= 0, `${name} が無い`);
+  return html.slice(start, html.indexOf("\n", start) + 1);
+}
+
+function makeClient() {
+  const storage = new FakeStorage();
+  const store = new HandoffStore({ storage }, {});
+  const fetch = (url, init = {}) => store.fetch(new Request(`https://norukuma.com${url}`, init));
+  const map = new Map();
+  const localStorage = {
+    getItem: key => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => map.set(key, String(value)),
+    removeItem: key => map.delete(key),
+  };
+  const navigator = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15" };
+  const document = { documentElement: { dataset: {} } };
+  const factory = new Function(
+    "localStorage", "document", "navigator", "fetch",
+    sliceConst("simpleDestsKey") +
+    sliceConst("simpleHomeKey") +
+    sliceConst("SIMPLE_DESTS_MAX") +
+    "let destImportNotice = null;\n" +
+    "let homeImportNotice = null;\n" +
+    "let lineImportNotice = false;\n" +
+    sliceFunction("validateSimpleDest") +
+    sliceFunction("parseSimpleDests") +
+    sliceFunction("loadSimpleDests") +
+    sliceFunction("saveSimpleDests") +
+    sliceFunction("validateSimpleHomeStop") +
+    sliceFunction("loadSimpleHomeStop") +
+    sliceFunction("saveSimpleHomeStop") +
+    sliceFunction("destShortName") +
+    sliceFunction("buildDestPayload") +
+    sliceFunction("destLinkParts") +
+    sliceFunction("createHandoffCode") +
+    sliceFunction("claimHandoffCode") +
+    sliceFunction("isLineInAppBrowser") +
+    sliceFunction("applyDestLink") +
+    "\nreturn { createHandoffCode, claimHandoffCode, applyDestLink, loadSimpleDests, loadSimpleHomeStop };",
+  );
+  return { api: factory(localStorage, document, navigator, fetch), storage };
+}
+
+{
+  const { api } = makeClient();
+  const dests = [{ label: "市民病院へ行く", name: "熊本市民病院", lat: 32.79, lon: 130.72 }];
+  const home = { name: "帯山中学前", lat: 32.8, lon: 130.74 };
+  const code = await api.createHandoffCode(dests, home);
+  assert.match(code, /^\d{6}$/, "クライアントから番号を作れる");
+  const claimed = await api.claimHandoffCode(code);
+  assert.equal(claimed.ok, true, "クライアントから受け取れる");
+  assert.equal(claimed.dests[0].name, "熊本市民病院");
+  assert.deepEqual(claimed.home, home);
+  api.applyDestLink(claimed.dests, claimed.home);
+  assert.equal(api.loadSimpleDests()[0].label, "市民病院へ行く", "受け取りが保存まで届く");
+  assert.deepEqual(api.loadSimpleHomeStop(), home, "自宅のバス停も保存される");
+  const again = await api.claimHandoffCode(code);
+  assert.deepEqual(again, { ok: false, reason: "not_found" }, "受け取り済みの番号は not_found");
+
+  const miss = await api.claimHandoffCode("424242");
+  assert.deepEqual(miss, { ok: false, reason: "not_found" }, "間違った番号は not_found");
+  const none = await api.createHandoffCode([], null);
+  assert.equal(none, null, "材料が空なら番号は作らない");
+  const homeOnly = await api.createHandoffCode([], home);
+  assert.equal(homeOnly, null, "自宅だけでは番号を作らない（行き先が前提）");
+}
+
+{
+  const { api, storage } = makeClient();
+  const code = await api.createHandoffCode(
+    [{ label: "病院へ行く", name: "熊本市民病院", lat: 32.79, lon: 130.72 }], null);
+  const record = storage.map.get(`c:${code}`);
+  storage.map.set(`c:${code}`, { ...record, expiresAt: Date.now() - 1 });
+  const claimed = await api.claimHandoffCode(code);
+  assert.deepEqual(claimed, { ok: false, reason: "expired" }, "期限切れは expired として返る");
+}
+
+// --- 画面の配線 ---
+assert.ok(pageHtml.includes('id="family-make-code"'), "家族画面に「番号で渡す」ボタンが無い");
+assert.ok(pageHtml.includes('id="family-code-text"'), "家族画面に番号の表示が無い");
+assert.ok(pageHtml.includes("10分だけ有効"), "家族画面に期限（10分）の明記が無い");
+assert.ok(pageHtml.includes('id="simple-code-form"'), "かんたんホームに番号の入力が無い");
+assert.ok(pageHtml.includes('id="simple-code-input"'), "かんたんホームに番号の入力欄が無い");
+assert.ok(simpleJs.includes('$("family-make-code").addEventListener("click"'), "「番号で渡す」の配線が無い");
+assert.ok(simpleJs.includes('$("simple-code-form").addEventListener("submit"'), "番号の受け取りの配線が無い");
+assert.ok(simpleJs.includes("createHandoffCode(familySentDests"), "番号の発行が材料の控えに繋がっていない");
+assert.ok(simpleJs.includes("番号の期限が切れています。もう一度作ってもらってください。"),
+  "期限切れの案内文が無い");
+assert.ok(coreJs.includes('fetch("/api/handoff"'), "発行の窓口が無い");
+assert.ok(coreJs.includes('fetch("/api/handoff/claim"'), "受け取りの窓口が無い");
+const wrangler = await readFile(new URL("../wrangler.toml", import.meta.url), "utf8");
+assert.ok(wrangler.includes('class_name = "HandoffStore"'), "HandoffStore のバインディングが無い");
+assert.ok(wrangler.includes('tag = "v3"'), "HandoffStore のマイグレーションが無い");
+
+console.log("test-handoff: ok");

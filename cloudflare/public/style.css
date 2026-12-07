@@ -782,6 +782,14 @@
   .family-send-row { display: flex; align-items: center; gap: .5rem; }
   .family-line-btn { flex: 1 1 auto; display: block; text-align: center; background: #06c755; color: white; font-weight: 800; font-size: 1.05rem; border-radius: .8rem; padding: .85rem 1rem; text-decoration: none; }
   .family-copy-btn { flex: none; background: white; border: 1px solid var(--line); border-radius: .7rem; }
+  /* 番号で渡す：リンクの箱の中に置く。番号は3桁ずつに区切って
+     大きく出し、電話でも伝え間違えない形にする。有効期限（10分）
+     は番号のすぐ上に明記する。 */
+  .family-code-area { margin-top: 1rem; border-top: 1px dashed var(--line); padding-top: .8rem; }
+  .family-code-btn { display: block; width: 100%; font-weight: 800; font-size: 1.05rem; padding: .85rem 1rem; border-radius: .8rem; }
+  .family-code-btn:disabled { opacity: .45; }
+  .family-code-label { font-weight: 800; margin: .8rem 0 .2rem; text-align: center; }
+  .family-code-text { font-size: 2.6rem; font-weight: 900; letter-spacing: .18em; text-align: center; margin: .2rem 0 .4rem; font-variant-numeric: tabular-nums; }
   .family-back-btn { display: block; width: 100%; font-weight: 800; padding: .7rem 1rem; border-radius: .8rem; margin-top: .9rem; }
   /* 乗るバス停の欄（名前決めの各欄の下、任意）。 */
   .family-board { margin-top: .7rem; border-top: 1px dashed var(--line); padding-top: .6rem; }
@@ -1053,6 +1061,16 @@
   .simple-dest-notice-title { font-size: 1.6rem; font-weight: 800; margin: .3rem 0; }
   .simple-dest-notice-names { font-size: 1.3rem; font-weight: 700; line-height: 1.5; margin: 0; }
   .simple-dest-line-note { font-size: 1.15rem; font-weight: 700; line-height: 1.5; margin: .6rem 0 0; }
+  /* かんたんホームの「番号を入れる」：家族から聞いた番号を入れる
+     入口。入力欄とボタンはバス停を探す検索と同じ大きさに揃え、
+     番号は数字だけを大きく打てる形にする。 */
+  .simple-code-note { font-size: 1.2rem; font-weight: 700; line-height: 1.5; }
+  #simple-code-form { display: flex; gap: .5rem; }
+  #simple-code-input { flex: 1; min-width: 0; font-size: 1.5rem; font-weight: 800; letter-spacing: .12em; padding: .9rem 1rem; font-variant-numeric: tabular-nums; }
+  .simple-code-btn { flex: none; font-size: 1.3rem; font-weight: 800; padding: .9rem 1.4rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+  .simple-code-btn:hover { background: var(--primary-dark); }
+  .simple-code-btn:disabled { opacity: .55; }
+  .simple-code-status { font-size: 1.3rem; font-weight: 800; line-height: 1.5; }
   [hidden] { display: none !important; }
   /* 新しい版の知らせバー：画面の下に小さく出し、本人のタップで
      その場で最新版に切り替える（閉じて開き直す手間をなくす）。 */
