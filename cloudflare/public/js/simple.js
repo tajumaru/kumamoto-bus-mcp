@@ -1391,7 +1391,10 @@ function renderFamilyPicked() {
 // ピル（地図から選ぶ）と同じ形でバーの下に置く（本人の指摘
 // 2026-12-08：形も文言もバラバラだったバス停探しを通常側に統一）。
 const familySearchIconSvg = '<svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
-const familyNearPinSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="var(--accent)" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 12 6.5z"/></svg>';
+// ピンのパスは通常フォーム「地図から選ぶ」（index.html）と完全一致
+// させること。第2円弧の終端を「0 1 12 6.5」と誤記すると穴が巨大な
+// 円弧になり、ピンが潰れて見える（2026-12-08 本人の実機指摘）。
+const familyNearPinSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="var(--accent)" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>';
 function familyStopSearchForm({ placeholder, ariaLabel, onSearch, onNearby, beforeNearby }) {
   const wrap = element("div", undefined, "family-board-form");
   const bar = element("div", undefined, "bar");
