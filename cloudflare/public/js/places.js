@@ -238,7 +238,7 @@ let placeMapRequest = 0;
 
 function openPlaceMapModal() {
   $("place-map-modal").hidden = false;
-  document.body.style.overflow = "hidden";
+  lockBodyScroll();
   // 雨雲レーダーは前の地図で重ねたままにしない（開く側で出し直す）。
   hideRainRadarUi();
   // 冠水の洪水タイルと地図下の付け足し（凡例・一覧）も前の地図の
@@ -775,7 +775,7 @@ async function openKansuiMap(spots) {
 function closePlaceMap() {
   ++placeMapRequest;
   $("place-map-modal").hidden = true;
-  document.body.style.overflow = "";
+  unlockBodyScroll();
   // 雨雲レーダーも一緒に片付ける（重ねたまま閉じない）。
   hideRainRadarUi();
   // 冠水の洪水タイルと地図下の付け足しも一緒に片付ける。

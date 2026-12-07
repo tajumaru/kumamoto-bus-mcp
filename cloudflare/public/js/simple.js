@@ -1794,6 +1794,7 @@ function resetFamilyForm() {
 function openFamilyModal() {
   resetFamilyForm();
   $("family-modal").hidden = false;
+  lockBodyScroll();
   $("family-step1").hidden = false;
   $("family-step2").hidden = true;
 }
@@ -1801,6 +1802,7 @@ function openFamilyModal() {
 $("family-dest-open")?.addEventListener("click", openFamilyModal);
 $("family-close").addEventListener("click", () => {
   $("family-modal").hidden = true;
+  unlockBodyScroll();
   resetFamilyForm();
 });
 $("family-form").addEventListener("submit", event => {
