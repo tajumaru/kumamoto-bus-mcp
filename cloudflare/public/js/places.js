@@ -577,7 +577,7 @@ async function openShelterMap(mapItems, mode) {
   const targets = (mapItems ?? []).filter(item =>
     item && Number.isFinite(item.lat) && Number.isFinite(item.lon));
   if (!targets.length) return;
-  $("place-map-title").textContent = mode === "open" ? "開設中の避難所の地図" : "避難所の地図";
+  $("place-map-title").textContent = "開設中の避難所の地図";
   const status = $("place-map-status");
   status.hidden = true;
   status.textContent = "";
@@ -602,16 +602,9 @@ async function openShelterMap(mapItems, mode) {
     const popup = element("div", undefined, "duty-popup");
     popup.append(element("p", item.name, "duty-popup-name"));
     const sub = [];
-    if (mode === "open") {
-      const started = typeof shelterStartedLabel === "function" ? shelterStartedLabel(item.startedAt) : "";
-      if (started) sub.push(`${started}から開設`);
-      if (item.crowded) sub.push(`混雑：${item.crowded}`);
-    } else {
-      const kinds = [];
-      if (item.designated) kinds.push("指定避難所");
-      if (item.emergency) kinds.push("指定緊急避難場所");
-      if (kinds.length) sub.push(kinds.join("・"));
-    }
+    const started = typeof shelterStartedLabel === "function" ? shelterStartedLabel(item.startedAt) : "";
+    if (started) sub.push(`${started}から開設`);
+    if (item.crowded) sub.push(`混雑：${item.crowded}`);
     if (sub.length) popup.append(element("p", sub.join("　"), "duty-popup-sub"));
     popup.append(element("p", item.address, "duty-popup-sub"));
     L.marker([item.lat, item.lon], { icon: shelterPinIcon() })

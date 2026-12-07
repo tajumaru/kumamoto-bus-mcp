@@ -138,15 +138,17 @@ const clientFactory = new Function(
 );
 const { shelterVisibleData, shelterEntryModel, shelterSorted, shelterDistanceLabel, shelterStartedLabel } = clientFactory();
 
-// 鮮度ルールと出し分け：開設中があれば開設中、無ければ指定、
-// 古い・壊れたデータでは入口を出さない。
+// 鮮度ルールと出し分け：開設中が1件以上ある時だけ入口を出す。
+// 開設中が無ければ、指定の一覧があっても入口を出さない（開いて
+// いると誤解されるため。2026-12-07 本人の指摘で変更）。
+// 古い・壊れたデータでも入口を出さない。
 {
   const t0 = Date.parse("2026-12-07T06:00:00+09:00");
   const withOpen = { fetchedAt: t0, open: [{ name: "開設中A" }], shelters: [{ name: "指定B" }] };
   assert.equal(shelterEntryModel(withOpen, t0).mode, "open", "開設中がある時は開設中を出すはず");
   const designatedOnly = { fetchedAt: t0, open: [], shelters: [{ name: "指定B" }] };
-  const model = shelterEntryModel(designatedOnly, t0);
-  assert.equal(model.mode, "designated", "開設中が無い時は指定の一覧に倒すはず");
+  assert.equal(shelterEntryModel(designatedOnly, t0), null,
+    "開設中が無ければ、指定の一覧があっても入口を出してはいけない");
   assert.equal(shelterEntryModel({ fetchedAt: t0, open: [], shelters: [] }, t0), null, "どちらも無ければ入口なし");
   assert.equal(shelterEntryModel(withOpen, t0 + 30 * 60 * 1000 + 1), null, "30分を超えたデータで入口を出してはいけない");
   assert.equal(shelterEntryModel({ fetchedAt: null, open: [{ name: "x" }], shelters: [] }, t0), null,
@@ -190,8 +192,10 @@ assert.ok(html.indexOf('id="simple-bousai"') < html.indexOf('id="simple-shelter"
   && html.indexOf('id="simple-shelter"') < html.indexOf('id="simple-dests"'),
   "かんたんモードの入口は帯の下・行き先ボタンより上に置くはず");
 assert.ok(homeSource.includes('getJson("/api/shelters")'), "home.js が /api/shelters を取っていない");
-assert.ok(homeSource.includes("いま開設している避難所ではありません"),
-  "指定の一覧を開設中と誤認させない文言が無い");
+assert.ok(!homeSource.includes("指定避難所・指定緊急避難場所の一覧です"),
+  "指定の一覧への入口文言が残っている（開設中が無い時は入口自体を出さないはず）");
+assert.ok(!homeSource.includes('"designated"'),
+  "画面側に指定モードの出し分けが残っている");
 assert.ok(homeSource.includes("出典：熊本県防災ポータル"), "出典表示が無い");
 assert.ok(placesSource.includes("async function openShelterMap"), "避難所の地図（openShelterMap）が places.js にない");
 assert.ok(simpleSource.includes("paintSimpleShelter()"), "かんたんホームが避難所の入口を描いていない");
