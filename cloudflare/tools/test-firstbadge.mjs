@@ -130,12 +130,16 @@ function makeEnv(data) {
   // 「行き先ごとの当日最初の便」ではあるが、このバス停始発ではない。
   const ozu = busesFor("大津駅（南口）");
   const ozuFirst = env.firstDepartures(ozu);
-  const oita = ozu.find(bus => bus.index === 2862);
-  assert.ok(oita, "大津駅（南口）の大分行き特急（trip 2862）が無い");
+  // 便は index でなく同一性（行き先＋発車時刻）で探す。データ再生成で
+  // 便の並びが変わっても、同じ便を指し続けるため（2026-12-08 の定期
+  // 再生成が index 固定の 2862 で落ち、本番データが古いまま残った）。
+  const oita = ozu.find(bus => data.heads[bus.head] === "大分県庁正門前" &&
+    bus.scheduled - day.start === 542 * 60);
+  assert.ok(oita, "大津駅（南口）の大分行き特急（9:02発）が無い");
   assert.equal(stopsById.get(oita.stopId).name, "大津駅（南口）");
   assert.equal(env.isFirstDeparture(oita, ozuFirst), true,
-    "trip 2862 は大津駅（南口）での当日最初の大分行き（旧判定ではバッジが付く）");
-  assert.equal(env.startsAtStop(oita), false, "trip 2862 は熊本駅始発なので大津駅始発ではない");
+    "大分行き特急は大津駅（南口）での当日最初の大分行き（旧判定ではバッジが付く）");
+  assert.equal(env.startsAtStop(oita), false, "大分行き特急は熊本駅始発なので大津駅始発ではない");
   for (const bus of badged(ozu, ozuFirst)) {
     const origin = data.stops[data.trips[bus.index][0][0]];
     assert.equal(origin.id, bus.stopId, "大津駅（南口）で始発バッジが付く便は大津駅始発だけ");
