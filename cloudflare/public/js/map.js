@@ -34,7 +34,7 @@ function pinIcon(className, size) {
 function stopPinIcon(variant) {
   if (variant === "boarding") return pinIcon("map-pin-stop boarding", 23);
   if (variant === "end") return pinIcon("map-pin-stop end", 19);
-  if (variant === "passed") return pinIcon("map-pin-stop passed", 15);
+  if (variant === "passed") return pinIcon("map-pin-stop passed", 11);
   return pinIcon("map-pin-stop", 15);
 }
 function mePinIcon() {
@@ -43,8 +43,9 @@ function mePinIcon() {
 
 // 経由する停留所を地図にピンで出す。線だけでは「どの停留所を
 // 通って、自分の乗る停留所がどこか」が分からないため。
-// 通過済み（車両の現在位置 at 以前）は色を落としたピン、まだ先は
-// 黒地＋金の縁のピン。乗車停留所は金地で大きく、名前ラベルを常時表示する。
+// 通過済み（車両の現在位置 at 以前）は色を落としたうえに小さい中抜きの
+// 輪にし、形でも判別できるようにする。まだ先は黒地＋金の縁のピン。
+// 乗車停留所は金地で大きく、名前ラベルを常時表示する。
 // 終点も名前ラベルを常時表示する。updateDetails のたびに作り直すので、
 // リアルタイム更新で線が描き直されても二重描画にはならない。
 function drawStopMarkers(calls, at, live) {

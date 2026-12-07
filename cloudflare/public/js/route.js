@@ -1050,12 +1050,14 @@ async function resolveWalkLatLngs(walkSeg, fetchRoute = fetchWalkRouteLatLngs) {
     : { latlngs: [walkSeg.from, walkSeg.to], road: false };
 }
 
-// 徒歩の線の見た目：道なりは実線、直線は破線にして、見た目でも
-// 区別できるようにする。徒歩は濃いオレンジ（#cf3a00）で、
-// バス区間（青）と色を分ける。
+// 徒歩の線の見た目：色は濃いオレンジ（#cf3a00）のまま、線の形は
+// 徒歩だけ破線にして、バス・市電の実線と色に頼らず区別できるように
+// する（市電A系統の赤と徒歩のオレンジは色覚によっては同系色に寄る
+// ため。色覚点検 2026-12-07）。破線の刻みの長さで道なり／直線も
+// 区別する：道なりは長い破線、直線（フォールバック）は短い破線。
 function walkLineOptions(road) {
   return road
-    ? { color: "#cf3a00", weight: 5, opacity: 0.95 }
+    ? { color: "#cf3a00", weight: 5, opacity: 0.95, dashArray: "12 8" }
     : { color: "#cf3a00", weight: 4, opacity: 0.9, dashArray: "6 8" };
 }
 
