@@ -21,9 +21,10 @@ function sliceBetween(source, startMark, endMark) {
 const factory = new Function(
   `${sliceBetween(departures, "const jpHolidays", "]);")}\n` +
   `${sliceBetween(departures, "function dowColorClass", "\n}\n")}\n` +
-  "return { jpHolidays, dowColorClass };",
+  `${sliceBetween(departures, "function bandTypeLabel", "\n}\n")}\n` +
+  "return { jpHolidays, dowColorClass, bandTypeLabel };",
 );
-const { jpHolidays, dowColorClass } = factory();
+const { jpHolidays, dowColorClass, bandTypeLabel } = factory();
 
 // --- 祝日表の収録範囲と件数 ---
 {
@@ -61,13 +62,21 @@ assert.equal(dowColorClass({ key: "20260922", weekday: 2 }), "dow-holiday", "祝
 assert.equal(dowColorClass({ key: "20250503", weekday: 5 }), "dow-holiday", "土曜の祝日は赤が優先");
 assert.equal(dowColorClass({ key: "20261207", weekday: 0 }), "", "平日は色なし");
 
+// --- 帯の文言の出し分け（1行に収めるための短縮） ---
+assert.equal(bandTypeLabel({ key: "20261206", weekday: 6 }, "日曜・祝日ダイヤ"), "日曜ダイヤ", "日曜は「日曜ダイヤ」");
+assert.equal(bandTypeLabel({ key: "20260922", weekday: 2 }, "日曜・祝日ダイヤ"), "祝日ダイヤ", "祝日は「祝日ダイヤ」");
+assert.equal(bandTypeLabel({ key: "20261230", weekday: 2 }, "日曜・祝日ダイヤ"), "日曜・祝日ダイヤ", "年末などの特別な運行日は従来のまま");
+assert.equal(bandTypeLabel({ key: "20261208", weekday: 1 }, "平日ダイヤ"), "平日ダイヤ", "平日はそのまま");
+assert.equal(bandTypeLabel({ key: "20261205", weekday: 5 }, "土曜ダイヤ"), "土曜ダイヤ", "土曜はそのまま");
+
 // --- paintServiceType が日付＋色付き曜日＋ダイヤ種別を組み立てる ---
 {
   const paint = sliceBetween(departures, "function paintServiceType", "\n}\n");
   assert.ok(paint.includes("dowColorClass(day)"), "曜日の色クラスを使っている");
   assert.ok(paint.includes("dowChars[day.weekday]"), "曜日文字を出している");
   assert.ok(paint.includes("serviceTypeLabel(day)"), "ダイヤ種別は既存判定と一致させる");
-  assert.ok(paint.includes("本日は${typeLabel}です。"), "ダイヤ種別の文言は従来どおり");
+  assert.ok(paint.includes("${bandTypeLabel(day, typeLabel)}です。"), "ダイヤ種別の文言は短い形（「本日は」無し）");
+  assert.ok(!paint.includes("本日は"), "帯の文言に「本日は」は付けない（1行に収める）");
   // 帯（.led）にも同じ色クラスを付け外しする（帯自体の色変え）
   assert.ok(paint.includes('querySelector(".led")'), "帯の要素を取っている");
   assert.ok(paint.includes('classList.remove("dow-sat", "dow-sun", "dow-holiday")'), "帯の色クラスを付け替える前に外す");

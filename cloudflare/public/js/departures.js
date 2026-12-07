@@ -1035,13 +1035,28 @@ function dowColorClass(day) {
   return "";
 }
 
-// ヘッダーの「○月○日（○） 本日は○○ダイヤです」の行。日付と曜日は
+// 帯に出すダイヤ種別の文言。種別判定（serviceTypeLabel）の「日曜・
+// 祝日ダイヤ」をそのまま出すと、かんたんモードの大きな文字では
+// 360px幅で1行に収まらず「です。」だけが2行目に落ちる（2026-12-08
+// 実機指摘）。当日が日曜なら「日曜ダイヤ」、祝日なら「祝日ダイヤ」と
+// 当日の種類で出し分け、どちらでもない特別な運行日（年末年始など）
+// だけ従来の「日曜・祝日ダイヤ」のままにする。
+function bandTypeLabel(day, typeLabel) {
+  if (typeLabel !== "日曜・祝日ダイヤ") return typeLabel;
+  if (day.weekday === 6) return "日曜ダイヤ";
+  if (jpHolidays.has(day.key)) return "祝日ダイヤ";
+  return typeLabel;
+}
+
+// ヘッダーの「○月○日（○） ○○ダイヤです。」の行。日付と曜日は
 // 路線情報が無くても出せるので常に出し、ダイヤ種別は運行日グループ
 // （路線情報）が要るので、起動時と路線情報の到着時の両方から呼んで
 // 届いた時点で付け足す。曜日はカレンダーの慣例で色分けする
 // （土=青、日・祝=赤）。色だけだと見落とす人向けに、ダイヤ種別の
-// 文字も併記する（従来の文言のまま）。帯（.led）の背景色も曜日で
-// 変えるため、同じ色クラスを帯にも付ける（平日はクラスなし＝黒）。
+// 文字も併記する。文言は1行に収まる短い形（「本日は」は付けない、
+// 日曜・祝日系は bandTypeLabel で出し分け）。帯（.led）の背景色も
+// 曜日で変えるため、同じ色クラスを帯にも付ける（平日はクラスなし
+// ＝黒）。
 function paintServiceType() {
   const now = Date.now() / 1000;
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
@@ -1058,7 +1073,7 @@ function paintServiceType() {
     `${Number(day.key.slice(4, 6))}月${Number(day.key.slice(6, 8))}日（`,
     dow,
     "）",
-    ...(typeLabel ? [` 本日は${typeLabel}です。`] : []),
+    ...(typeLabel ? [` ${bandTypeLabel(day, typeLabel)}です。`] : []),
   );
   $("service-type").hidden = false;
 }
