@@ -314,13 +314,18 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
   const { api } = makeHarness();
   const encode = obj => Buffer.from(JSON.stringify(obj), "utf8").toString("base64")
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  // 自宅だけのリンク：行き先は null、自宅は往復する。
-  const homeOnlyUrl = await api.buildDestLinkUrl([], homeStop);
-  const homeOnlyMatch = /#d=([A-Za-z0-9_-]+)/.exec(homeOnlyUrl);
-  assert.ok(homeOnlyMatch, "自宅だけでもリンクに #d= が付く");
-  const homeOnly = await api.parseDestLinkDecoded(homeOnlyMatch[1]);
-  assert.equal(homeOnly.dests, null, "自宅だけのリンクでは行き先は無い");
-  assert.deepEqual(homeOnly.home, homeStop, "自宅だけのリンクで自宅が往復する");
+  // 行き先0件ではリンクを作らない（本人の決定 2026-12-08：自宅だけを
+  // 渡す使い方は廃止。自宅のバス停は行き先への任意の付け足し）。
+  assert.equal(await api.buildDestLinkUrl([], homeStop), null,
+    "行き先0件（自宅あり）ではリンクを作らない");
+  assert.equal(await api.buildDestLinkUrl([]), null,
+    "行き先0件ではリンクを作らない");
+  // すでに配られた自宅だけの旧リンクは、受け取り側で従来どおり読める。
+  const oldHomeOnly = encode({ v: 1, dests: [], home: homeStop });
+  assert.equal(api.parseDestLinkPayload(oldHomeOnly), null,
+    "自宅だけの旧リンクでは行き先は無い");
+  assert.deepEqual(api.parseDestLinkHome(oldHomeOnly), homeStop,
+    "自宅だけの旧リンクで自宅が戻る");
   // 行き先＋自宅のリンク：両方往復する。
   const bothUrl = await api.buildDestLinkUrl([destA], homeStop);
   const bothMatch = /#d=([A-Za-z0-9_-]+)/.exec(bothUrl);
@@ -337,10 +342,11 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
 }
 {
   const { api, location, document } = makeHarness();
-  // 自宅だけのリンクは材料が小さいので圧縮せず従来形式で作られ、
-  // 開いた側ではその場で取り込まれる。
-  const homeOnlyUrl = await api.buildDestLinkUrl([], homeStop);
-  assert.ok(!homeOnlyUrl.includes("#d=z"), "材料が小さいリンクは圧縮形式にしない");
+  // すでに配られた自宅だけの旧リンク（従来形式）は、開いた側で
+  // その場で取り込まれる（受け取り側は従来どおり）。
+  const encode = obj => Buffer.from(JSON.stringify(obj), "utf8").toString("base64")
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const homeOnlyUrl = `https://norukuma.com/#d=${encode({ v: 1, dests: [], home: homeStop })}`;
   location.hash = homeOnlyUrl.slice(homeOnlyUrl.indexOf("#"));
   api.importDestsFromHash();
   assert.equal(api.pending(), null, "従来形式では解凍待ちは残らない");
@@ -351,6 +357,7 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
   assert.equal(document.documentElement.dataset.simple, "on", "自宅だけでも かんたんモードが有効になる");
   // 続けて行き先だけのリンクを開いても、自宅は消えない。
   const destUrl = await api.buildDestLinkUrl([destA]);
+  assert.ok(!destUrl.includes("#d=z"), "材料が小さいリンクは圧縮形式にしない");
   location.hash = destUrl.slice(destUrl.indexOf("#"));
   api.importDestsFromHash();
   await api.resolvePendingDestLink();
