@@ -30,6 +30,15 @@
   .led-text { position: relative; z-index: 1; }
   .led-title { font-weight: 900; font-size: clamp(1.55rem, 6vw, 2.1rem); letter-spacing: .05em; color: #f3ead2; transition: font-size .18s ease; }
   .led-sub { font-family: "Courier New", monospace; color: #c9a227; font-size: .8rem; letter-spacing: .34em; margin-top: .3rem; }
+  /* 使われ具合：数字だけを看板の小見出しの下にさりげなく置く
+     （本人の決め 2026-12-07：ヘッダーにさりげなく）。言葉は一切
+     付けず、数字だけを少し落とした明るさで出す。追従中（細い帯）
+     とかんたんモードでは出さない。 */
+  .usage-week { display: block; margin-top: .3rem; }
+  .usage-week[hidden] { display: none; }
+  .usage-week strong { color: #f3ead2; opacity: .68; font-size: .95rem; font-weight: 800; }
+  .led.is-stuck .usage-week { display: none; }
+  body.simple-mode .usage-week { display: none; }
   /* 絵は少し小さくして下端に座らせ、上端（端末の状態表示の領域）に
      城の屋根やバスが届かないようにする。 */
   .led-art { position: absolute; right: max(.4rem, calc((100% - 52rem) / 2)); bottom: 0; z-index: 0; width: 172px; display: flex; align-items: flex-end; justify-content: flex-end; gap: 3px; transition: width .18s ease; }
@@ -395,11 +404,6 @@
   /* 雨の印：文言は出さず、地図のレーダーボタンと同じ傘の印だけを
      見出しの行の右端に小さく出す（本人の決め 2026-12-07）。 */
   .rain-mark { color: #2f6fb2; font-size: 1.3rem; line-height: 1; flex: none; margin-left: auto; }
-  /* 使われ具合：数字だけの表示。カードの地は落として、現在地
-     付近のバスの直下に小さい1行だけを置く。言葉は一切付けず、
-     数字だけを主役にする（本人の決め 2026-12-07）。 */
-  .usage-week { background: none; border-radius: 0; padding: 0 1rem; margin-top: -.55rem; text-align: center; color: var(--muted); font-size: .85rem; }
-  .usage-week strong { color: var(--ink); font-size: 1.1rem; font-weight: 800; }
   /* 発車カードの行：バッジ類は絶対に縮めず、時刻＋あと○分＋終バス＋
      始発＋特急と混んだ時は、カードの中で行を折り返してはみ出しを防ぐ。
      窮屈な時は注記や行き先を省略表示にする。 */
