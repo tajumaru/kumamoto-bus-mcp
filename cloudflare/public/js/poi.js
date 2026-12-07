@@ -654,6 +654,7 @@ const poiCategoryWords = {
   "空港": "airport", "市役所": "public", "役場": "public",
   "スーパー": "supermarket", "コンビニ": "convenience", "薬局": "pharmacy",
   "駅": "station", "学校": "school", "商業施設": "mall",
+  "銀行": "bank", "ぎんこう": "bank",
   "歯科": "dentist", "歯医者": "dentist", "歯科医院": "dentist",
   "ドラッグストア": "drugstore",
   "衣料品店": "clothes", "衣料品": "clothes",

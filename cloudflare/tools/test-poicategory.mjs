@@ -51,6 +51,7 @@ const expectedWords = {
   "空港": "airport", "市役所": "public", "役場": "public",
   "スーパー": "supermarket", "コンビニ": "convenience", "薬局": "pharmacy",
   "駅": "station", "学校": "school", "商業施設": "mall",
+  "銀行": "bank", "ぎんこう": "bank",
   "歯科": "dentist", "歯医者": "dentist", "歯科医院": "dentist",
   "ドラッグストア": "drugstore",
   "衣料品店": "clothes", "衣料品": "clothes",
@@ -64,11 +65,13 @@ for (const [word, key] of Object.entries(expectedWords)) {
 }
 // 声の形（「近くの〜」）でも届き、案内文用の言葉は外した形で返る。
 assert.deepEqual(poiCategoryWordMatch("近くの温泉"), { word: "温泉", key: "onsen" });
+assert.deepEqual(poiCategoryWordMatch("近くの銀行"), { word: "銀行", key: "bank" });
 assert.equal(poiCategoryKeyForQuery("近くのバーバー"), "salon");
 // 名前の一部に言葉を含む検索は、カテゴリ扱いにしない（名前検索の保護）。
 for (const nameQuery of [
   "高野病院", "熊本市役所", "ホテル日航熊本", "阿蘇くまもと空港",
   "温泉前", "バーバーショップ", "熊本城", "サクラマチ", "湯らっくす",
+  "肥後銀行", "日本政策金融公庫",
   "近くの", "", "温泉に行きたい",
 ]) {
   assert.equal(poiCategoryKeyForQuery(nameQuery), null,
@@ -84,7 +87,7 @@ const { poiCategoryResults } = new Function(
   (name, branch) => (branch ? `${name} ${branch}` : name));
 
 const center = { lat: 32.8024, lon: 130.7060 }; // 桜町バスターミナル付近
-for (const key of ["onsen", "salon", "hospital", "station", "supermarket", "postoffice", "dentist", "drugstore"]) {
+for (const key of ["onsen", "salon", "hospital", "station", "supermarket", "postoffice", "dentist", "drugstore", "bank"]) {
   const results = await poiCategoryResults(key, center);
   assert.ok(results.length >= 1, `${key} の一覧が空でない`);
   assert.ok(results.length <= 10, `${key} の一覧は最大10件`);
@@ -101,6 +104,12 @@ for (const key of ["onsen", "salon", "hospital", "station", "supermarket", "post
     }
   }
 }
+// 銀行の一覧には銀行らしい施設が入る（カテゴリ取り違えの検出）。
+const bank = await poiCategoryResults("bank", center);
+assert.ok(bank.some(poi => poi.name.includes("銀行") || poi.name.includes("公庫") ||
+  poi.name.includes("信用金庫") || poi.name.includes("JA")),
+  "銀行の一覧に銀行系の施設が含まれる");
+
 // 温浴の一覧には温泉らしい施設が入る（カテゴリ取り違えの検出）。
 const onsen = await poiCategoryResults("onsen", center);
 assert.ok(onsen.some(poi => poi.name.includes("温泉") || poi.name.includes("銭湯") ||
