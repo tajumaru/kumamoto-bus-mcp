@@ -10,14 +10,15 @@
   （2026-12-07 に Overpass の全件取得から切り替え）。Overpass の公開
   インスタンスは混雑時に 502 が多発し、全件再生成が完走できない
   ことが実測で分かったため。静的ファイルなので混雑に左右されず、
-  ダウンロード約1分＋抽出約7分で完走する。代償として、データは
-  抽出ファイルの時点で最大約1日古くなる。
+  ダウンロード約1分＋抽出約1分で完走する（2026-12-07 の高速化で
+  抽出は約7分→約1分）。代償として、データは抽出ファイルの時点で
+  最大約1日古くなる。
 - 抽出は Overpass の `out center` と同じ意味になるよう、way は全
   node から求めた bbox の中心、relation はメンバー（way / node）の
   bbox の和集合の中心で再現する。relation の外周 way は無タグの
-  ことがある（熊本城・学校敷地など）ため、way の bbox はタグの
-  有無にかかわらず全件保持する。公園（leisure=park）の要素は
-  classify_parks 用に bounds も併せて出す。
+  ことがある（熊本城・学校敷地など）ため、対象 relation の member
+  way の bbox はタグの有無にかかわらず保持する。公園（leisure=park）
+  の要素は classify_parks 用に bounds も併せて出す。
 - 対象範囲は地名検索（Nominatim）の viewbox と同じ熊本県域
   （南 32.35 / 西 130.15 / 北 33.22 / 東 131.38）。GTFS のカバー範囲を
   十分に含む。
@@ -822,9 +823,26 @@ def extract_elements(pbf_path):
 
     戻り値は (通常要素, 公園要素)。公園要素は bounds を持ち、classify
     （城＋公園の二重タグ用）と classify_parks の両方に通す。
+
+    高速化（2026-12-07、出力は従来方式と同一になることを同一 PBF での
+    バイト一致で検証済み）:
+    - 従来は「範囲内の node 座標を集める第1パス」と「要素を集める
+      第2パス」で PBF を2周し、約1,000万件の座標 dict を作っていた
+      （抽出だけで約390秒）。node 座標は libosmium の位置インデックス
+      （locations=True）に任せ、座標 dict は作らない。
+    - way の bbox を使うのは、対象タグ付き way 本人と、対象 relation
+      の member way だけ。relation だけを先に走査（node / way の
+      コールバックが無いので数秒で終わる）して member の id 集合を
+      作り、本走査では該当する way だけ node 列をたどる。全 way の
+      bbox 保持もしない。
+    - node 要素は FileProcessor + TagFilter で C++ 側に対象タグ付き
+      だけへ絞ってから受け取る（Python 側でも従来どおり照合する）。
+      relation の member node の座標も IdFilter で個別に取る。
+    py-osmium 4 系の FileProcessor / filter を使う。
     """
     try:
         import osmium
+        import osmium.filter
     except ImportError as error:
         raise RuntimeError(
             "py-osmium が必要です（pip install osmium）") from error
@@ -833,34 +851,73 @@ def extract_elements(pbf_path):
     wanted.add(("leisure", "park"))
     south, west, north, east = BBOX
     margin = PBF_NODE_MARGIN_DEG
+    lo_lat, hi_lat = south - margin, north + margin
+    lo_lon, hi_lon = west - margin, east + margin
 
     def tags_match(tags):
         return any(tags.get(key) == value for key, value in wanted)
 
-    class NodeCollector(osmium.SimpleHandler):
-        """範囲内（＋余白）の node 座標だけを覚える第1パス。"""
+    def in_margin(lat, lon):
+        return lo_lat <= lat <= hi_lat and lo_lon <= lon <= hi_lon
+
+    class RelationMembers(osmium.SimpleHandler):
+        """対象 relation の member（way / node）の id だけを集める。"""
 
         def __init__(self):
             super().__init__()
-            self.coords = {}
+            self.way_ids = set()
+            self.node_ids = set()
 
-        def node(self, n):
-            lat, lon = n.location.lat, n.location.lon
-            if (south - margin <= lat <= north + margin
-                    and west - margin <= lon <= east + margin):
-                self.coords[n.id] = (lat, lon)
+        def relation(self, r):
+            if r.tags.get("name") and tags_match(r.tags):
+                for member in r.members:
+                    if member.type == "w":
+                        self.way_ids.add(member.ref)
+                    elif member.type == "n":
+                        self.node_ids.add(member.ref)
+
+    members = RelationMembers()
+    members.apply_file(str(pbf_path), locations=False)
+    print(f"  事前走査: 対象 relation の member way "
+          f"{len(members.way_ids)} 件", file=sys.stderr)
+
+    # node 要素。対象タグ付き node だけが C++ 側のフィルタを通る。
+    tag_filter = osmium.filter.TagFilter(
+        *[(key, value) for key, value in sorted(wanted)])
+    node_elements = []
+    node_processor = osmium.FileProcessor(
+        str(pbf_path), osmium.osm.NODE).with_filter(tag_filter)
+    for obj in node_processor:
+        if obj.tags.get("name") and tags_match(obj.tags):
+            node_elements.append(
+                {"tags": dict(obj.tags),
+                 "lat": obj.location.lat, "lon": obj.location.lon})
+    print(f"  node 要素: {len(node_elements)} 件", file=sys.stderr)
+
+    # relation の member node の座標。従来の座標 dict は範囲内
+    # （BBOX＋余白）の node だけを持っていたので、ここでも範囲内の
+    # ものだけを残す（範囲外の member は従来どおり bbox に入らない）。
+    member_node_coords = {}
+    if members.node_ids:
+        id_filter = osmium.filter.IdFilter(sorted(members.node_ids))
+        id_filter.enable_for(osmium.osm.NODE)
+        id_processor = osmium.FileProcessor(
+            str(pbf_path), osmium.osm.NODE).with_filter(id_filter)
+        for obj in id_processor:
+            lat, lon = obj.location.lat, obj.location.lon
+            if in_margin(lat, lon):
+                member_node_coords[obj.id] = (lat, lon)
 
     class ElementCollector(osmium.SimpleHandler):
-        """全 way の bbox を保持し、対象要素を Overpass 形で出す第2パス。
+        """対象 way と relation を集める本走査。
 
-        relation の外周 way は無タグのことがあるため、bbox はタグの
-        有無にかかわらず全 way 分を覚える（タグ付き way だけ残すと
-        熊本城・学校敷地などの multipolygon 施設を取りこぼす）。
+        node の座標は位置インデックスから得る。way の bbox は従来
+        どおり範囲内（BBOX＋余白）の node だけで求める（範囲をまたぐ
+        way の中心がずれないようにするため）。
         """
 
-        def __init__(self, coords):
+        def __init__(self):
             super().__init__()
-            self.coords = coords
             self.elements = []
             self.way_bbox = {}
 
@@ -874,25 +931,27 @@ def extract_elements(pbf_path):
                                      "minlon": minlon, "maxlon": maxlon}
             self.elements.append(element)
 
-        def node(self, n):
-            if n.tags.get("name") and tags_match(n.tags):
-                self.elements.append(
-                    {"tags": dict(n.tags),
-                     "lat": n.location.lat, "lon": n.location.lon})
-
         def way(self, w):
+            is_member = w.id in members.way_ids
+            tagged = bool(w.tags.get("name")) and tags_match(w.tags)
+            if not is_member and not tagged:
+                return
             lats = []
             lons = []
             for node in w.nodes:
-                point = self.coords.get(node.ref)
-                if point is not None:
-                    lats.append(point[0])
-                    lons.append(point[1])
+                location = node.location
+                if not location.valid():
+                    continue
+                lat, lon = location.lat, location.lon
+                if in_margin(lat, lon):
+                    lats.append(lat)
+                    lons.append(lon)
             if not lats:
                 return
             bbox = (min(lats), min(lons), max(lats), max(lons))
-            self.way_bbox[w.id] = bbox
-            if w.tags.get("name") and tags_match(w.tags):
+            if is_member:
+                self.way_bbox[w.id] = bbox
+            if tagged:
                 self._emit(w.tags, bbox)
 
         def relation(self, r):
@@ -902,8 +961,8 @@ def extract_elements(pbf_path):
             for member in r.members:
                 if member.type == "w" and member.ref in self.way_bbox:
                     boxes.append(self.way_bbox[member.ref])
-                elif member.type == "n" and member.ref in self.coords:
-                    lat, lon = self.coords[member.ref]
+                elif member.type == "n" and member.ref in member_node_coords:
+                    lat, lon = member_node_coords[member.ref]
                     boxes.append((lat, lon, lat, lon))
             if not boxes:
                 return
@@ -911,14 +970,12 @@ def extract_elements(pbf_path):
                     max(b[2] for b in boxes), max(b[3] for b in boxes))
             self._emit(r.tags, bbox)
 
-    collector = NodeCollector()
-    collector.apply_file(str(pbf_path), locations=False)
-    print(f"  第1パス: node 座標 {len(collector.coords)} 件", file=sys.stderr)
-    elements = ElementCollector(collector.coords)
-    elements.apply_file(str(pbf_path), locations=False)
-    print(f"  第2パス: 要素 {len(elements.elements)} 件", file=sys.stderr)
-    normal = [e for e in elements.elements if "bounds" not in e]
-    parks = [e for e in elements.elements if "bounds" in e]
+    collector = ElementCollector()
+    collector.apply_file(str(pbf_path), locations=True, idx="flex_mem")
+    elements = node_elements + collector.elements
+    print(f"  要素: {len(elements)} 件", file=sys.stderr)
+    normal = [e for e in elements if "bounds" not in e]
+    parks = [e for e in elements if "bounds" in e]
     return normal, parks
 
 
