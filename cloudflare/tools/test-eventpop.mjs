@@ -1,11 +1,15 @@
-// 期間限定のイベントポップ（第1弾：深夜バス）のテスト。
+// 期間限定のイベントポップ（第1弾：深夜バス／第2弾：城下まち
+// ナイトライン）のテスト。
 // - 同梱データ events.json の形（期間・曜日・時間帯・注記・便の並び）
 // - 時刻表データ data.json との照合（案内文だけの1便を除く9便が
 //   実在し、12月の金曜・土曜に運行すること。案内文の便は時刻表に
 //   無いことを固定する）
 // - 画面側の出す条件（eventNowParts／eventInWindow：サービス日で
-//   考え、期間内・金曜/土曜・15:00〜25:00 の時だけ。閉じた日は
+//   考え、期間内・金曜/土曜・時間帯の時だけ。閉じた日は
 //   eventDismissedOn で出さない）
+// - ナイトラインは時刻表の便を持たない案内だけのイベントで、
+//   深夜バスと同じ12月の金・土に出し、最終便の2:20過ぎまで出す。
+//   閉じる記録はイベントごとに効く
 // - 配線（置き場・描画・SW・CSS）を index.html・各JS・CSS・sw.js で見る
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -120,6 +124,61 @@ const { serviceDay, runsOn, eventNowParts, eventInWindow, eventDismissedOn } = c
   assert.equal(eventDismissedOn({}, null, "20261211"), false);
 }
 
+// --- 第2弾：城下まちナイトライン（案内だけのイベント） ---
+const nightline = eventsJson.events?.[1];
+{
+  assert.ok(nightline, "2件目のイベントが無い");
+  assert.equal(nightline.id, "nightline-202612");
+  assert.equal(nightline.kind, "notice", "案内だけのイベントのはず");
+  assert.equal(nightline.title, "城下まちナイトライン");
+  assert.equal(nightline.from, "2026-12-01");
+  assert.equal(nightline.to, "2026-12-31");
+  assert.deepEqual(nightline.weekdays, [4, 5], "金曜(4)・土曜(5)だけのはず");
+  assert.equal(nightline.showFromMin, 900, "出すのは15:00からのはず");
+  assert.equal(nightline.showToMin, 1590, "最終便（2:20）の過ぎまで出すはず");
+  assert.ok(!nightline.items?.length, "時刻表の便は持たないはず（案内のみ）");
+  assert.ok(nightline.entryLabel.includes("ナイトライン"), "入り口の文言が無い");
+  assert.equal(nightline.simpleLead, nightline.entryLabel,
+    "かんたんモードの入口も同じ文言のはず");
+  assert.ok(nightline.heading.includes("城下まちナイトライン"), "案内の見出しが無い");
+  const texts = (nightline.lines ?? []).map(line => line.text);
+  assert.ok(texts.some(t => t.includes("乗合タクシー") && t.includes("一律1,500円")),
+    "乗合タクシーと運賃の説明が無い");
+  assert.ok(texts.some(t => t.includes("健軍方面") && t.includes("0:35〜2:20")),
+    "健軍方面の目安が無い");
+  assert.ok(texts.some(t => t.includes("戸島西方面") && t.includes("0:30〜2:15")),
+    "戸島西方面の目安が無い");
+  assert.ok(texts.some(t => t.includes("乗れるのは通町筋だけ")),
+    "「乗れるのは通町筋だけ」の一文が無い");
+  assert.ok(nightline.notes.some(note => note.includes("黄色い看板")),
+    "乗り場の目印の注記が無い");
+
+  // 出す条件：深夜バスと同じ12月の金・土（サービス日基準）。
+  const at = text => Date.parse(text);
+  const nVisible = text => eventInWindow(nightline, eventNowParts(at(text)));
+  assert.equal(nVisible("2026-12-11T14:59:00+09:00"), false, "金曜14:59では出さないはず");
+  assert.equal(nVisible("2026-12-11T15:00:00+09:00"), true, "金曜15:00で出すはず");
+  assert.equal(nVisible("2026-12-12T00:30:00+09:00"), true, "土曜0:30は金曜分として出すはず");
+  assert.equal(nVisible("2026-12-12T15:00:00+09:00"), true, "土曜15:00で出すはず");
+  assert.equal(nVisible("2026-12-13T00:30:00+09:00"), true, "日曜0:30は土曜分として出すはず");
+  // 深夜バスが消える25:00を過ぎても、最終便の2:20までは出す。
+  assert.equal(nVisible("2026-12-13T01:30:00+09:00"), true, "日曜1:30（土曜分）でも出すはず");
+  assert.equal(nVisible("2026-12-13T02:20:00+09:00"), true, "日曜2:20（土曜分）でも出すはず");
+  assert.equal(nVisible("2026-12-13T02:30:00+09:00"), false, "26:30で消えるはず");
+  // 平日・期間外は出さない。
+  assert.equal(nVisible("2026-12-10T15:00:00+09:00"), false, "木曜は出さないはず");
+  assert.equal(nVisible("2026-12-07T15:00:00+09:00"), false, "月曜は出さないはず");
+  assert.equal(nVisible("2026-11-27T15:00:00+09:00"), false, "期間前（11月の金曜）は出さないはず");
+  assert.equal(nVisible("2027-01-01T15:00:00+09:00"), false, "期間後（1月の金曜）は出さないはず");
+  // 閉じる記録はイベントごとに効く（深夜バスを閉じても出る）。
+  assert.equal(eventDismissedOn({ "nightline-202612": "20261211" }, nightline, "20261211"), true,
+    "閉じた日は出さないはず");
+  assert.equal(eventDismissedOn({ "nightline-202612": "20261211" }, nightline, "20261212"), false,
+    "翌日はまた出すはず");
+  assert.equal(eventDismissedOn({ "shinya-bus-202612": "20261211" }, nightline, "20261211"), false,
+    "深夜バスを閉じてもナイトラインは出すはず");
+}
+
 // --- 時刻表データとの照合 ---
 {
   const stopIdsByName = new Map();
@@ -184,17 +243,25 @@ const { serviceDay, runsOn, eventNowParts, eventInWindow, eventDismissedOn } = c
   const boxes = { "event-pop": element("div"), "simple-event": element("div") };
   const normal = boxes["event-pop"];
   const simple = boxes["simple-event"];
-  const renderers = new Function("$", "element", "button", "readCurrent", "localStorage", [
-    "let simpleEventOpen = false;",
+  const renderers = new Function("$", "element", "button", "readCurrents", "localStorage", [
+    "const eventOpenById = {};",
     "const eventDismissKey = 'dismissed';",
-    "const currentEventPop = readCurrent;",
+    "const currentEventPops = readCurrents;",
+    sliceBetween(homeSource, "function eventIsOpen", FEND),
+    sliceBetween(homeSource, "function setEventOpen", FEND),
     sliceBetween(homeSource, "function loadEventDismissed", FEND),
     sliceBetween(homeSource, "function dismissEventToday", FEND),
     sliceBetween(homeSource, "function eventPopRow", FEND),
     sliceBetween(homeSource, "const eventPopSignatures", ";"),
     sliceBetween(homeSource, "function prepareEventPop", FEND),
     sliceBetween(homeSource, "function paintEventPop", FEND),
+    sliceBetween(homeSource, "function eventTripCard", FEND),
+    sliceBetween(homeSource, "function eventNoticeCard", FEND),
+    sliceBetween(homeSource, "function eventNoticePanel", FEND),
     sliceBetween(homeSource, "function paintSimpleEventPop", FEND),
+    sliceBetween(homeSource, "function appendSimpleEvent", FEND),
+    sliceBetween(homeSource, "function simpleEventTripPanel", FEND),
+    sliceBetween(homeSource, "function simpleEventNoticePanel", FEND),
     "return () => { paintEventPop(); paintSimpleEventPop(); };",
   ].join(NL));
   let definition = event;
@@ -203,8 +270,10 @@ const { serviceDay, runsOn, eventNowParts, eventInWindow, eventDismissedOn } = c
   const paint = renderers(id => boxes[id], element, text => element("button", text), () => {
     const parts = eventNowParts(now);
     const dismissed = JSON.parse(stored.get("dismissed") ?? "{}");
-    return eventInWindow(definition, parts) && !eventDismissedOn(dismissed, definition, parts.key)
-      ? { event: definition, parts } : null;
+    return [definition]
+      .filter(candidate => eventInWindow(candidate, parts)
+        && !eventDismissedOn(dismissed, candidate, parts.key))
+      .map(candidate => ({ event: candidate, parts }));
   }, {
     getItem: key => stored.get(key),
     setItem: (key, value) => stored.set(key, value),
@@ -254,6 +323,12 @@ const { serviceDay, runsOn, eventNowParts, eventInWindow, eventDismissedOn } = c
   assert.ok(homeSource.includes("function paintEventPop"), "通常モードの描画が無い");
   assert.ok(homeSource.includes("function paintSimpleEventPop"), "かんたんモードの描画が無い");
   assert.ok(homeSource.includes("function openEventTrip"), "便へのつなぎが無い");
+  assert.ok(homeSource.includes("function currentEventPops"), "複数イベントの選出が無い");
+  assert.ok(homeSource.includes('event.kind === "notice"'), "案内イベントの振り分けが無い");
+  assert.ok(homeSource.includes("function eventNoticeCard"), "通常モードの案内カードが無い");
+  assert.ok(homeSource.includes("function simpleEventNoticePanel"), "かんたんモードの案内が無い");
+  assert.ok(styleSource.includes(".event-notice-panel"), "案内枠のCSSが無い");
+  assert.ok(styleSource.includes(".event-notice-entry"), "案内の入り口のCSSが無い");
   assert.ok(homeSource.includes("今日は出さない"), "閉じる操作の文言が無い");
   assert.ok(homeSource.includes("kumamoto-bus-event-dismissed"), "閉じた日の記録先が無い");
   assert.ok(simpleSource.includes("paintSimpleEventPop()"), "かんたんモードへの配線が無い");
