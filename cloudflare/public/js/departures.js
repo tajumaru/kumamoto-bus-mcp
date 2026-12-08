@@ -1666,4 +1666,3 @@ function alightTargetOf(bus) {
   return alightAlarm && alightAlarm.key === busKey(bus) ? alightAlarm.target : -1;
 }
 
-// 詳細画面の小さなバス帯（試作）：窓に動物のシルエットが住む。

@@ -920,48 +920,20 @@
   #alight-row { line-height: 1.55; }
   #details #tomarimasu-slot { margin: .95rem 0 .4rem; }
   #details .now-summary { margin: .9rem 0 .3rem; }
-  /* 詳細画面の小さなバス帯：窓に動物のシルエットが住む。
-     車体はスプラッシュ／ヘッダーと同じ洗練バスの画風で、動物は
-     丸い頭＋小さな体＋足のある全身のちびシルエットを、新しい窓帯
-     （濃紺ガラスの一帯）の2枚目の窓に合わせて縮小して座らせる。
-     ヘッダーの熊本城シルエットと同じ濃色シルエットに揃え、色つき
-     のイラストや顔の描き込みはしない。状態の切り替えは #detail-bus
-     の data-state だけで行い、見た目は全部ここで決める。 */
-  .detail-bus { margin: .8rem 0 .1rem; }
-  .detail-bus svg { display: block; width: 100%; max-width: 26rem; height: auto; }
-  #db-animal-wrap, #db-animal-out { visibility: hidden; }
-  .detail-bus[data-state="ride"] #db-animal-wrap,
-  .detail-bus[data-state="wave"] #db-animal-wrap { visibility: visible; }
-  .db-wave-arm { visibility: hidden; transform-box: fill-box; transform-origin: 15% 90%; }
-  .detail-bus[data-state="wave"] .db-wave-arm { visibility: visible; animation: db-wave .5s ease-in-out infinite alternate; }
-  @keyframes db-wave { from { transform: rotate(-16deg); } to { transform: rotate(24deg); } }
-  .detail-bus[data-state="arrive"] #db-animal-out { visibility: visible; animation: db-alight 1.8s ease-out forwards; }
-  /* 降りる動物は scale(0.72) のグループの中にいるため、下の移動量は
-     その局所座標での値（実寸は 0.72 倍）。扉口から車体の底辺まで
-     下り、最後は地面の線まで着いて消える従来の動きを保つ。 */
-  @keyframes db-alight {
-    0% { transform: translate(0, -3px); opacity: 0; }
-    18% { opacity: 1; }
-    72% { transform: translate(8px, 33px); opacity: 1; }
-    100% { transform: translate(14px, 45px); opacity: 0; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .db-wave-arm, .detail-bus[data-state="arrive"] #db-animal-out { animation: none !important; }
-  }
-  /* とまりますボタン（試作）：本物の降車ボタンの見た目を模した遊びのUI。
-     降車アラームの挙動とは独立で、点灯と音だけを担当する。 */
+  /* とまりますボタン：降車アラームの挙動とは独立で、点灯と音だけを
+     担当する。以前は実物の降車ボタン風の大きな黄色いパネルだったが、
+     「お知らせは必要だけど大きなボタンが邪魔」という本人指示
+     （2026-12-08）で、通常の小さいボタンに置き換えた。 */
   #tomarimasu-slot { display: flex; justify-content: center; margin: .7rem 0 .2rem; }
-  .tomarimasu { position: relative; width: 11.5rem; max-width: 80vw; padding: 1.05rem .8rem .8rem; border: 2px solid #c9920e; border-radius: 1.7rem; background: linear-gradient(180deg, #ffe95c, #ffd21f 55%, #f7bd16); box-shadow: 0 3px 0 #b57f0a, 0 6px 14px rgba(38, 36, 31, .28), inset 0 2px 3px rgba(255, 255, 255, .75), inset 0 -3px 5px rgba(150, 100, 0, .35); cursor: pointer; -webkit-tap-highlight-color: transparent; }
-  .tomarimasu::before, .tomarimasu::after { content: ""; position: absolute; left: 50%; transform: translateX(-50%); width: .62rem; height: .62rem; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fdfdfd, #b9bdc4 55%, #7d838c); box-shadow: inset 0 -1px 2px rgba(0, 0, 0, .45), 0 1px 1px rgba(255, 255, 255, .6); }
-  .tomarimasu::before { top: .3rem; }
-  .tomarimasu::after { bottom: .3rem; }
-  .tomarimasu-window { display: block; padding: .5rem .2rem .55rem; border-radius: .75rem; background: #170609; color: rgba(255, 96, 96, .3); font-size: 1.55rem; font-weight: 800; letter-spacing: .14em; text-align: center; box-shadow: inset 0 2px 8px rgba(0, 0, 0, .9); transition: background-color .45s ease, color .45s ease, text-shadow .45s ease, box-shadow .45s ease; }
-  /* 点灯時は窓に白い枠も出す。点灯の手がかりが明るさだけだと、赤が
-     暗く見える色覚では点いたかどうか判別しにくいため（色覚点検 2026-12-07）。 */
-  .tomarimasu.lit .tomarimasu-window { background: #d8113f; color: #fff; text-shadow: 0 0 6px #fff, 0 0 16px #ff8fab, 0 0 26px #ff4d6d; box-shadow: inset 0 0 20px rgba(255, 130, 160, .95), inset 0 2px 6px rgba(120, 0, 30, .55), 0 0 18px rgba(255, 45, 85, .55); outline: 3px solid #fff; outline-offset: 2px; animation: tomarimasu-glow 1.6s ease-in-out infinite; }
-  @keyframes tomarimasu-glow { 0%, 100% { box-shadow: inset 0 0 20px rgba(255, 130, 160, .95), inset 0 2px 6px rgba(120, 0, 30, .55), 0 0 14px rgba(255, 45, 85, .45); } 50% { box-shadow: inset 0 0 24px rgba(255, 160, 185, 1), inset 0 2px 6px rgba(120, 0, 30, .55), 0 0 24px rgba(255, 45, 85, .7); } }
-  .tomarimasu-plate { display: block; margin-top: .55rem; padding: .45rem .3rem; border-radius: .55rem; background: linear-gradient(180deg, #f8b04a, #ef8f1d); color: #3a1c05; font-size: .82rem; font-weight: 700; line-height: 1.45; text-align: center; box-shadow: inset 0 1px 2px rgba(255, 255, 255, .55), inset 0 -2px 3px rgba(120, 60, 0, .35); }
-  @media (prefers-reduced-motion: reduce) { .tomarimasu.lit .tomarimasu-window { animation: none; } }
+  .tomarimasu { display: inline-flex; flex-direction: column; align-items: center; gap: .15rem; min-height: 44px; background: white; color: var(--primary); border: 1px solid var(--line); border-radius: 1rem; padding: .5rem .9rem; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); cursor: pointer; font: inherit; transition: background-color .3s ease, border-color .3s ease; }
+  .tomarimasu-window { padding: .15rem .55rem; border-radius: 999px; font-size: 1rem; font-weight: 800; letter-spacing: .08em; white-space: nowrap; color: #8c2434; transition: background-color .3s ease, color .3s ease; }
+  /* 点灯時はボタン全体を濃色にして、窓チップの白い枠が見えるように
+     する。点灯の手がかりが明るさだけだと、赤が暗く見える色覚では
+     点いたかどうか判別しにくいため（色覚点検 2026-12-07）。 */
+  .tomarimasu.lit { background: #2a0a12; border-color: #2a0a12; }
+  .tomarimasu.lit .tomarimasu-window { background: #d8113f; color: #fff; outline: 3px solid #fff; outline-offset: 2px; }
+  .tomarimasu-plate { font-size: .75rem; white-space: nowrap; color: var(--muted); }
+  .tomarimasu.lit .tomarimasu-plate { color: #f3d9de; }
   .badge { background: var(--primary); color: var(--primary-ink); border-radius: .35rem; padding: .05rem .5rem; font-size: .78rem; font-weight: 800; letter-spacing: .06em; }
   .clickable { cursor: pointer; }
   /* 「トップへ戻る」は本文の右下に重なってリンクやボタンを隠さないよう、

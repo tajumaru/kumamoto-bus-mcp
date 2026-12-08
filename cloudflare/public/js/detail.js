@@ -1,37 +1,4 @@
 "use strict";
-// 動物は便ごとに決まる（同じ便では同じ動物）。状態は data-state に
-// 載せるだけで、見た目と動きは CSS 側で切り替える。DOM を作り直さ
-// ないので、RT更新のたびに呼ばれても降車アニメーションは再生し直
-// されない。運行情報が無い便では帯自体を出さない。
-const detailBusAnimals = ["animal-bear", "animal-cat", "animal-rabbit"];
-function renderDetailBus(live, at, alightTarget) {
-  const strip = $("detail-bus");
-  if (!strip || !activeBus) return;
-  if (!live?.trip) {
-    strip.hidden = true;
-    return;
-  }
-  strip.hidden = false;
-  const key = busKey(activeBus);
-  let sum = 0;
-  for (const ch of key) sum += ch.charCodeAt(0);
-  const href = `#${detailBusAnimals[sum % detailBusAnimals.length]}`;
-  for (const use of strip.querySelectorAll("use[data-animal]")) {
-    if (use.getAttribute("href") !== href) use.setAttribute("href", href);
-  }
-  let state = "wait";
-  if (at >= activeBus.position) {
-    state = "ride";
-    if (alightTarget >= 0) {
-      const remaining = alightTarget - at;
-      if (remaining === 0) state = "arrive";
-      else if (remaining > 0 && remaining <= 2) state = "wave";
-      else if (remaining < 0) state = "wait";
-    }
-  }
-  if (strip.dataset.state !== state) strip.dataset.state = state;
-}
-
 // 「家族に送る」：詳細画面のバスの今の状態を文章にして、共有シート
 // （navigator.share）で送る。使えない環境では文章をクリップボードに
 // コピーし、その旨を知らせる（黙って失敗しない）。運行情報が無い便は
@@ -421,10 +388,10 @@ function updateDetails() {
         && !callAllowsDrop(calls[position])) {
       main.append(element("span", "降車できません", "tl-chip nodrop"));
     }
-    // 乗車バス停より後ろの停には、停名の下に「乗ってから約○分」を
-    // 小さく添える（あと何分乗るかが一目で分かるように）。乗車バス停
-    // 自体と、それより前には付けない。
-    if (position > activeBus.position) {
+    // 「乗ってから約○分」は降車予定の停留所の行にだけ小さく添える
+    // （知りたいのは最終的な到着の目安、という本人判断 2026-12-08）。
+    // ほかの行には出さない。降車予定が未設定の間はどの行にも出ない。
+    if (position === alightTarget) {
       main.append(element("span", rideTimeLabel(boardingCall.predicted, call.predicted), "tl-ride"));
     }
     list.append(item);
@@ -453,7 +420,6 @@ function updateDetails() {
     applyRouteSplit(at, calls);
     drawStopMarkers(calls, at, live);
   }
-  renderDetailBus(live, at, alightTarget);
   renderAlightAlarm(live, at);
 }
 
@@ -575,17 +541,20 @@ function renderAlightAlarm(live, at) {
     banner.hidden = false;
     row.append(element("span", `「${targetName}」で降ります。`), cancelButton);
   } else {
+    // 設定中の文言に「あと○停留所」は付けない（経由リストと到着時刻で
+    // 分かり、重なるため。本人判断 2026-12-08）。
     row.append(element("span", remaining === null
       ? `「${targetName}」で降りる設定中です。バスの位置が分かり次第、2つ手前で知らせます。`
-      : `「${targetName}」で降りる設定中です（あと${remaining}停留所）。`), cancelButton);
+      : `「${targetName}」で降りる設定中です。`), cancelButton);
   }
   renderTomarimasu(remaining);
 }
 
-// とまりますボタン（試作）。降車アラームで目標を設定した時だけ、
-// アラーム表示の下に本物の降車ボタン風の大きなボタンを出す遊びのUI。
-// 役割は「光る・鳴る・震える」だけに絞り、上の降車アラーム本体の
-// 判定・バナー・通知には一切触らない。
+// とまりますボタン。降車アラームで目標を設定した時だけ、アラーム
+// 表示の下に通常の小さいボタンを出す（以前は実物の降車ボタン風の
+// 大きなパネルだったが、本人の「大きなボタンが邪魔」で置き換えた。
+// 2026-12-08）。役割は「光る・鳴る・震える」だけに絞り、上の降車
+// アラーム本体の判定・バナー・通知には一切触らない。
 // 点灯条件は2つ：(a) バスが目標のあと1停留所まで来た時（renderAlightAlarm
 // が算出した remaining が 1 以下）、(b) ユーザーがボタンをタップした時
 // （気分だけ。約2.6秒で待機に戻る）。
