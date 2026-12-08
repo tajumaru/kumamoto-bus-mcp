@@ -1091,8 +1091,28 @@ function paintBousaiBanner() {
   box.hidden = false;
 }
 
-// かんたんモードの帯：行き先ボタン等より上に、大きな文字で警報名＋
-// 見出し文＋発表時刻・発表元を出す。帯全体が気象庁公式へのリンク。
+// かんたんモードの帯の出し分け：出ているのが注意報だけの時は
+// 小さい1行の帯に落とし、警報・特別警報が1つでもあれば大きな
+// 表示にする（本人の決め 2026-12-08「注意報は小さく、警報以上
+// だけ大きくする」）。注意報が画面の大半を占めて、行き先ボタン
+// 等を押し下げてしまわないための形。読み上げ文は出し分けに
+// かかわらず従来どおり（bousaiSpeechSentence）。
+function bousaiAdvisoryOnly(warnings) {
+  return Array.isArray(warnings) && warnings.length > 0
+    && warnings.every(warning => warning.level === "advisory");
+}
+
+// 小さい帯の1行文：注意報が複数あっても名前を「・」でつないで
+// 1行にまとめ、帯が何本も積み上がらないようにする。
+function bousaiCompactLine(warnings) {
+  if (!Array.isArray(warnings) || !warnings.length) return "";
+  return `${warnings.map(warning => warning.name).join("・")} が出ています`;
+}
+
+// かんたんモードの帯：行き先ボタン等より上に置く。警報以上は
+// 大きな文字で警報名＋見出し文＋発表時刻・発表元を出し、注意報
+// だけの時は小さい1行の帯（名前＋発表時刻・発表元）にする。
+// どちらの形でも帯全体が気象庁公式へのリンク。
 function paintSimpleBousai() {
   const box = $("simple-bousai");
   if (!box) return;
@@ -1103,16 +1123,21 @@ function paintSimpleBousai() {
     return;
   }
   const main = warnings[0];
-  box.className = `simple-bousai bousai-${main.level}`;
+  const compact = bousaiAdvisoryOnly(warnings);
+  box.className = `simple-bousai bousai-${main.level}${compact ? " simple-bousai-compact" : ""}`;
   box.replaceChildren();
   const link = element("a", undefined, "simple-bousai-main");
   link.href = bousaiJmaUrl;
   link.target = "_blank";
   link.rel = "noopener";
-  link.append(element("span", `${main.name} が出ています`, "simple-bousai-name"));
-  if (main.headlineText) link.append(element("span", main.headlineText, "simple-bousai-headline"));
-  if (warnings.length > 1) {
-    link.append(element("span", `${warnings.slice(1).map(warning => warning.name).join("と、")}も出ています`, "simple-bousai-others"));
+  if (compact) {
+    link.append(element("span", bousaiCompactLine(warnings), "simple-bousai-name"));
+  } else {
+    link.append(element("span", `${main.name} が出ています`, "simple-bousai-name"));
+    if (main.headlineText) link.append(element("span", main.headlineText, "simple-bousai-headline"));
+    if (warnings.length > 1) {
+      link.append(element("span", `${warnings.slice(1).map(warning => warning.name).join("と、")}も出ています`, "simple-bousai-others"));
+    }
   }
   const time = bousaiTimeLabel(main.reportDatetime);
   link.append(element("span", `（${time ? `${time} ` : ""}${main.office || "気象庁"} 発表）`, "simple-bousai-meta"));

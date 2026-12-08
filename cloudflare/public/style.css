@@ -540,6 +540,13 @@
   .simple-bousai-headline { font-size: 1.25rem; line-height: 1.5; }
   .simple-bousai-others { font-size: 1.25rem; font-weight: 700; }
   .simple-bousai-meta { font-size: 1.15rem; font-weight: 700; }
+  /* 注意報だけの時の小さい帯：1行に落として、ホームの他の要素を
+     押し下げない（警報以上は上の大きな表示のまま）。色は注意報の
+     黄（#simple-bousai.bousai-advisory）をそのまま使う。 */
+  #simple-bousai.simple-bousai-compact { border-radius: .6rem; }
+  .simple-bousai-compact .simple-bousai-main { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: .5rem; padding: .45rem .8rem; }
+  .simple-bousai-compact .simple-bousai-name { font-size: 1.05rem; line-height: 1.35; }
+  .simple-bousai-compact .simple-bousai-meta { font-size: .9rem; }
   /* 避難所の入口と一覧：防災の帯の直下に出す。入口は白地に緑の
      枠（避難所の色）で、帯とは別の情報だと分かる形にする。帯が
      無い時・データが古い時は入口自体が無い（hidden）。 */
