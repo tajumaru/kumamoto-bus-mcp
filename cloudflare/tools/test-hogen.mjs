@@ -58,6 +58,14 @@ const env = speechFactory(() => "7:30");
   assertClean(text);
 }
 
+// 1分未満の遅れ：誤差の範囲として「定刻通りだよ」
+{
+  env.set([{ head: "桜町バスターミナル", predicted: nowSec() + 27 * 60 + 30, delay: 27, nextDay: false }]);
+  const text = env.buildSpeechText();
+  assert.ok(text.endsWith("定刻通りだよ。"), text);
+  assertClean(text);
+}
+
 // 早着： 「早かよ」
 {
   env.set([{ head: "桜町バスターミナル", predicted: nowSec() + 27 * 60 + 30, delay: -120, nextDay: false }]);
@@ -93,10 +101,10 @@ const env = speechFactory(() => "7:30");
   assertClean(text);
 }
 
-// ヘルパー単体：秒単位の遅れ、分の丸め
-assert.equal(env.speechDelayText(30), "30秒遅れとるよ。");
+// ヘルパー単体：1分未満は誤差として「定刻通り」、分の丸め
+assert.equal(env.speechDelayText(30), "定刻通りだよ。");
 assert.equal(env.speechDelayText(90), "2分遅れとるよ。");
-assert.equal(env.speechDelayText(-30), "30秒早かよ。");
+assert.equal(env.speechDelayText(-30), "定刻通りだよ。");
 
 // --- かんたんモードの現在位置行（simplePositionText） ---
 // 残りは停留所の数ではなく、乗るバス停に着くまでの予測分で言う。
