@@ -1067,10 +1067,15 @@
   .simple-dest-notice-title { font-size: 1.6rem; font-weight: 800; margin: .3rem 0; }
   .simple-dest-notice-names { font-size: 1.3rem; font-weight: 700; line-height: 1.5; margin: 0; }
   .simple-dest-line-note { font-size: 1.15rem; font-weight: 700; line-height: 1.5; margin: .6rem 0 0; }
-  /* かんたんホームの「家族から番号を聞いたら」：家族から聞いた
-     番号を入れる入口。入力欄とボタンはバス停を探す検索と同じ
-     大きさに揃え、番号は数字だけを大きく打てる形にする。 */
-  .simple-code-note { font-size: 1.2rem; font-weight: 700; line-height: 1.5; }
+  /* かんたんホームの「番号を入れる」：ホームには入口のボタン
+     だけを置き、押すとキーパッド付きのポップアップが開く。
+     入力欄とボタンはバス停を探す検索と同じ大きさに揃え、
+     番号は数字だけを大きく打てる形にする。 */
+  .simple-code-open-btn { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; }
+  .simple-code-modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; place-items: center; padding: .75rem; }
+  .simple-code-box { background: var(--surface); border-radius: .8rem; padding: .9rem; width: min(100%, 30rem); max-height: 94vh; max-height: 94dvh; overflow: auto; box-shadow: 0 8px 32px rgba(38, 36, 31, .4); }
+  .simple-code-head { display: flex; align-items: center; gap: .6rem; margin-bottom: .4rem; }
+  .simple-code-title { font-weight: 800; font-size: 1.4rem; margin: 0; flex: 1 1 auto; }
   #simple-code-form { display: flex; gap: .5rem; }
   #simple-code-input { flex: 1; min-width: 0; font-size: 1.5rem; font-weight: 800; letter-spacing: .12em; padding: .9rem 1rem; font-variant-numeric: tabular-nums; }
   /* 例の placeholder は欄の幅に収まる大きさにする（打つ数字の
