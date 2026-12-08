@@ -142,9 +142,11 @@ const clientFactory = new Function(
   + `${sliceBetween(homeSource, "function bousaiVisibleWarnings", "\n}\n")}\n`
   + `${sliceBetween(homeSource, "function bousaiTimeLabel", "\n}\n")}\n`
   + `${sliceBetween(homeSource, "function bousaiSpeechSentence", "\n}\n")}\n`
-  + "return { bousaiVisibleWarnings, bousaiTimeLabel, bousaiSpeechSentence };",
+  + `${sliceBetween(homeSource, "function bousaiAdvisoryOnly", "\n}\n")}\n`
+  + `${sliceBetween(homeSource, "function bousaiCompactLine", "\n}\n")}\n`
+  + "return { bousaiVisibleWarnings, bousaiTimeLabel, bousaiSpeechSentence, bousaiAdvisoryOnly, bousaiCompactLine };",
 );
-const { bousaiVisibleWarnings, bousaiTimeLabel, bousaiSpeechSentence } = clientFactory();
+const { bousaiVisibleWarnings, bousaiTimeLabel, bousaiSpeechSentence, bousaiAdvisoryOnly, bousaiCompactLine } = clientFactory();
 
 // 鮮度ルール：30分を超えたデータは出さない（古い警報を見せ続けない）。
 {
@@ -179,6 +181,27 @@ const { bousaiVisibleWarnings, bousaiTimeLabel, bousaiSpeechSentence } = clientF
   assert.equal(bousaiSpeechSentence([]), "", "警報が無ければ読み上げ文は空");
 }
 
+// かんたんモードの出し分け：注意報だけ＝小さい帯、警報以上が
+// 混ざれば大きな表示（本人の決め 2026-12-08）。
+{
+  assert.equal(bousaiAdvisoryOnly([{ level: "advisory" }]), true, "注意報1件は小さい帯になるはず");
+  assert.equal(bousaiAdvisoryOnly([{ level: "advisory" }, { level: "advisory" }]), true,
+    "注意報が複数でも小さい帯になるはず");
+  assert.equal(bousaiAdvisoryOnly([{ level: "warning" }, { level: "advisory" }]), false,
+    "警報が混ざれば大きな表示になるはず");
+  assert.equal(bousaiAdvisoryOnly([{ level: "special" }]), false, "特別警報は大きな表示になるはず");
+  assert.equal(bousaiAdvisoryOnly([{ level: "advisory" }, { level: "warning" }]), false,
+    "並び順にかかわらず警報が1つでもあれば大きな表示になるはず");
+  assert.equal(bousaiAdvisoryOnly([]), false, "空なら帯なし（出し分け対象外）");
+  assert.equal(bousaiAdvisoryOnly(null), false, "壊れた入力でも大きな表示側に倒す");
+  assert.equal(bousaiCompactLine([{ name: "強風注意報" }]), "強風注意報 が出ています",
+    "小さい帯の1行文（1件）がずれている");
+  assert.equal(bousaiCompactLine([{ name: "強風注意報" }, { name: "雷注意報" }, { name: "大雨注意報" }]),
+    "強風注意報・雷注意報・大雨注意報 が出ています",
+    "小さい帯は複数の注意報を1行にまとめるはず");
+  assert.equal(bousaiCompactLine([]), "", "警報が無ければ小さい帯の文も空");
+}
+
 // --- 配線（index.html・各JS・CSS） ---
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
@@ -199,5 +222,9 @@ for (const cls of ["bousai-advisory", "bousai-warning", "bousai-special"]) {
   assert.ok(css.includes(`#bousai-banner.${cls}`), `通常モードの帯の色（${cls}）が CSS にない`);
   assert.ok(css.includes(`#simple-bousai.${cls}`), `かんたんモードの帯の色（${cls}）が CSS にない`);
 }
+assert.ok(homeSource.includes("simple-bousai-compact"), "かんたんモードの小さい帯（simple-bousai-compact）への出し分けが home.js にない");
+assert.ok(homeSource.includes("bousaiAdvisoryOnly(warnings)"), "paintSimpleBousai が注意報だけかどうかで出し分けていない");
+assert.ok(css.includes("#simple-bousai.simple-bousai-compact"), "小さい帯の CSS がない");
+assert.ok(css.includes(".simple-bousai-compact .simple-bousai-name"), "小さい帯の文字サイズ指定が CSS にない");
 
 console.log("test-bousai: ok");
