@@ -210,7 +210,7 @@ function makeSimpleHarness(overrides = {}) {
     sliceFunctionFrom(coreJs, "makeGenerationGuard") +
     [
       "let familyPicked", "let familyResults", "let familyResultsOpen",
-      "let familyLinkUrl", "let familySentDests", "let familySentHome",
+      "let familyQrUrl", "let familySentDests", "let familySentHome",
       "let familyCodeExpiresAt", "let familyCodeTimer", "const familyCodeTtlMs",
       "let familyHomeStop", "let familyHomeResults", "let familyHomeSearched",
       "let familyHomeNote", "let familyBoardResults", "let familyBoardIndex",
@@ -228,15 +228,15 @@ function makeSimpleHarness(overrides = {}) {
       "resetFamilyForm", "renderSimpleCodeDisplay", "openSimpleCodeModal",
       "closeSimpleCodeModal", "submitSimpleCode",
     ].map(n => sliceFunctionFrom(simpleJs, n)).join("") +
-    sliceHandler(simpleJs, "family-make-link") +
+    sliceHandler(simpleJs, "family-prepare-handoff") +
     sliceHandler(simpleJs, "family-make-code") +
     `
     return {
       counts, applyCalls,
-      state: () => ({ familyPicked, familyResults, familyLinkUrl, familySentDests,
+      state: () => ({ familyPicked, familyResults, familyQrUrl, familySentDests,
         familyCodeExpiresAt, familyBoardIndex, familyBoardResults, simpleCodeDigits }),
       setPicked(v) { familyPicked = v; },
-      setSent(d, h) { familySentDests = d; familySentHome = h; familyLinkUrl = "https://norukuma.com/#d=prep"; },
+      setSent(d, h) { familySentDests = d; familySentHome = h; familyQrUrl = "https://norukuma.com/#d=prep"; },
       resetFamilyForm, familySearchPlaces, renderFamilyBoard,
       openSimpleCodeModal, closeSimpleCodeModal, submitSimpleCode,
       setDigits(v) { simpleCodeDigits = v; renderSimpleCodeDisplay(); },
@@ -270,28 +270,28 @@ const destTwo = { name: "別の行き先", lat: 32.8, lon: 130.7, label: "買い
   const d = deferred();
   const h = makeSimpleHarness({ buildDestLinkUrl: () => d.promise });
   h.api.setPicked([destOne]);
-  const p = h.click("family-make-link");
+  const p = h.click("family-prepare-handoff");
   h.api.resetFamilyForm(); // 閉じる（開く時も同じリセットが走る）
   h.api.setPicked([destTwo]); // 開き直して選び直した
   d.resolve("https://norukuma.com/#d=old");
   await p;
   const s = h.api.state();
-  assert.equal(s.familyLinkUrl, "", "古いURLが残っている");
+  assert.equal(s.familyQrUrl, "", "古いURLが残っている");
   assert.equal(s.familySentDests, null, "古い材料の控えが残っている");
   assert.deepEqual(s.familyPicked.map(x => x.name), ["別の行き先"], "選び直した入力が消えている");
-  assert.equal(h.els.get("family-link-box").hidden, true, "古い準備の表示が出ている");
+  assert.equal(h.els.get("family-handoff-options").hidden, true, "古い準備の表示が出ている");
 }
 // 正常系：待ちの間に何も挟まなければ、準備がそのまま出る。
 {
   const h = makeSimpleHarness({ buildDestLinkUrl: async () => "https://norukuma.com/#d=new" });
   h.api.setPicked([destOne]);
-  await h.click("family-make-link");
+  await h.click("family-prepare-handoff");
   const s = h.api.state();
-  assert.equal(s.familyLinkUrl, "https://norukuma.com/#d=new");
+  assert.equal(s.familyQrUrl, "https://norukuma.com/#d=new");
   assert.equal(s.familySentDests.length, 1);
   assert.equal(s.familySentDests[0].name, "熊本市民病院");
   assert.deepEqual(s.familyPicked, [], "準備の後に入力が消えていない");
-  assert.equal(h.els.get("family-link-box").hidden, false, "準備の表示が出ていない");
+  assert.equal(h.els.get("family-handoff-options").hidden, false, "準備の表示が出ていない");
 }
 // ============================================================
 // 1. 番号発行の途中で準備し直すと、古い番号は表示されない

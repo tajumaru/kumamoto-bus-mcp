@@ -39,7 +39,7 @@ assert.ok(sliceDecl("const familyCodeTtlMs").includes("10 * 60 * 1000"),
 }
 {
   // リンクを作り直したら、前の材料で作った番号の状態も戻す。
-  const makeLinkStart = simpleJs.indexOf('$("family-make-link").addEventListener("click"');
+  const makeLinkStart = simpleJs.indexOf('$("family-prepare-handoff").addEventListener("click"');
   assert.ok(makeLinkStart >= 0, "リンク作成の配線が無い");
   const makeLink = simpleJs.slice(makeLinkStart, simpleJs.indexOf("\n});", makeLinkStart));
   assert.ok(makeLink.includes("resetFamilyCode();"),

@@ -395,7 +395,7 @@ for (const id of [
   "simple-dest-notice-title", "simple-home-stop", "simple-home-stop-body",
   "family-dest-open", "family-modal", "family-close", "family-step1", "family-step2",
   "family-form", "family-query", "family-status", "family-results", "family-picked",
-  "family-to-names", "family-names", "family-make-link", "family-link-box",
+  "family-to-names", "family-names", "family-prepare-handoff", "family-handoff-options",
   "family-show-qr", "family-qr-box", "family-qr-canvas", "family-qr-status", "family-back",
   "family-home", "family-names-note",
 ]) {
@@ -412,7 +412,7 @@ assert.ok(!pageHtml.includes("LINEで送る"), "「LINEで送る」の文言が�
 assert.ok(!simpleJs.includes("https://line.me/R/msg/text/?"), "LINE送信の配線が残っている");
 assert.ok(pageHtml.includes('id="family-show-qr"'), "「QRを見せる」ボタンがない");
 assert.ok(pageHtml.includes("QRを見せる"), "「QRを見せる」の文言がない");
-assert.ok(simpleJs.includes("qrMatrixForText(familyLinkUrl)"),
+assert.ok(simpleJs.includes("qrMatrixForText(familyQrUrl)"),
   "QR の中身がリンクと同じ URL になっていない");
 // かんたんホームでは行きたい場所が いつものバス停より上に出る。
 {

@@ -802,9 +802,8 @@
   .family-result.family-folded { display: none; }
   .family-more { width: 100%; background: transparent; border: 1.5px dashed #c6bfa8; border-radius: .7rem; color: var(--muted); font-weight: 600; text-align: center; box-shadow: none; padding: .55rem .7rem; margin: .2rem 0 .4rem; }
   .family-add-btn { flex: none; font-weight: 800; padding: .55rem .9rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
-  /* 「入ってます」のピルは押すと解除できるので無効にはしない。
-     見た目は弱い色のままにして「入っている」状態だと分かる形にする。 */
-  .family-add-btn:disabled, .family-add-btn.family-add-picked { background: var(--warn); color: var(--muted); border-color: var(--line); }
+  .family-add-btn:disabled { background: var(--warn); color: var(--muted); border-color: var(--line); }
+  .family-add-btn.family-add-picked { min-width: 44px; min-height: 44px; background: var(--surface); color: var(--ink); border-color: var(--primary); white-space: pre-line; }
   .family-picked-row { display: flex; align-items: center; gap: .6rem; background: var(--warn); border-radius: .7rem; padding: .65rem .8rem; margin: .45rem 0; }
   .family-picked-num { flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--primary); color: var(--primary-ink); font-weight: 800; display: grid; place-items: center; font-size: .95rem; }
   .family-picked-name { flex: 1 1 auto; font-weight: 800; }
@@ -819,7 +818,7 @@
   .family-name-block { background: white; border: 1px solid var(--line); border-radius: .7rem; padding: .7rem .8rem; margin: .55rem 0; }
   .family-name-place { color: var(--muted); margin: 0 0 .45rem; }
   .family-name-input { width: 100%; box-sizing: border-box; font-size: 1.05rem; font-weight: 700; padding: .6rem .7rem; }
-  #family-link-box { background: var(--warn); border-radius: .7rem; padding: .8rem; margin-top: .9rem; }
+  #family-handoff-options { background: var(--warn); border-radius: .7rem; padding: .8rem; margin-top: .9rem; }
   /* QRで渡す：中身はリンクと同じだが、文字列は画面に出さず
      QRコードとして大きく出す。白地に黒で、余白（クワイエット
      ゾーン）ごと canvas に描く。 */

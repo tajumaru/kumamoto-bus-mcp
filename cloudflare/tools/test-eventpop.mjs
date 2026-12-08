@@ -168,6 +168,84 @@ const { serviceDay, runsOn, eventNowParts, eventInWindow, eventDismissedOn } = c
   }
 }
 
+// --- 一覧を作り直す条件（通常・かんたん） ---
+{
+  function element(_tag, text) {
+    return {
+      text,
+      children: [],
+      classList: { add() {} },
+      setAttribute() {},
+      addEventListener(_type, handler) { this.click = handler; },
+      append(child) { this.children.push(child); },
+      replaceChildren() { this.children.length = 0; },
+    };
+  }
+  const boxes = { "event-pop": element("div"), "simple-event": element("div") };
+  const normal = boxes["event-pop"];
+  const simple = boxes["simple-event"];
+  const renderers = new Function("$", "element", "button", "readCurrent", "localStorage", [
+    "let simpleEventOpen = false;",
+    "const eventDismissKey = 'dismissed';",
+    "const currentEventPop = readCurrent;",
+    sliceBetween(homeSource, "function loadEventDismissed", FEND),
+    sliceBetween(homeSource, "function dismissEventToday", FEND),
+    sliceBetween(homeSource, "function eventPopRow", FEND),
+    sliceBetween(homeSource, "const eventPopSignatures", ";"),
+    sliceBetween(homeSource, "function prepareEventPop", FEND),
+    sliceBetween(homeSource, "function paintEventPop", FEND),
+    sliceBetween(homeSource, "function paintSimpleEventPop", FEND),
+    "return () => { paintEventPop(); paintSimpleEventPop(); };",
+  ].join(NL));
+  let definition = event;
+  let now = Date.parse("2026-12-11T15:00:00+09:00");
+  const stored = new Map();
+  const paint = renderers(id => boxes[id], element, text => element("button", text), () => {
+    const parts = eventNowParts(now);
+    const dismissed = JSON.parse(stored.get("dismissed") ?? "{}");
+    return eventInWindow(definition, parts) && !eventDismissedOn(dismissed, definition, parts.key)
+      ? { event: definition, parts } : null;
+  }, {
+    getItem: key => stored.get(key),
+    setItem: (key, value) => stored.set(key, value),
+  });
+
+  paint();
+  simple.children[0].click();
+  assert.equal(simple.children.length, 3, "かんたん側で一覧が開く");
+  const [card] = normal.children;
+  const [entry, panel] = simple.children;
+  const [row] = panel.children;
+  now += 5 * 60 * 1000;
+  definition = structuredClone(event);
+  paint();
+  assert.equal(normal.children[0], card, "通常側のカードを残す");
+  assert.equal(simple.children[0], entry, "かんたん側の入口を残す");
+  assert.equal(simple.children[1], panel, "かんたん側の一覧を残す");
+  assert.equal(simple.children[1].children[0], row, "かんたん側の行を残す");
+
+  definition.items[0].head = "変更後";
+  paint();
+  assert.notEqual(normal.children[0], card, "通常側も定義の変更を反映する");
+  assert.notEqual(simple.children[1], panel, "かんたん側も定義の変更を反映する");
+  assert.ok(simple.children[1].children[0].text.includes("変更後"));
+  simple.children[0].click();
+  assert.equal(simple.children.length, 2, "入口を押すと一覧が閉じる");
+  simple.children[1].click();
+  for (const box of [normal, simple]) {
+    assert.equal(box.hidden, true, "今日は出さないを押すと両方で消える");
+    assert.equal(box.children.length, 0);
+  }
+  now = Date.parse("2026-12-12T15:00:00+09:00");
+  paint();
+  assert.equal(normal.hidden, false, "次の対象日には通常側が再表示される");
+  assert.equal(simple.hidden, false, "次の対象日にはかんたん側の入口が再表示される");
+  now = Date.parse("2026-12-13T01:00:00+09:00");
+  paint();
+  assert.equal(normal.hidden, true, "終了時刻で通常側が消える");
+  assert.equal(simple.hidden, true, "終了時刻でかんたん側の入口が消える");
+}
+
 // --- 配線と文言 ---
 {
   assert.ok(indexSource.includes('id="event-pop"'), "通常モードの置き場が無い");

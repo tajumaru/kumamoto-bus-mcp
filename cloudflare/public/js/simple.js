@@ -1226,7 +1226,7 @@ let familyResultsOpen = false;
 // 家族画面の候補の初期表示は、行き先検索（route.js の候補）と
 // 同じく最初の5件まで。残りは「ほかの候補を見る」に畳む。
 const familyResultLimit = 5;
-let familyLinkUrl = "";
+let familyQrUrl = "";
 // 渡すための、作った直後の材料の控え。渡す準備で入力は消える
 // （clearFamilyInputs）ため、「番号で渡す」を押す時に使う材料は
 // こちらに残す。モーダルを閉じたら控えも消す。
@@ -1240,8 +1240,8 @@ let familySentHome = null;
 const familyCodeTtlMs = 10 * 60 * 1000;
 let familyCodeExpiresAt = 0;
 let familyCodeTimer = null;
-// 自宅のバス停（任意、1件だけ）。行き先0件でもこれだけでリンクを
-// 作れる。検索結果と「探したか」は欄の描き直しで戻せるよう控える。
+// 自宅のバス停（任意、1件だけ）は行き先が1件以上あるときに一緒に渡せる。
+// 検索結果と「探したか」は欄の描き直しで戻せるよう控える。
 let familyHomeStop = null; // { name, lat, lon }
 let familyHomeResults = [];
 let familyHomeSearched = false;
@@ -1363,13 +1363,10 @@ function renderFamilyResults() {
     if (nearest) texts.append(element("span", `最寄り：${nearest}`, "family-result-sub"));
     row.append(texts);
     const picked = familyPickedIndex({ name, lat: place.lat, lon: place.lon }) >= 0;
-    const btn = element("button", picked ? "入ってます ✓" : "＋ 入れる", "family-add-btn");
+    const btn = element("button", picked ? "入ってます\n押すと外す" : "＋ 入れる", "family-add-btn");
     btn.type = "button";
     if (picked) {
-      // 追加済みのピルも押せる形にし、押すと解除できる（本人の要望
-      // 2026-12-08：今までは下の「ボタンに入れた行き先」まで行って
-      // ✕を押すしか外し方がなかった）。見た目は従来の無効時と同じ
-      // 弱い色のままにして、「入っている」状態だと分かる形にする。
+      // 追加済みの候補は、同じボタンを押すと外せる。
       btn.classList.add("family-add-picked");
       btn.setAttribute("aria-label", `${name}をボタンから外す`);
     }
@@ -1881,7 +1878,7 @@ function resetFamilyForm() {
   // 無効にする（戻ってきた結果が新しい準備を上書きしないため）。
   familyFormGuard.invalidate();
   clearFamilyInputs();
-  familyLinkUrl = "";
+  familyQrUrl = "";
   familySentDests = null;
   familySentHome = null;
   resetFamilyCode();
@@ -1890,7 +1887,7 @@ function resetFamilyForm() {
   if (namesNote) {
     namesNote.textContent = "この名前が、そのまま本人の画面のボタンに出ます。本人が読んで分かる名前に。";
   }
-  $("family-link-box").hidden = true;
+  $("family-handoff-options").hidden = true;
   $("family-qr-box").hidden = true;
   const qrStatus = $("family-qr-status");
   qrStatus.textContent = "";
@@ -1931,7 +1928,7 @@ $("family-to-names").addEventListener("click", () => {
   renderFamilyNames();
   $("family-step1").hidden = true;
   $("family-step2").hidden = false;
-  $("family-link-box").hidden = true;
+  $("family-handoff-options").hidden = true;
 });
 $("family-back").addEventListener("click", () => {
   familyCollectLabels();
@@ -1941,7 +1938,7 @@ $("family-back").addEventListener("click", () => {
   $("family-step2").hidden = true;
   $("family-step1").hidden = false;
 });
-$("family-make-link").addEventListener("click", async () => {
+$("family-prepare-handoff").addEventListener("click", async () => {
   familyCollectLabels();
   // 行き先0件では渡す準備をしない（本人の決定 2026-12-08）。
   // 準備の後にもう一度押した場合も、ここで止まる。
@@ -1962,25 +1959,23 @@ $("family-make-link").addEventListener("click", async () => {
     };
   });
   const sentHome = familyHomeStop;
-  const url = await buildDestLinkUrl(dests, sentHome);
+  const qrUrl = await buildDestLinkUrl(dests, sentHome);
   if (!familyFormGuard.isCurrent(gen)) return;
   // 番号で渡す時に使う材料の控え（この後の clearFamilyInputs で
   // 入力は消えるため、先に残しておく）。
   familySentDests = dests;
   familySentHome = sentHome;
-  familyLinkUrl = url;
-  if (!familyLinkUrl) return;
-  // 渡し方は QR と番号の2本（本人の決定 2026-12-08：リンクを送る
-  // 方式はやめた）。familyLinkUrl は QR の中身としてだけ使い、
-  // 文字列そのものは画面に出さない。
-  $("family-link-box").hidden = false;
+  familyQrUrl = qrUrl;
+  if (!familyQrUrl) return;
+  // 用意した QR と番号の表示枠を開く。
+  $("family-handoff-options").hidden = false;
   $("family-qr-box").hidden = true;
   // 番号で渡すのは行き先がある時だけ（自宅だけの時は出さない）。
   // 材料が新しくなるので、前に作った番号の表示とタイマーも戻す。
   $("family-code-area").hidden = !dests.length;
   resetFamilyCode();
   // 渡す準備ができたら、用意する側の入力は残さない（閉じた時と
-  // 同じ扱い）。材料の控え（familyLinkUrl と familySentDests）は、
+  // 同じ扱い）。材料の控え（familyQrUrl と familySentDests）は、
   // 閉じるまで QR・番号に使うので残す。
   clearFamilyInputs();
 });
@@ -1990,7 +1985,7 @@ $("family-make-link").addEventListener("click", async () => {
 // そのまま担う。
 $("family-show-qr").addEventListener("click", () => {
   const status = $("family-qr-status");
-  const qr = familyLinkUrl ? qrMatrixForText(familyLinkUrl) : null;
+  const qr = familyQrUrl ? qrMatrixForText(familyQrUrl) : null;
   if (!qr) {
     status.textContent = "QRコードを作れませんでした。番号で渡してください。";
     status.hidden = false;

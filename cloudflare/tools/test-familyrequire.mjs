@@ -63,7 +63,7 @@ assert.ok(!simpleJs.includes("!familyPicked.length && !familyHomeStop"),
     "「つぎへ」のクリック側ガードが行き先だけを見ていない");
 }
 {
-  const handler = simpleJs.slice(simpleJs.indexOf('$("family-make-link").addEventListener'));
+  const handler = simpleJs.slice(simpleJs.indexOf('$("family-prepare-handoff").addEventListener'));
   assert.ok(handler.slice(0, 400).includes("if (!familyPicked.length) return;"),
     "リンク作成が行き先0件で止まらない");
 }
