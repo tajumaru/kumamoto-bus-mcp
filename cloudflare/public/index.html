@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="254">
+<meta name="busdoko-app-version" content="255">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -229,6 +229,7 @@ function splashIsDay(now) {
   <aside id="shelter-entry" aria-label="避難所" hidden></aside>
   <section id="shelter-panel" aria-label="避難所の一覧" hidden></section>
   <aside id="kansui-entry" aria-label="冠水に注意の場所" hidden></aside>
+  <aside id="event-pop" aria-label="期間限定のお知らせ" hidden></aside>
   <!-- 出かける前の確認ゾーン：防災の帯の下に現在地付近のバスを寄せる
        （承認済みプレビュー 2026-12-07）。雨の知らせは文言ではなく、
        地図のレーダーボタンと同じ傘の印だけを見出しの脇に出す
@@ -282,6 +283,7 @@ function splashIsDay(now) {
     <div id="simple-shelter" hidden></div>
     <div id="simple-shelter-panel" hidden></div>
     <div id="simple-kansui" hidden></div>
+    <div id="simple-event" hidden></div>
     <div id="simple-dest-notice" class="simple-dest-notice" hidden>
       <p class="simple-dest-notice-mark" aria-hidden="true">✓</p>
       <p class="simple-dest-notice-title" id="simple-dest-notice-title">行き先が入りました</p>

@@ -1,0 +1,187 @@
+// 期間限定のイベントポップ（第1弾：深夜バス）のテスト。
+// - 同梱データ events.json の形（期間・曜日・時間帯・注記・便の並び）
+// - 時刻表データ data.json との照合（案内文だけの1便を除く9便が
+//   実在し、12月の金曜・土曜に運行すること。案内文の便は時刻表に
+//   無いことを固定する）
+// - 画面側の出す条件（eventNowParts／eventInWindow：サービス日で
+//   考え、期間内・金曜/土曜・15:00〜25:00 の時だけ。閉じた日は
+//   eventDismissedOn で出さない）
+// - 配線（置き場・描画・SW・CSS）を index.html・各JS・CSS・sw.js で見る
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const eventsJson = JSON.parse(
+  await readFile(new URL("../public/events.json", import.meta.url), "utf8"));
+const dataJson = JSON.parse(
+  await readFile(new URL("../public/data.json", import.meta.url), "utf8"));
+const homeSource = await readFile(new URL("../public/js/home.js", import.meta.url), "utf8");
+const simpleSource = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
+const departuresSource = await readFile(new URL("../public/js/departures.js", import.meta.url), "utf8");
+const coreSource = await readFile(new URL("../public/js/core.js", import.meta.url), "utf8");
+const indexSource = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+const styleSource = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+const swSource = await readFile(new URL("../public/sw.js", import.meta.url), "utf8");
+
+// --- 同梱データの形 ---
+const event = eventsJson.events?.[0];
+{
+  assert.equal(typeof eventsJson.checkedAt, "string", "確認日が無い");
+  assert.ok(eventsJson.source.includes("深夜バス"), "出典が深夜バスの案内ではない");
+  assert.ok(event, "イベントが無い");
+  assert.equal(event.id, "shinya-bus-202612");
+  assert.equal(event.title, "深夜バス");
+  assert.equal(event.from, "2026-12-01");
+  assert.equal(event.to, "2026-12-31");
+  assert.deepEqual(event.weekdays, [4, 5], "金曜(4)・土曜(5)だけのはず");
+  assert.equal(event.showFromMin, 900, "出すのは15:00からのはず");
+  assert.equal(event.showToMin, 1500, "出すのは25:00までのはず");
+  assert.ok(event.notes.some(note => note.includes("通常の2倍")), "運賃2倍の注記が無い");
+  const items = event.items;
+  assert.equal(items.length, 10, "公式案内どおり10便のはず");
+  let prev = -1;
+  for (const item of items) {
+    assert.ok(item.company && item.fromLabel && item.head, `必須項目が欠けている: ${JSON.stringify(item)}`);
+    const [h, m] = item.dep.split(":").map(Number);
+    assert.equal(item.minutes, h * 60 + m, `dep と minutes が食い違う: ${item.dep}`);
+    assert.ok(item.minutes >= prev, "発時刻順に並んでいない");
+    prev = item.minutes;
+    if (!item.infoOnly) assert.ok(item.stopName, `時刻表につなぐ便に stopName が無い: ${item.head}`);
+  }
+  const infoOnly = items.filter(item => item.infoOnly);
+  assert.equal(infoOnly.length, 1, "案内文だけの便は1便だけのはず");
+  assert.equal(infoOnly[0].company, "熊本都市バス");
+  assert.equal(infoOnly[0].head, "三山荘");
+  assert.ok(infoOnly[0].note.includes("小峯京塚線"), "路線名の注記が無い");
+  assert.ok(infoOnly[0].note.includes("12/30〜1/3"), "年末年始の運休注記が無い");
+}
+
+// --- 画面側の純関数（core.js・departures.js・home.js から切り出し） ---
+function sliceBetween(source, startMark, endMark) {
+  const start = source.indexOf(startMark);
+  assert.ok(start >= 0, `${startMark} が無い`);
+  const end = source.indexOf(endMark, start);
+  assert.ok(end >= 0, `${endMark} が無い`);
+  return source.slice(start, end + endMark.length);
+}
+const NL = String.fromCharCode(10);
+const FEND = NL + "}" + NL;
+const clientFactory = new Function(
+  [
+    sliceBetween(coreSource, "const jst", ";"),
+    sliceBetween(coreSource, "const daySeconds", ";"),
+    sliceBetween(departuresSource, "function serviceDay", FEND),
+    sliceBetween(departuresSource, "function runsOn", FEND),
+    sliceBetween(homeSource, "function eventNowParts", FEND),
+    sliceBetween(homeSource, "function eventInWindow", FEND),
+    sliceBetween(homeSource, "function eventDismissedOn", FEND),
+    "return { serviceDay, runsOn, eventNowParts, eventInWindow, eventDismissedOn };",
+  ].join(NL),
+);
+const { serviceDay, runsOn, eventNowParts, eventInWindow, eventDismissedOn } = clientFactory();
+
+// --- 出す条件の境界 ---
+{
+  const at = text => Date.parse(text);
+  const visible = text => eventInWindow(event, eventNowParts(at(text)));
+  // 金曜 2026-12-11：15:00 から出す。
+  assert.equal(visible("2026-12-11T14:59:00+09:00"), false, "金曜14:59では出さないはず");
+  assert.equal(visible("2026-12-11T15:00:00+09:00"), true, "金曜15:00で出すはず");
+  assert.equal(visible("2026-12-11T23:59:00+09:00"), true, "金曜23:59で出すはず");
+  // 0時台は前日のサービス日（金曜分）として扱い、25:00で消える。
+  assert.equal(visible("2026-12-12T00:30:00+09:00"), true, "土曜0:30は金曜分として出すはず");
+  assert.equal(visible("2026-12-12T00:59:00+09:00"), true, "土曜0:59は金曜分として出すはず");
+  assert.equal(visible("2026-12-12T01:00:00+09:00"), false, "25:00で消えるはず");
+  // 土曜の夕方も出す。日曜0時台は土曜分として出す。
+  assert.equal(visible("2026-12-12T15:00:00+09:00"), true, "土曜15:00で出すはず");
+  assert.equal(visible("2026-12-13T00:30:00+09:00"), true, "日曜0:30は土曜分として出すはず");
+  assert.equal(visible("2026-12-13T15:00:00+09:00"), false, "日曜の昼は出さないはず");
+  // 平日・期間外は出さない。
+  assert.equal(visible("2026-12-10T15:00:00+09:00"), false, "木曜は出さないはず");
+  assert.equal(visible("2026-12-07T15:00:00+09:00"), false, "月曜は出さないはず");
+  assert.equal(visible("2026-12-30T15:00:00+09:00"), false, "年末の水曜は出さないはず");
+  assert.equal(visible("2026-11-27T15:00:00+09:00"), false, "期間前（11月の金曜）は出さないはず");
+  assert.equal(visible("2027-01-01T15:00:00+09:00"), false, "期間後（1月の金曜）は出さないはず");
+  assert.equal(visible("2026-12-25T15:00:00+09:00"), true, "12/25（金）で出すはず");
+  assert.equal(visible("2026-12-26T15:00:00+09:00"), true, "12/26（土）で出すはず");
+  // サービス日の切り替えそのもの。
+  const parts = eventNowParts(at("2026-12-12T00:30:00+09:00"));
+  assert.equal(parts.key, "20261211", "0時台は前日のサービス日のはず");
+  assert.equal(parts.weekday, 4, "金曜のはず");
+  assert.equal(parts.minutes, 1470, "24:30 は 1470 分のはず");
+  const evening = eventNowParts(at("2026-12-11T15:00:00+09:00"));
+  assert.equal(evening.key, "20261211");
+  assert.equal(evening.minutes, 900);
+  // 閉じた日は出さない（記録はサービス日単位）。
+  assert.equal(eventDismissedOn({ "shinya-bus-202612": "20261211" }, event, "20261211"), true,
+    "閉じた日は出さないはず");
+  assert.equal(eventDismissedOn({ "shinya-bus-202612": "20261211" }, event, "20261212"), false,
+    "翌日はまた出すはず");
+  assert.equal(eventDismissedOn(null, event, "20261211"), false);
+  assert.equal(eventDismissedOn({}, null, "20261211"), false);
+}
+
+// --- 時刻表データとの照合 ---
+{
+  const stopIdsByName = new Map();
+  dataJson.stops.forEach((stop, index) => {
+    if (!stopIdsByName.has(stop.name)) stopIdsByName.set(stop.name, []);
+    stopIdsByName.get(stop.name).push(stop.id);
+  });
+  const dayOf = key => serviceDay(Date.parse(
+    `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}T00:00:00+09:00`) / 1000);
+  const friday = dayOf("20261211");
+  const saturday = dayOf("20261212");
+  const matchingGroups = item => {
+    const groups = new Set();
+    for (const stopId of stopIdsByName.get(item.stopName) ?? []) {
+      for (const [group, rows] of Object.entries(dataJson.times[stopId] ?? {})) {
+        for (const [minutes, , head] of rows) {
+          if (minutes === item.minutes && dataJson.heads[head] === item.head) groups.add(Number(group));
+        }
+      }
+    }
+    return [...groups];
+  };
+  for (const item of event.items) {
+    if (item.infoOnly) {
+      // 都市バスの三山荘行き24:00発は、時刻表データに便が無い
+      // （先行調査で確認済み）。データ側に便が入ったら、案内文
+      // 扱いをやめて時刻表につなぐよう、この固定が気づかせる。
+      const ids = stopIdsByName.get("桜町バスターミナル") ?? [];
+      let found = false;
+      for (const stopId of ids) {
+        for (const rows of Object.values(dataJson.times[stopId] ?? {})) {
+          for (const [minutes, , head] of rows) {
+            if (minutes === item.minutes && dataJson.heads[head] === item.head) found = true;
+          }
+        }
+      }
+      assert.equal(found, false, "三山荘行き24:00発が時刻表に入った。infoOnly を見直すこと");
+      continue;
+    }
+    const groups = matchingGroups(item);
+    assert.ok(groups.length, `時刻表に便が無い: ${item.company} ${item.dep} ${item.head}行き`);
+    assert.ok(groups.some(g => runsOn(dataJson.groups[g], friday)),
+      `金曜に運行しない: ${item.company} ${item.dep} ${item.head}行き`);
+    assert.ok(groups.some(g => runsOn(dataJson.groups[g], saturday)),
+      `土曜に運行しない: ${item.company} ${item.dep} ${item.head}行き`);
+  }
+}
+
+// --- 配線と文言 ---
+{
+  assert.ok(indexSource.includes('id="event-pop"'), "通常モードの置き場が無い");
+  assert.ok(indexSource.includes('id="simple-event"'), "かんたんモードの置き場が無い");
+  assert.ok(homeSource.includes('getJson("./events.json")'), "events.json の読み込みが無い");
+  assert.ok(homeSource.includes("function paintEventPop"), "通常モードの描画が無い");
+  assert.ok(homeSource.includes("function paintSimpleEventPop"), "かんたんモードの描画が無い");
+  assert.ok(homeSource.includes("function openEventTrip"), "便へのつなぎが無い");
+  assert.ok(homeSource.includes("今日は出さない"), "閉じる操作の文言が無い");
+  assert.ok(homeSource.includes("kumamoto-bus-event-dismissed"), "閉じた日の記録先が無い");
+  assert.ok(simpleSource.includes("paintSimpleEventPop()"), "かんたんモードへの配線が無い");
+  assert.ok(styleSource.includes(".event-pop-title"), "ポップのCSSが無い");
+  assert.ok(styleSource.includes(".simple-event-row"), "かんたんモード一覧のCSSが無い");
+  assert.ok(swSource.includes('"/events.json"'), "SW のデータ一覧に events.json が無い");
+}
+
+console.log("test-eventpop: ok");

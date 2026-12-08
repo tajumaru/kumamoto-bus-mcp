@@ -585,6 +585,26 @@
   .kansui-note-text { font-size: .9rem; line-height: 1.6; margin: .15rem 0 0; }
   .kansui-map-btn { width: 100%; min-height: 44px; font-weight: 700; margin-top: .6rem; }
   #simple-kansui { margin-bottom: 1rem; }
+  /* 期間限定のイベントポップ：条件を満たす時だけホームに出る
+     小さなカード。常設要素ではないので、帯や入口とは別の落ち
+     着いた色にする。行は便ごとに1行で、タップで便の案内へ。 */
+  #event-pop { background: #eef2fa; border: 2px solid #33507e; padding: 0; overflow: hidden; }
+  .event-pop-card { display: flex; flex-direction: column; gap: .15rem; padding: .8rem 1rem; }
+  .event-pop-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+  .event-pop-title { font-weight: 900; font-size: 1.15rem; margin: 0; }
+  .event-pop-close { font-size: .85rem; padding: .35rem .6rem; min-height: 44px; white-space: nowrap; }
+  .event-pop-lead { font-size: .95rem; font-weight: 700; margin: .15rem 0 0; }
+  .event-pop-list { display: flex; flex-direction: column; gap: .5rem; margin-top: .6rem; }
+  .event-pop-row { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; background: white; border: 1px solid var(--line); border-radius: 12px; padding: .6rem .8rem; color: inherit; font-size: 1rem; font-weight: 800; min-height: 44px; }
+  button.event-pop-row { cursor: pointer; }
+  .event-pop-row-sub { font-size: .85rem; font-weight: 400; color: var(--muted); }
+  .event-pop-note { font-size: .9rem; font-weight: 700; line-height: 1.6; margin: .5rem 0 0; }
+  #simple-event { margin-bottom: 1rem; }
+  .simple-event-panel { display: flex; flex-direction: column; gap: .6rem; margin-top: .6rem; }
+  .simple-event-row { display: block; width: 100%; text-align: left; font-size: 1.3rem; font-weight: 800; padding: 1rem 1.1rem; border-radius: 1rem; background: white; color: inherit; }
+  .simple-event-info { font-size: 1.3rem; font-weight: 800; line-height: 1.45; margin: 0; padding: 0 .2rem; }
+  .simple-event-note { font-size: 1.15rem; font-weight: 700; line-height: 1.55; margin: .2rem 0 0; }
+  .simple-event-dismiss { display: block; margin: .6rem 0 0 auto; font-size: 1.05rem; padding: .6rem .8rem; min-height: 44px; }
   .kansui-note { background: #fff8e1; border: 1px solid #8a6d00; border-radius: 10px; padding: .55rem .8rem; font-size: .92rem; font-weight: 700; line-height: 1.55; }
   .kansui-note-strong { background: #fdecea; border-color: #b3261e; }
   .kansui-map-caption { font-size: .9rem; font-weight: 700; line-height: 1.55; margin: .6rem 0 0; }
