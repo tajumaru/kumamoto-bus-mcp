@@ -433,7 +433,8 @@ assert.ok(simpleJs.includes("searchLocalPlaces(query)"), "家族画面の行き�
 assert.ok(simpleJs.includes("poiCategoryKeyForQuery(query)"), "家族画面で業種の言葉が効いていない");
 assert.ok(simpleJs.includes("categoryWordCandidates(categoryKey)"), "家族画面にカテゴリ一覧の合成がない");
 assert.ok(simpleJs.includes("mergeCategoryWordResults(exact, categoryResults)"), "家族画面で完全一致が先に置かれていない");
-assert.ok(simpleJs.includes("buildDestLinkUrl(dests, familyHomeStop)"), "渡す中身（URL）の組み立てがない");
+assert.ok(simpleJs.includes("buildDestLinkUrl(dests, sentHome)") && simpleJs.includes("const sentHome = familyHomeStop;"),
+  "渡す中身（URL）の組み立てがない");
 assert.ok(simpleJs.includes("SIMPLE_DESTS_MAX"), "家族画面の上限が共通の上限を見ていない");
 // 乗るバス停（任意）：家族側で探して決め、リンクに同梱し、本人側は
 // 決めてあればそこから乗る。
@@ -450,14 +451,14 @@ assert.ok(coreJs.includes("importDestsFromHash();\nimportSettingsFromHash();"),
 assert.ok(coreJs.includes("destLinkCompressedPrefix"), "圧縮形式の目印がない");
 assert.ok(coreJs.includes("new CompressionStream(\"gzip\")"), "gzip 圧縮の経路がない");
 assert.ok(coreJs.includes("new DecompressionStream(\"gzip\")"), "gzip 解凍の経路がない");
-assert.ok(simpleJs.includes("await buildDestLinkUrl(dests, familyHomeStop)"),
+assert.ok(simpleJs.includes("await buildDestLinkUrl(dests, sentHome)"),
   "リンク作成が圧縮（非同期）を待っていない");
 assert.ok(simpleJs.includes("resolvePendingDestLink()"),
   "圧縮リンクの後取り込みが配線されていない");
 // 自宅のバス停：家族側でバス停名から探して決め、リンクに同梱し、
 // 本人側はホーム先頭の大きなボタンで開く。
 assert.ok(simpleJs.includes("renderFamilyHome"), "家族画面の自宅のバス停の欄がない");
-assert.ok(simpleJs.includes("buildDestLinkUrl(dests, familyHomeStop)"), "リンクに自宅のバス停が入っていない");
+assert.ok(simpleJs.includes("buildDestLinkUrl(dests, sentHome)"), "リンクに自宅のバス停が入っていない");
 assert.ok(simpleJs.includes("paintSimpleHomeStop();"), "かんたんホームで自宅のバス停が描かれていない");
 assert.ok(simpleJs.includes("loadSimpleHomeStop()"), "保存済みの自宅のバス停を読んでいない");
 assert.ok(simpleJs.includes("simpleOpenStop(stop.name)"), "自宅ボタンからバス停が開かない");
