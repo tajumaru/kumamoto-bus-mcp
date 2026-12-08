@@ -1315,6 +1315,60 @@ async function openItineraryMap() {
   }
 }
 
+// 「歩いた方が早そうです」カードから開く、歩く道だけの地図。
+// 行き方の地図と同じモーダル・同じ地図インスタンスを使い回し、
+// レイヤーだけ差し替える。両端は開いた時点で確定しているので
+// 画角は最初に一度だけ合わせ、道なりの取得（非同期）は世代を
+// 見分けて線を重ねるだけにする（後から画角は動かさない）。
+// 道なりが取れなければ直線の破線に倒す（行き方の地図と同じ）。
+async function openWalkRouteMap(walkRoute) {
+  const { from, to, fromName, toName } = walkRoute;
+  $("place-map-title").textContent = "歩く道の地図";
+  const status = $("place-map-status");
+  status.hidden = true;
+  status.textContent = "";
+  const request = openPlaceMapModal();
+  const ready = await ensureLeaflet();
+  if (request !== placeMapRequest) return;
+  if (!ready) {
+    status.hidden = false;
+    status.textContent = "地図を読み込めませんでした。";
+    return;
+  }
+  ensurePlaceMap();
+  placeMapLayer?.remove();
+  const group = L.layerGroup();
+  if (fromName === "現在地") {
+    L.marker(from, { icon: mePinIcon() }).addTo(group)
+      .bindTooltip("現在地", { permanent: true, direction: "top", offset: [0, -10], className: "stop-label" });
+  } else {
+    L.marker(from, { icon: stopPinIcon("boarding") }).addTo(group)
+      .bindTooltip(element("span", fromName),
+        { permanent: true, direction: "top", offset: [0, -13], className: "stop-label" });
+  }
+  L.marker(to, {
+    icon: L.divIcon({
+      className: "",
+      html: '<div class="place-pin-wrap"><span class="place-pin">行き先</span><span class="place-pin-mark"></span></div>',
+      iconSize: [40, 54],
+      iconAnchor: [20, 54],
+    }),
+  }).addTo(group).bindTooltip(element("span", toName),
+    { permanent: true, direction: "bottom", offset: [0, 8], className: "stop-label" });
+  placeMapLayer = group.addTo(placeMap);
+  placeMap.invalidateSize();
+  // 雨雲ボタンを出す（各地図を開く側で揃える）。
+  $("place-map-radar-ui").hidden = false;
+  placeMap.fitBounds(L.latLngBounds([from, to]), { padding: [35, 35], maxZoom: 16 });
+  const resolved = await resolveWalkLatLngs({ from, to });
+  if (!resolved || request !== placeMapRequest) return;
+  L.polyline(resolved.latlngs, walkLineOptions(resolved.road)).addTo(group);
+  if (!resolved.road) {
+    status.hidden = false;
+    status.textContent = "徒歩の道なりを取得できないため、直線で表示しています。";
+  }
+}
+
 // 案内の手順（itineraryGuideSteps）を、乗り換え込みの時刻表の行に
 // 展開する。各バス区間は、乗るバス停から降りるバス停までの経由を
 // すべて並べ、区間の間には乗り換え・徒歩の区切り行を挟む。
@@ -1754,6 +1808,9 @@ function routeOriginPoint() {
 // 一番早いバス旅程（降車バス停から目的地までの徒歩込み）と同等か
 // 早く着ける時だけ出す。それ以外は何も出さない。
 // 徒歩時間の換算は他の表示と同じ 80m/分。
+// カード自体がボタンになっていて、押すと出発地から行き先までの
+// 歩く道を地図で見られる（近さだけ言われても、どっちへ歩けば
+// いいか分からないため。本人の指摘 2026-12-08）。
 function walkCard(now, cards) {
   const place = routeDestination?.place;
   const origin = routeOriginPoint();
@@ -1776,8 +1833,18 @@ function walkCard(now, cards) {
     earliestBus = Math.min(earliestBus, card.arr + tail);
   }
   if (!Number.isFinite(earliestBus) || walkArrival > earliestBus) return null;
-  return element("article",
-    `歩いた方が早そうです（徒歩 約${walkMinutes}分・約${Math.round(distance)}m）`, "walk-card");
+  const walkRoute = {
+    from: [origin.lat, origin.lon],
+    to: [placeLat, placeLon],
+    fromName: routeOrigin.geo ? "現在地" : routeOrigin.name,
+    toName: placeShortLabel(place).main || "行き先",
+  };
+  const card = button(
+    `歩いた方が早そうです（徒歩 約${walkMinutes}分・約${Math.round(distance)}m）`,
+    () => { void openWalkRouteMap(walkRoute); });
+  card.classList.add("walk-card");
+  card.append(element("span", "歩く道を地図で見る ›", "walk-card-hint"));
+  return card;
 }
 
 // 熊本市内の主なタクシー会社の配車電話番号（各社の公式サイトで確認）。
