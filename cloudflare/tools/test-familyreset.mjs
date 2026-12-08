@@ -32,7 +32,7 @@ assert.ok(simpleJs.includes('$("family-close").addEventListener("click", () => {
   assert.ok(boxAt >= 0 && clearAt > boxAt, "リンク作成後に入力を消していない");
 }
 // リセット側は受け取り側の保存に触れない。
-for (const name of ["clearFamilyInputs", "resetFamilyForm"]) {
+for (const name of ["clearFamilyInputs", "resetFamilyForm", "resetFamilyCode"]) {
   const body = sliceFunction(name);
   assert.ok(!body.includes("localStorage"), `${name} が localStorage に触れている`);
   assert.ok(!body.includes("saveSimpleDests") && !body.includes("saveSimpleHomeStop"),
@@ -66,9 +66,12 @@ function makeHarness() {
     "let familyHomeSearched = true;\n" +
     "let familyBoardResults = [{ name: '桜町バスターミナル', lat: 32.8, lon: 130.7 }];\n" +
     "let familyBoardIndex = 0;\n" +
+    "let familyCodeExpiresAt = 9999999999999;\n" +
+    "let familyCodeTimer = null;\n" +
     sliceFunction("clearFamilyInputs") +
+    sliceFunction("resetFamilyCode") +
     sliceFunction("resetFamilyForm") +
-    "return { clearFamilyInputs, resetFamilyForm, state: () => ({ familyPicked, familyResults, familyLinkUrl, familyHomeStop, familyHomeResults, familyHomeSearched, familyBoardResults, familyBoardIndex }) };",
+    "return { clearFamilyInputs, resetFamilyForm, state: () => ({ familyPicked, familyResults, familyLinkUrl, familyHomeStop, familyHomeResults, familyHomeSearched, familyBoardResults, familyBoardIndex, familyCodeExpiresAt }) };",
   );
   const api = factory(
     $,
@@ -97,6 +100,13 @@ function makeHarness() {
   assert.equal($("family-names").children, 0, "ボタン名の欄が残っている");
   assert.equal($("family-link-box").hidden, true, "リンクの箱が出たままになっている");
   assert.equal($("family-copy-status").hidden, true, "コピーの状態文が出たままになっている");
+  // 番号まわりも「まだ発行していない」に戻る（有効な番号が残って
+  // いるのにボタンだけ戻る食い違いを防ぐ）。
+  assert.equal(s.familyCodeExpiresAt, 0, "発行済み番号の期限が残っている");
+  assert.equal($("family-code-box").hidden, true, "番号の箱が出たままになっている");
+  assert.equal($("family-code-text").textContent, "", "番号が残っている");
+  assert.equal($("family-make-code").hidden, false, "「番号で渡す」ボタンが隠れたままになっている");
+  assert.equal($("family-make-code").disabled, false, "「番号で渡す」ボタンが押せないままになっている");
   assert.ok(renders.includes("results") && renders.includes("picked") && renders.includes("home"),
     "ステップ1の欄を空で描き直していない");
 }

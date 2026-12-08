@@ -1228,6 +1228,14 @@ let familyLinkUrl = "";
 // 材料はこちらに残す。モーダルを閉じたら控えも消す。
 let familySentDests = null;
 let familySentHome = null;
+// 発行済みの番号の期限（Date.now() のミリ秒）と、期限切れで画面を
+// 戻すタイマー。番号が有効な間は「番号で渡す」ボタンを隠す（押す
+// たびに新しい番号が作られ、サーバーに無駄な預かりが増えるため。
+// 本人の実機指摘 2026-12-08）。サーバー側の有効期限は10分
+// （worker.js の HANDOFF_TTL_MS）で、画面側も同じ10分で数える。
+const familyCodeTtlMs = 10 * 60 * 1000;
+let familyCodeExpiresAt = 0;
+let familyCodeTimer = null;
 // 自宅のバス停（任意、1件だけ）。行き先0件でもこれだけでリンクを
 // 作れる。検索結果と「探したか」は欄の描き直しで戻せるよう控える。
 let familyHomeStop = null; // { name, lat, lon }
@@ -1764,6 +1772,51 @@ function clearFamilyInputs() {
   renderFamilyHome();
 }
 
+// 番号まわりの画面状態を「まだ発行していない」に戻す。タイマーも
+// 止める（閉じた画面の裏で期限切れ処理が走らないように）。閉じて
+// 開き直した時に、有効な番号が残っているのにボタンだけ戻るような
+// 食い違いが起きないよう、リセットは常にこの形に揃える。
+function resetFamilyCode() {
+  if (familyCodeTimer !== null) {
+    clearTimeout(familyCodeTimer);
+    familyCodeTimer = null;
+  }
+  familyCodeExpiresAt = 0;
+  $("family-code-box").hidden = true;
+  $("family-code-text").textContent = "";
+  const codeStatus = $("family-code-status");
+  codeStatus.textContent = "";
+  codeStatus.hidden = true;
+  const button = $("family-make-code");
+  button.disabled = false;
+  button.hidden = false;
+}
+
+// 番号の期限が切れたら、番号の表示を畳んでボタンを出し直す
+// （相手が受け取ったかどうかは送る側には分からないので、作り直し
+// のきっかけは期限切れが基本線）。
+function expireFamilyCode() {
+  familyCodeTimer = null;
+  familyCodeExpiresAt = 0;
+  $("family-code-box").hidden = true;
+  $("family-code-text").textContent = "";
+  $("family-make-code").hidden = false;
+  const status = $("family-code-status");
+  status.textContent = "番号の期限が切れました。もう一度「番号で渡す」を押すと、新しい番号が作れます。";
+  status.hidden = false;
+}
+
+// 発行できた番号を画面に出し、有効な間はボタンを隠す。期限が
+// 来たら expireFamilyCode でボタンを出し直す。
+function showFamilyCode(code) {
+  familyCodeExpiresAt = Date.now() + familyCodeTtlMs;
+  $("family-code-text").textContent = code;
+  $("family-code-box").hidden = false;
+  $("family-make-code").hidden = true;
+  if (familyCodeTimer !== null) clearTimeout(familyCodeTimer);
+  familyCodeTimer = setTimeout(expireFamilyCode, familyCodeTtlMs);
+}
+
 // モーダルを開く・閉じる時は入力を残さず、空の状態から始める
 // （本人の実機指摘 2026-12-08「閉じた後に情報が残るのはうざい」）。
 // 作ったリンクも閉じる時に消す（コピーと LINE 送信は、閉じる
@@ -1773,12 +1826,7 @@ function resetFamilyForm() {
   familyLinkUrl = "";
   familySentDests = null;
   familySentHome = null;
-  $("family-code-box").hidden = true;
-  $("family-code-text").textContent = "";
-  const codeStatus = $("family-code-status");
-  codeStatus.textContent = "";
-  codeStatus.hidden = true;
-  $("family-make-code").disabled = false;
+  resetFamilyCode();
   $("family-names").replaceChildren();
   const namesNote = $("family-names-note");
   if (namesNote) {
@@ -1860,8 +1908,9 @@ $("family-make-link").addEventListener("click", async () => {
   $("family-line").href = `https://line.me/R/msg/text/?${encodeURIComponent(text)}`;
   $("family-link-box").hidden = false;
   // 番号で渡すのは行き先がある時だけ（自宅だけの時は出さない）。
+  // 材料が新しくなるので、前に作った番号の表示とタイマーも戻す。
   $("family-code-area").hidden = !dests.length;
-  $("family-code-box").hidden = true;
+  resetFamilyCode();
   // リンクができたら、用意する側の入力は残さない（閉じた時と同じ
   // 扱い）。リンクそのもの（familyLinkUrl と LINE の宛先）は、
   // 閉じるまでコピー・送信に使うので残す。
@@ -1871,6 +1920,9 @@ $("family-make-code").addEventListener("click", async () => {
   const status = $("family-code-status");
   const button = $("family-make-code");
   if (!familySentDests && !familySentHome) return;
+  // 有効な番号が出ている間は作り直さない（ボタンは隠れているが、
+  // 二重押しにも耐えるよう、ここでも止める）。
+  if (familyCodeExpiresAt > Date.now()) return;
   button.disabled = true;
   status.hidden = true;
   const code = await createHandoffCode(familySentDests ?? [], familySentHome);
@@ -1880,9 +1932,8 @@ $("family-make-code").addEventListener("click", async () => {
     status.hidden = false;
     return;
   }
-  // 4桁をそのまま大きく出す。
-  $("family-code-text").textContent = code;
-  $("family-code-box").hidden = false;
+  // 4桁をそのまま大きく出し、有効な間はボタンを隠す。
+  showFamilyCode(code);
 });
 $("family-copy").addEventListener("click", async () => {
   const status = $("family-copy-status");
