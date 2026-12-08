@@ -46,8 +46,8 @@ assert.equal(rideTimeLabel(base, base + 65 * 60), "乗ってから約1時間5分
 // --- 画面側の配線（ソースレベルの回帰チェック） ---
 assert.match(html, /const boardingCall = estimate\(activeBus, activeBus\.position, false, live\);/,
   "起点は乗車バス停の予測時刻（estimate の predicted）");
-assert.match(html, /if \(position > activeBus\.position\) \{\s*\n\s*main\.append\(element\("span", rideTimeLabel\(boardingCall\.predicted, call\.predicted\), "tl-ride"\)\);/,
-  "乗車バス停より後ろの停にだけ ride ラベルを付ける（自停・前には付けない）");
+assert.match(html, /if \(position === alightTarget\) \{\s*\n\s*main\.append\(element\("span", rideTimeLabel\(boardingCall\.predicted, call\.predicted\), "tl-ride"\)\);/,
+  "「乗ってから約○分」は降車予定の停留所の行にだけ付ける（ほかの行には付けない）");
 
 // かんたんモードの経由リストは対象外（simple.js に持ち込まない）。
 const simpleJs = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
