@@ -895,9 +895,11 @@ function speechCountdownText(predicted, now) {
 }
 
 // 読み上げ専用の遅れ・早着の言い方（画面表示の delayText とは別）。
+// 1分未満は誤差の範囲として「定刻通り」と言う（delayText と同じ線引き）。
 function speechDelayText(seconds) {
   const length = Math.abs(seconds);
-  const duration = length < 60 ? `${length}秒` : `${Math.round(length / 60)}分`;
+  if (length < 60) return "定刻通りだよ。";
+  const duration = `${Math.round(length / 60)}分`;
   return seconds > 0 ? `${duration}遅れとるよ。` : `${duration}早かよ。`;
 }
 
@@ -1635,11 +1637,13 @@ function cardStopDiffers(bus) {
   return title !== undefined && cardStop.name !== title;
 }
 
+// 遅れ・早着の言い方。1分未満は時刻表（分単位）と配信の更新粒度から
+// 見て誤差の範囲なので、秒を言い切らず「定刻通り」と出す（2026-12-08
+// 本人判断）。予測計算そのものは秒の遅れをそのまま使う。
 function delayText(seconds) {
-  if (!seconds) return "定刻";
-  const length = Math.abs(seconds);
-  const duration = length < 60 ? `${length}秒` : `${Math.round(length / 60)}分`;
-  return `${duration}${seconds > 0 ? "遅れ" : "早い"}`;
+  const length = Math.abs(seconds || 0);
+  if (length < 60) return "定刻通り";
+  return `${Math.round(length / 60)}分${seconds > 0 ? "遅れ" : "早い"}`;
 }
 
 // 降車アラームの対象にできる停留所か。アラームの「発火」には現在位置が
