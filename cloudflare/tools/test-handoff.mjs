@@ -60,8 +60,8 @@ const post = (store, path, body, ip = "203.0.113.10") => store.fetch(new Request
   assert.deepEqual((await claimed.json()).payload, payload, "材料がそのまま戻る");
   assert.equal(storage.map.has(`c:${code}`), false, "受け取ったら即時に消える");
   const again = await post(store, "/api/handoff/claim", { code });
-  assert.equal(again.status, 404, "同じ番号は二度使えない");
-  assert.equal((await again.json()).error, "not_found");
+  assert.equal(again.status, 409, "同じ番号は二度使えない");
+  assert.equal((await again.json()).error, "used", "受け取り済みは番号違いと区別して used と返す");
 }
 
 // --- 間違った番号・自宅だけの材料は発行しない ---
@@ -215,7 +215,7 @@ function makeClient() {
   assert.equal(api.loadSimpleDests()[0].label, "市民病院へ行く", "受け取りが保存まで届く");
   assert.deepEqual(api.loadSimpleHomeStop(), home, "自宅のバス停も保存される");
   const again = await api.claimHandoffCode(code);
-  assert.deepEqual(again, { ok: false, reason: "not_found" }, "受け取り済みの番号は not_found");
+  assert.deepEqual(again, { ok: false, reason: "used" }, "受け取り済みの番号は used");
 
   const miss = await api.claimHandoffCode("4242");
   assert.deepEqual(miss, { ok: false, reason: "not_found" }, "間違った番号は not_found");
@@ -241,10 +241,14 @@ assert.ok(pageHtml.includes('id="family-code-text"'), "家族画面に番号の�
 assert.ok(pageHtml.includes("10分だけ有効"), "家族画面に期限（10分）の明記が無い");
 assert.ok(pageHtml.includes('id="simple-code-open"'), "かんたんホームに「番号を入れる」の入口ボタンが無い");
 assert.ok(pageHtml.includes('id="simple-code-modal"'), "番号のポップアップが無い");
-assert.ok(pageHtml.includes('id="simple-code-title"') && pageHtml.includes(">番号を入れる</p>"), "ポップアップの見出しが「番号を入れる」になっていない");
+assert.ok(!pageHtml.includes('id="simple-code-title"'), "ポップアップに見出しが残っている（入口ボタンと重複するので置かない）");
+assert.ok(pageHtml.includes('aria-label="番号を入れる"'), "ポップアップの支援技術向けの名前が無い");
 assert.ok(pageHtml.includes('id="simple-code-close"'), "ポップアップに閉じるボタンが無い");
-assert.ok(pageHtml.includes('id="simple-code-form"'), "ポップアップに番号の入力が無い");
-assert.ok(pageHtml.includes('id="simple-code-input"'), "ポップアップに番号の入力欄が無い");
+assert.ok(!pageHtml.includes('id="simple-code-form"'), "ポップアップにフォームが残っている");
+assert.ok(!pageHtml.includes('id="simple-code-input"'), "ポップアップにテキスト入力欄が残っている");
+assert.ok(!pageHtml.includes('id="simple-code-submit"'), "ポップアップに「入れる」ボタンが残っている");
+assert.ok(pageHtml.includes('id="simple-code-display"'), "ポップアップに数字の表示エリアが無い");
+assert.ok(pageHtml.includes("simple-code-slot"), "数字の表示エリアに桁の枠が無い");
 assert.ok(!pageHtml.includes("家族から番号を聞いた"), "旧見出しの言い方が残っている");
 assert.ok(!pageHtml.includes("simple-code-note"), "説明文の段落が残っている");
 assert.ok(pageHtml.includes('id="simple-code-pad"'), "ポップアップに番号のボタン（キーパッド）が無い");
@@ -254,10 +258,15 @@ assert.ok(simpleJs.includes('$("simple-code-open").addEventListener("click"'), "
 assert.ok(simpleJs.includes('$("simple-code-close").addEventListener("click"'), "閉じるボタンの配線が無い");
 assert.ok(simpleJs.includes('$("simple-code-pad").addEventListener("click"'), "番号のボタンの配線が無い");
 assert.ok(simpleJs.includes('$("family-make-code").addEventListener("click"'), "「番号で渡す」の配線が無い");
-assert.ok(simpleJs.includes('$("simple-code-form").addEventListener("submit"'), "番号の受け取りの配線が無い");
+assert.ok(!simpleJs.includes("simple-code-input"), "テキスト入力欄への配線が残っている");
+assert.ok(simpleJs.includes("renderSimpleCodeDisplay"), "数字の表示エリアの描画が無い");
+assert.ok(simpleJs.includes("simpleCodeDigits"), "キーパッドの数字の保持が無い");
 assert.ok(simpleJs.includes("createHandoffCode(familySentDests"), "番号の発行が材料の控えに繋がっていない");
 assert.ok(simpleJs.includes("番号の期限が切れています。もう一度作ってもらってください。"),
   "期限切れの案内文が無い");
+assert.ok(simpleJs.includes("その番号は、もう使われています。新しい番号を作ってもらってください。"),
+  "使用済みの案内文が無い");
+assert.ok(coreJs.includes('reason: "used"'), "使用済みの理由分けが無い");
 assert.ok(coreJs.includes('fetch("/api/handoff"'), "発行の窓口が無い");
 assert.ok(coreJs.includes('fetch("/api/handoff/claim"'), "受け取りの窓口が無い");
 const wrangler = await readFile(new URL("../wrangler.toml", import.meta.url), "utf8");

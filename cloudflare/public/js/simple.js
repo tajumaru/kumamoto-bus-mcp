@@ -1965,11 +1965,25 @@ $("simple-form").addEventListener("submit", event => {
   renderSimpleResults(true);
 });
 // 番号の受け取り（番号で渡す）のポップアップ。ホームには入口の
-// ボタンだけを置き、キーパッドはポップアップの中に置く。開く
-// たびに入力と案内は空に戻す。
+// ボタンだけを置き、中は「閉じる・数字の表示・キーパッド・案内」
+// だけにする（見出しや入力欄は置かない：入口ボタンで言ったことを
+// 中で繰り返さない）。開くたびに数字と案内は空に戻す。入力は
+// 画面のキーパッドだけが担い、打った数字は表示エリアに大きく出す。
+let simpleCodeDigits = "";
+function renderSimpleCodeDisplay() {
+  const display = $("simple-code-display");
+  display.querySelectorAll(".simple-code-slot").forEach((slot, i) => {
+    const digit = simpleCodeDigits[i];
+    slot.textContent = digit ?? "－";
+    slot.classList.toggle("is-empty", !digit);
+  });
+  display.setAttribute("aria-label", simpleCodeDigits
+    ? `入れた番号は ${simpleCodeDigits.split("").join(" ")} です`
+    : "まだ番号が入っていません");
+}
 function openSimpleCodeModal() {
-  const input = $("simple-code-input");
-  input.value = "";
+  simpleCodeDigits = "";
+  renderSimpleCodeDisplay();
   const status = $("simple-code-status");
   status.textContent = "";
   status.hidden = true;
@@ -1982,31 +1996,25 @@ function closeSimpleCodeModal() {
 }
 $("simple-code-open").addEventListener("click", openSimpleCodeModal);
 $("simple-code-close").addEventListener("click", closeSimpleCodeModal);
-// 番号の受け取り本体。成功したらリンク取り込みと同じ後処理
-// （applyDestLink）で保存し、ポップアップを閉じてお知らせつきで
-// ホームを描き直す。失敗はポップアップの中で大きな文字で出し、
-// 読み上げでも伝える（かんたんモードの失敗の流儀に合わせる）。
-// フォームの送信と、4桁そろった時点の自動送信の両方から使う。
-// 二重送信は simpleCodeBusy で止める。
+// 番号の受け取り本体。4桁そろった時点でキーパッド側から呼ばれる。
+// 成功したらリンク取り込みと同じ後処理（applyDestLink）で保存し、
+// ポップアップを閉じてお知らせつきでホームを描き直す。失敗は
+// ポップアップの中で大きな文字ではっきり出し、読み上げでも
+// 伝え、数字は空に戻して打ち直せる形にする（黙って閉じたり
+// ホームに戻して終わりにしたりはしない）。二重送信は
+// simpleCodeBusy で止める。
 let simpleCodeBusy = false;
 async function submitSimpleCode() {
   if (simpleCodeBusy) return;
-  const input = $("simple-code-input");
   const status = $("simple-code-status");
-  const submit = $("simple-code-submit");
   const say = (text, speech) => {
     status.textContent = text;
     status.hidden = false;
     if (speech) speakSimpleText(speech);
   };
-  // 数字以外（空白など）は落として読む。
-  const code = input.value.replace(/\D/g, "");
-  if (code.length !== 4) {
-    say("番号は4つの数字です。確かめてください。", "番号は4つの数字だよ。確かめてね。");
-    return;
-  }
+  const code = simpleCodeDigits;
+  if (code.length !== 4) return;
   simpleCodeBusy = true;
-  submit.disabled = true;
   status.hidden = true;
   try {
     const result = await claimHandoffCode(code);
@@ -2015,48 +2023,40 @@ async function submitSimpleCode() {
       simpleDestNotice = destImportNotice;
       simpleHomeNotice = homeImportNotice;
       simpleLineNotice = lineImportNotice;
-      input.value = "";
+      simpleCodeDigits = "";
       closeSimpleCodeModal();
       renderSimpleViews();
       return;
     }
-    // 失敗したら入力を空にして、入れ直せる形で案内する。
-    input.value = "";
+    // 失敗したら数字を空に戻し、理由が伝わる文言で案内する。
+    simpleCodeDigits = "";
+    renderSimpleCodeDisplay();
     if (result.reason === "expired") {
       say("番号の期限が切れています。もう一度作ってもらってください。", "番号の期限が切れているよ。もう一度作ってもらってね。");
+    } else if (result.reason === "used") {
+      say("その番号は、もう使われています。新しい番号を作ってもらってください。", "その番号は、もう使われているよ。新しい番号を作ってもらってね。");
     } else if (result.reason === "not_found") {
       say("番号がちがうようです。確かめてください。", "番号がちがうみたい。確かめてね。");
     } else if (result.reason === "limited") {
       say("何度もまちがえたので、しばらく使えません。少し待ってください。", "何度もまちがえたので、少し待ってね。");
     } else {
-      say("つながりませんでした。もう一度押してください。", "つながらなかったよ。もう一度押してね。");
+      say("つながりませんでした。もう一度入れてください。", "つながらなかったよ。もう一度入れてね。");
     }
   } finally {
     simpleCodeBusy = false;
-    submit.disabled = false;
   }
 }
-$("simple-code-form").addEventListener("submit", event => {
-  event.preventDefault();
-  void submitSimpleCode();
-});
-// 番号のボタン（画面のキーパッド）：OS のキーボードを出さなく
-// ても、大きなボタンを押して番号を入れられる。押した数字は入力
-// 欄に足し、「消す」は末尾の1桁を消す。4桁を超えては入れない。
-// 4桁そろったら、そのまま受け取りに進む。
+// 番号のボタン（画面のキーパッド）：大きなボタンを押して番号を
+// 入れる。押した数字は表示エリアに足し、「消す」は末尾の1桁を
+// 消す。4桁を超えては入れない。4桁そろったら、そのまま受け取り
+// に進む。
 $("simple-code-pad").addEventListener("click", event => {
   const key = event.target.closest("[data-digit], [data-del]");
-  if (!key) return;
-  const input = $("simple-code-input");
-  const digits = input.value.replace(/\D/g, "");
-  if (key.dataset.del) input.value = digits.slice(0, -1);
-  else if (digits.length < 4) input.value = digits + key.dataset.digit;
-  if (input.value.replace(/\D/g, "").length === 4) void submitSimpleCode();
-});
-// OS のキーボードで打った場合も、4桁そろったら受け取りに進む。
-$("simple-code-input").addEventListener("input", () => {
-  const input = $("simple-code-input");
-  if (input.value.replace(/\D/g, "").length === 4) void submitSimpleCode();
+  if (!key || simpleCodeBusy) return;
+  if (key.dataset.del) simpleCodeDigits = simpleCodeDigits.slice(0, -1);
+  else if (simpleCodeDigits.length < 4) simpleCodeDigits += key.dataset.digit;
+  renderSimpleCodeDisplay();
+  if (simpleCodeDigits.length === 4) void submitSimpleCode();
 });
 $("simple-query").addEventListener("input", renderSimpleResults);
 // 圧縮形式の行き先リンクは解凍が非同期のため、初期化が終わった

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="252">
+<meta name="busdoko-app-version" content="253">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -791,16 +791,17 @@ function splashIsDay(now) {
     </div>
   </div>
 </div>
-<div id="simple-code-modal" class="simple-code-modal" role="dialog" aria-modal="true" aria-labelledby="simple-code-title" hidden>
+<div id="simple-code-modal" class="simple-code-modal" role="dialog" aria-modal="true" aria-label="番号を入れる" hidden>
   <div class="simple-code-box">
     <div class="simple-code-head">
-      <p id="simple-code-title" class="simple-code-title">番号を入れる</p>
       <button type="button" id="simple-code-close">閉じる</button>
     </div>
-    <form id="simple-code-form">
-      <input id="simple-code-input" type="text" inputmode="numeric" autocomplete="off" aria-label="4つの数字の番号" placeholder="例：1234">
-      <button type="submit" class="simple-code-btn" id="simple-code-submit">入れる</button>
-    </form>
+    <div id="simple-code-display" class="simple-code-display" role="status" aria-label="まだ番号が入っていません">
+      <span class="simple-code-slot is-empty">－</span>
+      <span class="simple-code-slot is-empty">－</span>
+      <span class="simple-code-slot is-empty">－</span>
+      <span class="simple-code-slot is-empty">－</span>
+    </div>
     <div class="simple-code-pad" id="simple-code-pad" role="group" aria-label="番号のボタン">
       <button type="button" class="simple-code-key" data-digit="1">1</button>
       <button type="button" class="simple-code-key" data-digit="2">2</button>

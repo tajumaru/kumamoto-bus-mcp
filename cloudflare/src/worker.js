@@ -1734,10 +1734,12 @@ export class HandoffStore {
   // 期限を超えた番号を掃除する（発行のついでに走らせ、誰にも
   // 受け取られなかった番号も残り続けないようにする）。
   async sweepExpired(now) {
-    const entries = await this.state.storage.list({ prefix: "c:" });
     const dead = [];
-    for (const [key, record] of entries) {
-      if (!record || typeof record.expiresAt !== "number" || record.expiresAt <= now) dead.push(key);
+    for (const prefix of ["c:", "u:"]) {
+      const entries = await this.state.storage.list({ prefix });
+      for (const [key, record] of entries) {
+        if (!record || typeof record.expiresAt !== "number" || record.expiresAt <= now) dead.push(key);
+      }
     }
     if (dead.length) await this.state.storage.delete(dead);
   }
@@ -1766,11 +1768,15 @@ export class HandoffStore {
     const now = Date.now();
     await this.sweepExpired(now);
     // 4桁の番号。未使用（または期限切れ）の番号が引けるまで数回試す。
+    // 受け取り済みの控え（u:）が生きている番号も、誤って「使用済み」
+    // と案内しないよう避ける。
     let code = null;
     for (let i = 0; i < 10 && !code; i++) {
       const candidate = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, "0");
       const existing = await this.state.storage.get(`c:${candidate}`);
-      if (!existing || existing.expiresAt <= now) code = candidate;
+      if (existing && existing.expiresAt > now) continue;
+      const used = await this.state.storage.get(`u:${candidate}`);
+      if (!used || used.expiresAt <= now) code = candidate;
     }
     if (!code) {
       return Response.json({ error: "busy" }, { status: 503, headers: { "Cache-Control": "no-store" } });
@@ -1793,6 +1799,16 @@ export class HandoffStore {
     if (!await this.attemptAllowed(request, "claim")) {
       return Response.json({ error: "limited" }, { status: 429, headers: { "Cache-Control": "no-store" } });
     }
+    // 受け取り済みの番号は「番号違い」と区別して返す（控えは元の
+    // 期限まで残す）。控えが期限切れなら消して通常の判定に進む。
+    const usedKey = `u:${code}`;
+    const used = await this.state.storage.get(usedKey);
+    if (used) {
+      if (typeof used.expiresAt === "number" && used.expiresAt > Date.now()) {
+        return Response.json({ error: "used" }, { status: 409, headers: { "Cache-Control": "no-store" } });
+      }
+      await this.state.storage.delete(usedKey);
+    }
     const key = `c:${code}`;
     const record = await this.state.storage.get(key);
     if (!record) {
@@ -1805,7 +1821,11 @@ export class HandoffStore {
       return Response.json({ error: "expired" }, { status: 410, headers: { "Cache-Control": "no-store" } });
     }
     // 受け取りが完了したら即時に消す（同じ番号は二度使えない）。
+    // 消す代わりに「使用済み」の控えを元の期限まで残し、もう一度
+    // 入れた時に「番号違い」ではなく「もう使われています」と
+    // 案内できるようにする。
     await this.state.storage.delete(key);
+    await this.state.storage.put(usedKey, { expiresAt: record.expiresAt });
     let payload = null;
     try { payload = JSON.parse(record.payload); } catch { /* 壊れた材料は error として返す */ }
     if (!payload) {
