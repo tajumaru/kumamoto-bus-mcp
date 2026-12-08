@@ -156,6 +156,20 @@ const salon = await searchPoiPlaces("BEAUTY SALON DOLL");
 assert.ok(salon.some(place => place.name === "BEAUTY SALON DOLL"),
   "美容室が名前検索で候補に出る");
 
+// --- 6. 脱毛サロン N_coco（EXTRA_PLACES収録分が店名・読み・種別で引ける） ---
+const ncoco = await searchPoiPlaces("N_coco");
+assert.ok(ncoco.some(place => place.name === "脱毛サロン N_coco"),
+  "「N_coco」で脱毛サロン N_coco が候補に出る");
+const ncocoYomi = await searchPoiPlaces("エヌココ");
+assert.ok(ncocoYomi.some(place => place.name === "脱毛サロン N_coco"),
+  "「エヌココ」でも脱毛サロン N_coco が候補に出る");
+const ncocoYomiHira = await searchPoiPlaces("えぬここ");
+assert.ok(ncocoYomiHira.some(place => place.name === "脱毛サロン N_coco"),
+  "読み「えぬここ」でも脱毛サロン N_coco が候補に出る");
+const datsumou = await searchPoiPlaces("脱毛");
+assert.ok(datsumou.some(place => place.name === "脱毛サロン N_coco"),
+  "「脱毛」でも脱毛サロン N_coco が候補に出る");
+
 // チップ（カテゴリボタン）の対象は従来の7種＋美容室の8種だけ。
 // 名前検索専用のカテゴリ（宿泊・温浴・観光など）は poi.js の
 // poiCategories に足さない（画面のカテゴリボタンを増やさないための
