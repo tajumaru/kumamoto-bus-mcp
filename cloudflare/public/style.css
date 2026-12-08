@@ -1084,6 +1084,15 @@
   .simple-dest-notice-title { font-size: 1.6rem; font-weight: 800; margin: .3rem 0; }
   .simple-dest-notice-names { font-size: 1.3rem; font-weight: 700; line-height: 1.5; margin: 0; }
   .simple-dest-line-note { font-size: 1.15rem; font-weight: 700; line-height: 1.5; margin: .6rem 0 0; }
+  /* かんたんホームの区画カード：自宅のバス停・行きたい場所・
+     番号を入れる・いつものバス停・バス停を探すを、区画ごとに
+     地の色と枠で囲んで境目を一目で分かるようにする（本人の
+     指摘 2026-12-08「区分けわかりずらい」）。地はページ側の色
+     にして、中の白いボタンが沈まないようにする。飾りは足さ
+     ず、文字・ボタンの大きさも変えない。 */
+  .simple-card { background: var(--bg); border: 1px solid var(--line); border-radius: 1rem; padding: 1rem 1.1rem; margin-bottom: 1rem; }
+  .simple-card > :first-child { margin-top: 0; }
+  .simple-card > :last-child { margin-bottom: 0; }
   /* かんたんホームの「番号を入れる」：ホームには入口のボタン
      だけを置き、押すとキーパッド付きのポップアップが開く。
      入力欄とボタンはバス停を探す検索と同じ大きさに揃え、

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="250">
+<meta name="busdoko-app-version" content="251">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -288,31 +288,35 @@ function splashIsDay(now) {
       <p class="simple-dest-notice-names" id="simple-dest-notice-names"></p>
     </div>
     <div id="simple-return-keep"></div>
-    <div id="simple-home-stop" hidden>
+    <div id="simple-home-stop" class="simple-card" hidden>
       <h2>自宅のバス停</h2>
       <div id="simple-home-stop-body"></div>
     </div>
-    <div id="simple-dests" hidden>
+    <div id="simple-dests" class="simple-card" hidden>
       <h2>行きたい場所</h2>
       <div id="simple-dest-list"></div>
     </div>
-    <div id="simple-code">
+    <div id="simple-code" class="simple-card">
       <button type="button" id="simple-code-open" class="simple-code-open-btn">番号を入れる</button>
     </div>
-    <h2>いつものバス停</h2>
-    <p class="simple-hint" hidden>長押しで消せます</p>
-    <div id="simple-usual"></div>
+    <div class="simple-card">
+      <h2>いつものバス停</h2>
+      <p class="simple-hint" hidden>長押しで消せます</p>
+      <div id="simple-usual"></div>
+    </div>
     <div id="simple-duty" hidden>
       <button type="button" class="simple-duty-btn" id="simple-duty-open">今日あいてる病院</button>
     </div>
-    <h2>バス停を探す</h2>
-    <form id="simple-form">
-      <input id="simple-query" type="search" aria-label="バス停名" placeholder="例：桜町バスターミナル">
-      <button type="submit" class="simple-search-btn">検索</button>
-      <button type="button" id="simple-stop-voice-button" class="icon-btn" aria-label="声で探す" aria-pressed="false" disabled hidden><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
-    </form>
-    <p id="simple-stop-voice-status" class="simple-stop-voice-status" role="status" hidden></p>
-    <div id="simple-results"></div>
+    <div class="simple-card">
+      <h2>バス停を探す</h2>
+      <form id="simple-form">
+        <input id="simple-query" type="search" aria-label="バス停名" placeholder="例：桜町バスターミナル">
+        <button type="submit" class="simple-search-btn">検索</button>
+        <button type="button" id="simple-stop-voice-button" class="icon-btn" aria-label="声で探す" aria-pressed="false" disabled hidden><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
+      </form>
+      <p id="simple-stop-voice-status" class="simple-stop-voice-status" role="status" hidden></p>
+      <div id="simple-results"></div>
+    </div>
   </section>
   <section class="simple-view" id="simple-departures" hidden>
     <button type="button" class="simple-back" id="simple-dep-back">← もどる</button>
