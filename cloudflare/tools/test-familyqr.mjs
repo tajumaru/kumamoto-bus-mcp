@@ -194,7 +194,7 @@ assert.ok(!qrJs.includes("XMLHttpRequest"), "qr.js が通信している");
   assert.ok(simpleJs.includes('$("family-show-qr").addEventListener("click"'),
     "「QRを見せる」の配線が無い");
   assert.ok(simpleJs.includes("function drawFamilyQr"), "QR の描画が無い");
-  assert.ok(simpleJs.includes("qrMatrixForText(familyLinkUrl)"),
+  assert.ok(simpleJs.includes("qrMatrixForText(familyQrUrl)"),
     "QR の中身が作った URL になっていない");
 }
 

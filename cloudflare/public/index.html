@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="259">
+<meta name="busdoko-app-version" content="260">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -769,8 +769,8 @@ function splashIsDay(now) {
       <h3 class="family-heading">③ ボタンの名前を決める</h3>
       <p class="family-note" id="family-names-note">この名前が、そのまま本人の画面のボタンに出ます。本人が読んで分かる名前に。</p>
       <div id="family-names"></div>
-      <button type="button" id="family-make-link" class="family-primary">④ 渡す準備をする</button>
-      <div id="family-link-box" hidden>
+      <button type="button" id="family-prepare-handoff" class="family-primary">④ 渡す準備をする</button>
+      <div id="family-handoff-options" hidden>
         <button type="button" id="family-show-qr" class="family-code-btn">QRを見せる</button>
         <div id="family-qr-box" hidden>
           <canvas id="family-qr-canvas" class="family-qr-canvas" role="img" aria-label="行き先を渡すQRコード"></canvas>

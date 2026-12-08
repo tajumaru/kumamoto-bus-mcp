@@ -1,5 +1,5 @@
 // 家族が用意する画面：2点の固定テスト（本人の指摘・要望 2026-12-08）。
-// 1) 検索結果の「入ってます ✓」ピルを押すと解除できる（今までは
+// 1) 検索結果の「入ってます」ピルを押すと解除できる（今までは
 //    下の「ボタンに入れた行き先」まで行って✕を押すしかなかった）。
 //    解除は即時で、ピルは「＋ 入れる」に戻る。下の一覧・「つぎへ」の
 //    有効条件は renderFamilyPicked の再描画で連動する。
@@ -83,7 +83,7 @@ function makeHarness() {
   assert.ok(pickedRenderCount() >= 1, "下の一覧も描き直される");
 
   btn = buttonOf();
-  assert.equal(btn.textContent, "入ってます ✓", "追加済みは「入ってます ✓」");
+  assert.equal(btn.textContent, "入ってます\n押すと外す", "追加済みは押すと外せることを示す");
   assert.equal(btn.disabled, false, "「入ってます」も押せる（解除できる）");
   assert.ok(btn.classes.has("family-add-picked"), "追加済みの見た目の印が付く");
   assert.ok((btn.attrs["aria-label"] || "").includes("外す"), "解除の意味が aria-label にある");

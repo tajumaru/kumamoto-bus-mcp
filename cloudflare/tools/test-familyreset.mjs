@@ -27,8 +27,8 @@ assert.ok(simpleJs.includes('$("family-close").addEventListener("click", () => {
     "リセットはモーダル表示より前に行う");
 }
 {
-  const makeLink = simpleJs.slice(simpleJs.indexOf('$("family-make-link")'));
-  const boxAt = makeLink.indexOf('$("family-link-box").hidden = false;');
+  const makeLink = simpleJs.slice(simpleJs.indexOf('$("family-prepare-handoff")'));
+  const boxAt = makeLink.indexOf('$("family-handoff-options").hidden = false;');
   const clearAt = makeLink.indexOf("clearFamilyInputs();");
   assert.ok(boxAt >= 0 && clearAt > boxAt, "リンク作成後に入力を消していない");
 }
@@ -61,7 +61,7 @@ function makeHarness() {
     "renderFamilyResults", "renderFamilyPicked", "renderFamilyHome",
     "let familyPicked = [{ name: '市民体育館前', lat: 32.8, lon: 130.7, label: '体育館へ行く' }];\n" +
     "let familyResults = [{ name: '候補', lat: 32.8, lon: 130.7 }];\n" +
-    "let familyLinkUrl = 'https://norukuma.com/#d=old';\n" +
+    "let familyQrUrl = 'https://norukuma.com/#d=old';\n" +
     "let familyHomeStop = { name: '保田窪', lat: 32.81, lon: 130.75 };\n" +
     "let familyHomeResults = [{ name: '保田窪', lat: 32.81, lon: 130.75 }];\n" +
     "let familyHomeSearched = true;\n" +
@@ -80,7 +80,7 @@ function makeHarness() {
     sliceFunction("clearFamilyInputs") +
     sliceFunction("resetFamilyCode") +
     sliceFunction("resetFamilyForm") +
-    "return { clearFamilyInputs, resetFamilyForm, state: () => ({ familyPicked, familyResults, familyLinkUrl, familyHomeStop, familyHomeResults, familyHomeSearched, familyBoardResults, familyBoardIndex, familyCodeExpiresAt }) };",
+    "return { clearFamilyInputs, resetFamilyForm, state: () => ({ familyPicked, familyResults, familyQrUrl, familyHomeStop, familyHomeResults, familyHomeSearched, familyBoardResults, familyBoardIndex, familyCodeExpiresAt }) };",
   );
   const api = factory(
     $,
@@ -97,7 +97,7 @@ function makeHarness() {
   const s = api.state();
   assert.deepEqual(s.familyPicked, [], "行き先が残っている");
   assert.deepEqual(s.familyResults, [], "検索結果が残っている");
-  assert.equal(s.familyLinkUrl, "", "作ったリンクが残っている");
+  assert.equal(s.familyQrUrl, "", "作ったリンクが残っている");
   assert.equal(s.familyHomeStop, null, "自宅のバス停が残っている");
   assert.deepEqual(s.familyHomeResults, [], "自宅の検索結果が残っている");
   assert.equal(s.familyHomeSearched, false, "自宅の検索済み印が残っている");
@@ -107,7 +107,7 @@ function makeHarness() {
   assert.equal($("family-status").hidden, true, "状態文が出たままになっている");
   assert.equal($("family-status").textContent, "", "状態文が残っている");
   assert.equal($("family-names").children, 0, "ボタン名の欄が残っている");
-  assert.equal($("family-link-box").hidden, true, "渡し方の箱が出たままになっている");
+  assert.equal($("family-handoff-options").hidden, true, "渡し方の箱が出たままになっている");
   assert.equal($("family-qr-box").hidden, true, "QRの箱が出たままになっている");
   assert.equal($("family-qr-status").hidden, true, "QRの状態文が出たままになっている");
   // 番号まわりも「まだ発行していない」に戻る（有効な番号が残って
@@ -129,7 +129,7 @@ function makeHarness() {
   const s = api.state();
   assert.deepEqual(s.familyPicked, [], "リンク作成後も行き先が残っている");
   assert.equal(s.familyHomeStop, null, "リンク作成後も自宅のバス停が残っている");
-  assert.equal(s.familyLinkUrl, "https://norukuma.com/#d=old", "リンク作成直後にリンクまで消えている");
+  assert.equal(s.familyQrUrl, "https://norukuma.com/#d=old", "リンク作成直後にリンクまで消えている");
 }
 
 console.log("test-familyreset: OK（閉じた後に用意する側の入力が残らないことを確認）");

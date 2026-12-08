@@ -1995,19 +1995,29 @@ function eventPopRow(item) {
   return row;
 }
 
+const eventPopSignatures = new WeakMap();
+
+function prepareEventPop(box, current, open = false) {
+  // 閉じる操作が記録する日は署名に含め、同じ日の時刻の変化は無視する。
+  const signature = current ? JSON.stringify([current.event, current.parts.key, open]) : null;
+  if (eventPopSignatures.get(box) === signature) return false;
+  eventPopSignatures.set(box, signature);
+  box.replaceChildren();
+  return true;
+}
+
 // 通常モードのポップ：帯・避難所・冠水の入口の下に小さなカードを
 // 置く。条件を外れたら消える。
 function paintEventPop() {
   const box = $("event-pop");
   if (!box) return;
   const current = currentEventPop();
+  if (!prepareEventPop(box, current)) return;
   if (!current) {
     box.hidden = true;
-    box.replaceChildren();
     return;
   }
   const { event, parts } = current;
-  box.replaceChildren();
   const card = element("div", undefined, "event-pop-card");
   const head = element("div", undefined, "event-pop-head");
   head.append(element("p", `🌙 ${event.title}`, "event-pop-title"));
@@ -2033,13 +2043,12 @@ function paintSimpleEventPop() {
   const box = $("simple-event");
   if (!box) return;
   const current = currentEventPop();
+  if (!prepareEventPop(box, current, simpleEventOpen)) return;
   if (!current) {
     box.hidden = true;
-    box.replaceChildren();
     return;
   }
   const { event, parts } = current;
-  box.replaceChildren();
   const open = element("button", event.simpleLead ?? event.title, "simple-duty-btn");
   open.type = "button";
   open.setAttribute("aria-expanded", String(simpleEventOpen));

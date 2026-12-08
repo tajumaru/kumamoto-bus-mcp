@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 259;
+const APP_VERSION = 260;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -338,10 +338,8 @@ async function buildDestLinkUrl(dests, homeStop = null) {
   const compressed = await encodeDestLinkText(text);
   const encoded = compressed && compressed.length < plain.length ? compressed : plain;
   const url = new URL(location.href);
-  // 行き先リンクは主に LINE で送られる。LINE のアプリ内ブラウザで
-  // 開くと保存が内ブラウザ側に残り、ホーム画面のアプリにボタンが
-  // 出ないので、公式パラメータ（openExternalBrowser=1）で端末の
-  // 標準ブラウザで開かれるようにする（ハッシュとは両立する）。
+  // この URL は QR の中身に使う。受け取りには送付済みの旧リンクと
+  // 同じ #d= 形式を使い、URL の設定も従来どおりに保つ。
   url.search = "?openExternalBrowser=1";
   url.hash = `d=${encoded}`;
   return url.href;
@@ -396,7 +394,7 @@ async function parseDestLinkDecoded(encoded) {
 // へ取り込めない。材料を Worker に一時的に預けて4桁の番号だけを
 // 伝え、受け取る側はその番号で材料を取りに来る。預かりは10分だけ
 // で、受け取りが完了したらサーバー側でも消える。作れたら番号の
-// 文字列、作れなければ null を返す（呼び出し側はリンクに倒す）。
+// 文字列を返す。作れなければ null を返し、画面に失敗を表示する。
 async function createHandoffCode(dests, homeStop = null) {
   const payload = buildDestPayload(dests, homeStop);
   // 番号方式は行き先が1件以上ある時だけ（自宅だけでは作らない）。
