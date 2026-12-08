@@ -1,4 +1,4 @@
-// 「歩いた方が早そうです」カードから歩く道の地図を開くテスト。
+// 徒歩カード（「歩くと 約○分・約○m です」）から歩く道の地図を開くテスト。
 // カードはただの告知ではなくボタンになっていて、押すと出発地から
 // 行き先までの歩く道を共有地図モーダルで見られる（近さだけでは
 // どっちへ歩けばいいか分からない、という本人の指摘 2026-12-08）。
@@ -85,8 +85,8 @@ const destinationTo = point => ({
   assert.ok(card, "歩いた方が早い時にカードが出ない");
   assert.equal(card.tag, "button", "カードがボタンになっていない");
   assert.ok(card.className.includes("walk-card"), "徒歩カードのクラスが無い");
-  assert.match(card.textContent, /^歩いた方が早そうです（徒歩 約6分・約\d+m）$/,
-    "カードの文言が従来と違う");
+  assert.match(card.textContent, /^歩くと 約6分・約\d+m です$/,
+    "カードの文言が事実だけの言い方と違う");
   const hint = card.children.find(child => child.className.includes("walk-card-hint"));
   assert.ok(hint, "地図への案内がカードに無い");
   assert.equal(hint.textContent, "歩く道を地図で見る ›");

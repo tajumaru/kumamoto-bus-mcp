@@ -1,5 +1,5 @@
 // 徒歩が早い時のバス候補の畳みのテスト。
-// 「歩いた方が早そうです」が出る時は、バス候補を最初から並べず
+// 徒歩カード（「歩くと 約○分・約○m です」）が出る時は、バス候補を最初から並べず
 // 畳んで出し、開くボタン（バスで行きたい人はこちら）だけを置く。
 // 畳む条件は徒歩カードの有無そのもので、新しい閾値は持たない
 // （本人の承認した推し 2026-12-07）。
@@ -81,7 +81,7 @@ const tail = "カードを押すと、選んだ行き方の案内が開きます
 // --- 畳む時（徒歩が早い時）：候補は畳まれ、ボタンだけが出る ---
 {
   const box = fakeElement("div");
-  box.append(fakeElement("article", "歩いた方が早そうです", "walk-card"));
+  box.append(fakeElement("article", "歩くと 約6分・約480m です", "walk-card"));
   appendRouteCards(box, [card("便1"), card("便2")], false, tail, true);
   assert.equal(box.children.length, 3, "徒歩カード＋ボタン＋入れ物だけ");
   const [, toggle, group] = box.children;
