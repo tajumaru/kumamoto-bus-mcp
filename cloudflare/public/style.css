@@ -800,16 +800,14 @@
   .family-name-place { color: var(--muted); margin: 0 0 .45rem; }
   .family-name-input { width: 100%; box-sizing: border-box; font-size: 1.05rem; font-weight: 700; padding: .6rem .7rem; }
   #family-link-box { background: var(--warn); border-radius: .7rem; padding: .8rem; margin-top: .9rem; }
-  .family-link-title { font-weight: 800; margin: 0 0 .3rem; }
-  /* 送る行：本命の「LINEで送る」を大きく残し、コピーは☆と同じ
-     44px のアイコンボタン（.icon-btn）を隣に置く。リンクの文字列
-     そのものは画面に出さない。 */
-  .family-send-row { display: flex; align-items: center; gap: .5rem; }
-  .family-line-btn { flex: 1 1 auto; display: block; text-align: center; background: #06c755; color: white; font-weight: 800; font-size: 1.05rem; border-radius: .8rem; padding: .85rem 1rem; text-decoration: none; }
-  .family-copy-btn { flex: none; background: white; border: 1px solid var(--line); border-radius: .7rem; }
-  /* 番号で渡す：リンクの箱の中に置く。番号は3桁ずつに区切って
-     大きく出し、電話でも伝え間違えない形にする。有効期限（10分）
-     は番号のすぐ上に明記する。 */
+  /* QRで渡す：中身はリンクと同じだが、文字列は画面に出さず
+     QRコードとして大きく出す。白地に黒で、余白（クワイエット
+     ゾーン）ごと canvas に描く。 */
+  #family-qr-box { text-align: center; margin-top: .8rem; }
+  .family-qr-canvas { width: min(72vw, 280px); height: auto; image-rendering: pixelated; background: white; border-radius: .5rem; }
+  /* 番号で渡す：渡し方の箱の中に置く。番号は大きく出し、電話でも
+     伝え間違えない形にする。有効期限（10分）は番号のすぐ上に
+     明記する。 */
   .family-code-area { margin-top: 1rem; border-top: 1px dashed var(--line); padding-top: .8rem; }
   .family-code-btn { display: block; width: 100%; font-weight: 800; font-size: 1.05rem; padding: .85rem 1rem; border-radius: .8rem; }
   .family-code-btn:disabled { background: var(--warn); color: var(--muted); border-color: var(--line); }

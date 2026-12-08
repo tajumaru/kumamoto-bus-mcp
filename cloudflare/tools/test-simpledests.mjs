@@ -396,7 +396,7 @@ for (const id of [
   "family-dest-open", "family-modal", "family-close", "family-step1", "family-step2",
   "family-form", "family-query", "family-status", "family-results", "family-picked",
   "family-to-names", "family-names", "family-make-link", "family-link-box",
-  "family-line", "family-copy", "family-copy-status", "family-back",
+  "family-show-qr", "family-qr-box", "family-qr-canvas", "family-qr-status", "family-back",
   "family-home", "family-names-note",
 ]) {
   assert.ok(pageHtml.includes(`id="${id}"`), `id="${id}" が index.html にない`);
@@ -404,12 +404,16 @@ for (const id of [
 // リンクの文字列そのものは画面に出さない（出すのはボタンだけ）。
 assert.ok(!pageHtml.includes('id="family-link-url"'), "リンク文字列の表示欄が残っている");
 assert.ok(!simpleJs.includes('$("family-link-url")'), "リンク文字列を画面に書いている");
-// コピーは☆と同じ 44px のアイコンボタンで、機能は今までどおり。
-assert.ok(pageHtml.includes('id="family-copy" class="icon-btn family-copy-btn"'),
-  "コピーがアイコンボタンになっていない");
-assert.ok(pageHtml.includes('aria-label="リンクをコピー"'), "コピーボタンの名前がない");
-assert.ok(simpleJs.includes("navigator.clipboard.writeText(familyLinkUrl)"),
-  "コピーの中身が変わっている");
+// 渡し方は QR と番号の2本（2026-12-08 本人決定）。リンクを送る
+// 導線（LINE送信・コピー）は廃止し、QR の中身はリンクと同じ URL。
+assert.ok(!pageHtml.includes('id="family-line"'), "LINEで送るボタンが残っている");
+assert.ok(!pageHtml.includes('id="family-copy"'), "リンクのコピーボタンが残っている");
+assert.ok(!pageHtml.includes("LINEで送る"), "「LINEで送る」の文言が残っている");
+assert.ok(!simpleJs.includes("https://line.me/R/msg/text/?"), "LINE送信の配線が残っている");
+assert.ok(pageHtml.includes('id="family-show-qr"'), "「QRを見せる」ボタンがない");
+assert.ok(pageHtml.includes("QRを見せる"), "「QRを見せる」の文言がない");
+assert.ok(simpleJs.includes("qrMatrixForText(familyLinkUrl)"),
+  "QR の中身がリンクと同じ URL になっていない");
 // かんたんホームでは行きたい場所が いつものバス停より上に出る。
 {
   const homeAt = pageHtml.indexOf('id="simple-home"');
@@ -424,13 +428,12 @@ assert.ok(simpleJs.includes("loadSimpleDests()"), "保存済みの行き先を�
 assert.ok(simpleJs.includes("simpleVoiceShowPlace("), "行き方の大きな表示につながっていない");
 assert.ok(simpleJs.includes("simpleDestNotice.join(\"と、\")"), "お知らせ文の組み立てがない");
 assert.ok(simpleJs.includes('simpleView = "voice";'), "タップで声の結果画面へ移らない");
-// 家族側：検索→名前決め→リンク作成→LINE の配線。
+// 家族側：検索→名前決め→渡す準備→QR・番号 の配線。
 assert.ok(simpleJs.includes("searchLocalPlaces(query)"), "家族画面の行き先検索がない");
 assert.ok(simpleJs.includes("poiCategoryKeyForQuery(query)"), "家族画面で業種の言葉が効いていない");
 assert.ok(simpleJs.includes("categoryWordCandidates(categoryKey)"), "家族画面にカテゴリ一覧の合成がない");
 assert.ok(simpleJs.includes("mergeCategoryWordResults(exact, categoryResults)"), "家族画面で完全一致が先に置かれていない");
-assert.ok(simpleJs.includes("buildDestLinkUrl(dests, familyHomeStop)"), "送るリンクの組み立てがない");
-assert.ok(simpleJs.includes("https://line.me/R/msg/text/?"), "LINEで送る導線がない");
+assert.ok(simpleJs.includes("buildDestLinkUrl(dests, familyHomeStop)"), "渡す中身（URL）の組み立てがない");
 assert.ok(simpleJs.includes("SIMPLE_DESTS_MAX"), "家族画面の上限が共通の上限を見ていない");
 // 乗るバス停（任意）：家族側で探して決め、リンクに同梱し、本人側は
 // 決めてあればそこから乗る。

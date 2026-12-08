@@ -10,7 +10,7 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v253";
+const CACHE_NAME = "busdoko-v254";
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
@@ -48,7 +48,7 @@ self.addEventListener("install", event => {
       // 起動画面が無く、保存済みの時刻表があっても起動できない。
       await appCache.add(new Request("/", { cache: "reload" }));
       await appCache.add(new Request("/style.css", { cache: "reload" }));
-      for (const path of ["/js/core.js", "/js/simple.js", "/js/home.js", "/js/push.js", "/js/stops.js", "/js/departures.js", "/js/detail.js", "/js/map.js", "/js/places.js", "/js/route.js", "/js/poi.js", "/js/realtime.js", "/js/data.js", "/js/startup.js"]) {
+      for (const path of ["/js/core.js", "/js/qr.js", "/js/simple.js", "/js/home.js", "/js/push.js", "/js/stops.js", "/js/departures.js", "/js/detail.js", "/js/map.js", "/js/places.js", "/js/route.js", "/js/poi.js", "/js/realtime.js", "/js/data.js", "/js/startup.js"]) {
         await appCache.add(new Request(path, { cache: "reload" }));
       }
     } catch (error) {

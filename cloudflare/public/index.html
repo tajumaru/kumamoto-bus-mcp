@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="253">
+<meta name="busdoko-app-version" content="254">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -767,16 +767,16 @@ function splashIsDay(now) {
       <h3 class="family-heading">③ ボタンの名前を決める</h3>
       <p class="family-note" id="family-names-note">この名前が、そのまま本人の画面のボタンに出ます。本人が読んで分かる名前に。</p>
       <div id="family-names"></div>
-      <button type="button" id="family-make-link" class="family-primary">④ 送るリンクを作る</button>
+      <button type="button" id="family-make-link" class="family-primary">④ 渡す準備をする</button>
       <div id="family-link-box" hidden>
-        <p class="family-link-title">リンクができました</p>
-        <div class="family-send-row">
-          <a id="family-line" class="family-line-btn" href="#" target="_blank" rel="noopener">LINEで送る</a>
-          <button type="button" id="family-copy" class="icon-btn family-copy-btn" aria-label="リンクをコピー"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+        <button type="button" id="family-show-qr" class="family-code-btn">QRを見せる</button>
+        <div id="family-qr-box" hidden>
+          <canvas id="family-qr-canvas" class="family-qr-canvas" role="img" aria-label="行き先を渡すQRコード"></canvas>
+          <p class="family-note">相手のスマホのカメラで読み取ってもらってください。</p>
         </div>
-        <p id="family-copy-status" class="muted" role="status" hidden></p>
+        <p id="family-qr-status" class="muted" role="status" hidden></p>
         <div class="family-code-area" id="family-code-area">
-          <p class="family-note">ホーム画面にアプリを入れている相手には、番号でも渡せます（iPhoneではリンクが別の場所に開いてしまうため）。</p>
+          <p class="family-note">電話で伝える時は、番号でも渡せます。</p>
           <button type="button" id="family-make-code" class="family-code-btn">番号で渡す</button>
           <div id="family-code-box" hidden>
             <p class="family-code-label">この番号を伝えてください（10分だけ有効です）</p>
@@ -787,7 +787,7 @@ function splashIsDay(now) {
         </div>
       </div>
       <button type="button" id="family-back" class="family-back-btn">もどる</button>
-      <p class="family-note">送り方は「いつものバス停」の家族共有と同じ仕組み。リンクを受け取った側は、登録や合言葉は要りません。</p>
+      <p class="family-note">受け取る側は、登録や合言葉は要りません。</p>
     </div>
   </div>
 </div>
@@ -820,6 +820,7 @@ function splashIsDay(now) {
   </div>
 </div>
 <script src="/js/core.js"></script>
+<script src="/js/qr.js"></script>
 <script src="/js/simple.js"></script>
 <script src="/js/home.js"></script>
 <script src="/js/push.js"></script>
