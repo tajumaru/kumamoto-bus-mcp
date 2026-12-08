@@ -407,6 +407,17 @@
   #data-period { display: block; color: #f3ead2; font-weight: 700; margin-bottom: .25rem; }
   .bus { background: white; border: 1px solid var(--line); border-radius: 1rem; padding: .8rem .9rem; margin-top: .6rem; box-shadow: 0 3px 10px rgba(38, 36, 31, .09); }
   .bus .row .go { margin-left: auto; }
+  /* 「歩くと間に合わないかも」の走る人アニメーション（2026-12-08 本人
+     指示）。人は小さく上下に弾み、後ろのダッシュ線は後方へ流れながら
+     消える。どちらも控えめな速さ・幅に留め、うるさくしない。車輪の
+     回転と同じく、動きを減らす設定では止める。 */
+  .dash-note { display: inline-flex; align-items: center; gap: .35rem; }
+  .dash-note svg { width: 1.2rem; height: 1.2rem; flex: none; }
+  .dash-runner { animation: dash-bob .38s ease-in-out infinite alternate; }
+  @keyframes dash-bob { from { transform: translateY(.7px); } to { transform: translateY(-1.3px); } }
+  .dash-line { animation: dash-flow .75s linear infinite; }
+  @keyframes dash-flow { 0% { transform: translateX(3px); opacity: 0; } 35% { opacity: 1; } 100% { transform: translateX(-3px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .dash-runner, .dash-line { animation: none; } }
   /* いつものバス停カードは、中のピルや発車行がカードの縁に
      張り付いて見えないよう、内側の余白を広めにする。 */
   #usual-stops .bus { padding: 1.2rem 1.3rem; }

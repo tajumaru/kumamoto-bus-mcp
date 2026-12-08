@@ -285,6 +285,7 @@ Service Worker（`public/sw.js`）は stale-while-revalidate で、キャッシ�
 | test-review3-mid / test-review4-mid | Codex レビュー第3・4弾の指摘の回帰 |
 | test-review9-mid | Codex 総点検第9弾「中」6件の回帰（家族画面の非同期の世代管理・番号の期限と受け取り・深夜バスの便への遷移） |
 | test-delaytext | 遅れの言い方の線引き（1分未満は誤差として「定刻通り」、60秒から分表示。画面表示と読み上げで同じ境界） |
+| test-dashnote | 「歩くと間に合わないかも」のダッシュアニメーション（走る人の上下動＋ダッシュ線の流れ、prefers-reduced-motion で停止、出現は現在地付近の間に合わない便だけ） |
 | test-voiceplace / test-voiceroute | 音声入力の言い回し除去（「〜まで行きたいんですけど」等）と、声で行き方まで一気の流れ・マイクの停止対策 |
 | test-placesearch | 地名検索（オンライン）全体の制限時間（15秒）と時間切れの案内 |
 

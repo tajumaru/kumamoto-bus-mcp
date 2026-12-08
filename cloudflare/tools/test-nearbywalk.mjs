@@ -78,7 +78,7 @@ assert.ok(html.includes("（徒歩 約${nearbyWalkMinutes(distance)}分）"),
   "カードのバス停名に徒歩の目安が出ていない");
 assert.ok(!html.includes("（約${distance}m）"),
   "カードに古い直線メートル表示が残っている");
-assert.ok(html.includes("\"歩くと間に合わないかも\""),
+assert.ok(html.includes("<span>歩くと間に合わないかも</span>"),
   "間に合わない便への添え書きが無い");
 assert.ok(html.includes("!nearbyCatchable(bus, selection.distances, now)"),
   "添え書きの判定が selection.distances 前提になっていない");
