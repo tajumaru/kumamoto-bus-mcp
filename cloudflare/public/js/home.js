@@ -1843,10 +1843,23 @@ function paintItineraryKansuiNote() {
 // 第1弾は深夜バス（2026年12月の金曜・土曜のみ運行、運賃は通常の
 // 2倍。各社の公式案内が根拠）。熊本都市バスの三山荘行きだけは
 // 時刻表データに便が無いため、タップでつながない案内文として載せる。
+// 第2弾は城下まちナイトライン（kind: "notice"）。深夜バスのあとに
+// 通町筋から出る乗合タクシーで、時刻表データとは別のサービスのため
+// 便にはつながず、入り口ボタンから案内だけを開く形にする。条件を
+// 満たすイベントは複数同時に並べて出す。
 let eventsData = null;
 let eventsLoading = false;
-let simpleEventOpen = false;
+// 入り口ボタンで開く案内の開閉状態（イベントごと）。
+const eventOpenById = {};
 const eventDismissKey = "kumamoto-bus-event-dismissed";
+
+function eventIsOpen(event) {
+  return Boolean(event && eventOpenById[event.id]);
+}
+
+function setEventOpen(event, open) {
+  if (event) eventOpenById[event.id] = open;
+}
 
 // 「いま」をサービス日で表す。深夜0時〜3時前は前日のサービス日
 // として扱う（24時以降の便は前日サービス分のため）。minutes は
@@ -1892,21 +1905,22 @@ function dismissEventToday(event, parts) {
   const dismissed = loadEventDismissed();
   dismissed[event.id] = parts.key;
   try { localStorage.setItem(eventDismissKey, JSON.stringify(dismissed)); } catch {}
-  simpleEventOpen = false;
+  setEventOpen(event, false);
   paintEventPop();
   paintSimpleEventPop();
 }
 
-// いま出すべきイベント（先頭の1件だけ）と、そのサービス日情報。
-// 閉じた日は出さない。
-function currentEventPop(nowMs = Date.now()) {
+// いま出すべきイベント（条件を満たし、閉じていないもの全部）と、
+// そのサービス日情報。並びは events.json の定義順。
+function currentEventPops(nowMs = Date.now()) {
   const events = eventsData && Array.isArray(eventsData.events) ? eventsData.events : [];
-  if (!events.length) return null;
+  if (!events.length) return [];
   const parts = eventNowParts(nowMs);
   const dismissed = loadEventDismissed();
-  const event = events.find(candidate =>
-    eventInWindow(candidate, parts) && !eventDismissedOn(dismissed, candidate, parts.key));
-  return event ? { event, parts } : null;
+  return events
+    .filter(candidate =>
+      eventInWindow(candidate, parts) && !eventDismissedOn(dismissed, candidate, parts.key))
+    .map(event => ({ event, parts }));
 }
 
 async function loadEventPop() {
@@ -1997,9 +2011,13 @@ function eventPopRow(item) {
 
 const eventPopSignatures = new WeakMap();
 
-function prepareEventPop(box, current, open = false) {
+function prepareEventPop(box, currents, openKey = false) {
   // 閉じる操作が記録する日は署名に含め、同じ日の時刻の変化は無視する。
-  const signature = current ? JSON.stringify([current.event, current.parts.key, open]) : null;
+  // 開閉状態は、その画面で開閉するイベント分だけ署名に含める
+  // （かんたん側で開いても通常側のカードは作り直さない）。
+  const signature = currents.length
+    ? JSON.stringify([currents.map(({ event, parts }) => [event, parts.key]), openKey])
+    : null;
   if (eventPopSignatures.get(box) === signature) return false;
   eventPopSignatures.set(box, signature);
   box.replaceChildren();
@@ -2007,17 +2025,31 @@ function prepareEventPop(box, current, open = false) {
 }
 
 // 通常モードのポップ：帯・避難所・冠水の入口の下に小さなカードを
-// 置く。条件を外れたら消える。
+// 置く。条件を外れたら消える。条件を満たすイベントは定義順に
+// 並べて出す。
 function paintEventPop() {
   const box = $("event-pop");
   if (!box) return;
-  const current = currentEventPop();
-  if (!prepareEventPop(box, current)) return;
-  if (!current) {
+  const currents = currentEventPops();
+  // 通常側で開閉するのは案内イベントだけなので、その分だけ署名に含める。
+  const openKey = currents
+    .filter(({ event }) => event.kind === "notice")
+    .map(({ event }) => eventIsOpen(event));
+  if (!prepareEventPop(box, currents, openKey)) return;
+  if (!currents.length) {
     box.hidden = true;
     return;
   }
-  const { event, parts } = current;
+  for (const { event, parts } of currents) {
+    box.append(event.kind === "notice"
+      ? eventNoticeCard(event, parts)
+      : eventTripCard(event, parts));
+  }
+  box.hidden = false;
+}
+
+// 便の一覧を持つイベント（深夜バス）のカード。
+function eventTripCard(event, parts) {
   const card = element("div", undefined, "event-pop-card");
   const head = element("div", undefined, "event-pop-head");
   head.append(element("p", `🌙 ${event.title}`, "event-pop-title"));
@@ -2032,56 +2064,125 @@ function paintEventPop() {
   for (const note of event.notes ?? []) {
     card.append(element("p", note, "event-pop-note"));
   }
-  box.append(card);
-  box.hidden = false;
+  return card;
+}
+
+// 案内だけのイベント（城下まちナイトライン）のカード。入り口の
+// ボタンを押すと黄色い案内枠が開く。時刻表の便にはつながない。
+function eventNoticeCard(event, parts) {
+  const card = element("div", undefined, "event-pop-card");
+  const head = element("div", undefined, "event-pop-head");
+  const entry = button(
+    `${event.icon ?? ""} ${event.entryLabel ?? event.title}`.trim(),
+    () => {
+      setEventOpen(event, !eventIsOpen(event));
+      paintEventPop();
+    });
+  entry.classList.add("event-notice-entry");
+  entry.setAttribute("aria-expanded", String(eventIsOpen(event)));
+  head.append(entry);
+  const close = button("今日は出さない", () => dismissEventToday(event, parts));
+  close.classList.add("event-pop-close");
+  head.append(close);
+  card.append(head);
+  if (eventIsOpen(event)) card.append(eventNoticePanel(event));
+  return card;
+}
+
+// ナイトラインの案内枠（黄色地＋濃い枠。冠水の注意書きと同じ
+// 流儀で、タップで便につながる行とは見た目で区別する）。
+function eventNoticePanel(event) {
+  const panel = element("div", undefined, "event-notice-panel");
+  if (event.heading) {
+    panel.append(element("p",
+      `${event.icon ?? ""} ${event.heading}`.trim(), "event-notice-heading"));
+  }
+  for (const line of event.lines ?? []) {
+    panel.append(element("p", line.text,
+      line.strong ? "event-notice-line event-notice-line-strong" : "event-notice-line"));
+  }
+  for (const note of event.notes ?? []) {
+    panel.append(element("p", note, "event-notice-note"));
+  }
+  return panel;
 }
 
 // かんたんモードの入口：大きな文字のボタンで開き、一覧も大きな
 // 文字で出す（防災の帯の前例に合わせ、画面を圧迫しない大きさに
-// 留める）。閉じていない時だけ出す。
+// 留める）。閉じていない時だけ出す。条件を満たすイベントは
+// 定義順に並べて出す。
 function paintSimpleEventPop() {
   const box = $("simple-event");
   if (!box) return;
-  const current = currentEventPop();
-  if (!prepareEventPop(box, current, simpleEventOpen)) return;
-  if (!current) {
+  const currents = currentEventPops();
+  // かんたん側は全イベントが開閉するので、開閉状態を全部署名に含める。
+  const openKey = currents.map(({ event }) => eventIsOpen(event));
+  if (!prepareEventPop(box, currents, openKey)) return;
+  if (!currents.length) {
     box.hidden = true;
     return;
   }
-  const { event, parts } = current;
+  for (const { event, parts } of currents) appendSimpleEvent(box, event, parts);
+  box.hidden = false;
+}
+
+function appendSimpleEvent(box, event, parts) {
   const open = element("button", event.simpleLead ?? event.title, "simple-duty-btn");
   open.type = "button";
-  open.setAttribute("aria-expanded", String(simpleEventOpen));
+  open.setAttribute("aria-expanded", String(eventIsOpen(event)));
   open.addEventListener("click", () => {
-    simpleEventOpen = !simpleEventOpen;
+    setEventOpen(event, !eventIsOpen(event));
     paintSimpleEventPop();
   });
   box.append(open);
-  if (simpleEventOpen) {
-    const panel = element("div", undefined, "simple-event-panel");
-    for (const item of event.items ?? []) {
-      const main = `${item.dep} ${item.fromLabel}発 ${item.head}行き`;
-      if (item.infoOnly) {
-        const row = element("p", main, "simple-event-info");
-        panel.append(row);
-        if (item.note) panel.append(element("p", item.note, "simple-event-note"));
-        continue;
-      }
-      const row = element("button", main, "simple-event-row");
-      row.type = "button";
-      row.addEventListener("click", () => { void openEventTrip(item); });
-      panel.append(row);
-    }
-    for (const note of event.notes ?? []) {
-      panel.append(element("p", note, "simple-event-note"));
-    }
-    box.append(panel);
+  if (eventIsOpen(event)) {
+    box.append(event.kind === "notice"
+      ? simpleEventNoticePanel(event)
+      : simpleEventTripPanel(event));
   }
   const dismiss = element("button", "今日は出さない", "simple-event-dismiss");
   dismiss.type = "button";
   dismiss.addEventListener("click", () => dismissEventToday(event, parts));
   box.append(dismiss);
-  box.hidden = false;
+}
+
+// かんたんモードの便の一覧（深夜バス）。
+function simpleEventTripPanel(event) {
+  const panel = element("div", undefined, "simple-event-panel");
+  for (const item of event.items ?? []) {
+    const main = `${item.dep} ${item.fromLabel}発 ${item.head}行き`;
+    if (item.infoOnly) {
+      const row = element("p", main, "simple-event-info");
+      panel.append(row);
+      if (item.note) panel.append(element("p", item.note, "simple-event-note"));
+      continue;
+    }
+    const row = element("button", main, "simple-event-row");
+    row.type = "button";
+    row.addEventListener("click", () => { void openEventTrip(item); });
+    panel.append(row);
+  }
+  for (const note of event.notes ?? []) {
+    panel.append(element("p", note, "simple-event-note"));
+  }
+  return panel;
+}
+
+// かんたんモードの案内（城下まちナイトライン）。大きな文字で
+// 案内文だけを出す。時刻表の便にはつながない。
+function simpleEventNoticePanel(event) {
+  const panel = element("div", undefined, "simple-event-panel");
+  if (event.heading) {
+    panel.append(element("p",
+      `${event.icon ?? ""} ${event.heading}`.trim(), "simple-event-info"));
+  }
+  for (const line of event.lines ?? []) {
+    panel.append(element("p", line.text, "simple-event-info"));
+  }
+  for (const note of event.notes ?? []) {
+    panel.append(element("p", note, "simple-event-note"));
+  }
+  return panel;
 }
 
 document.addEventListener("DOMContentLoaded", () => { void loadEventPop(); });

@@ -610,6 +610,17 @@
   button.event-pop-row { cursor: pointer; }
   .event-pop-row-sub { font-size: .85rem; font-weight: 400; color: var(--muted); }
   .event-pop-note { font-size: .9rem; font-weight: 700; line-height: 1.6; margin: .5rem 0 0; }
+  /* イベントが2件並ぶ時は、カードの間に区切りを入れる。 */
+  .event-pop-card + .event-pop-card { border-top: 1px solid #33507e55; }
+  /* 案内だけのイベント（城下まちナイトライン）の入り口と案内枠。
+     案内枠は冠水の注意書きと同じ黄色地＋濃い枠で、タップで便に
+     つながる白い行とは見た目で区別する。 */
+  .event-notice-entry { font-size: 1rem; font-weight: 800; text-align: left; background: none; border: none; box-shadow: none; padding: .35rem 0; min-height: 44px; color: inherit; cursor: pointer; }
+  .event-notice-panel { background: #fff8e1; border: 1px solid #8a6d00; border-radius: 10px; padding: .7rem .85rem; margin-top: .5rem; }
+  .event-notice-heading { font-size: 1.05rem; font-weight: 900; line-height: 1.45; margin: 0; }
+  .event-notice-line { font-size: .95rem; font-weight: 400; line-height: 1.6; margin: .35rem 0 0; }
+  .event-notice-line-strong { font-weight: 800; }
+  .event-notice-note { font-size: .88rem; font-weight: 400; color: var(--muted); line-height: 1.55; margin: .5rem 0 0; }
   #simple-event { margin-bottom: 1rem; }
   .simple-event-panel { display: flex; flex-direction: column; gap: .6rem; margin-top: .6rem; }
   .simple-event-row { display: block; width: 100%; text-align: left; font-size: 1.3rem; font-weight: 800; padding: 1rem 1.1rem; border-radius: 1rem; background: white; color: inherit; }
