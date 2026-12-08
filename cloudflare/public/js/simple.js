@@ -1340,11 +1340,25 @@ function renderFamilyResults() {
     const picked = familyPickedIndex({ name, lat: place.lat, lon: place.lon }) >= 0;
     const btn = element("button", picked ? "入ってます ✓" : "＋ 入れる", "family-add-btn");
     btn.type = "button";
-    btn.disabled = picked;
+    if (picked) {
+      // 追加済みのピルも押せる形にし、押すと解除できる（本人の要望
+      // 2026-12-08：今までは下の「ボタンに入れた行き先」まで行って
+      // ✕を押すしか外し方がなかった）。見た目は従来の無効時と同じ
+      // 弱い色のままにして、「入っている」状態だと分かる形にする。
+      btn.classList.add("family-add-picked");
+      btn.setAttribute("aria-label", `${name}をボタンから外す`);
+    }
     btn.addEventListener("click", () => {
       const lat = Number(place.lat);
       const lon = Number(place.lon);
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+      const pickedIndex = familyPickedIndex({ name, lat, lon });
+      if (pickedIndex >= 0) {
+        familyPicked.splice(pickedIndex, 1);
+        renderFamilyResults();
+        renderFamilyPicked();
+        return;
+      }
       if (familyPicked.length >= SIMPLE_DESTS_MAX) {
         const status = $("family-status");
         status.textContent = "ボタンは3つまでです。先にどれかを外してください。";
