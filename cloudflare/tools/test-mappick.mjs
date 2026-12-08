@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 
 const source = await readFile(new URL("../public/js/places.js", import.meta.url), "utf8");
-const [nearestMapPickStop, nearbyMapPickFacilities] = runInNewContext(
-  source + "\n;[nearestMapPickStop, nearbyMapPickFacilities]", {
+const [nearestMapPickStop, nearbyMapPickFacilities, clusteredMapPickFacilities] = runInNewContext(
+  source + "\n;[nearestMapPickStop, nearbyMapPickFacilities, clusteredMapPickFacilities]", {
     $: () => ({ addEventListener() {} }),
     document: { addEventListener() {} },
   });
@@ -52,6 +52,25 @@ assert.equal(six[0].entry.name, "施設0");
 assert.equal(six[5].entry.name, "施設5");
 console.log("test-mappick: OK（施設ピン：半径300m・近い順・最大6件・座標欠損）");
 
+// --- 密集タップ補助の対象抽出（半径80m・近い順・最大6件） ---
+const clusterEntries = [
+  facility("中心", 0),          // 0m
+  facility("近い", 0.0003),     // 約33m
+  facility("際どい内側", 0.0007), // 約78m：半径の中
+  facility("際どい外側", 0.0008), // 約89m：半径の外
+  facility("遠い", 0.002),      // 約222m：ピンは出るが密集には入らない
+  { name: "座標なし", lat: NaN, lon: 130.70 },
+  null,
+];
+const cluster = clusteredMapPickFacilities(clusterEntries, 32.8, 130.70);
+assert.deepEqual([...cluster.map(({ entry }) => entry.name)], ["中心", "近い", "際どい内側"]);
+assert.ok(cluster.every(({ distance }) => distance <= 80));
+assert.equal(clusteredMapPickFacilities([], 32.8, 130.70).length, 0);
+assert.equal(clusteredMapPickFacilities(null, 32.8, 130.70).length, 0);
+// 孤立した施設は1件だけ返る（シートを出さず従来どおり即選びになる側）。
+assert.equal(clusteredMapPickFacilities([facility("単独", 0)], 32.8, 130.70).length, 1);
+console.log("test-mappick: OK（密集抽出：半径80m・近い順・座標欠損・単独は1件）");
+
 // DOM と Leaflet の境界を代用し、実際のクリックハンドラと出発地選択を通す。
 const routeSource = await readFile(new URL("../public/js/route.js", import.meta.url), "utf8");
 const originSource = routeSource.slice(0, routeSource.indexOf('$("route-geo-button")'));
@@ -63,6 +82,7 @@ const $ = id => {
       children: [],
       addEventListener(type, handler) { this[type] = handler; },
       replaceChildren(...children) { this.children = children; },
+      append(...children) { this.children.push(...children); },
       querySelectorAll() { return []; },
       setAttribute() {},
       focus() {},
@@ -101,6 +121,7 @@ function layer(kind) {
 
 const tap = { lat: 32.8, lng: 130.7049 };
 const shop = { name: "施設", lat: tap.lat, lon: 130.7051 };
+let poiEntries = [shop];
 let geolocation;
 let renderedOrigin;
 const readOrigin = runInNewContext(originSource + source + "\n;() => routeOrigin", {
@@ -130,7 +151,7 @@ const readOrigin = runInNewContext(originSource + source + "\n;() => routeOrigin
     tooltip: options => ({ ...layer("tooltip"), options }),
   },
   ensureLeaflet: async () => true,
-  loadPoiData: async () => [shop],
+  loadPoiData: async () => poiEntries,
   poiIndexFor: entries => entries,
   data: { stops: [east, west] },
   geoPromise: null,
@@ -146,7 +167,13 @@ const readOrigin = runInNewContext(originSource + source + "\n;() => routeOrigin
   showStatusError(el, text) { el.textContent = text; el.hidden = false; },
   stopsByName: new Map([[east.name, ["east"]], [west.name, ["west"]]]),
   selection: null,
-  element: (tag, text, className) => ({ tag, text, className }),
+  element: (tag, text, className) => ({
+    tag, text, className,
+    children: [],
+    append(...children) { this.children.push(...children); },
+    addEventListener(type, handler) { this[type] = handler; },
+    setAttribute() {},
+  }),
   placeLabelOf: place => place.label ?? place.name,
   navigator: { geolocation: {
     getCurrentPosition(success, failure) { geolocation = { success, failure }; },
@@ -234,3 +261,54 @@ for (const code of [1, 2]) {
   assert.equal($("route-origin-status").hidden, false);
 }
 console.log("test-mappick: OK（確定後の周辺一覧・現在地での出発地選択・手入力への切り替え）");
+
+// --- 密集タップ：シートが出て、名前で選べる ---
+// tap の近くに3件（80m以内）＋少し離れた1件（ピンは出るが密集の外）。
+const shopA = { name: "店A", lat: tap.lat, lon: 130.7050 };
+const shopB = { name: "店B", lat: tap.lat + 0.0003, lon: 130.7050 };
+const shopC = { name: "店C", branch: "駅前店", lat: tap.lat + 0.0006, lon: 130.7050 };
+const shopD = { name: "店D", lat: tap.lat + 0.002, lon: 130.7050 };
+poiEntries = [shopD, shopC, shopB, shopA];
+
+await openPicker();
+map.fire("click", { latlng: tap, originalEvent: {} });
+// 300m以内のピンは近い順に4件すべて出る。
+const clusterPins = map.layers[1].layers[1].layers;
+assert.equal(clusterPins.length, 4);
+const extra = $("place-map-extra");
+assert.equal(extra.hidden, true);
+const mainPin = map.layers[1].layers[0];
+
+// 店Aのピンをタップ → 密集（A・B・C）なのでシートが出て、まだ選ばれない。
+const sheetEvent = {};
+clusterPins[0].fire("click", { originalEvent: sheetEvent });
+map.fire("click", { latlng: tap, originalEvent: sheetEvent });
+assert.equal(extra.hidden, false);
+const sheet = extra.children[0];
+assert.equal(sheet.className, "mappick-sheet");
+const [head, list] = sheet.children;
+assert.equal(head.children[0].text, "この近くのお店");
+// 行は密集の3件だけ・名前（＋店舗名）と距離だけ・近い順。
+assert.deepEqual(list.children.map(row => row.children[0].text), ["店A", "店B", "店C 駅前店"]);
+const dists = list.children.map(row => Number(row.children[1].text.replace(/[^0-9]/g, "")));
+assert.ok(dists[0] <= dists[1] && dists[1] <= dists[2]);
+// シートが出ている間、ピンは tap の位置のまま（店Aへ飛ばない）。
+assert.deepEqual([mainPin.getLatLng().lat, mainPin.getLatLng().lng], [tap.lat, tap.lng]);
+
+// 「閉じる」で畳む（選ばない）。ピンは動かない。
+head.children[1].click({});
+assert.equal(extra.hidden, true);
+assert.deepEqual([mainPin.getLatLng().lat, mainPin.getLatLng().lng], [tap.lat, tap.lng]);
+
+// もう一度開いて店Cの行を選ぶ → ピンが店Cへ移り、シートは畳む。
+clusterPins[0].fire("click", { originalEvent: {} });
+assert.equal(extra.hidden, false);
+extra.children[0].children[1].children[2].click({});
+assert.equal(extra.hidden, true);
+assert.deepEqual([mainPin.getLatLng().lat, mainPin.getLatLng().lng], [shopC.lat, shopC.lon]);
+const nearestC = nearestMapPickStop([east, west], shopC.lat, shopC.lon);
+assertBar(`降りるバス停（候補）：${nearestC.stop.name}`);
+// 確定すると、選んだ施設（名前＋店舗名）が行き先になる。
+$("place-map-confirm").click();
+assert.equal($("place-actions-name").textContent, "店C 駅前店");
+console.log("test-mappick: OK（密集タップ：シート表示・行は名前と距離だけ・閉じる・行での選択・確定）");
