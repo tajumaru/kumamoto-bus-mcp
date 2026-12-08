@@ -417,6 +417,15 @@ function transferCautionText(wait, walkMinutes) {
 // 徒歩時間は他の表示と同じ物差し（直線距離 ÷ 80m/分、切り上げ・
 // 最低1分）。selection.distances がある一覧だけが対象で、通常の
 // バス停単独の発車案内には一切効かせない。
+
+// 「歩くと間に合わないかも」の添え書きに付ける、走る人のピクトグラム
+// （インラインSVG、2026-12-08 本人指示）。歩く人のマーク（route.js の
+// WALK_ICON_SVG）と同じ流儀で、前傾の走る姿勢＋後ろにダッシュ線3本。
+// 動き（人の上下動と線の流れ）は style.css の .dash-note 配下で付け、
+// prefers-reduced-motion では止める。色は currentColor で周りの
+// 文字（muted）に寄せる。絵文字は使わない。
+const DASH_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="dash-line" d="M2 8.6h3.8"/><path class="dash-line" style="animation-delay:.18s" d="M1.2 12.6h4.4"/><path class="dash-line" style="animation-delay:.36s" d="M2 16.6h3.8"/><g class="dash-runner"><circle cx="15.4" cy="4.2" r="1.8"/><path d="M14.7 6.4 12.3 11l3.2 2.2 2 4.6"/><path d="M12.3 11l-3.4 3.2.6 4.6"/><path d="M14.1 7.2l3 2.4 2.6-.4"/><path d="M14.1 7.2l-3.2 1-2.4-1.6"/></g></svg>';
+
 function nearbyWalkMinutes(distance) {
   return Math.max(1, Math.ceil(distance / 80));
 }
@@ -1485,9 +1494,12 @@ function renderDepartures() {
       card.append(labelNode);
     }
     // 現在地付近の一覧で、歩くと発車に間に合わない便にはその旨を
-    // 添える（並びは orderNearbyBuses で後ろに回してある）。
+    // 添える（並びは orderNearbyBuses で後ろに回してある）。文言の
+    // そばには走る人のアニメーションを付ける（2026-12-08 本人指示）。
     if (selection.distances && !nearbyCatchable(bus, selection.distances, now)) {
-      card.append(element("small", "歩くと間に合わないかも", "muted"));
+      const dashNote = element("small", undefined, "muted dash-note");
+      dashNote.innerHTML = DASH_ICON_SVG + "<span>歩くと間に合わないかも</span>";
+      card.append(dashNote);
     }
     const buttons = element("div", undefined, "row");
     buttons.append(element("span", "経由を見る ›", "go"));
