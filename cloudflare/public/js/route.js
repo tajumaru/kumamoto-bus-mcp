@@ -1315,7 +1315,7 @@ async function openItineraryMap() {
   }
 }
 
-// 「歩いた方が早そうです」カードから開く、歩く道だけの地図。
+// 徒歩カード（「歩くと 約○分・約○m です」）から開く、歩く道だけの地図。
 // 行き方の地図と同じモーダル・同じ地図インスタンスを使い回し、
 // レイヤーだけ差し替える。両端は開いた時点で確定しているので
 // 画角は最初に一度だけ合わせ、道なりの取得（非同期）は世代を
@@ -1811,6 +1811,9 @@ function routeOriginPoint() {
 // カード自体がボタンになっていて、押すと出発地から行き先までの
 // 歩く道を地図で見られる（近さだけ言われても、どっちへ歩けば
 // いいか分からないため。本人の指摘 2026-12-08）。
+// 文言は事実（歩く時間と距離）だけを出し、「早い」「おすすめ」の
+// 含みは持たせない（バスのアプリが歩きを推す形にしない。
+// 本人の決定 2026-12-08）。
 function walkCard(now, cards) {
   const place = routeDestination?.place;
   const origin = routeOriginPoint();
@@ -1840,7 +1843,7 @@ function walkCard(now, cards) {
     toName: placeShortLabel(place).main || "行き先",
   };
   const card = button(
-    `歩いた方が早そうです（徒歩 約${walkMinutes}分・約${Math.round(distance)}m）`,
+    `歩くと 約${walkMinutes}分・約${Math.round(distance)}m です`,
     () => { void openWalkRouteMap(walkRoute); });
   card.classList.add("walk-card");
   card.append(element("span", "歩く道を地図で見る ›", "walk-card-hint"));
