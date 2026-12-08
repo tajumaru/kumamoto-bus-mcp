@@ -1,0 +1,54 @@
+name: bus-data-watch
+
+# 本番の時刻表データが古いまま／壊れたままになっていないかを
+# GitHub 側だけで毎日見張る（2026-12-08 の産交バス障害の再発防止）。
+# あの日は週次再生成がテスト失敗で PR を作れず、本番データが旧
+# フィードのまま火・水・木の運行が 613 バス停ぶん抜けていたのに、
+# 誰も気づかなかった。点検の中身は tools/check-data-freshness.mjs：
+# 本番データ自体の平日運行抜け、本番と main の版の食い違い、main の
+# データの古さ、再生成ラン／PR の滞留、の3層で見る。
+# 異常なら Issue を1本だけ立て、回復したら閉じる（bus-health と同じ
+# 流儀）。正常時は無言。
+on:
+  schedule:
+    - cron: "0 0 * * *" # 毎日 09:00 JST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+  pull-requests: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # data.json の最終変更日を git log で見るため全履歴
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: 本番の時刻表データを点検する
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node cloudflare/tools/check-data-freshness.mjs
+      - name: 異常なら Issue を立て、回復なら閉じる
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OK: ${{ steps.check.outputs.ok }}
+        run: |
+          gh label create bus-data-watch --repo "$GITHUB_REPOSITORY" --color c22f1d --force >/dev/null 2>&1 || true
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label bus-data-watch --state open --json number --jq '.[0].number // empty')
+          if [ "$OK" = "false" ] && [ -z "$open" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --label bus-data-watch \
+              --title 'BusDoko 時刻表データの鮮度アラート' \
+              --body-file freshness-body.md
+          fi
+          if [ "$OK" = "true" ] && [ -n "$open" ]; then
+            gh issue close "$open" --repo "$GITHUB_REPOSITORY" \
+              --comment "時刻表データは正常に戻りました。"
+          fi
