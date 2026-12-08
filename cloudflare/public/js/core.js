@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 262;
+const APP_VERSION = 263;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -711,6 +711,15 @@ function paintRtStatus(force = false) {
     renderDepartures();
     updateDetails();
     renderUsual();
+  }
+  // 終バス後は運行情報の鮮度文を消す（時刻表だけの画面で、更新が
+  // 生きているように見せない）。自分が描いた文だけを消し、共有
+  // リンクのコピー完了など別の文面が表示されている間は触らない。
+  if (rtQuietHours()) {
+    if (rtPainted && el.textContent === rtPainted) el.textContent = "";
+    rtPainted = "";
+    el.classList.remove("rt-old");
+    return;
   }
   // 共有リンクのコピー完了など、別の文面が表示されている間は触らない。
   if (!force && rtPainted && el.textContent !== rtPainted) return;
