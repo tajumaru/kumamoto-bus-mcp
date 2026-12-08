@@ -262,8 +262,10 @@
   .itin-change { margin: .35rem 0 .1rem; color: var(--muted); font-weight: 650; }
   .itin-walk { margin: .3rem 0 0; color: var(--muted); font-size: .9rem; font-weight: 650; }
   .itin-caution { margin: .3rem 0 0; color: var(--alert); font-weight: 800; }
-  /* 徒歩の目安カード：歩いた方が早い時だけ、旅程の一番上に控えめに出す。 */
-  .walk-card { border: 1.5px dashed var(--muted); border-radius: 1rem; padding: .6rem .9rem; margin-top: .6rem; color: var(--muted); font-weight: 650; }
+  /* 徒歩の目安カード：歩いた方が早い時だけ、旅程の一番上に控えめに出す。
+     カード自体がボタンで、押すと歩く道の地図が開く。 */
+  .walk-card { display: block; width: 100%; min-height: 44px; text-align: left; background: none; box-shadow: none; border: 1.5px dashed var(--muted); border-radius: 1rem; padding: .6rem .9rem; margin-top: .6rem; color: var(--muted); font-weight: 650; cursor: pointer; }
+  .walk-card-hint { display: block; margin-top: .2rem; font-size: .85rem; font-weight: 700; }
   /* 徒歩が早い時に畳んだバス候補を開くボタン。徒歩カードと同じ破線の
      流儀で、控えめに1つだけ置く。 */
   .route-cards-toggle { display: flex; align-items: center; width: 100%; min-height: 44px; margin-top: .6rem; font-family: inherit; font-size: .95rem; font-weight: 700; color: var(--muted); background: none; border: 1.5px dashed var(--muted); border-radius: 1rem; padding: .6rem .9rem; cursor: pointer; box-shadow: none; }
