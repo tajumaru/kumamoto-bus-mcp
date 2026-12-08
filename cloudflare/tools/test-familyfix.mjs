@@ -82,7 +82,7 @@ function sliceFunction(name) {
     "① 行き先をさがして、ボタンに入れる",
     "② 自宅のバス停（任意）",
     "③ ボタンの名前を決める",
-    "④ 送るリンクを作る",
+    "④ 渡す準備をする",
   ];
   let lastAt = -1;
   for (const step of steps) {

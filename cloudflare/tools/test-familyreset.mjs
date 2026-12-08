@@ -1,8 +1,8 @@
 // 家族が用意する画面：閉じた後に用意する側の入力が残らないことの
 // 固定テスト（本人の実機指摘 2026-12-08「閉じた後に情報が残るのは
 // うざい」）。開く時・閉じる時に resetFamilyForm で全消しし、リンク
-// 作成後も clearFamilyInputs で入力だけを消す（リンク自体は閉じる
-// までコピー・送信に使う）。受け取り側の保存（localStorage の
+// 作成後も clearFamilyInputs で入力だけを消す（材料の控えは閉じる
+// まで QR・番号に使う）。受け取り側の保存（localStorage の
 // 行き先ボタン・自宅のバス停）には触れないことも固定する。
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -98,8 +98,9 @@ function makeHarness() {
   assert.equal($("family-status").hidden, true, "状態文が出たままになっている");
   assert.equal($("family-status").textContent, "", "状態文が残っている");
   assert.equal($("family-names").children, 0, "ボタン名の欄が残っている");
-  assert.equal($("family-link-box").hidden, true, "リンクの箱が出たままになっている");
-  assert.equal($("family-copy-status").hidden, true, "コピーの状態文が出たままになっている");
+  assert.equal($("family-link-box").hidden, true, "渡し方の箱が出たままになっている");
+  assert.equal($("family-qr-box").hidden, true, "QRの箱が出たままになっている");
+  assert.equal($("family-qr-status").hidden, true, "QRの状態文が出たままになっている");
   // 番号まわりも「まだ発行していない」に戻る（有効な番号が残って
   // いるのにボタンだけ戻る食い違いを防ぐ）。
   assert.equal(s.familyCodeExpiresAt, 0, "発行済み番号の期限が残っている");
@@ -112,8 +113,8 @@ function makeHarness() {
 }
 
 {
-  // リンク作成後の clearFamilyInputs：入力は消えるが、リンクは
-  // 閉じるまでコピー・送信に使うので残る。
+  // 渡す準備の後の clearFamilyInputs：入力は消えるが、材料は
+  // 閉じるまで QR・番号に使うので残る。
   const { api } = makeHarness();
   api.clearFamilyInputs();
   const s = api.state();

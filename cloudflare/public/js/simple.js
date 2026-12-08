@@ -1211,10 +1211,11 @@ $("simple-voice-back").addEventListener("click", () => {
   window.scrollTo({ top: 0 });
 });
 // 家族が用意する画面：家族が自分のスマホ（通常モード）で行き先を
-// 最大3つまで選び、ボタンの名前を付けて、送るリンクを作る。
-// 本人の端末ではリンクを開くだけでボタンが入る（core.js の
-// importDestsFromHash）。家族側の操作はこのモーダルで完結させ、
-// 本人のかんたん画面には持ち込まない（設計書の軸D）。
+// 最大3つまで選び、ボタンの名前を付けて、QRか番号で渡す。
+// QRの中身はリンクと同じ URL で、本人の端末では開くだけで
+// ボタンが入る（core.js の importDestsFromHash）。家族側の操作は
+// このモーダルで完結させ、本人のかんたん画面には持ち込まない
+// （設計書の軸D）。
 let familyPicked = []; // { name, lat, lon, label?, boardName?, boardLat?, boardLon? }
 let familyResults = [];
 // 候補の折りたたみを開いたかどうか。新しい検索では閉じた状態に戻す。
@@ -1223,9 +1224,9 @@ let familyResultsOpen = false;
 // 同じく最初の5件まで。残りは「ほかの候補を見る」に畳む。
 const familyResultLimit = 5;
 let familyLinkUrl = "";
-// 番号で渡すための、作った直後の材料の控え。リンク作成で入力は
-// 消える（clearFamilyInputs）ため、「番号で渡す」を押す時に使う
-// 材料はこちらに残す。モーダルを閉じたら控えも消す。
+// 渡すための、作った直後の材料の控え。渡す準備で入力は消える
+// （clearFamilyInputs）ため、「番号で渡す」を押す時に使う材料は
+// こちらに残す。モーダルを閉じたら控えも消す。
 let familySentDests = null;
 let familySentHome = null;
 // 発行済みの番号の期限（Date.now() のミリ秒）と、期限切れで画面を
@@ -1833,8 +1834,7 @@ function showFamilyCode(code) {
 
 // モーダルを開く・閉じる時は入力を残さず、空の状態から始める
 // （本人の実機指摘 2026-12-08「閉じた後に情報が残るのはうざい」）。
-// 作ったリンクも閉じる時に消す（コピーと LINE 送信は、閉じる
-// まではできる）。
+// 作った渡し方（QR・番号）も閉じる時に消す。
 function resetFamilyForm() {
   clearFamilyInputs();
   familyLinkUrl = "";
@@ -1847,10 +1847,10 @@ function resetFamilyForm() {
     namesNote.textContent = "この名前が、そのまま本人の画面のボタンに出ます。本人が読んで分かる名前に。";
   }
   $("family-link-box").hidden = true;
-  $("family-line").href = "#";
-  const copyStatus = $("family-copy-status");
-  copyStatus.textContent = "";
-  copyStatus.hidden = true;
+  $("family-qr-box").hidden = true;
+  const qrStatus = $("family-qr-status");
+  qrStatus.textContent = "";
+  qrStatus.hidden = true;
 }
 
 function openFamilyModal() {
@@ -1896,8 +1896,8 @@ $("family-back").addEventListener("click", () => {
 });
 $("family-make-link").addEventListener("click", async () => {
   familyCollectLabels();
-  // 行き先0件ではリンクを作らない（本人の決定 2026-12-08）。
-  // リンク作成後にもう一度押した場合も、ここで止まる。
+  // 行き先0件では渡す準備をしない（本人の決定 2026-12-08）。
+  // 準備の後にもう一度押した場合も、ここで止まる。
   if (!familyPicked.length) return;
   // 乗るバス停は実効値（行き先ごとの指定が無ければ自宅のバス停が
   // 既定）で載せる。画面に出ている「乗るバス停」と中身を揃える。
@@ -1916,20 +1916,56 @@ $("family-make-link").addEventListener("click", async () => {
   familySentHome = familyHomeStop;
   familyLinkUrl = await buildDestLinkUrl(dests, familyHomeStop);
   if (!familyLinkUrl) return;
-  // リンクの文字列そのものは画面に出さない（長くて読めない）。
-  // 送るのは「LINEで送る」と「リンクをコピー」のボタンで足りる。
-  const text = `バスの行き先ボタンを用意しました。このリンクを開くと、ホームに大きなボタンが入ります。\n${familyLinkUrl}`;
-  $("family-line").href = `https://line.me/R/msg/text/?${encodeURIComponent(text)}`;
+  // 渡し方は QR と番号の2本（本人の決定 2026-12-08：リンクを送る
+  // 方式はやめた）。familyLinkUrl は QR の中身としてだけ使い、
+  // 文字列そのものは画面に出さない。
   $("family-link-box").hidden = false;
+  $("family-qr-box").hidden = true;
   // 番号で渡すのは行き先がある時だけ（自宅だけの時は出さない）。
   // 材料が新しくなるので、前に作った番号の表示とタイマーも戻す。
   $("family-code-area").hidden = !dests.length;
   resetFamilyCode();
-  // リンクができたら、用意する側の入力は残さない（閉じた時と同じ
-  // 扱い）。リンクそのもの（familyLinkUrl と LINE の宛先）は、
-  // 閉じるまでコピー・送信に使うので残す。
+  // 渡す準備ができたら、用意する側の入力は残さない（閉じた時と
+  // 同じ扱い）。材料の控え（familyLinkUrl と familySentDests）は、
+  // 閉じるまで QR・番号に使うので残す。
   clearFamilyInputs();
 });
+// QRを見せる：中身はリンクと同じ URL。生成は端末の中だけで行い
+// （qr.js）、サーバーには送らない。読み取りは相手のスマホの
+// カメラに任せ、開いた URL の取り込みは従来の #d= の仕組みが
+// そのまま担う。
+$("family-show-qr").addEventListener("click", () => {
+  const status = $("family-qr-status");
+  const qr = familyLinkUrl ? qrMatrixForText(familyLinkUrl) : null;
+  if (!qr) {
+    status.textContent = "QRコードを作れませんでした。番号で渡してください。";
+    status.hidden = false;
+    return;
+  }
+  drawFamilyQr(qr);
+  status.hidden = true;
+  $("family-qr-box").hidden = false;
+});
+// QR を canvas に描く（白の余白＝クワイエットゾーン込み）。
+function drawFamilyQr(qr) {
+  const canvas = $("family-qr-canvas");
+  const quiet = 4;
+  const scale = 8;
+  const dim = (qr.size + quiet * 2) * scale;
+  canvas.width = dim;
+  canvas.height = dim;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, dim, dim);
+  ctx.fillStyle = "#000000";
+  for (let y = 0; y < qr.size; y++) {
+    for (let x = 0; x < qr.size; x++) {
+      if (qr.rows[y][x] === 1) {
+        ctx.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
+      }
+    }
+  }
+}
 $("family-make-code").addEventListener("click", async () => {
   const status = $("family-code-status");
   const button = $("family-make-code");
@@ -1942,24 +1978,13 @@ $("family-make-code").addEventListener("click", async () => {
   const code = await createHandoffCode(familySentDests ?? [], familySentHome);
   button.disabled = false;
   if (!code) {
-    status.textContent = "番号を作れませんでした。もう一度押すか、リンクで送ってください。";
+    status.textContent = "番号を作れませんでした。もう一度押すか、QRで渡してください。";
     status.hidden = false;
     return;
   }
   // 4桁をそのまま大きく出し、有効な間はボタンを隠す。
   showFamilyCode(code);
 });
-$("family-copy").addEventListener("click", async () => {
-  const status = $("family-copy-status");
-  try {
-    await navigator.clipboard.writeText(familyLinkUrl);
-    status.textContent = "リンクをコピーしました。LINEなどで送ってください。";
-  } catch {
-    status.textContent = "コピーできませんでした。もう一度押してください。";
-  }
-  status.hidden = false;
-});
-
 $("simple-form").addEventListener("submit", event => {
   event.preventDefault();
   renderSimpleResults(true);
