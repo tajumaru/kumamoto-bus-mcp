@@ -261,7 +261,8 @@ assert.ok(simpleJs.includes('$("family-make-code").addEventListener("click"'), "
 assert.ok(!simpleJs.includes("simple-code-input"), "テキスト入力欄への配線が残っている");
 assert.ok(simpleJs.includes("renderSimpleCodeDisplay"), "数字の表示エリアの描画が無い");
 assert.ok(simpleJs.includes("simpleCodeDigits"), "キーパッドの数字の保持が無い");
-assert.ok(simpleJs.includes("createHandoffCode(familySentDests"), "番号の発行が材料の控えに繋がっていない");
+assert.ok(simpleJs.includes("createHandoffCode(sentDests") && simpleJs.includes("const sentDests = familySentDests;"),
+  "番号の発行が材料の控え（発行開始時点の控え）に繋がっていない");
 assert.ok(simpleJs.includes("番号の期限が切れています。もう一度作ってもらってください。"),
   "期限切れの案内文が無い");
 assert.ok(simpleJs.includes("その番号は、もう使われています。新しい番号を作ってもらってください。"),

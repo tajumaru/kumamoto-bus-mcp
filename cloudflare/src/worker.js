@@ -1704,7 +1704,16 @@ export class PushStore {
 // 完了したらその場で消し、期限を超えたものは受け取り時と新規
 // 発行時の掃除で消す。番号は推測されにくい乱数にし、試行回数に
 // 歯止めをかけて総当たりを防ぐ。
+// 期限まわりの期間は3つに分けて決める（監査第9弾・中3）：
+// - 受け取れる期限：発行から10分（HANDOFF_TTL_MS）。
+// - 期限切れを案内できる期間：期限からさらに10分
+//   （HANDOFF_EXPIRED_NOTICE_MS）。この間は、材料が掃除で消えて
+//   いても「期限切れ（410）」と案内する（墓標 x: が担う）。
+// - 内容を消す期限：材料（c:）は期限と同時に保存先の有効期限
+//   （DO storage の expiration）でも消える。墓標と使用済みの控え
+//   （u:）も、それぞれの案内期間の終わりに消える。
 export const HANDOFF_TTL_MS = 10 * 60 * 1000;
+export const HANDOFF_EXPIRED_NOTICE_MS = 10 * 60 * 1000;
 export const HANDOFF_ATTEMPT_LIMIT = 20;
 const HANDOFF_ATTEMPT_WINDOW_MS = 10 * 60 * 1000;
 const HANDOFF_MAX_PAYLOAD_BYTES = 4096;
@@ -1732,10 +1741,12 @@ export class HandoffStore {
   }
 
   // 期限を超えた番号を掃除する（発行のついでに走らせ、誰にも
-  // 受け取られなかった番号も残り続けないようにする）。
+  // 受け取られなかった番号も残り続けないようにする）。墓標（x:）も
+  // 案内期間が過ぎたら一緒に消す。材料そのものは保存先の有効期限
+  // でも消えるため、ここは受け取り・発行が無い間の後片付け。
   async sweepExpired(now) {
     const dead = [];
-    for (const prefix of ["c:", "u:"]) {
+    for (const prefix of ["c:", "u:", "x:"]) {
       const entries = await this.state.storage.list({ prefix });
       for (const [key, record] of entries) {
         if (!record || typeof record.expiresAt !== "number" || record.expiresAt <= now) dead.push(key);
@@ -1769,20 +1780,31 @@ export class HandoffStore {
     await this.sweepExpired(now);
     // 4桁の番号。未使用（または期限切れ）の番号が引けるまで数回試す。
     // 受け取り済みの控え（u:）が生きている番号も、誤って「使用済み」
-    // と案内しないよう避ける。
+    // と案内しないよう避ける。期限切れの墓標（x:）が生きている番号も
+    // 避ける（古い番号の「期限切れ」案内と新しい番号が食い違うため）。
     let code = null;
     for (let i = 0; i < 10 && !code; i++) {
       const candidate = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, "0");
       const existing = await this.state.storage.get(`c:${candidate}`);
       if (existing && existing.expiresAt > now) continue;
       const used = await this.state.storage.get(`u:${candidate}`);
-      if (!used || used.expiresAt <= now) code = candidate;
+      if (used && used.expiresAt > now) continue;
+      const tomb = await this.state.storage.get(`x:${candidate}`);
+      if (!tomb || tomb.expiresAt <= now) code = candidate;
     }
     if (!code) {
       return Response.json({ error: "busy" }, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
     const expiresAt = now + HANDOFF_TTL_MS;
-    await this.state.storage.put(`c:${code}`, { payload: text, expiresAt });
+    // 材料は保存先の有効期限でも消えるようにし、期限と同時に物理的
+    // にも無くなることを保証する（掃除の機会が無くても残らない）。
+    await this.state.storage.put(`c:${code}`, { payload: text, expiresAt },
+      { expiration: Math.floor(expiresAt / 1000) });
+    // 期限切れの墓標：材料が消えた後も、案内期間の間は「期限切れ」と
+    // 返せるようにする（中身は持たない）。
+    const noticeUntil = expiresAt + HANDOFF_EXPIRED_NOTICE_MS;
+    await this.state.storage.put(`x:${code}`, { expiresAt: noticeUntil },
+      { expiration: Math.floor(noticeUntil / 1000) });
     return Response.json({ code, expiresAt }, { headers: { "Cache-Control": "no-store" } });
   }
 
@@ -1810,22 +1832,42 @@ export class HandoffStore {
       await this.state.storage.delete(usedKey);
     }
     const key = `c:${code}`;
+    const tombKey = `x:${code}`;
     const record = await this.state.storage.get(key);
     if (!record) {
+      // 材料が既に消えている場合でも、墓標が生きていれば「期限
+      // 切れ」と案内する（掃除や保存先の有効期限で材料だけ先に
+      // 消えていても、案内が「番号違い」に化けないようにするため）。
+      const tomb = await this.state.storage.get(tombKey);
+      if (tomb && typeof tomb.expiresAt === "number" && tomb.expiresAt > Date.now()) {
+        return Response.json({ error: "expired" }, { status: 410, headers: { "Cache-Control": "no-store" } });
+      }
+      if (tomb) await this.state.storage.delete(tombKey);
       return Response.json({ error: "not_found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
     }
     if (typeof record.expiresAt !== "number" || record.expiresAt <= Date.now()) {
       // 期限切れは「無かった」と区別して返し、その場で消す（画面が
-      // 「期限が切れています」と案内できるようにするため）。
+      // 「期限が切れています」と案内できるようにするため）。墓標が
+      // 無い古い材料では、ここで墓標も用意して案内期間を揃える。
       await this.state.storage.delete(key);
+      const tomb = await this.state.storage.get(tombKey);
+      if (!tomb) {
+        const base = typeof record.expiresAt === "number" ? record.expiresAt : Date.now();
+        const noticeUntil = base + HANDOFF_EXPIRED_NOTICE_MS;
+        await this.state.storage.put(tombKey, { expiresAt: noticeUntil },
+          { expiration: Math.floor(noticeUntil / 1000) });
+      }
       return Response.json({ error: "expired" }, { status: 410, headers: { "Cache-Control": "no-store" } });
     }
     // 受け取りが完了したら即時に消す（同じ番号は二度使えない）。
     // 消す代わりに「使用済み」の控えを元の期限まで残し、もう一度
     // 入れた時に「番号違い」ではなく「もう使われています」と
-    // 案内できるようにする。
+    // 案内できるようにする。墓標は役目を終えるので一緒に消す
+    // （期限後に「期限切れ」と「使用済み」が食い違わないように）。
     await this.state.storage.delete(key);
-    await this.state.storage.put(usedKey, { expiresAt: record.expiresAt });
+    await this.state.storage.delete(tombKey);
+    await this.state.storage.put(usedKey, { expiresAt: record.expiresAt },
+      { expiration: Math.floor(record.expiresAt / 1000) });
     let payload = null;
     try { payload = JSON.parse(record.payload); } catch { /* 壊れた材料は error として返す */ }
     if (!payload) {

@@ -1257,6 +1257,21 @@ let familyBoardNote = "";
 // バス停が既定になっている欄でだけ使う（-1 は探し直し中でない）。
 let familyBoardEditIndex = -1;
 
+// 家族画面の非同期処理の世代管理（共通部品 core.js の
+// makeGenerationGuard。約束ごとは ARCHITECTURE.md の「描画の
+// 所有権と世代管理」）。待ちを跨いだ古い完了が、新しい画面や入力を
+// 上書きしないために使う（監査第9弾・中1／中6）。
+// - familyFormGuard：渡す準備（URL作成）と番号の発行。閉じる・
+//   開き直す（resetFamilyForm）、「もどる」、作り直しで無効になる。
+// - familySearchGuard：行き先検索。連続検索の遅れた結果を捨てる。
+// - familyHomeNearbyGuard / familyBoardNearbyGuard：バス停探しの
+//   「近くのバス停」。結果の置き場が1つずつなので置き場ごとに持ち、
+//   名前検索や欄の作り直しを跨いだ古い結果を捨てる。
+const familyFormGuard = makeGenerationGuard();
+const familySearchGuard = makeGenerationGuard();
+const familyHomeNearbyGuard = makeGenerationGuard();
+const familyBoardNearbyGuard = makeGenerationGuard();
+
 // 同じ場所かどうか（同名で座標が100m以内）。候補の重複除去
 // （dedupePlaces）と同じ物差し。
 function familySamePlace(a, b) {
@@ -1283,6 +1298,9 @@ function familyRemoveButton(label, onClick) {
 }
 
 async function familySearchPlaces(query) {
+  // 連続して探した時は、遅れて戻った前の検索を捨てる（新しい検索の
+  // 候補を古い結果で上書きしない。監査第9弾・中6）。
+  const gen = familySearchGuard.next();
   const status = $("family-status");
   status.textContent = "探しています…";
   status.hidden = false;
@@ -1293,6 +1311,7 @@ async function familySearchPlaces(query) {
   } catch {
     results = [];
   }
+  if (!familySearchGuard.isCurrent(gen)) return;
   // 業種の言葉（「病院」「スーパー」など）は、通常の行き先検索と
   // 同じ対応表でカテゴリ一覧を近い順に足す（設計書A1。声の流れと
   // 同じ合成）。店名の完全一致があれば先に置く。中心（現在地や
@@ -1303,12 +1322,14 @@ async function familySearchPlaces(query) {
   if (categoryKey) {
     let categoryResults =
       await withLocalDeadline(categoryWordCandidates(categoryKey)) ?? [];
+    if (!familySearchGuard.isCurrent(gen)) return;
     if (!categoryResults.length) {
       try {
         categoryResults = await poiCategoryResults(categoryKey, { lat: 32.8039, lon: 130.7079 });
       } catch {
         categoryResults = [];
       }
+      if (!familySearchGuard.isCurrent(gen)) return;
     }
     if (categoryResults.length) {
       const exact = results.filter(place => (place.matchTier ?? 2) === 0);
@@ -1429,7 +1450,7 @@ const familySearchIconSvg = '<svg class="bar-icon" width="19" height="19" viewBo
 // させること。第2円弧の終端を「0 1 12 6.5」と誤記すると穴が巨大な
 // 円弧になり、ピンが潰れて見える（2026-12-08 本人の実機指摘）。
 const familyNearPinSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="var(--accent)" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>';
-function familyStopSearchForm({ placeholder, ariaLabel, onSearch, onNearby, beforeNearby }) {
+function familyStopSearchForm({ placeholder, ariaLabel, onSearch, onNearby, beforeNearby, guard }) {
   const wrap = element("div", undefined, "family-board-form");
   const bar = element("div", undefined, "bar");
   bar.innerHTML = familySearchIconSvg;
@@ -1443,6 +1464,8 @@ function familyStopSearchForm({ placeholder, ariaLabel, onSearch, onNearby, befo
   const runSearch = () => {
     const query = input.value.trim();
     if (!query) return;
+    // 名前検索を始めたら、待ち中の「近くのバス停」の結果は捨てる。
+    guard?.next();
     onSearch(query);
   };
   searchBtn.addEventListener("click", runSearch);
@@ -1463,9 +1486,13 @@ function familyStopSearchForm({ placeholder, ariaLabel, onSearch, onNearby, befo
   nearBtn.append(nearLabel, nearNote);
   nearBtn.addEventListener("click", async () => {
     if (beforeNearby) beforeNearby();
+    // 位置情報の待ちの間に名前検索・「もどる」・欄の作り直しが
+    // 挟まったら、戻ってきた候補は捨てる（監査第9弾・中6）。
+    const gen = guard ? guard.next() : 0;
     nearBtn.disabled = true;
     nearLabel.textContent = "探しています…";
     const stops = await familyLocateNearbyStops();
+    if (guard && !guard.isCurrent(gen)) return;
     onNearby(stops);
   });
   wrap.append(nearBtn);
@@ -1497,6 +1524,7 @@ function renderFamilyHome() {
   const form = familyStopSearchForm({
     placeholder: "例：帯山中学前",
     ariaLabel: "自宅のバス停の名前",
+    guard: familyHomeNearbyGuard,
     onSearch(query) {
       familyHomeSearched = true;
       familyHomeNote = "";
@@ -1660,6 +1688,7 @@ function renderFamilyBoard(dest, index) {
   const form = familyStopSearchForm({
     placeholder: "例：桜町バスターミナル",
     ariaLabel: `${dest.name}へ乗るバス停の名前`,
+    guard: familyBoardNearbyGuard,
     beforeNearby() {
       familyCollectLabels();
     },
@@ -1671,6 +1700,10 @@ function renderFamilyBoard(dest, index) {
       renderFamilyNames();
     },
     onNearby(stops) {
+      // 結果の置き先は「何番目の行き先か」で持つため、待ちの間に
+      // 行き先の並びが変わっていたら、別の行き先の欄に出さない
+      // よう結果を捨てる（監査第9弾・中6）。
+      if (familyPicked[index] !== dest) return;
       familyBoardIndex = index;
       familyBoardResults = stops ?? [];
       familyBoardNote = stops ? "" : "現在地を使えませんでした。名前で探してください。";
@@ -1770,6 +1803,11 @@ function familyCollectLabels() {
 // 消す。受け取り側に保存された行き先ボタンや自宅のバス停
 // （localStorage 側）には触れない。ステップ1の欄も空で描き直す。
 function clearFamilyInputs() {
+  // 入力を消す時点で、待ち中の検索・近くのバス停の結果も無効に
+  // する（戻ってきても、消した画面に候補を足さない）。
+  familySearchGuard.invalidate();
+  familyHomeNearbyGuard.invalidate();
+  familyBoardNearbyGuard.invalidate();
   familyPicked = [];
   familyResults = [];
   familyResultsOpen = false;
@@ -1839,6 +1877,9 @@ function showFamilyCode(code) {
 // （本人の実機指摘 2026-12-08「閉じた後に情報が残るのはうざい」）。
 // 作った渡し方（QR・番号）も閉じる時に消す。
 function resetFamilyForm() {
+  // 開く・閉じるのたびに、前の画面で始めた渡す準備や番号の発行を
+  // 無効にする（戻ってきた結果が新しい準備を上書きしないため）。
+  familyFormGuard.invalidate();
   clearFamilyInputs();
   familyLinkUrl = "";
   familySentDests = null;
@@ -1894,6 +1935,9 @@ $("family-to-names").addEventListener("click", () => {
 });
 $("family-back").addEventListener("click", () => {
   familyCollectLabels();
+  // 選び直しに戻るので、進みかけの渡す準備は無効にする（戻って
+  // きた結果が、選び直した入力を消さないため）。
+  familyFormGuard.invalidate();
   $("family-step2").hidden = true;
   $("family-step1").hidden = false;
 });
@@ -1902,6 +1946,10 @@ $("family-make-link").addEventListener("click", async () => {
   // 行き先0件では渡す準備をしない（本人の決定 2026-12-08）。
   // 準備の後にもう一度押した場合も、ここで止まる。
   if (!familyPicked.length) return;
+  // 材料作りの世代。閉じる・もどる・選び直し・もう一度準備する、
+  // のいずれかが待ちの間に挟まったら、戻ってきた結果は捨てる
+  // （古い準備が新しい入力や表示を上書きしないため。監査第9弾・中1）。
+  const gen = familyFormGuard.next();
   // 乗るバス停は実効値（行き先ごとの指定が無ければ自宅のバス停が
   // 既定）で載せる。画面に出ている「乗るバス停」と中身を揃える。
   const dests = familyPicked.map(dest => {
@@ -1913,11 +1961,14 @@ $("family-make-link").addEventListener("click", async () => {
         : {}),
     };
   });
+  const sentHome = familyHomeStop;
+  const url = await buildDestLinkUrl(dests, sentHome);
+  if (!familyFormGuard.isCurrent(gen)) return;
   // 番号で渡す時に使う材料の控え（この後の clearFamilyInputs で
   // 入力は消えるため、先に残しておく）。
   familySentDests = dests;
-  familySentHome = familyHomeStop;
-  familyLinkUrl = await buildDestLinkUrl(dests, familyHomeStop);
+  familySentHome = sentHome;
+  familyLinkUrl = url;
   if (!familyLinkUrl) return;
   // 渡し方は QR と番号の2本（本人の決定 2026-12-08：リンクを送る
   // 方式はやめた）。familyLinkUrl は QR の中身としてだけ使い、
@@ -1978,8 +2029,16 @@ $("family-make-code").addEventListener("click", async () => {
   if (familyCodeExpiresAt > Date.now()) return;
   button.disabled = true;
   status.hidden = true;
-  const code = await createHandoffCode(familySentDests ?? [], familySentHome);
+  // 発行する材料の控えと世代。通信の間に閉じる・選び直す・渡す
+  // 準備をし直したら、戻ってきた番号は今の材料と食い違うため
+  // 捨てる（見せたQRと伝えた番号で別の行き先が渡るのを防ぐ。
+  // 監査第9弾・中1）。サーバー側に作られた番号は期限で消える。
+  const sentDests = familySentDests;
+  const sentHome = familySentHome;
+  const gen = familyFormGuard.next();
+  const code = await createHandoffCode(sentDests ?? [], sentHome);
   button.disabled = false;
+  if (!familyFormGuard.isCurrent(gen)) return;
   if (!code) {
     status.textContent = "番号を作れませんでした。もう一度押すか、QRで渡してください。";
     status.hidden = false;
@@ -1998,6 +2057,12 @@ $("simple-form").addEventListener("submit", event => {
 // 中で繰り返さない）。開くたびに数字と案内は空に戻す。入力は
 // 画面のキーパッドだけが担い、打った数字は表示エリアに大きく出す。
 let simpleCodeDigits = "";
+// 番号画面の世代（共通部品の世代管理）。開くたびに控えた番号が
+// その開き直しのものか、受け取りの完了時に確かめる。閉じた後や
+// 開き直した後に戻ってきた完了が、今の画面の数字・案内・背景の
+// 固定を触らないために使う（監査第9弾・中2）。
+const simpleCodeGuard = makeGenerationGuard();
+let simpleCodeSession = 0;
 function renderSimpleCodeDisplay() {
   const display = $("simple-code-display");
   display.querySelectorAll(".simple-code-slot").forEach((slot, i) => {
@@ -2010,6 +2075,7 @@ function renderSimpleCodeDisplay() {
     : "まだ番号が入っていません");
 }
 function openSimpleCodeModal() {
+  simpleCodeSession = simpleCodeGuard.next();
   simpleCodeDigits = "";
   renderSimpleCodeDisplay();
   const status = $("simple-code-status");
@@ -2019,6 +2085,9 @@ function openSimpleCodeModal() {
   lockBodyScroll();
 }
 function closeSimpleCodeModal() {
+  // 閉じた時点で、その開き直し向けの受け取り完了は無効にする
+  // （完了側がもう一度閉じる処理を呼ばないことも含む）。
+  simpleCodeGuard.invalidate();
   $("simple-code-modal").hidden = true;
   unlockBodyScroll();
 }
@@ -2042,20 +2111,31 @@ async function submitSimpleCode() {
   };
   const code = simpleCodeDigits;
   if (code.length !== 4) return;
+  const session = simpleCodeSession;
   simpleCodeBusy = true;
   status.hidden = true;
   try {
     const result = await claimHandoffCode(code);
     if (result.ok) {
+      // 受け取りは一度きりで番号は消費済みのため、通信の間に
+      // 閉じていても、届いた行き先は保存してホームに反映する
+      // （届け損ねにしない）。ただし画面の操作は同じ開き直しの
+      // 時だけ行う：閉じた後の完了で、もう一度閉じる処理を
+      // 呼んだり、開き直した画面の数字を消したりしない。
       applyDestLink(result.dests, result.home);
       simpleDestNotice = destImportNotice;
       simpleHomeNotice = homeImportNotice;
       simpleLineNotice = lineImportNotice;
-      simpleCodeDigits = "";
-      closeSimpleCodeModal();
+      if (simpleCodeGuard.isCurrent(session)) {
+        simpleCodeDigits = "";
+        closeSimpleCodeModal();
+      }
       renderSimpleViews();
       return;
     }
+    // 失敗の案内は、同じ開き直しの画面にだけ出す。閉じた後や
+    // 開き直した後の完了は、今の画面の数字も案内も触らない。
+    if (!simpleCodeGuard.isCurrent(session)) return;
     // 失敗したら数字を空に戻し、理由が伝わる文言で案内する。
     simpleCodeDigits = "";
     renderSimpleCodeDisplay();

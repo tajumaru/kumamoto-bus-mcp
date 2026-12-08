@@ -1922,31 +1922,60 @@ async function loadEventPop() {
   if (simpleMode) paintSimpleEventPop();
 }
 
+// イベントの行タップの世代（共通部品 core.js の世代管理）。
+// 時刻表の読み込みを待つ間に別の行を押したり、別の場所へ移ったり、
+// モードを切り替えたりしたら、前の結果は捨てて後からの操作を
+// 優先する（監査第9弾・中5）。
+const eventTripGuard = makeGenerationGuard();
+
+// イベントの行が指す便を時刻表から探す。時刻表（発車行と便の
+// 停車順）はバス停ごとの塊で遅れて届くため、そのバス停分を先に
+// 読み込んでから、サービス日の発車時刻と行き先で照合する。
+// 見つからなければ null。
+async function findEventBus(item, target) {
+  if (!data) return null;
+  const parts = eventNowParts();
+  const day = serviceDay(parts.start);
+  const ids = targetStopIds(target) ?? [];
+  const loaded = ensureStopDepartures(ids, true);
+  if (loaded) { try { await loaded; } catch { /* 読めなければ見つからない扱い */ } }
+  const buses = ids.flatMap(id => busesAtStop(id, target, [day]));
+  return buses.find(candidate =>
+    candidate.scheduled === day.start + item.minutes * 60 &&
+    data.heads[candidate.head] === item.head) ?? null;
+}
+
 // 便の行タップ：時刻表にある便は、その便の案内につなぐ。通常
 // モードはバス停を開いてから便そのものを開き（見つからなければ
-// バス停の発車案内のまま）、かんたんモードはバス停の発車案内を
-// 開く。案内文だけの行（infoOnly）は何もしない。
+// バス停の発車案内のまま）、かんたんモードも便そのものを開く
+// （バス停全体の発車案内だけでは、選んだ便が次の3本に入らない
+// 時間帯があるため。見つからなければバス停の発車案内のまま）。
+// 案内文だけの行（infoOnly）は何もしない。
 async function openEventTrip(item) {
   if (!item || item.infoOnly || !item.stopName) return;
+  const gen = eventTripGuard.next();
   if (simpleMode) {
+    // 乗るバス停の状態を通常の開き方で揃えてから便を探す。
+    // 開けなかった場合（データ未読込など）は、前の選択を対象と
+    // 誤認しないよう、選択が差し替わった時だけ先へ進む。
+    const before = selection;
     simpleOpenStop(item.stopName);
+    if (!data || selection === before) return;
+    const target = selection;
+    const bus = await findEventBus(item, target);
+    if (!eventTripGuard.isCurrent(gen) || !simpleMode || selection !== target) return;
+    if (bus) await simpleOpenBus(bus);
     return;
   }
   const target = { stopName: item.stopName };
   selectStop(target);
   if (!data) return;
-  const parts = eventNowParts();
-  const day = serviceDay(parts.start);
-  const ids = targetStopIds(target) ?? [];
-  // 時刻表（発車行と便の停車順）はバス停ごとの塊で遅れて届くため、
-  // そのバス停分を先に読み込んでから便を探す。
-  const loaded = ensureStopDepartures(ids, true);
-  if (loaded) { try { await loaded; } catch { /* 読めなければバス停の案内のまま */ } }
-  if (!selection || selection.stopName !== item.stopName) return;
-  const buses = ids.flatMap(id => busesAtStop(id, target, [day]));
-  const bus = buses.find(candidate =>
-    candidate.scheduled === day.start + item.minutes * 60 &&
-    data.heads[candidate.head] === item.head);
+  const bus = await findEventBus(item, target);
+  // 読み込みの間に別の行を押した・選んだ対象そのものが開かれて
+  // いない・かんたんモードに切り替えた場合は、後からの操作を
+  // 優先して開かない（バス停名だけの照合では、同じバス停の
+  // 先に押した行と後から押した行を取り違える）。
+  if (!eventTripGuard.isCurrent(gen) || simpleMode || selection !== target) return;
   if (bus) await showBus(bus);
 }
 

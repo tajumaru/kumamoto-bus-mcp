@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const simpleJs = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
+const coreJs = await readFile(new URL("../public/js/core.js", import.meta.url), "utf8");
 
 function sliceFunction(name) {
   let start = simpleJs.indexOf(`function ${name}`);
@@ -68,6 +69,14 @@ function makeHarness() {
     "let familyBoardIndex = 0;\n" +
     "let familyCodeExpiresAt = 9999999999999;\n" +
     "let familyCodeTimer = null;\n" +
+    // 世代管理（監査第9弾・中1／中6）：リセットで待ち中の非同期を
+    // 無効にするため、実物の部品と宣言を一緒に切り出す。
+    coreJs.slice(coreJs.indexOf("function makeGenerationGuard"),
+      coreJs.indexOf("\n}\n", coreJs.indexOf("function makeGenerationGuard")) + 3) +
+    "const familyFormGuard = makeGenerationGuard();\n" +
+    "const familySearchGuard = makeGenerationGuard();\n" +
+    "const familyHomeNearbyGuard = makeGenerationGuard();\n" +
+    "const familyBoardNearbyGuard = makeGenerationGuard();\n" +
     sliceFunction("clearFamilyInputs") +
     sliceFunction("resetFamilyCode") +
     sliceFunction("resetFamilyForm") +
