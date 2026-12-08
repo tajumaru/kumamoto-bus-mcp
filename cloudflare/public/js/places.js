@@ -33,6 +33,23 @@ function nearbyMapPickFacilities(entries, lat, lon) {
   return found.slice(0, mapPickFacilityLimit);
 }
 
+// 密集タップの補助：タップした施設の近く（半径 80m 以内）に他の施設も
+// ある場所では、ピンとラベルが重なって狙い撃ちが難しいため、一覧から
+// 名前で選ばせる。ここが2件以上返した時だけシートを出し、1件だけの
+// 場所は従来どおりタップで即選びにする。
+const mapPickClusterRadius = 80;
+
+function clusteredMapPickFacilities(entries, lat, lon) {
+  const found = [];
+  for (const entry of entries ?? []) {
+    if (!entry || !Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) continue;
+    const distance = distanceMeters(lat, lon, entry);
+    if (distance <= mapPickClusterRadius) found.push({ entry, distance });
+  }
+  found.sort((a, b) => a.distance - b.distance);
+  return found.slice(0, mapPickFacilityLimit);
+}
+
 // 「お気に入りの場所」: 行き先として選んだ施設・地名を ☆ で登録し、
 // 行き先から探すの先頭に小さく並べる。押すとその場所を選び直した
 // 状態（近くのバス停と行き方）になる。保存はバス停のお気に入りと
@@ -330,6 +347,54 @@ async function openMapPick(trigger, previous) {
   let facilitySignature = "";
   let pickedFacility = null;
   let facilityClick;
+  // 施設を選んだ時の共通処理（ピンのタップ・密集時の一覧のどちらから
+  // でも同じ結果にする）。
+  const pickFacility = entry => {
+    const label = entry.branch ? `${entry.name} ${entry.branch}` : entry.name;
+    pickedFacility = { name: entry.name, label, lat: entry.lat, lon: entry.lon };
+    marker.setLatLng([entry.lat, entry.lon]);
+  };
+  // 密集時の一覧シート（地図下の付け足し置き場に出す）。普段は出さず、
+  // 密集したピンのタップでだけ開く。行は名前と距離だけに絞る。
+  let clusterSheetOpen = false;
+  const closeClusterSheet = () => {
+    if (!clusterSheetOpen) return;
+    clusterSheetOpen = false;
+    const extra = $("place-map-extra");
+    extra.hidden = true;
+    extra.replaceChildren();
+  };
+  const showClusterSheet = cluster => {
+    const extra = $("place-map-extra");
+    extra.replaceChildren();
+    const sheet = element("div", undefined, "mappick-sheet");
+    const head = element("div", undefined, "mappick-sheet-head");
+    head.append(element("p", "この近くのお店", "mappick-sheet-title"));
+    const closeButton = element("button", "閉じる", "mappick-sheet-close");
+    closeButton.type = "button";
+    closeButton.addEventListener("click", closeClusterSheet);
+    head.append(closeButton);
+    sheet.append(head);
+    const list = element("div", undefined, "mappick-sheet-list");
+    for (const { entry, distance } of cluster) {
+      const label = entry.branch ? `${entry.name} ${entry.branch}` : entry.name;
+      const row = element("button", undefined, "mappick-row");
+      row.type = "button";
+      row.append(
+        element("span", label, "mappick-row-name"),
+        element("span", `約${Math.round(distance)}m`, "mappick-row-dist"));
+      row.addEventListener("click", () => {
+        closeClusterSheet();
+        markChanged();
+        pickFacility(entry);
+      });
+      list.append(row);
+    }
+    sheet.append(list);
+    extra.append(sheet);
+    extra.hidden = false;
+    clusterSheetOpen = true;
+  };
   const updateFacilities = () => {
     if (!facilityEntries) return;
     const { lat, lng } = marker.getLatLng();
@@ -337,6 +402,8 @@ async function openMapPick(trigger, previous) {
     const signature = found.map(({ entry }) => `${entry.name}:${entry.lat}:${entry.lon}`).join("|");
     if (signature === facilitySignature) return;
     facilitySignature = signature;
+    // ピンの顔ぶれが変わるなら、開いていた一覧は古いので畳む。
+    closeClusterSheet();
     facilityGroup.clearLayers();
     for (const { entry } of found) {
       // 地図上のラベルは短く（名前＋店舗名まで）。最寄りバス停の補足は
@@ -356,8 +423,16 @@ async function openMapPick(trigger, previous) {
         // 地図に伝播した同じクリックだけを見送る。
         facilityClick = event.originalEvent;
         markChanged();
-        pickedFacility = { name: entry.name, label, lat: entry.lat, lon: entry.lon };
-        marker.setLatLng([entry.lat, entry.lon]);
+        // 近くに他の施設もある密集地では、ピンとラベルが重なって
+        // 狙い撃ちが難しいため、一覧から名前で選ばせる。1件だけの
+        // 場所は従来どおりタップで即選び。
+        const cluster = clusteredMapPickFacilities(facilityEntries, entry.lat, entry.lon);
+        if (cluster.length >= 2) {
+          showClusterSheet(cluster);
+          return;
+        }
+        closeClusterSheet();
+        pickFacility(entry);
       });
     }
   };
@@ -395,11 +470,12 @@ async function openMapPick(trigger, previous) {
     const fromFacility = facilityClick && event.originalEvent === facilityClick;
     facilityClick = undefined;
     if (fromFacility) return;
+    closeClusterSheet();
     markChanged();
     pickedFacility = null;
     marker.setLatLng(event.latlng);
   };
-  marker.on("dragstart", () => { markChanged(); pickedFacility = null; }).on("move", updateNearest);
+  marker.on("dragstart", () => { closeClusterSheet(); markChanged(); pickedFacility = null; }).on("move", updateNearest);
   placeMap.on("click", movePin).on("movestart", markChanged);
   pick.cleanup = () => {
     placeMap.off("click", movePin).off("movestart", markChanged);
