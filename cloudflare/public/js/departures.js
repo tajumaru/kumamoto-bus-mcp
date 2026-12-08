@@ -1199,16 +1199,20 @@ function renderDepartures() {
     // 成功すれば selectStop が描き直す。失敗した時は案内文が上の
     // 検索欄に出るので、終わったらこの画面のままなら描き直して
     // ボタンを戻す（別の画面へ移っていたら何もしない）。
-    const refreshBtn = button("", () => {
-      refreshBtn.disabled = true;
-      locateNearbyStops(true, () => {
-        if (selection === target) renderDepartures();
+    // 終バス後は出さない（運行情報の取得停止と足並みをそろえ、
+    // 時刻表だけの画面で更新が生きているように見せない）。
+    if (!rtQuietHours()) {
+      const refreshBtn = button("", () => {
+        refreshBtn.disabled = true;
+        locateNearbyStops(true, () => {
+          if (selection === target) renderDepartures();
+        });
       });
-    });
-    refreshBtn.classList.add("icon-btn", "geo-refresh-icon");
-    refreshBtn.setAttribute("aria-label", "現在地を更新");
-    refreshBtn.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>';
-    headIcons.append(refreshBtn);
+      refreshBtn.classList.add("icon-btn", "geo-refresh-icon");
+      refreshBtn.setAttribute("aria-label", "現在地を更新");
+      refreshBtn.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>';
+      headIcons.append(refreshBtn);
+    }
   }
   paintRtStatus(true);
   // paintRtStatus は予測の鮮度が切り替わった時に renderDepartures を

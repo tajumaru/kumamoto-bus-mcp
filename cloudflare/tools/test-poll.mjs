@@ -39,6 +39,13 @@ const factory = new Function(
   "let simpleMode = false;\n" +
   "let simpleView = \"home\";\n" +
   "function refreshRealtime() {}\n" +
+  // 終バス後の取得停止（rtQuietHours 本体）は test-rtquiet が守る。
+  // ここでは停止の有無を切り替えるスタブにし、タイマーの張り替え
+  // （取得→再描画→取得）だけを見る。再描画タイマーの実体も持つ。
+  "let rtQuiet = false;\n" +
+  "function rtQuietHours() { return rtQuiet; }\n" +
+  "let rtRenderTimer = null;\n" +
+  "function rtLocalTick() {}\n" +
   `${sliceLine("const RT_POLL_DETAIL_MS")}` +
   `${sliceLine("const RT_POLL_IDLE_MS")}` +
   `${sliceLine("let rtPollTimer")}` +
@@ -47,6 +54,8 @@ const factory = new Function(
   `${sliceFunction("desiredRtPollMs")}\n` +
   `${sliceFunction("syncRtPolling")}\n` +
   "return { syncRtPolling, desiredRtPollMs, pollMs: () => rtPollMs,\n" +
+  "  renderTimer: () => rtRenderTimer,\n" +
+  "  setQuiet: value => { rtQuiet = value; },\n" +
   "  setActiveBus: value => { activeBus = value; },\n" +
   "  setSimple: (mode, view) => { simpleMode = mode; simpleView = view; } };",
 );
@@ -110,5 +119,40 @@ assert.equal(intervals.at(-1).ms, 30000, "かんたん詳細で30秒に張り替
 env.setSimple(true, "home");
 env.syncRtPolling();
 assert.equal(intervals.at(-1).ms, 60000, "かんたんホームでは60秒へ戻る");
+
+// 終バス後: 望ましい周期は 0（取得停止）。取得タイマーは解除され、
+// 代わりにローカル再描画タイマー（60秒）が登録される。
+env.setSimple(false, "home");
+env.setQuiet(true);
+assert.equal(env.desiredRtPollMs(), 0, "終バス後は取得周期0");
+{
+  const intervalsBefore = intervals.length;
+  const clearsBefore = clears.length;
+  env.syncRtPolling();
+  assert.equal(env.pollMs(), 0, "取得周期は0に倒れる");
+  assert.equal(clears.length, clearsBefore + 1, "取得タイマーを解除する");
+  assert.equal(intervals.length, intervalsBefore + 1, "再描画タイマーを登録する");
+  assert.equal(intervals.at(-1).ms, 60000, "再描画は60秒周期");
+  assert.notEqual(env.renderTimer(), null, "再描画タイマーが生きている");
+  // 停止中は毎秒呼ばれても張り替えない。
+  env.syncRtPolling();
+  env.syncRtPolling();
+  assert.equal(intervals.length, intervalsBefore + 1, "停止中は張り替えない");
+  assert.equal(clears.length, clearsBefore + 1, "停止中は解除しない");
+}
+
+// 始発30分前（取得再開）: 再描画タイマーが解除され、取得タイマーが
+// 60秒で戻る。
+env.setQuiet(false);
+{
+  const intervalsBefore = intervals.length;
+  const clearsBefore = clears.length;
+  env.syncRtPolling();
+  assert.equal(env.pollMs(), 60000, "再開後は60秒周期に戻る");
+  assert.equal(env.renderTimer(), null, "再描画タイマーは解除される");
+  assert.equal(clears.length, clearsBefore + 1, "再描画タイマーを解除する");
+  assert.equal(intervals.length, intervalsBefore + 1, "取得タイマーを登録し直す");
+  assert.equal(intervals.at(-1).ms, 60000, "再開後の取得は60秒周期");
+}
 
 console.log("test-poll: ok");

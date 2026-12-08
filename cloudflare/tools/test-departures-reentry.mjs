@@ -121,6 +121,9 @@ const factory = new Function(
     "for (const id of [\"departures\", \"stop-title\", \"stop-head-icons\", \"stop-actions\", \"buses\", \"bus-status\"]) boxes[id] = document.createElement(\"div\");",
     "const $ = id => boxes[id] ?? null;",
     "const kickTripMap = () => {};",
+    // 終バス後の取得停止（rtQuietHours）は test-rtquiet が守る。ここでは
+    // 常に停止しない側に倒し、再入の固定だけを見る。
+    "const rtQuietHours = () => false;",
     "const stopLabel = stop => stop.name;",
     "const romajiNode = () => null;",
     "const shareStop = () => {};",

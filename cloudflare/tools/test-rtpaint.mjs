@@ -36,6 +36,9 @@ const factory = new Function(
   `${sliceFunction("predictionsLive")}\n` +
   "let rtState = \"live\";\n" +
   "const rtStatusText = () => \"状態文\";\n" +
+  // 終バス後の取得停止（rtQuietHours）は test-rtquiet が守る。ここでは
+  // 常に停止しない側に倒し、鮮度切替の再入だけを見る。
+  "const rtQuietHours = () => false;\n" +
   `${sliceLine("let rtPainted")}` +
   `${sliceLine("let rtFreshPainted")}` +
   // DOM は bus-status 要素だけを返すスタブにする。

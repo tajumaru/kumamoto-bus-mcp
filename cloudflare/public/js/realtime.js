@@ -151,28 +151,107 @@ async function refreshRealtime(routeTripIds = []) {
   renderRealtime();
 }
 
+// 終バス後の「静かな時間帯」かどうか。監視対象（選択中のバス停・
+// いつものバス停・お気に入り路線）に今日まだ出ていない便が1本も
+// 無く、次に出る便（翌日の始発）まで30分以上ある間だけ true。
+// 時刻表だけの画面で運行情報の取得を続けると、更新が生きている
+// ように見えてしまうため止める（2026-12-08 本人の決め）。次の便の
+// 30分前からは通常の取得に戻し、開きっぱなしの画面でも朝には
+// 通常の状態へ戻る。判定材料がそろわない時（時刻表の読み込み中・
+// 監視対象なし・次の便が不明）は、止めない側に倒す。詳細や案内で
+// 走行中の便を追っている間も止めない（降車アラームと「今ここ」が
+// 要るため）。
+const RT_QUIET_RESUME_LEAD_SEC = 30 * 60;
+// 判定は1秒周期の呼び出し（syncRtPolling / paintRtStatus）から来る
+// ため、監視対象の顔ぶれが変わらない間は15秒キャッシュする
+// （matchingBuses の走査を毎秒は回さない）。
+let rtQuietCache = { key: "", at: -Infinity, value: false };
+function rtQuietHours(now = Date.now() / 1000) {
+  if (!data || !fullLoaded || fullLoadFailed) return false;
+  const targets = [];
+  if (selection) targets.push(selection);
+  for (const name of usualNames()) targets.push({ stopName: name });
+  for (const favorite of lineFavorites()) targets.push(favorite);
+  if (!targets.length) return false;
+  const key = targets.map(target => [target.stopId ?? "", target.stopName ?? "",
+    target.route ?? "", target.head ?? ""].join("/")).join("|");
+  if (rtQuietCache.key === key && now - rtQuietCache.at >= 0 && now - rtQuietCache.at < 15) {
+    return rtQuietCache.value;
+  }
+  const value = computeRtQuietHours(targets, now);
+  rtQuietCache = { key, at: now, value };
+  return value;
+}
+function computeRtQuietHours(targets, now) {
+  let nextDeparture = Infinity;
+  for (const target of targets) {
+    // 時刻表の先行分がまだ読み込めていない対象があると、その対象の
+    // 便を見落として誤って止めてしまう。判定できない時は止めない
+    // （currentRtKeys の収集と同じ約束）。
+    if (ensureStopDeparturesFirst(targetStopIds(target) ?? [])) return false;
+    const { matches, midnight } = matchingBuses(target, now);
+    for (const bus of matches) {
+      if (bus.predicted < now) continue;
+      if (bus.scheduled < midnight + daySeconds) return false; // 今日の便が残っている
+      if (bus.predicted < nextDeparture) nextDeparture = bus.predicted;
+    }
+  }
+  if (nextDeparture === Infinity) return false; // 次の便が分からない時は止めない
+  if (activeBus && tripEnRouteBySchedule(activeBus, now)) return false;
+  if (itineraryLiveTripIndex !== null && itineraryLive && !$("itinerary").hidden) {
+    const bus = itineraryLegBus(itineraryLive.leg);
+    if (bus && tripEnRouteBySchedule(bus, now)) return false;
+  }
+  return now < nextDeparture - RT_QUIET_RESUME_LEAD_SEC;
+}
+
 // 定期取得の周期。バス詳細（通常・かんたん両方）を開いている間は
 // 従来どおり30秒（詳細の「今ここ」と降車アラームは鮮度が要るため）。
 // それ以外の画面では60秒に落とし、電池と通信を節約する。詳細の開閉
 // への追従は startup.js の1秒周期タイマーから syncRtPolling を呼び、
 // 望ましい周期と違っている時だけタイマーを張り替える。
+// 終バス後（rtQuietHours）は望ましい周期を 0 にし、取得タイマーを
+// 止める。その間も「あと○分」のカウントダウンは端末の時計で進める
+// 必要があるため、通信を伴わないローカル再描画タイマーに切り替える
+// （取得と描画の切り離し）。
 const RT_POLL_DETAIL_MS = 30000;
 const RT_POLL_IDLE_MS = 60000;
 let rtPollTimer = null;
 let rtPollMs = 0;
+let rtRenderTimer = null;
 function rtDetailOpen() {
   if (simpleMode) return simpleView === "details";
   return Boolean(activeBus) && !$("details")?.hidden;
 }
 function desiredRtPollMs() {
+  if (rtQuietHours()) return 0;
   return rtDetailOpen() ? RT_POLL_DETAIL_MS : RT_POLL_IDLE_MS;
 }
 function syncRtPolling() {
   const ms = desiredRtPollMs();
+  if (ms === 0) {
+    if (rtPollTimer !== null) {
+      clearInterval(rtPollTimer);
+      rtPollTimer = null;
+      rtPollMs = 0;
+    }
+    if (rtRenderTimer === null) rtRenderTimer = setInterval(rtLocalTick, RT_POLL_IDLE_MS);
+    return;
+  }
+  if (rtRenderTimer !== null) {
+    clearInterval(rtRenderTimer);
+    rtRenderTimer = null;
+  }
   if (rtPollTimer !== null && ms === rtPollMs) return;
   if (rtPollTimer !== null) clearInterval(rtPollTimer);
   rtPollMs = ms;
   rtPollTimer = setInterval(refreshRealtime, ms);
+}
+// 取得停止中のローカル再描画。裏画面では描いても見えないので何も
+// しない（表に戻れば1秒周期の paintRtStatus とこのタイマーで追いつく）。
+function rtLocalTick() {
+  if (document.hidden) return;
+  renderRealtime();
 }
 
 // 取得済みのリアルタイム情報でバナーと各画面を描き直す。通信を伴わ
