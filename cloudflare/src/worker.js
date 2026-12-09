@@ -2445,6 +2445,65 @@ async function bousaiResponse() {
   return response;
 }
 
+// ===== 今日の天気（気象庁・熊本地方） =====
+const weatherForecastUrl = "https://www.jma.go.jp/bosai/forecast/data/forecast/430000.json";
+const weatherCacheTtlSeconds = 1800;
+
+export function parseWeatherForecast(forecast, nowMs) {
+  const report = Array.isArray(forecast) ? forecast[0] : null;
+  const series = report?.timeSeries?.[0];
+  if (!Array.isArray(report?.timeSeries) || !Array.isArray(series?.timeDefines)
+    || !Array.isArray(series.areas) || !Number.isFinite(nowMs)) return null;
+
+  const area = series.areas.find(entry => entry?.area?.code === "430010");
+  const codes = area?.weatherCodes;
+  if (!Array.isArray(codes) || codes.length !== series.timeDefines.length) return null;
+
+  const times = series.timeDefines.map(time => typeof time === "string" ? Date.parse(time) : NaN);
+  if (!times.every(Number.isFinite)) return null;
+  const today = jstDateKey(nowMs);
+  const index = times.findIndex(time => jstDateKey(time) === today);
+  const weatherCode = codes[index];
+  const { reportDatetime, publishingOffice: office } = report;
+  if (typeof weatherCode !== "string" || !/^\d{3}$/.test(weatherCode)
+    || typeof reportDatetime !== "string" || !Number.isFinite(Date.parse(reportDatetime))
+    || typeof office !== "string" || !office.trim()) return null;
+
+  const date = `${today.slice(0, 4)}-${today.slice(4, 6)}-${today.slice(6, 8)}`;
+  return { date, weatherCode, reportDatetime, office };
+}
+
+async function fetchWeatherForecast(fetcher, nowMs) {
+  const response = await fetcher(weatherForecastUrl, { headers: dutyFetchHeaders });
+  if (!response?.ok) throw new Error("気象庁の天気予報を取得できませんでした");
+  const forecast = parseWeatherForecast(await response.json(), nowMs);
+  return forecast ? { ...forecast, fetchedAt: nowMs } : null;
+}
+
+async function weatherResponse() {
+  const nowMs = Date.now();
+  const cacheKey = new Request(`https://weather.internal/api/weather/v1/${jstDateKey(nowMs)}`);
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  if (cache) {
+    const hit = await cache.match(cacheKey);
+    if (hit) return hit;
+  }
+  let payload;
+  try {
+    payload = await fetchWeatherForecast(fetch, nowMs);
+  } catch {
+    // 取得や JSON の読み取りに失敗したら行を隠す。
+  }
+  if (!payload) {
+    return Response.json({ weatherCode: null }, { headers: { "Cache-Control": "no-store" } });
+  }
+  const response = Response.json(payload, {
+    headers: { "Cache-Control": `public, max-age=${weatherCacheTtlSeconds}` },
+  });
+  if (cache) await cache.put(cacheKey, response.clone());
+  return response;
+}
+
 // ===== 避難所（熊本県防災ポータル「防災情報くまもと」） =====
 // 本筋は「その災害で実際に開設された避難所」。熊本市自身が開設
 // 状況の確認先として案内している県ポータルが、自サイトの表示用に
@@ -2600,6 +2659,10 @@ export default {
     if (requestUrl.pathname === "/api/bousai") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       return bousaiResponse();
+    }
+    if (requestUrl.pathname === "/api/weather") {
+      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      return weatherResponse();
     }
     if (requestUrl.pathname === "/api/shelters") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });

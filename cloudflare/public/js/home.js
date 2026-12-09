@@ -1211,12 +1211,58 @@ async function loadUsageWeek() {
   paintUsageWeek();
 }
 
+function weatherMarksFor(code) {
+  if (typeof code !== "string" || !/^[1-4]\d{2}$/.test(code)) return null;
+  const marks = { 1: "☀️", 2: "☁️", 3: "☔", 4: "❄️" };
+  // 気象庁の予報ページの TELOPS に基づく。丸一日の「一時」「時々」は主天気だけ。
+  const transitions = {
+    110: 2, 111: 2,
+    112: 3, 113: 3, 114: 3, 118: 3, 119: 3, 125: 3, 126: 3, 127: 3, 128: 3,
+    115: 4, 116: 4, 117: 4, 181: 4,
+    210: 1, 211: 1,
+    212: 3, 213: 3, 214: 3, 218: 3, 219: 3, 224: 3, 225: 3, 226: 3,
+    215: 4, 216: 4, 217: 4, 228: 4, 229: 4, 230: 4, 281: 4,
+    311: 1, 316: 1, 320: 1, 323: 1, 324: 1, 325: 1,
+    313: 2, 317: 2, 321: 2,
+    314: 4, 315: 4, 326: 4, 327: 4,
+    411: 1, 420: 1,
+    413: 2, 421: 2,
+    414: 3, 422: 3, 423: 3,
+  };
+  // 361 と 371 は「雪か雨」で始まる。
+  if (code === "361") return "❄️→☀️";
+  if (code === "371") return "❄️→☁️";
+  const first = marks[code[0]];
+  const next = marks[transitions[code]];
+  return next ? `${first}→${next}` : first;
+}
+
+async function loadWeather() {
+  const line = $("weather-line");
+  if (!line || simpleMode) return;
+  let marks = null;
+  try {
+    const data = await getJson("/api/weather", { cache: "no-store" });
+    marks = weatherMarksFor(data?.weatherCode);
+  } catch {
+    // 取得に失敗したら前回の予報も隠す。
+  }
+  line.firstElementChild.textContent = marks ?? "";
+  if (marks) line.setAttribute("aria-label", `今日の天気 ${marks}（気象庁）`);
+  line.hidden = !marks;
+}
+
+function loadBousaiAndWeather() {
+  loadBousai();
+  loadWeather();
+}
+
 // 初回は全スクリプトが読み終わってから（getJson は data.js の定義）。
-document.addEventListener("DOMContentLoaded", () => { loadBousai(); });
+document.addEventListener("DOMContentLoaded", loadBousaiAndWeather);
 document.addEventListener("DOMContentLoaded", () => { loadUsageWeek(); });
 // 表示中は5分ごとに取り直す。隠れている間は通信しない（リアル
 // タイムの電池方針＝PR #248 と同じ）。
-setInterval(() => { if (!document.hidden) loadBousai(); }, 5 * 60 * 1000);
+setInterval(() => { if (!document.hidden) loadBousaiAndWeather(); }, 5 * 60 * 1000);
 
 
 // ===== 出かける前の確認ゾーン（現在地付近のバス＋雨の印） =====
