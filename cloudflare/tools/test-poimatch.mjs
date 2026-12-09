@@ -170,6 +170,38 @@ const datsumou = await searchPoiPlaces("脱毛");
 assert.ok(datsumou.some(place => place.name === "脱毛サロン N_coco"),
   "「脱毛」でも脱毛サロン N_coco が候補に出る");
 
+// --- 7. 麦わらの一味像（座標を確認できた EXTRA_PLACES 収録分） ---
+const buildPoi = await readFile(new URL("build-poi.py", import.meta.url), "utf8");
+const extraPlaces = buildPoi.match(/^EXTRA_PLACES = \[\n([\s\S]*?)^\]/m)[1];
+const extraStatues = [...extraPlaces.matchAll(/^\s+\("sightseeing", "([^"]+像)",/gm)].map(match => match[1]);
+const pirateNamesSource = sliceBetween("const pirateStatueNames = new Set(", ");");
+const pirateNames = new Function(`${pirateNamesSource} return [...pirateStatueNames];`)();
+const statueQueries = [
+  ["ルフィ", "るふぃぞう"],
+  ["サンジ", "さんじぞう"],
+  ["ゾロ", "ぞろぞう"],
+];
+assert.deepEqual(extraStatues.sort(), pirateNames.sort(), "EXTRA_PLACES と海賊ピンの対象が一致する");
+assert.deepEqual(pirateNames, statueQueries.map(([character]) => character + "像").sort());
+for (const [character, reading] of statueQueries) {
+  const name = character + "像";
+  assert.equal(poiData.sightseeing.filter(entry => entry[0] === name).length, 1);
+  for (const query of [character, name, reading]) {
+    assert.ok(names(await searchPoiPlaces(query)).includes(name), `「${query}」で${name}が候補に出る`);
+  }
+}
+
+const updateFacilities = sliceBetween("const updateFacilities = () => {", "facilityGroup).bindTooltip");
+assert.match(updateFacilities, /pirateStatueNames\.has\(entry\.name\)/);
+assert.match(updateFacilities, /isPirateStatue \? "map-pin-pirate" : "map-poi-pin"/);
+assert.ok(updateFacilities.includes('html: `<div class="${pinClass}"></div>`'));
+const placeMap = sliceFunction("openPlaceMap()", "async function ");
+assert.match(placeMap, /pirateStatueNames\.has\(place\.name\) \? "place-pin-pirate map-pin-pirate" : "place-pin-mark"/);
+assert.ok(placeMap.includes('<span class="place-pin">行き先</span><span class="${pinClass}"></span>'));
+const style = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+assert.match(style, /\.map-pin-pirate\s*\{[^}]*data:image\/svg\+xml/);
+assert.match(style, /\.place-pin-pirate\s*\{/);
+
 // チップ（カテゴリボタン）の対象は従来の7種＋美容室の8種だけ。
 // 名前検索専用のカテゴリ（宿泊・温浴・観光など）は poi.js の
 // poiCategories に足さない（画面のカテゴリボタンを増やさないための
