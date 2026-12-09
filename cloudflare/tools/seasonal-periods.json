@@ -1,0 +1,27 @@
+{
+  "references": {
+    "sankobus": {
+      "土曜": "20261226",
+      "日曜": "20261227",
+      "月曜": "20261228"
+    }
+  },
+  "days": {
+    "20261229": { "sankobus": { "sameAs": "土曜" } },
+    "20261230": { "sankobus": { "sameAs": "日曜" } },
+    "20261231": { "sankobus": { "differentFrom": "日曜", "label": "特別ダイヤ" } },
+    "20270101": { "sankobus": { "differentFrom": "日曜", "label": "特別ダイヤ" } },
+    "20270102": { "sankobus": { "differentFrom": "日曜", "label": "特別ダイヤ" } },
+    "20270103": { "sankobus": { "sameAs": "日曜" } },
+    "20270104": { "sankobus": { "sameAs": "月曜" } }
+  },
+  "closures": [
+    {
+      "slug": "sankobus",
+      "routeContains": "熊本城周遊バス",
+      "from": "1230",
+      "to": "0102",
+      "checkYear": 2026
+    }
+  ]
+}

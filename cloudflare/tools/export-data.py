@@ -47,6 +47,8 @@ from collections import defaultdict
 from pathlib import Path
 from zipfile import ZipFile
 
+from seasonal_closures import apply_closures, load_closures
+
 FEEDS = ("kumabus", "toshibus", "sankobus", "dentetsu")  # 出現順に使う走査の順
 WEEK = "monday tuesday wednesday thursday friday saturday sunday".split()
 ROOT = Path(__file__).resolve().parents[1]
@@ -122,6 +124,7 @@ def export_tram(feed, output):
 
 
 def main(directory, output):
+    closures = load_closures()
     archives = {slug: ZipFile(directory / (slug + ".zip")) for slug in FEEDS}
     try:
         feeds = {}
@@ -145,7 +148,14 @@ def main(directory, output):
     # --- groups（フィード順 × calendar.txt 出現順） ---
     groups = []
     group_indices = {}
-    service_group = {}  # (slug, service_id) -> group index
+    service_group = {}  # (slug, service_id) -> calendar key
+
+    def register_group(key):
+        if key not in group_indices:
+            group_indices[key] = len(groups)
+            groups.append(dict(slug=key[0], mask=key[1], start=key[2], end=key[3],
+                               add=list(key[4]), rem=list(key[5])))
+        return group_indices[key]
 
     def group_key(slug, row, exceptions):
         add, rem = exceptions[row["service_id"]]
@@ -155,13 +165,8 @@ def main(directory, output):
     for slug in FEEDS:
         for row in feeds[slug]["calendar"]:
             key = group_key(slug, row, feeds[slug]["exceptions"])
-            if key not in group_indices:
-                group_indices[key] = len(groups)
-                groups.append({
-                    "slug": key[0], "mask": key[1], "start": key[2], "end": key[3],
-                    "add": list(key[4]), "rem": list(key[5]),
-                })
-            service_group[(slug, row["service_id"])] = group_indices[key]
+            service_group[(slug, row["service_id"])] = key
+            register_group(key)
 
     # --- calendar_dates の追加日だけに載る service（臨時便） ---
     # calendar.txt に無い service は通常の曜日パターンを持たない。
@@ -181,13 +186,8 @@ def main(directory, output):
             dates = sorted(add + rem)
             key = (slug, "0000000", dates[0], dates[-1],
                    tuple(sorted(add)), tuple(sorted(rem)))
-            if key not in group_indices:
-                group_indices[key] = len(groups)
-                groups.append({
-                    "slug": key[0], "mask": key[1], "start": key[2], "end": key[3],
-                    "add": list(key[4]), "rem": list(key[5]),
-                })
-            service_group[(slug, service_id)] = group_indices[key]
+            service_group[(slug, service_id)] = key
+            register_group(key)
 
     # --- stops（slug 昇順 → 名前 → stop_id） ---
     stops = []
@@ -259,9 +259,12 @@ def main(directory, output):
                     continue
                 pattern.append(entry)
             trip_indices[(slug, trip["trip_id"])] = len(trips)
+            route = route_indices[(slug, trip["route_id"])]
+            key = service_group[(slug, trip["service_id"])]
+            # 共有グループは保持し、運休対象の便だけ別グループに割り当てる。
             trip_meta[len(trips)] = (
-                service_group[(slug, trip["service_id"])],
-                route_indices[(slug, trip["route_id"])],
+                register_group(apply_closures(key, routes[route], closures)),
+                route,
                 head_indices[trip["trip_headsign"]],
             )
             trips.append(pattern)
