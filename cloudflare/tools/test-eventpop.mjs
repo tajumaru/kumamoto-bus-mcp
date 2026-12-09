@@ -314,6 +314,7 @@ const nightline = eventsJson.events?.[1];
   const renderers = new Function("$", "element", "button", "readCurrents", "localStorage", [
     "const eventOpenById = {};",
     "const eventDismissKey = 'dismissed';",
+    homeSource.match(/^const eventDismissedInMemory = .*;$/m)[0],
     "const currentEventPops = readCurrents;",
     sliceBetween(homeSource, "function eventIsOpen", FEND),
     sliceBetween(homeSource, "function setEventOpen", FEND),
