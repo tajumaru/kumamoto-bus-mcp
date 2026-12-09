@@ -177,9 +177,31 @@ function makeClient() {
     removeItem: key => map.delete(key),
   };
   const navigator = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15" };
-  const document = { documentElement: { dataset: {} } };
+  const bodyClasses = new Set();
+  const document = {
+    documentElement: { dataset: {} },
+    body: { classList: { toggle(name, on) { on ? bodyClasses.add(name) : bodyClasses.delete(name); } } },
+  };
+  const elements = new Map();
+  const $ = id => {
+    if (!elements.has(id)) elements.set(id, {});
+    return elements.get(id);
+  };
   const factory = new Function(
-    "localStorage", "document", "navigator", "fetch",
+    "localStorage", "document", "navigator", "fetch", "$",
+    `
+    const simpleKey = "kumamoto-bus-simple";
+    let simpleMode = false, simpleView = "home";
+    let simpleVoiceRequest = 0, simpleDutyRequest = 0;
+    let simpleCodeDigits = "", simpleCodeBusy = false, simpleCodeSession = 0;
+    let simpleDestNotice, simpleHomeNotice, simpleLineNotice;
+    const simpleCodeGuard = makeGenerationGuard();
+    const window = { scrollTo() {} };
+    function stopVoiceSession() {}
+    function resetSimpleDeleteModes() {}
+    function renderSimpleViews() {}
+    function closeSimpleCodeModal() {}
+    ` +
     sliceConst("simpleDestsKey") +
     sliceConst("simpleHomeKey") +
     sliceConst("SIMPLE_DESTS_MAX") +
@@ -200,9 +222,12 @@ function makeClient() {
     sliceFunction("claimHandoffCode") +
     sliceFunction("isLineInAppBrowser") +
     sliceFunction("applyDestLink") +
-    "\nreturn { createHandoffCode, claimHandoffCode, applyDestLink, loadSimpleDests, loadSimpleHomeStop };",
+    sliceFunction("makeGenerationGuard") +
+    sliceFunction("applySimpleMode") +
+    sliceFunction("submitSimpleCode") +
+    "\nreturn { createHandoffCode, claimHandoffCode, applyDestLink, loadSimpleDests, loadSimpleHomeStop, applySimpleMode, receive(code) { simpleCodeDigits = code; return submitSimpleCode(); }, mode: () => simpleMode };",
   );
-  return { api: factory(localStorage, document, navigator, fetch), storage };
+  return { api: factory(localStorage, document, navigator, fetch, $), storage, localStorage, document, bodyClasses };
 }
 
 {
@@ -228,6 +253,32 @@ function makeClient() {
   assert.equal(none, null, "材料が空なら番号は作らない");
   const homeOnly = await api.createHandoffCode([], home);
   assert.equal(homeOnly, null, "自宅だけでは番号を作らない（行き先が前提）");
+}
+
+// 番号受け取り中に通常モードへ切り替えても、保存は完了する。
+for (const switchToNormal of [true, false]) {
+  const { api, localStorage, document, bodyClasses } = makeClient();
+  const dests = [{ label: "病院へ行く", name: "熊本市民病院", lat: 32.79, lon: 130.72 }];
+  const home = { name: "帯山中学前", lat: 32.8, lon: 130.74 };
+  const { code } = await api.createHandoffCode(dests, home);
+  api.applySimpleMode(true);
+  const receiving = api.receive(code);
+  if (switchToNormal) {
+    api.applySimpleMode(false);
+  } else {
+    // 受け取り成功時に有効化を書き戻す既存の効果も確認する。
+    delete document.documentElement.dataset.simple;
+    localStorage.removeItem("kumamoto-bus-simple");
+  }
+  await receiving;
+
+  const expectedMode = switchToNormal ? "off" : "on";
+  assert.deepEqual(api.loadSimpleDests(), dests);
+  assert.deepEqual(api.loadSimpleHomeStop(), home);
+  assert.equal(document.documentElement.dataset.simple, expectedMode);
+  assert.equal(localStorage.getItem("kumamoto-bus-simple"), expectedMode);
+  assert.equal(bodyClasses.has("simple-mode"), !switchToNormal);
+  assert.equal(api.mode(), !switchToNormal);
 }
 
 {
