@@ -368,6 +368,11 @@ EXTRA_PLACES = [
     # 住所検索では両者が約40m差の同位置に出る）。座標は帯山1-25-1を
     # 国土地理院の住所検索で引き、地理院地図で建物位置を目視確認した。
     ("hospital", "さくらんぼこどもクリニック", 32.80172, 130.73984),
+    # 小児科の名称・住所は厚生労働省の医療情報ネット、座標は国土地理院の
+    # 住所検索。菊池市大琳寺276-3の検索結果は276番地まで。
+    ("hospital", "はらぐちこどもクリニック", 32.84815, 130.74229),
+    ("hospital", "おがた小児科内科医院", 32.85347, 130.71919),
+    ("hospital", "菊池こどもクリニック", 32.97656, 130.80853),
     # NAOSEL（ナオセル）の整骨院は、熊本の店舗が OSM に施設として
     # 未収録（2026-12-07 に九州PBFを name タグで確認。福岡の長浜店
     # だけ amenity=doctors で存在したが、doctors は未収録の方針）。
@@ -714,6 +719,10 @@ def is_generic_name(name):
 PREFECTURE_BUFFER_M = 300
 # main が取得して入れる [(lat, lon), ...] のリング列。None はフィルタなし。
 PREFECTURE_RINGS = None
+# 補完施設の県境取得失敗時の範囲。熊本県統計年鑑「県の位置」の
+# 南端（北緯32°05′41″）と西端（東経129°56′25″）を外側に丸め、
+# 人吉・水俣・牛深を含める。北端と東端は OSM 用 BBOX と同じ。
+EXTRA_PLACES_FALLBACK_BBOX = (32.08, 129.94, BBOX[2], BBOX[3])
 # 生成時に落とした件数の集計（main が表示する）。
 DROP_COUNTS = {"outside": 0, "generic": 0}
 
@@ -795,6 +804,14 @@ def in_prefecture(lat, lon):
             return True
     return any(_distance_to_ring_m(lat, lon, ring) <= PREFECTURE_BUFFER_M
                for ring in PREFECTURE_RINGS)
+
+
+def in_extra_places_area(lat, lon):
+    """補完施設は県境で判定し、県境が未取得の時は固定範囲を使う。"""
+    if PREFECTURE_RINGS is not None:
+        return in_prefecture(lat, lon)
+    south, west, north, east = EXTRA_PLACES_FALLBACK_BBOX
+    return south <= lat <= north and west <= lon <= east
 
 
 USER_AGENT = "KumamotoBusDoko poi builder (https://github.com/tajumaru/kumamoto-bus-mcp)"
@@ -1321,10 +1338,7 @@ def main():
     classify(park_elements, places)
     classify_parks(park_elements, places)
     for category, name, lat, lon in EXTRA_PLACES:
-        # 補完分も収録範囲（BBOX）に揃える。範囲の南端より南の
-        # 人吉・水俣・芦北などは、取得分と同じく今は対象外
-        # （範囲自体を広げるかは別途の判断）。
-        if not (BBOX[0] <= lat <= BBOX[2] and BBOX[1] <= lon <= BBOX[3]):
+        if not in_extra_places_area(lat, lon):
             print(f"  警告: EXTRA_PLACES の {name} は対象範囲の外のため除く",
                   file=sys.stderr)
             continue
