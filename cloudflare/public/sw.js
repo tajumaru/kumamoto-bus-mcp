@@ -5,12 +5,13 @@
 // （data.json はダイヤ改正で差し替わるため、この方式が必須）。
 // キャッシュ対象には、起動時に先読みする検索用の軽量データ
 // （stops-lite.json）も含まれる。fetch ハンドラが同一オリジンの
-// GET を一律に扱うほか、install 時にも lite を先に入れておく。
+// GET を扱うほか、install 時にも lite を先に入れておく。
+// /events.json は取得時に最新の定義を使えるようネットワークを優先する。
 // /api/ はリアルタイム情報なので絶対にキャッシュしない。
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v268";
+const CACHE_NAME = "busdoko-v269";
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
@@ -155,8 +156,9 @@ self.addEventListener("fetch", event => {
   const key = url.href;
   const cache = caches.open((DATA_PATHS.has(url.pathname) || /^(?:\/times-chunks\/times|\/trips-chunks\/trips)-\d+\.json$/.test(url.pathname))
     ? DATA_CACHE_NAME : CACHE_NAME);
-  const cached = cache.then(store => store.match(key));
-  const network = fetch(request).catch(() => null);
+  const cached = cache.then(store => store.match(key)).catch(() => null);
+  const networkFirst = url.pathname === "/events.json";
+  const network = (networkFirst ? fetch(request, { cache: "no-cache" }) : fetch(request)).catch(() => null);
   const update = network.then(async response => {
     if (!response?.ok) return;
     const copy = response.clone();
@@ -164,7 +166,11 @@ self.addEventListener("fetch", event => {
   });
   event.waitUntil(update.catch(() => {}));
   event.respondWith((async () => {
-    const stored = await cached.catch(() => null);
+    if (networkFirst) {
+      const fresh = await network;
+      if (fresh?.ok) return fresh;
+    }
+    const stored = await cached;
     if (stored) return stored;
     const fresh = await network;
     if (fresh) return fresh;

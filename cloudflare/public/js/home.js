@@ -1901,6 +1901,7 @@ const eventFetchCooldownMs = 30 * 1000;
 // 入り口ボタンで開く案内の開閉状態（イベントごと）。
 const eventOpenById = {};
 const eventDismissKey = "kumamoto-bus-event-dismissed";
+const eventDismissedInMemory = Object.create(null);
 
 function eventIsOpen(event) {
   return Boolean(event && eventOpenById[event.id]);
@@ -1944,15 +1945,16 @@ function eventDismissedOn(dismissed, event, dayKey) {
 function loadEventDismissed() {
   try {
     const parsed = JSON.parse(localStorage.getItem(eventDismissKey) || "{}");
-    return parsed && typeof parsed === "object" ? parsed : {};
+    const stored = parsed && typeof parsed === "object" ? parsed : {};
+    return { ...stored, ...eventDismissedInMemory };
   } catch {
-    return {};
+    return { ...eventDismissedInMemory };
   }
 }
 
 function dismissEventToday(event, parts) {
+  eventDismissedInMemory[event.id] = parts.key;
   const dismissed = loadEventDismissed();
-  dismissed[event.id] = parts.key;
   try { localStorage.setItem(eventDismissKey, JSON.stringify(dismissed)); } catch {}
   setEventOpen(event, false);
   paintEventPop();

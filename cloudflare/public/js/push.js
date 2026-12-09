@@ -184,7 +184,6 @@ async function refillDailyPush() {
       // 便が変わった時は、発車リストが同じでも（RT 照合キーを外した
       // 分を反映するため）送り直す。
       if (!mustSend && JSON.stringify(upcoming) === JSON.stringify(entry.upcoming ?? [])) continue;
-      if (JSON.stringify(upcoming) === JSON.stringify(entry.upcoming ?? [])) continue;
       const watch = {
         name: entry.name, id: entry.id, kind: "daily",
         departAt: upcoming[0], upcoming,

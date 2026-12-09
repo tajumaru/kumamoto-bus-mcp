@@ -1516,7 +1516,8 @@ function renderDepartures() {
   // 並べ替え前の便にひも付けて持ち回る。
   const dirGroups = selection.distances ? null : groupBusesByDirection(shown);
   const displayItems = [];
-  if (dirGroups && dirGroups.length >= 2) {
+  const grouped = dirGroups && dirGroups.length >= 2;
+  if (grouped) {
     const foldedByBus = new Map(shown.map((bus, i) => [bus, foldFlags[i]]));
     for (const group of dirGroups) {
       displayItems.push({ heading: directionHeadingText(group.buses) });
@@ -1525,35 +1526,29 @@ function renderDepartures() {
   } else {
     shown.forEach((bus, i) => displayItems.push({ bus, folded: foldFlags[i] }));
   }
-  // 日付の見出し（翌日の始発／本日の始発）は、表示順で最初にきっかけに
-  // なる便の直前に出す。方面見出しと重なる時は日付の見出しを先に出す。
-  let dayTrigger = null;
+  // 表示順で翌日便のまとまりが始まるたびに見出しを出す。
+  // 方面の先頭と重なる時は日付の見出しを先に出す。
+  let nextDayHeadingShown = false;
+  let firstBus = true;
+  let directionHeading = null;
   for (const item of displayItems) {
-    if (!item.bus) continue;
-    if (item.bus.scheduled >= midnight + daySeconds) {
-      dayTrigger = { bus: item.bus, text: "翌日の始発" };
-      break;
-    }
-    if (dayNotStarted) {
-      dayTrigger = { bus: item.bus, text: "本日の始発" };
-      break;
-    }
-  }
-  let dayHeadingShown = false;
-  for (const [itemIndex, item] of displayItems.entries()) {
     if (item.heading) {
-      const nextBus = displayItems.slice(itemIndex + 1).find(entry => entry.bus)?.bus;
-      if (dayTrigger && nextBus === dayTrigger.bus && !dayHeadingShown) {
-        list.append(element("h3", dayTrigger.text, "day-heading"));
-        dayHeadingShown = true;
-      }
-      list.append(element("h3", item.heading, "dir-heading"));
+      directionHeading = item.heading;
       continue;
     }
     const bus = item.bus;
-    if (dayTrigger && bus === dayTrigger.bus && !dayHeadingShown) {
-      list.append(element("h3", dayTrigger.text, "day-heading"));
-      dayHeadingShown = true;
+    const isNextDay = bus.scheduled >= midnight + daySeconds;
+    if (grouped && !isNextDay) nextDayHeadingShown = false;
+    if (isNextDay && !nextDayHeadingShown) {
+      list.append(element("h3", "翌日の始発", "day-heading"));
+      nextDayHeadingShown = true;
+    } else if (firstBus && dayNotStarted) {
+      list.append(element("h3", "本日の始発", "day-heading"));
+    }
+    firstBus = false;
+    if (directionHeading) {
+      list.append(element("h3", directionHeading, "dir-heading"));
+      directionHeading = null;
     }
     const card = element("article", undefined, "bus");
     const row = element("div", undefined, "row");

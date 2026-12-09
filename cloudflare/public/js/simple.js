@@ -1700,6 +1700,7 @@ function renderFamilyBoard(dest, index) {
       // 行き先の並びが変わっていたら、別の行き先の欄に出さない
       // よう結果を捨てる（監査第9弾・中6）。
       if (familyPicked[index] !== dest) return;
+      familyCollectLabels();
       familyBoardIndex = index;
       familyBoardResults = stops ?? [];
       familyBoardNote = stops ? "" : "現在地を使えませんでした。名前で探してください。";
@@ -1944,6 +1945,7 @@ $("family-back").addEventListener("click", () => {
   // 選び直しに戻るので、進みかけの渡す準備は無効にする（戻って
   // きた結果が、選び直した入力を消さないため）。
   familyFormGuard.invalidate();
+  familyBoardNearbyGuard.invalidate();
   $("family-step2").hidden = true;
   $("family-step1").hidden = false;
 });
@@ -2041,8 +2043,8 @@ $("family-make-code").addEventListener("click", async () => {
   const sentHome = familySentHome;
   const gen = familyFormGuard.next();
   const issued = await createHandoffCode(sentDests ?? [], sentHome);
-  button.disabled = false;
   if (!familyFormGuard.isCurrent(gen)) return;
+  button.disabled = false;
   if (!issued) {
     status.textContent = "番号を作れませんでした。もう一度押すか、QRで渡してください。";
     status.hidden = false;
