@@ -180,13 +180,20 @@ const statueQueries = [
   ["ルフィ", "るふぃぞう"],
   ["サンジ", "さんじぞう"],
   ["ゾロ", "ぞろぞう"],
+  ["ウソップ", "うそっぷぞう"],
+  ["チョッパー", "ちょっぱーぞう"],
+  ["ブルック", "ぶるっくぞう"],
+  ["フランキー", "ふらんきーぞう"],
+  ["ナミ", "なみぞう"],
+  ["ロビン", "ろびんぞう"],
+  ["ジンベエ", "じんべえぞう"],
 ];
 assert.deepEqual(extraStatues.sort(), pirateNames.sort(), "EXTRA_PLACES と海賊ピンの対象が一致する");
 assert.deepEqual(pirateNames, statueQueries.map(([character]) => character + "像").sort());
 for (const [character, reading] of statueQueries) {
   const name = character + "像";
   assert.equal(poiData.sightseeing.filter(entry => entry[0] === name).length, 1);
-  for (const query of [character, name, reading]) {
+  for (const query of [character, name, reading, reading.slice(0, -2)]) {
     assert.ok(names(await searchPoiPlaces(query)).includes(name), `「${query}」で${name}が候補に出る`);
   }
 }

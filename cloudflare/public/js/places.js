@@ -288,7 +288,10 @@ function ensurePlaceMap() {
 }
 
 // build-poi.py の EXTRA_PLACES に収録した麦わらの一味像と同期。
-const pirateStatueNames = new Set(["ルフィ像", "サンジ像", "ゾロ像"]);
+const pirateStatueNames = new Set([
+  "ルフィ像", "サンジ像", "ゾロ像", "ウソップ像", "チョッパー像",
+  "ブルック像", "フランキー像", "ナミ像", "ロビン像", "ジンベエ像",
+]);
 
 async function openMapPick(trigger, previous) {
   const modal = $("place-map-modal");
