@@ -662,10 +662,14 @@ function scrollRouteListToCurrent() {
   target?.scrollIntoView({ block: "start" });
 }
 
+const showBusGuard = makeGenerationGuard();
+
 async function showBus(bus) {
+  const gen = showBusGuard.next();
   const target = selection;
   const pending = ensureTripsFor([bus.index]);
-  if (pending && (!await pending || selection !== target)) return;
+  if (pending && !await pending) return;
+  if (!showBusGuard.isCurrent(gen) || selection !== target) return;
   activeBus = bus;
   clearAlightAlarm();
   renderDepartures();

@@ -49,6 +49,10 @@ const deferred = () => {
 // 3. Worker：番号の期限まわり
 // ============================================================
 class FakeStorage {
+  alarmAt = null;
+  async getAlarm() { return this.alarmAt; }
+  async setAlarm(at) { this.alarmAt = at; }
+  async deleteAlarm() { this.alarmAt = null; }
   constructor() { this.map = new Map(); }
   async get(key) { return this.map.get(key); }
   async put(key, value) {
@@ -107,7 +111,7 @@ assert.equal(HANDOFF_EXPIRED_NOTICE_MS, 10 * 60 * 1000, "期限切れの案内�
   const storage = new FakeStorage();
   const store = new HandoffStore({ storage });
   const a = await (await post(store, "/api/handoff", payload)).json();
-  // 本体は保存側の期限で物理的に消えた状態を再現し、控えも期限切れにする。
+  // 本体はアラームで物理的に消えた状態を再現し、控えも期限切れにする。
   storage.map.delete(`c:${a.code}`);
   const tomb = storage.map.get(`x:${a.code}`);
   storage.map.set(`x:${a.code}`, { ...tomb, expiresAt: Date.now() - 1000 });

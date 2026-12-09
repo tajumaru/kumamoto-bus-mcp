@@ -14,6 +14,10 @@ assert.equal(HANDOFF_TTL_MS, 10 * 60 * 1000, "番号の有効期限は10分");
 
 // --- インメモリの疑似 DO ストレージ ---
 class FakeStorage {
+  alarmAt = null;
+  async getAlarm() { return this.alarmAt; }
+  async setAlarm(at) { this.alarmAt = at; }
+  async deleteAlarm() { this.alarmAt = null; }
   constructor() { this.map = new Map(); }
   async get(key) { return this.map.get(key); }
   async put(key, value) {

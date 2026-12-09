@@ -1196,6 +1196,7 @@ $("simple-return-back")?.addEventListener("click", () => {
 $("simple-on").addEventListener("click", () => applySimpleMode(true));
 $("simple-off").addEventListener("click", () => applySimpleMode(false));
 $("simple-dep-back").addEventListener("click", () => {
+  eventTripGuard.next();
   simpleView = "home";
   renderSimpleViews();
   window.scrollTo({ top: 0 });
@@ -1756,6 +1757,11 @@ function renderFamilyBoard(dest, index) {
   return wrap;
 }
 
+function defaultFamilyLabel(name) {
+  const suffix = "へ行く";
+  return name.slice(0, 30 - suffix.length).replace(/[\uD800-\uDBFF]$/, "") + suffix;
+}
+
 // 名前決めの入力欄を描く。前回入力した名前（dest.label）があれば
 // それを初期値にし、無ければ「（場所名）へ行く」を提案する。
 // 各欄の下には乗るバス停の欄（任意）も付ける。自宅のバス停を決めて
@@ -1777,7 +1783,7 @@ function renderFamilyNames() {
     input.type = "text";
     input.className = "family-name-input";
     input.maxLength = 30;
-    input.value = dest.label || `${dest.name}へ行く`;
+    input.value = dest.label || defaultFamilyLabel(dest.name);
     input.setAttribute("aria-label", `${dest.name}のボタンの名前`);
     block.append(input);
     block.append(renderFamilyBoard(dest, index));
@@ -1790,7 +1796,7 @@ function familyCollectLabels() {
   const inputs = $("family-names").querySelectorAll(".family-name-input");
   familyPicked.forEach((dest, index) => {
     const label = inputs[index]?.value.trim();
-    dest.label = label || `${dest.name}へ行く`;
+    dest.label = label || defaultFamilyLabel(dest.name);
   });
 }
 
