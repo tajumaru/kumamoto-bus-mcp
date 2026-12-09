@@ -389,6 +389,101 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
   assert.deepEqual(api.loadSimpleDests(), [], "何も保存されない");
 }
 
+// --- 行きたい場所の長押し削除 ---
+{
+  const { api, store } = makeHarness();
+  const sameLabel = { ...destB, label: destA.label };
+  api.saveSimpleDests([destA, sameLabel]);
+
+  function element(tag, textContent, className) {
+    const handlers = {};
+    return {
+      tag, textContent, className, children: [],
+      append(...children) { this.children.push(...children); },
+      replaceChildren() { this.children = []; },
+      addEventListener(type, handler) { handlers[type] = handler; },
+      emit(type, event) { handlers[type](event); },
+    };
+  }
+
+  const wrap = {};
+  const list = element("div");
+  const voice = { scrollIntoView() {} };
+  const nodes = { "simple-dests": wrap, "simple-dest-list": list, "simple-voice": voice };
+  const pending = [];
+  const opened = [];
+  let now = 1000;
+  const paint = new Function(
+    "$", "element", "loadSimpleDests", "saveSimpleDests", "Date", "setTimeout", "simpleVoiceShowPlace",
+    "const data = {}; let simpleDeleteConfirm, simpleDestDeleteConfirm, simpleDestNotice, simpleView;" +
+    "let simpleVoiceRequest = 0; function stopSpeech() {}" +
+    "const renderSimpleHome = paintSimpleDests, renderSimpleViews = paintSimpleDests;" +
+    ["paintSimpleDests", "attachSimplePress", "simpleDeleteConfirmBox"].map(sliceFunction).join("") +
+    "return paintSimpleDests;",
+  )(id => nodes[id], element, api.loadSimpleDests, api.saveSimpleDests,
+    { now: () => now }, (fn, delay) => pending.push({ fn, delay }),
+    place => opened.push(place.name));
+
+  paint();
+  const point = { clientX: 20, clientY: 20 };
+  const button = list.children[1];
+  let contextMenuSuppressed = false;
+  button.emit("contextmenu", { preventDefault() { contextMenuSuppressed = true; } });
+  assert.ok(contextMenuSuppressed);
+
+  for (const interruption of ["pointermove", "pointercancel"]) {
+    button.emit("pointerdown", point);
+    now += 500;
+    button.emit(interruption, { ...point, clientX: 31 });
+    button.emit("pointerup");
+    assert.equal(pending.length, 0, "移動とキャンセルでは削除確認を出さない");
+  }
+
+  button.emit("pointerdown", point);
+  now += 499;
+  button.emit("pointerup");
+  button.emit("click");
+  assert.deepEqual(opened, [destB.name], "短いタップで行き方を開く");
+
+  function confirmLongPress(target) {
+    target.emit("pointerdown", point);
+    now += 500;
+    target.emit("pointerup");
+    target.emit("click");
+    assert.ok(list.children.includes(target), "指を離した直後はボタンが残る");
+    assert.deepEqual(opened, [destB.name], "長押し直後の click では行き方を開かない");
+    const { fn, delay } = pending.shift();
+    assert.equal(delay, 50);
+    fn();
+  }
+
+  confirmLongPress(button);
+  let confirmation = list.children[1];
+  assert.equal(list.children[0].className, "simple-dest-btn");
+  assert.equal(confirmation.className, "simple-del-confirm");
+  assert.equal(confirmation.children[0].textContent, `${destA.label}を消しますか？`);
+  confirmation.children[1].children[1].emit("click");
+  assert.deepEqual(api.loadSimpleDests(), [destA, sameLabel], "やめるでは保存内容を維持する");
+
+  confirmLongPress(list.children[1]);
+  confirmation = list.children[1];
+  confirmation.children[1].children[0].emit("click");
+  assert.deepEqual(JSON.parse(store.get("kumamoto-bus-simple-dests")), [destA],
+    "同じ表示名でも長押しした行き先だけを保存から消す");
+  assert.equal(wrap.hidden, false);
+
+  confirmLongPress(list.children[0]);
+  list.children[0].children[1].children[0].emit("click");
+  assert.deepEqual(JSON.parse(store.get("kumamoto-bus-simple-dests")), []);
+  assert.equal(wrap.hidden, true, "最後の行き先を消すとセクションを隠す");
+}
+
+// --- 番号ポップアップ ---
+const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+assert.match(css, /\.simple-code-status\s*\{[^}]*min-height:\s*5\.85rem;/);
+assert.match(css, /\.simple-code-key,\s*#simple-code-close\s*\{\s*touch-action:\s*manipulation;/);
+assert.match(pageHtml, /<p id="simple-code-status" class="simple-code-status" role="status"><\/p>/);
+
 // --- 画面と配線の存在 ---
 for (const id of [
   "simple-dests", "simple-dest-list", "simple-dest-notice", "simple-dest-notice-names",

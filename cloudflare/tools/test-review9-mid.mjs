@@ -435,7 +435,7 @@ const destTwo = { name: "別の行き先", lat: 32.8, lon: 130.7, label: "買い
   d.resolve({ ok: false, reason: "not_found" });
   await p;
   assert.equal(h.api.state().simpleCodeDigits, "22", "開き直した画面の数字が消えている");
-  assert.equal(h.els.get("simple-code-status").hidden, true, "古い失敗の案内が出ている");
+  assert.equal(h.els.get("simple-code-status").textContent, "", "古い失敗の案内が出ている");
   assert.equal(h.api.counts.unlocks, 1, "背景の固定が余分に解除されている");
 }
 // 正常系：開いたままの成功は、数字を消して閉じる。
