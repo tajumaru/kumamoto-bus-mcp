@@ -864,7 +864,9 @@ function appendStopCard(box, name, now, editing = false, move = null) {
       element("span", countdownText(bus.predicted, now), "cd"),
       element("span", `${data.heads[bus.head]}行き`, "dest"),
     );
-    if (bus.live) row.append(element("small", "予測"));
+    // 「予測」ラベルは出さない（本人決定 2026-12-09：このカードは次の
+    // バスの時刻が分かればよく、予測かどうかの区別は定刻と見比べる
+    // 詳細画面の役目。時刻そのものは予測時刻のまま）。
     card.append(row);
   }
   box.append(card);
@@ -924,7 +926,7 @@ function appendLineCard(box, favorite, now, editing = false, move = null) {
       element("time", nextDayPrefix(bus, midnight) + timeText(bus.predicted)),
       element("span", countdownText(bus.predicted, now), "cd"),
     );
-    if (bus.live) row.append(element("small", "予測"));
+    // 「予測」ラベルは出さない（appendStopCard と同じ。本人決定 2026-12-09）。
     card.append(row);
   }
   box.append(card);
