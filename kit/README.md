@@ -39,10 +39,10 @@ npx wrangler deploy
 | `APP_SUB` | 画面の英字サブタイトル | 起動画面、ヘッダー |
 | `ATTRIBUTION_HTML` | 通常モードの出典と GTFS リンク（HTML） | 通常モードのフッター |
 | `ATTRIBUTION_SIMPLE_HTML` | かんたんモードの出典とライセンス（HTML） | かんたんモードのフッター |
-| `BBOX_EAST` | 施設検索・収集範囲の東端 | Nominatim・Overpass 検索、POI 生成とテスト |
-| `BBOX_NORTH` | 施設検索・収集範囲の北端 | Nominatim・Overpass 検索、POI 生成とテスト |
-| `BBOX_SOUTH` | 施設検索・収集範囲の南端 | Nominatim・Overpass 検索、POI 生成とテスト |
-| `BBOX_WEST` | 施設検索・収集範囲の西端 | Nominatim・Overpass 検索、POI 生成とテスト |
+| `BBOX_EAST` | 施設検索・収集範囲の東端 | Nominatim 検索、POI 生成とテスト |
+| `BBOX_NORTH` | 施設検索・収集範囲の北端 | Nominatim 検索、POI 生成とテスト |
+| `BBOX_SOUTH` | 施設検索・収集範囲の南端 | Nominatim 検索、POI 生成とテスト |
+| `BBOX_WEST` | 施設検索・収集範囲の西端 | Nominatim 検索、POI 生成とテスト |
 | `EXAMPLE_ORIGIN` | 出発バス停の入力例 | 行き方検索欄 |
 | `EXAMPLE_PLACE` | 地名検索の入力例 | 地名検索欄 |
 | `EXAMPLE_STOP` | バス停検索の入力例 | 通常・かんたんモードの検索欄 |
@@ -55,7 +55,11 @@ npx wrangler deploy
 | `PACKAGE_NAME` | npm パッケージ名 | package.json |
 | `PAGE_TITLE` | ページの題名 | HTML の title と OG タイトル |
 | `POI_EXTRA_PLACES_PY` | OSM にない施設の補完（Python リスト） | build-poi.py |
+| `POI_FALLBACK_BBOX_SOUTH` | 県境取得失敗時の補完施設範囲の南端 | build-poi.py |
+| `POI_FALLBACK_BBOX_WEST` | 県境取得失敗時の補完施設範囲の西端 | build-poi.py |
 | `POI_NAME_OVERRIDES_PY` | 施設名の補正（Python 辞書） | build-poi.py |
+| `POI_PBF_URL` | 対象地域を含む Geofabrik の PBF ダウンロード URL | build-poi.py |
+| `POI_PREFECTURE_NAME` | Nominatim で県境を取得する行政区域名 | build-poi.py |
 | `POI_REQUIRED_NAMES_JSON` | 収録を検証する主要施設名（JSON 配列） | データテスト |
 | `POI_USER_AGENT` | 施設取得時の User-Agent | POI 生成 |
 | `RT_BASE_URL` | RT ベース URL（末尾にスラッシュ）。ファイル名は <slug>_<サフィックス>.bin | Worker |
@@ -82,7 +86,7 @@ npx wrangler deploy
    GTFS / GTFS-JP のライセンスと帰属表示を確認し、`cities/kumamoto.json` をコピーして設定を書き換えます。`GTFS_SLUGS` は静的 GTFS ZIP のファイル名、`OPERATORS_JSON` は RT の取得対象、`AGENCIES_JS` と `AGENCY_ORDER_JSON` は遅延ランキングに対応します。帰属表示は通常モードとかんたんモードの両方を設定します。
 
 2. **生成して、出力先のツールを使う**
-   まず既存の入力セットで都市設定を適用したツールを展開します。出力先では Python 3 と、読み付与用の `pykakasi` を用意します。対象都市の静的 GTFS ZIP を `<slug>.zip` として同じフォルダーに置き、次の順に処理します。
+   まず既存の入力セットで都市設定を適用したツールを展開します。出力先では Python 3 と、読み付与用の `pykakasi` と POI 抽出用の py-osmium 4 系（`osmium`）を用意します。対象都市の静的 GTFS ZIP を `<slug>.zip` として同じフォルダーに置き、次の順に処理します。
 
    ```sh
    python3 tools/export-data.py <gtfsDir> public/data.json
