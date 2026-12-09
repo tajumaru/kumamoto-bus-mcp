@@ -14,6 +14,13 @@ function applySimpleMode(on, save = true) {
   // 7・A2。認識だけが残って、止まったはずの発話が後から検索に使われ
   // るのを防ぐ）。
   stopVoiceSession();
+  simpleVoiceRequest++;
+  simpleDutyRequest++;
+  if (simpleMode && simpleView === "departures") {
+    showBusGuard.invalidate();
+    eventTripGuard.invalidate();
+  }
+  if (simpleMode && simpleView === "voice") stopSpeech();
   simpleMode = on;
   document.documentElement.dataset.simple = on ? "on" : "off";
   document.body.classList.toggle("simple-mode", on);
@@ -141,8 +148,8 @@ function paintSimpleDests() {
       $("simple-dest-notice-title").textContent = hasDests
         ? "行き先が入りました" : "自宅のバス停が入りました";
       $("simple-dest-notice-names").textContent = hasDests
-        ? `${simpleDestNotice.join("と、")}が入りました`
-        : `${simpleHomeNotice}が入りました`;
+        ? `${simpleDestNotice.join("と、")}`
+        : `${simpleHomeNotice}`;
       notice.hidden = false;
     } else {
       notice.hidden = true;
@@ -355,7 +362,10 @@ function renderSimpleResults(announceMiss = false) {
   const stops = simpleSearchStops(query).slice(0, 8);
   if (!stops.length) {
     box.append(element("p", "バス停が見つかりませんでした。バス停名の一部や、読み（ひらがな）でも探せます。", "muted"));
-    if (announceMiss) speakSimpleText("バス停が見つからなかったよ。バス停名の一部や、読みでも探せるよ。");
+    if (announceMiss) {
+      box.scrollIntoView({ block: "nearest" });
+      speakSimpleText("バス停が見つからなかったよ。バス停名の一部や、読みでも探せるよ。");
+    }
     return;
   }
   for (const stop of stops) {
@@ -490,8 +500,9 @@ function renderSimpleDepartures() {
 }
 
 async function simpleOpenBus(bus) {
+  const target = selection;
   await showBus(bus);
-  if (!simpleMode || !activeBus) return;
+  if (!simpleMode || simpleView !== "departures" || selection !== target || activeBus !== bus) return;
   simpleView = "details";
   renderSimpleViews();
   $("simple-details").scrollIntoView({ block: "start" });
@@ -748,6 +759,8 @@ async function startSimpleVoiceRoute(query) {
     if (status) {
       status.textContent = "いくつか見つかったよ。下のボタンを押してね。";
       status.hidden = false;
+      status.scrollIntoView({ block: "nearest" });
+      speakSimpleText(status.textContent);
     }
     return;
   }
@@ -765,10 +778,14 @@ async function startSimpleVoiceRoute(query) {
 // 自動決定に倒す。
 async function simpleVoiceShowPlace(place, request, boardStopName = null) {
   const placeLabel = placeLabelOf(place);
+  const fromDuty = simpleView === "duty";
+  simpleView = "voice";
   simpleVoicePhase = "searching";
+  simpleVoiceResult = null;
   simpleVoiceMessage = "バスを探しよるよ…";
   simpleVoiceCandidates = [];
   renderSimpleViews();
+  if (fromDuty) $("simple-voice").scrollIntoView({ block: "start" });
   let originName = (boardStopName && stopsByName?.has(boardStopName)) ? boardStopName : null;
   if (!originName) {
     const position = await currentPosition();
@@ -784,8 +801,15 @@ async function simpleVoiceShowPlace(place, request, boardStopName = null) {
   }
   const destinationIds = simpleVoiceDestinationIds(place);
   const pending = ensureStopDepartures(stopsByName.get(originName) ?? []);
-  if (pending) await pending;
+  const loaded = pending ? await pending : true;
   if (request !== simpleVoiceRequest || !simpleMode) return;
+  if (!loaded) {
+    simpleVoicePhase = "message";
+    simpleVoiceMessage = "発車時刻のデータを読み込めませんでした。ページを再読み込みしてください。";
+    renderSimpleViews();
+    speakSimpleText(simpleVoiceMessage);
+    return;
+  }
   const now = Date.now() / 1000;
   const directs = directOptions(originName, destinationIds, now).slice(0, 3);
   const transfers = directs.length
@@ -843,8 +867,15 @@ async function simpleVoiceShowReturn(request) {
   simpleVoiceMessage = "帰りのバスを探しよるよ…";
   renderSimpleViews();
   const pending = ensureStopDepartures(stopsByName.get(returnOriginName) ?? []);
-  if (pending) await pending;
+  const loaded = pending ? await pending : true;
   if (request !== simpleVoiceRequest || !simpleMode) return;
+  if (!loaded) {
+    simpleVoicePhase = "message";
+    simpleVoiceMessage = "発車時刻のデータを読み込めませんでした。ページを再読み込みしてください。";
+    renderSimpleViews();
+    speakSimpleText(simpleVoiceMessage);
+    return;
+  }
   const destinationIds = simpleVoiceStopDestinationIds(out.originName);
   const now = Date.now() / 1000;
   const directs = directOptions(returnOriginName, destinationIds, now).slice(0, 3);
@@ -1105,8 +1136,7 @@ function renderSimpleReturnDetail() {
   const band = element("div", undefined, "simple-return-band");
   band.append(
     element("span", "バスまで", "simple-return-band-small"),
-    element("span", countdownText(plan.dep, now), "simple-return-band-big"),
-    element("span", `${timeText(plan.dep)}のバスに乗ってください`, "simple-return-band-sub"));
+    element("span", countdownText(plan.dep, now), "simple-return-band-big"));
   box.append(band);
   const card = element("div", undefined, "simple-return-timeline");
   const boardRow = element("div", undefined, "simple-return-row");
@@ -1183,6 +1213,7 @@ async function renderSimpleDuty() {
   } catch {
     if (request !== simpleDutyRequest || !simpleMode) return;
     message.textContent = "当番医の情報が取れなかったよ。";
+    speakSimpleText(message.textContent);
     return;
   }
   if (request !== simpleDutyRequest || !simpleMode) return;
@@ -1193,6 +1224,7 @@ async function renderSimpleDuty() {
   // 同じゲート）。それより先の当番日はまだ出さない。
   if (!dutyInShowWindow(duty?.date)) {
     message.textContent = "今日と明日の当番医は見つからなかったよ。";
+    speakSimpleText(message.textContent);
     return;
   }
   const tomorrow = dutyDateRelation(duty?.date) === "tomorrow";
@@ -1202,6 +1234,7 @@ async function renderSimpleDuty() {
     message.textContent = tomorrow
       ? "明日の当番医は見つからなかったよ。"
       : "今日の当番医は見つからなかったよ。";
+    speakSimpleText(message.textContent);
     return;
   }
   message.textContent = "行きたい病院を押してね。";
@@ -1229,7 +1262,8 @@ $("simple-return-back")?.addEventListener("click", () => {
 $("simple-on").addEventListener("click", () => applySimpleMode(true));
 $("simple-off").addEventListener("click", () => applySimpleMode(false));
 $("simple-dep-back").addEventListener("click", () => {
-  eventTripGuard.next();
+  eventTripGuard.invalidate();
+  showBusGuard.invalidate();
   simpleView = "home";
   renderSimpleViews();
   window.scrollTo({ top: 0 });
@@ -2202,7 +2236,7 @@ $("simple-code-pad").addEventListener("click", event => {
   renderSimpleCodeDisplay();
   if (simpleCodeDigits.length === 4) void submitSimpleCode();
 });
-$("simple-query").addEventListener("input", renderSimpleResults);
+$("simple-query").addEventListener("input", () => renderSimpleResults());
 // 圧縮形式の行き先リンクは解凍が非同期のため、初期化が終わった
 // ここで取り込む。取り込めたら かんたんモードを有効にして、
 // お知らせつきでホームを描き直す。初期描画（applySimpleMode）より
