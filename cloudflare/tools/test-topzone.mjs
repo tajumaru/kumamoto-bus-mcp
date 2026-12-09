@@ -27,6 +27,11 @@ function sliceFunction(name, source = html) {
   return source.slice(start, source.indexOf("\n}\n", start) + 3);
 }
 
+const nearbyCardSource = sliceFunction("paintNearbyHomeCard", homeSource);
+assert.doesNotMatch(nearbyCardSource, /予測/, "現在地付近カードでは予測ラベルを出さない");
+assert.match(nearbyCardSource, /timeText\(next\.predicted\)/, "表示時刻には予測時刻を使う");
+assert.match(nearbyCardSource, /countdownText\(next\.predicted, now\)/, "あと何分にも予測時刻を使う");
+
 // --- タイル画素の位置：熊本市役所（32.8032, 130.7079）ズーム7 ---
 const pureFactory = new Function(
   `${sliceFunction("rainTilePoint")}\n${sliceFunction("rainPixelsRaining")}\n` +

@@ -211,7 +211,7 @@ function makeSimpleHarness(overrides = {}) {
     [
       "let familyPicked", "let familyResults", "let familyResultsOpen",
       "let familyQrUrl", "let familySentDests", "let familySentHome",
-      "let familyCodeExpiresAt", "let familyCodeTimer", "const familyCodeTtlMs",
+      "let familyCodeExpiresAt", "let familyCodeTimer",
       "let familyHomeStop", "let familyHomeResults", "let familyHomeSearched",
       "let familyHomeNote", "let familyBoardResults", "let familyBoardIndex",
       "let familyBoardEditIndex", "let familyBoardNote",
@@ -251,7 +251,7 @@ function makeSimpleHarness(overrides = {}) {
     $, documentStub, element,
     () => 0, () => {},
     overrides.buildDestLinkUrl ?? (async () => "https://norukuma.com/#d=x"),
-    overrides.createHandoffCode ?? (async () => "1234"),
+    overrides.createHandoffCode ?? (async () => ({ code: "1234", expiresAt: Date.now() + 600_000 })),
     overrides.claimHandoffCode ?? (async () => ({ ok: false, reason: "not_found" })),
     overrides.searchLocalPlaces ?? (async () => []),
     overrides.familyLocateNearbyStops ?? (async () => []),
@@ -303,7 +303,7 @@ const destTwo = { name: "別の行き先", lat: 32.8, lon: 130.7, label: "買い
   const p = h.click("family-make-code");
   h.api.resetFamilyForm();
   h.api.setSent([destTwo], null); // 別の行き先で準備し直した
-  d.resolve("1234");
+  d.resolve({ code: "1234", expiresAt: Date.now() + 600_000 });
   await p;
   const s = h.api.state();
   assert.equal(s.familyCodeExpiresAt, 0, "古い材料の番号が出ている");
@@ -312,7 +312,7 @@ const destTwo = { name: "別の行き先", lat: 32.8, lon: 130.7, label: "買い
 }
 // 正常系：番号はそのまま表示される。
 {
-  const h = makeSimpleHarness({ createHandoffCode: async () => "3886" });
+  const h = makeSimpleHarness({ createHandoffCode: async () => ({ code: "3886", expiresAt: Date.now() + 600_000 }) });
   h.api.setSent([destOne], null);
   await h.click("family-make-code");
   assert.ok(h.api.state().familyCodeExpiresAt > Date.now(), "番号の期限が立っていない");

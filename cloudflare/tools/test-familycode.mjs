@@ -21,10 +21,6 @@ function sliceDecl(prefix) {
   return simpleJs.slice(start, simpleJs.indexOf("\n", start) + 1);
 }
 
-// 画面側の期限もサーバー（worker.js の HANDOFF_TTL_MS）と同じ10分。
-assert.ok(sliceDecl("const familyCodeTtlMs").includes("10 * 60 * 1000"),
-  "画面側の番号の期限が10分になっていない");
-
 // --- 配線の固定（文字列） ---
 {
   const handlerStart = simpleJs.indexOf('$("family-make-code").addEventListener("click"');
@@ -32,7 +28,7 @@ assert.ok(sliceDecl("const familyCodeTtlMs").includes("10 * 60 * 1000"),
   const handler = simpleJs.slice(handlerStart, simpleJs.indexOf("\n});", handlerStart));
   assert.ok(handler.includes("if (familyCodeExpiresAt > Date.now()) return;"),
     "有効な番号がある間は、ボタンが隠れていても作り直さない歯止めが無い");
-  assert.ok(handler.includes("showFamilyCode(code);"),
+  assert.ok(handler.includes("showFamilyCode(issued);"),
     "発行できたら番号の表示とボタンの非表示に繋がっていない");
   assert.ok(!handler.includes('$("family-code-box").hidden = false;'),
     "発行ハンドラが番号の箱を直接出している（showFamilyCode に一本化する）");
@@ -65,7 +61,6 @@ function makeHarness() {
   const fakeClearTimeout = id => { timers.delete(id); };
   const factory = new Function(
     "$", "setTimeout", "clearTimeout", "Date",
-    sliceDecl("const familyCodeTtlMs") +
     sliceDecl("let familyCodeExpiresAt") +
     sliceDecl("let familyCodeTimer") +
     sliceFunction("resetFamilyCode") +
@@ -87,14 +82,14 @@ function makeHarness() {
 {
   // 発行 → ボタンが隠れる → 期限切れでボタンが戻る。
   const { api, $, fireTimer, now } = makeHarness();
-  api.showFamilyCode("3886");
+  api.showFamilyCode({ code: "3886", expiresAt: now() + 570_000 });
   assert.equal($("family-code-text").textContent, "3886", "番号が出ていない");
   assert.equal($("family-code-box").hidden, false, "番号の箱が出ていない");
   assert.equal($("family-make-code").hidden, true, "有効な間もボタンが見えている");
-  assert.equal(api.state().familyCodeExpiresAt, now() + 10 * 60 * 1000, "期限が10分後になっていない");
+  assert.equal(api.state().familyCodeExpiresAt, now() + 570_000, "Workerの期限と一致していない");
 
   const timer = fireTimer();
-  assert.equal(timer.ms, 10 * 60 * 1000, "タイマーが10分で張られていない");
+  assert.equal(timer.ms, 570_000, "通信後に残った時間でタイマーが張られていない");
   assert.equal($("family-code-box").hidden, true, "期限切れ後も番号が出たままになっている");
   assert.equal($("family-code-text").textContent, "", "期限切れ後も番号が残っている");
   assert.equal($("family-make-code").hidden, false, "期限切れ後にボタンが戻っていない");
@@ -107,8 +102,8 @@ function makeHarness() {
 {
   // 発行の途中でリセット（閉じる・開き直し・リンク作り直し）したら、
   // タイマーごと消えて、ボタンは押せる状態に戻る。
-  const { api, $, timers } = makeHarness();
-  api.showFamilyCode("3886");
+  const { api, $, timers, now } = makeHarness();
+  api.showFamilyCode({ code: "3886", expiresAt: now() + 570_000 });
   assert.equal(timers.size, 1, "タイマーが張られていない");
   $("family-make-code").disabled = true; // 発行直後の状態を寄せる
   api.resetFamilyCode();
@@ -120,6 +115,15 @@ function makeHarness() {
   assert.equal($("family-make-code").hidden, false, "リセット後にボタンが隠れたままになっている");
   assert.equal($("family-make-code").disabled, false, "リセット後にボタンが押せないままになっている");
   assert.equal($("family-code-status").hidden, true, "リセット後も状態文が出ている");
+}
+
+{
+  const { api, $, timers, now } = makeHarness();
+  api.showFamilyCode({ code: "3886", expiresAt: now() - 1 });
+  assert.equal($("family-code-text").textContent, "", "応答時点で期限切れの番号を出さない");
+  assert.equal($("family-code-box").hidden, true);
+  assert.equal($("family-make-code").hidden, false);
+  assert.equal(timers.size, 0);
 }
 
 console.log("test-familycode: OK（番号が有効な間はボタンを隠し、期限切れで出し直すことを確認）");

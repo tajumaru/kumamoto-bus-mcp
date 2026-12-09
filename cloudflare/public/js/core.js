@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 266;
+const APP_VERSION = 267;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -393,8 +393,8 @@ async function parseDestLinkDecoded(encoded) {
 // で保存場所が別々のため、リンクではホーム画面に配置済みのアプリ
 // へ取り込めない。材料を Worker に一時的に預けて4桁の番号だけを
 // 伝え、受け取る側はその番号で材料を取りに来る。預かりは10分だけ
-// で、受け取りが完了したらサーバー側でも消える。作れたら番号の
-// 文字列を返す。作れなければ null を返し、画面に失敗を表示する。
+// で、受け取りが完了したらサーバー側でも消える。作れたら番号と
+// サーバー側の期限を返す。作れなければ null を返す。
 async function createHandoffCode(dests, homeStop = null) {
   const payload = buildDestPayload(dests, homeStop);
   // 番号方式は行き先が1件以上ある時だけ（自宅だけでは作らない）。
@@ -407,7 +407,9 @@ async function createHandoffCode(dests, homeStop = null) {
     });
     if (!response.ok) return null;
     const body = await response.json().catch(() => null);
-    return typeof body?.code === "string" && /^\d{4}$/.test(body.code) ? body.code : null;
+    if (typeof body?.code !== "string" || !/^\d{4}$/.test(body.code)
+      || !Number.isSafeInteger(body.expiresAt) || body.expiresAt <= 0) return null;
+    return { code: body.code, expiresAt: body.expiresAt };
   } catch { return null; }
 }
 
