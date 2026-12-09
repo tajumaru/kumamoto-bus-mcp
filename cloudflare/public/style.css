@@ -732,6 +732,8 @@
   .first { font-weight: 800; color: var(--primary-ink); background: var(--primary); border-radius: 999px; padding: .05rem .55rem; font-size: .78rem; }
   /* 始発のまとまりの見出し（終バス後の翌日分・始発前の当日分）。 */
   .day-heading { margin: 1rem 0 0; padding-top: .7rem; border-top: 2px solid var(--line); font-size: 1.02rem; font-weight: 800; color: var(--primary); }
+  .dir-heading { display: flex; align-items: center; gap: .55rem; margin: 1.15rem 0 0; padding-bottom: .38rem; border-bottom: 2px solid var(--line); font-size: 1.04rem; font-weight: 800; color: var(--primary); }
+  .dir-heading::before { content: ""; width: .52rem; height: .52rem; flex: none; background: var(--accent); transform: rotate(45deg); }
   .delay-late { color: var(--alert); font-weight: 700; }
   .last-soon { color: var(--alert); font-weight: 700; }
   .recent-clear { margin-left: auto; font-size: .85rem; }
