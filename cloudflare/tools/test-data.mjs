@@ -230,8 +230,12 @@ for (const category of poiCategories) {
     assert.ok(branch !== "" || entry.length === 5, `poi.${category}[${index}] の店舗名が空なら読みが付く`);
     assert.ok(yomi === undefined || (typeof yomi === "string" && yomi.length > 0), `poi.${category}[${index}] の読みは空でない文字列`);
     assert.ok(typeof name === "string" && name.length > 0, `poi.${category}[${index}] の名前は空でない文字列`);
-    assert.ok(Number.isFinite(lat) && lat >= 32.35 && lat <= 33.22, `poi.${category}[${index}] の緯度が範囲外: ${lat}`);
-    assert.ok(Number.isFinite(lon) && lon >= 130.15 && lon <= 131.38, `poi.${category}[${index}] の経度が範囲外: ${lon}`);
+    // 範囲は build-poi.py の収録範囲に合わせる。OSM 取得分は BBOX
+    // （32.35〜33.22 / 130.15〜131.38）内だが、公式補完（EXTRA_PLACES）は
+    // 熊本県境まで収録するため、検証範囲は県全域の固定範囲
+    // （南32.08・西129.94・北33.22・東131.38）を使う。
+    assert.ok(Number.isFinite(lat) && lat >= 32.08 && lat <= 33.22, `poi.${category}[${index}] の緯度が範囲外: ${lat}`);
+    assert.ok(Number.isFinite(lon) && lon >= 129.94 && lon <= 131.38, `poi.${category}[${index}] の経度が範囲外: ${lon}`);
   });
   poiTotal += entries.length;
 }
