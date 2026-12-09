@@ -1440,7 +1440,6 @@ function paintNearbyHomeCard(name) {
     element("time", nextDayPrefix(next, midnight) + timeText(next.predicted)),
     element("span", countdownText(next.predicted, now), "cd"),
   );
-  if (next.live) row.append(element("small", "予測"));
   card.append(row);
   body.append(card);
 }
@@ -1897,6 +1896,8 @@ function paintItineraryKansuiNote() {
 // 満たすイベントは複数同時に並べて出す。
 let eventsData = null;
 let eventsLoading = false;
+let lastEventFetchAt = -Infinity;
+const eventFetchCooldownMs = 30 * 1000;
 // 入り口ボタンで開く案内の開閉状態（イベントごと）。
 const eventOpenById = {};
 const eventDismissKey = "kumamoto-bus-event-dismissed";
@@ -1972,16 +1973,19 @@ function currentEventPops(nowMs = Date.now()) {
 }
 
 async function loadEventPop() {
-  if (eventsData || eventsLoading) return;
+  const now = Date.now();
+  if (eventsLoading || now - lastEventFetchAt < eventFetchCooldownMs) return;
   eventsLoading = true;
+  lastEventFetchAt = now;
   try {
     eventsData = await getJson("./events.json");
   } catch {
-    // 取れなければポップは出さないままにする。
+    // 最後に取得できた定義を使い、次の更新機会に再試行する。
+    return;
+  } finally {
+    eventsLoading = false;
   }
-  eventsLoading = false;
-  paintEventPop();
-  if (simpleMode) paintSimpleEventPop();
+  paintEventPops();
 }
 
 // イベントの行タップの世代（共通部品 core.js の世代管理）。
@@ -2233,10 +2237,19 @@ function simpleEventNoticePanel(event) {
   return panel;
 }
 
-document.addEventListener("DOMContentLoaded", () => { void loadEventPop(); });
-// 時間帯の境目（夕方・深夜）をまたいだら出し直す。
-setInterval(() => {
-  if (document.hidden) return;
+function paintEventPops() {
   paintEventPop();
   if (simpleMode) paintSimpleEventPop();
-}, 5 * 60 * 1000);
+}
+
+function refreshEventPops() {
+  if (document.hidden) return;
+  // 取得を待たず、手元の定義で現在の時間帯の表示に揃える。
+  paintEventPops();
+  void loadEventPop();
+}
+
+document.addEventListener("DOMContentLoaded", refreshEventPops);
+document.addEventListener("visibilitychange", refreshEventPops);
+window.addEventListener("pageshow", refreshEventPops);
+setInterval(refreshEventPops, 5 * 60 * 1000);

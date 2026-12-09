@@ -1235,9 +1235,7 @@ let familySentHome = null;
 // 発行済みの番号の期限（Date.now() のミリ秒）と、期限切れで画面を
 // 戻すタイマー。番号が有効な間は「番号で渡す」ボタンを隠す（押す
 // たびに新しい番号が作られ、サーバーに無駄な預かりが増えるため。
-// 本人の実機指摘 2026-12-08）。サーバー側の有効期限は10分
-// （worker.js の HANDOFF_TTL_MS）で、画面側も同じ10分で数える。
-const familyCodeTtlMs = 10 * 60 * 1000;
+// 本人の実機指摘 2026-12-08）。画面側はサーバーが返した期限を使う。
 let familyCodeExpiresAt = 0;
 let familyCodeTimer = null;
 // 自宅のバス停（任意、1件だけ）は行き先が1件以上あるときに一緒に渡せる。
@@ -1861,13 +1859,18 @@ function expireFamilyCode() {
 
 // 発行できた番号を画面に出し、有効な間はボタンを隠す。期限が
 // 来たら expireFamilyCode でボタンを出し直す。
-function showFamilyCode(code) {
-  familyCodeExpiresAt = Date.now() + familyCodeTtlMs;
+function showFamilyCode({ code, expiresAt }) {
+  if (familyCodeTimer !== null) clearTimeout(familyCodeTimer);
+  const remainingMs = expiresAt - Date.now();
+  if (remainingMs <= 0) {
+    expireFamilyCode();
+    return;
+  }
+  familyCodeExpiresAt = expiresAt;
   $("family-code-text").textContent = code;
   $("family-code-box").hidden = false;
   $("family-make-code").hidden = true;
-  if (familyCodeTimer !== null) clearTimeout(familyCodeTimer);
-  familyCodeTimer = setTimeout(expireFamilyCode, familyCodeTtlMs);
+  familyCodeTimer = setTimeout(expireFamilyCode, remainingMs);
 }
 
 // モーダルを開く・閉じる時は入力を残さず、空の状態から始める
@@ -2031,16 +2034,16 @@ $("family-make-code").addEventListener("click", async () => {
   const sentDests = familySentDests;
   const sentHome = familySentHome;
   const gen = familyFormGuard.next();
-  const code = await createHandoffCode(sentDests ?? [], sentHome);
+  const issued = await createHandoffCode(sentDests ?? [], sentHome);
   button.disabled = false;
   if (!familyFormGuard.isCurrent(gen)) return;
-  if (!code) {
+  if (!issued) {
     status.textContent = "番号を作れませんでした。もう一度押すか、QRで渡してください。";
     status.hidden = false;
     return;
   }
   // 4桁をそのまま大きく出し、有効な間はボタンを隠す。
-  showFamilyCode(code);
+  showFamilyCode(issued);
 });
 $("simple-form").addEventListener("submit", event => {
   event.preventDefault();

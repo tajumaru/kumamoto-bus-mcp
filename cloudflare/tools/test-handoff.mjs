@@ -202,10 +202,11 @@ function makeClient() {
 }
 
 {
-  const { api } = makeClient();
+  const { api, storage } = makeClient();
   const dests = [{ label: "市民病院へ行く", name: "熊本市民病院", lat: 32.79, lon: 130.72 }];
   const home = { name: "帯山中学前", lat: 32.8, lon: 130.74 };
-  const code = await api.createHandoffCode(dests, home);
+  const { code, expiresAt } = await api.createHandoffCode(dests, home);
+  assert.equal(expiresAt, storage.map.get(`c:${code}`).expiresAt, "Workerの期限がそのまま返る");
   assert.match(code, /^\d{4}$/, "クライアントから番号を作れる");
   const claimed = await api.claimHandoffCode(code);
   assert.equal(claimed.ok, true, "クライアントから受け取れる");
@@ -227,7 +228,7 @@ function makeClient() {
 
 {
   const { api, storage } = makeClient();
-  const code = await api.createHandoffCode(
+  const { code } = await api.createHandoffCode(
     [{ label: "病院へ行く", name: "熊本市民病院", lat: 32.79, lon: 130.72 }], null);
   const record = storage.map.get(`c:${code}`);
   storage.map.set(`c:${code}`, { ...record, expiresAt: Date.now() - 1 });

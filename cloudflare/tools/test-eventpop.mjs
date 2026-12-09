@@ -69,6 +69,74 @@ function sliceBetween(source, startMark, endMark) {
 }
 const NL = String.fromCharCode(10);
 const FEND = NL + "}" + NL;
+// 初回失敗からの復旧、表示復帰時の描画と再取得、重複する通信の抑制。
+{
+  let now = 1_700_000_000_000;
+  let fetches = 0;
+  let paints = 0;
+  let simplePaints = 0;
+  let tick;
+  const listeners = new Map();
+  const document = {
+    hidden: false,
+    addEventListener: (name, fn) => listeners.set(name, fn),
+  };
+  const window = { addEventListener: document.addEventListener };
+  const getJson = async url => {
+    assert.equal(url, "./events.json");
+    fetches++;
+    if (fetches === 1 || fetches === 3) throw new Error("offline");
+    return { events: [{ id: `event-${fetches}` }] };
+  };
+  const run = new Function(
+    "document", "window", "getJson", "setInterval", "Date", "simpleMode",
+    "paintEventPop", "paintSimpleEventPop",
+    [
+      ...["let eventsData", "let eventsLoading", "let lastEventFetchAt", "const eventFetchCooldownMs"]
+        .map(name => sliceBetween(homeSource, name, ";")),
+      sliceBetween(homeSource, "async function loadEventPop", FEND),
+      homeSource.slice(homeSource.indexOf("function paintEventPops()")),
+      "return () => eventsData;",
+    ].join(NL),
+  );
+  const currentData = run(document, window, getJson, (fn, ms) => {
+    assert.equal(ms, 5 * 60 * 1000);
+    tick = fn;
+  }, { now: () => now }, true, () => paints++, () => simplePaints++);
+
+  listeners.get("DOMContentLoaded")();
+  await Promise.resolve();
+  assert.equal(currentData(), null);
+  now += 5 * 60 * 1000;
+  document.hidden = true;
+  tick();
+  listeners.get("visibilitychange")();
+  listeners.get("pageshow")();
+  assert.equal(fetches, 1);
+  assert.equal(paints, 1);
+
+  document.hidden = false;
+  tick();
+  await Promise.resolve();
+  assert.equal(currentData().events[0].id, "event-2", "5分更新で初回失敗を再試行する");
+
+  now += 30_000;
+  listeners.get("visibilitychange")();
+  listeners.get("pageshow")();
+  assert.equal(paints, 5, "通信を待たずに復帰時に再描画する");
+  assert.equal(fetches, 3, "復帰イベントが重なっても取得は1回");
+  await Promise.resolve();
+  assert.equal(currentData().events[0].id, "event-2", "取得失敗時は前回の定義を使う");
+
+  listeners.get("pageshow")();
+  assert.equal(fetches, 3, "直近の取得から30秒以内は追加通信しない");
+  now += 30_000;
+  listeners.get("pageshow")();
+  await Promise.resolve();
+  assert.equal(currentData().events[0].id, "event-4", "復帰後に新しい定義に追随する");
+  assert.equal(simplePaints, paints, "かんたんモードでも同じタイミングで再描画する");
+}
+
 const clientFactory = new Function(
   [
     sliceBetween(coreSource, "const jst", ";"),
