@@ -1617,7 +1617,7 @@ function renderDepartures() {
   }
 }
 
-// 今日の全便一覧（紙の時刻表のイメージ）。定刻順に全発車を並べ、
+// 今日の全便一覧（紙の時刻表のイメージ）。方面ごとに定刻順で発車を並べ、
 // 過ぎた便は薄くし、いまの時刻の直後の便を「次のバス」として
 // 目立たせる。並びは時刻表らしく定刻基準で、過ぎた／次の判定は
 // 予測時刻（遅れ込み）で行う。行は通常の発車カードと同じく
@@ -1630,7 +1630,19 @@ function renderFullday(fullday, last, first, now, generation, target) {
       busMatchesHeadFilter(bus) &&
       (platformFilter === null || (stopsById.get(bus.stopId)?.pf ?? "") === platformFilter))
     .sort((a, b) => a.scheduled - b.scheduled || a.predicted - b.predicted);
-  const buildCard = (bus, i) => {
+  const nextBus = rows.find(bus => bus.predicted >= now);
+  const dirGroups = selection.distances ? [] : groupBusesByDirection(rows);
+  const grouped = dirGroups.length >= 2;
+  const displayRows = grouped ? dirGroups.flatMap(group => group.buses) : rows;
+  const directionHeadings = new Map();
+  if (grouped) {
+    let start = 0;
+    for (const group of dirGroups) {
+      directionHeadings.set(start, directionHeadingText(group.buses));
+      start += group.buses.length;
+    }
+  }
+  const buildCard = bus => {
     const card = element("article", undefined, "bus fd-card");
     const row = element("div", undefined, "row");
     row.append(element("time", timeText(bus.scheduled)));
@@ -1639,7 +1651,7 @@ function renderFullday(fullday, last, first, now, generation, target) {
       ? `${data.heads[bus.head]}行き`
       : `${routeName} ／ ${data.heads[bus.head]}行き`, "dest"));
     appendServiceBadges(row, bus, last, first);
-    if (i === nextIndex) {
+    if (bus === nextBus) {
       row.append(element("span", `次のバス（${countdownText(bus.predicted, now)}）`, "fd-next-tag"));
       card.classList.add("fd-next");
     }
@@ -1654,10 +1666,16 @@ function renderFullday(fullday, last, first, now, generation, target) {
       `${timeText(bus.scheduled)}発 ${data.heads[bus.head]}行きの経由を見る`);
     return card;
   };
+  const appendBus = (fragment, index) => {
+    const directionHeading = directionHeadings.get(index);
+    if (directionHeading) fragment.append(element("h3", directionHeading, "dir-heading"));
+    const card = buildCard(displayRows[index]);
+    fragment.append(card);
+    return card;
+  };
   const header = element("p", rows.length
-    ? `本日の全便（${rows.length}本・定刻順）`
+    ? `本日の全便（${rows.length}本・${grouped ? "方面別・定刻順" : "定刻順"}）`
     : "本日の便はありません。", "muted");
-  const nextIndex = rows.findIndex(bus => bus.predicted >= now);
   // カードは断片に組み立ててから一括で差し込む（1枚ずつ実リストへ
   // append すると、その都度レイアウトが走って重くなる）。さらに
   // 枚数が多い時は「次のバス」の前後だけを先に描き、残りを
@@ -1669,21 +1687,23 @@ function renderFullday(fullday, last, first, now, generation, target) {
   if (rows.length <= SYNC_LIMIT) {
     const fragment = document.createDocumentFragment();
     fragment.append(header);
-    rows.forEach((bus, i) => fragment.append(buildCard(bus, i)));
+    for (let i = 0; i < displayRows.length; i++) appendBus(fragment, i);
     list.append(fragment);
     return;
   }
-  const focus = nextIndex >= 0 ? nextIndex : rows.length - 1;
+  const nextIndex = displayRows.indexOf(nextBus);
+  const focus = nextIndex >= 0 ? nextIndex : displayRows.length - 1;
   const winStart = Math.max(0, focus - 20);
-  const winEnd = Math.min(rows.length, focus + 40);
+  const winEnd = Math.min(displayRows.length, focus + 40);
   const fragment = document.createDocumentFragment();
-  fragment.append(header);
   let anchor = null;
   for (let i = winStart; i < winEnd; i++) {
-    const card = buildCard(rows[i], i);
+    const card = appendBus(fragment, i);
     if (!anchor) anchor = card;
-    fragment.append(card);
   }
+  // 初期範囲が方面の先頭なら、その見出しの前に前方の便を差し込む。
+  let insertPoint = fragment.firstChild;
+  fragment.prepend(header);
   list.append(fragment);
   // 残りはフレームに分けて足す。後ろ（winEnd〜）を先に足し、前に
   // 残った分（0〜winStart）はアンカーの前へ順に差し込む。描画の
@@ -1696,13 +1716,12 @@ function renderFullday(fullday, last, first, now, generation, target) {
     ? requestAnimationFrame(cb) : setTimeout(cb, 0));
   let tail = winEnd;
   let head = winStart;
-  let insertPoint = anchor;
   const step = () => {
     if (!alive()) return;
-    if (tail < rows.length) {
+    if (tail < displayRows.length) {
       const frag = document.createDocumentFragment();
-      const until = Math.min(rows.length, tail + CHUNK);
-      for (; tail < until; tail++) frag.append(buildCard(rows[tail], tail));
+      const until = Math.min(displayRows.length, tail + CHUNK);
+      for (; tail < until; tail++) appendBus(frag, tail);
       list.append(frag);
       schedule(step);
       return;
@@ -1710,11 +1729,11 @@ function renderFullday(fullday, last, first, now, generation, target) {
     if (head > 0) {
       const frag = document.createDocumentFragment();
       const from = Math.max(0, head - CHUNK);
-      for (let i = from; i < head; i++) frag.append(buildCard(rows[i], i));
+      for (let i = from; i < head; i++) appendBus(frag, i);
       head = from;
-      const firstCard = frag.firstChild;
+      const firstNode = frag.firstChild;
       list.insertBefore(frag, insertPoint);
-      insertPoint = firstCard;
+      insertPoint = firstNode;
       schedule(step);
     }
   };

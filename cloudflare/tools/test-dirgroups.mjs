@@ -82,4 +82,90 @@ assert.ok(departuresJs.includes('"dir-heading"'), "方面見出しの要素を�
 assert.ok(style.includes(".dir-heading"), "方面見出しのスタイルがある");
 assert.ok(style.includes(".dir-heading::before"), "方面見出しに金のダイヤ印がある");
 
+const fulldaySource = sliceFunction("renderFullday(");
+assert.ok(fulldaySource.includes("groupBusesByDirection(rows)"));
+assert.ok(fulldaySource.includes('element("h3", directionHeading, "dir-heading")'));
+
+function renderDay(buses, now, { allowedHead, nearby = false } = {}) {
+  const frames = [];
+  const selection = nearby ? { distances: {} } : {};
+  const list = makeNode();
+  let current = true;
+  function makeNode(tag, label, classes = "") {
+    return {
+      tag, label, children: [],
+      classList: new Set(classes.split(" ")),
+      get firstChild() { return this.children[0]; },
+      append(...nodes) {
+        this.children.push(...nodes.flatMap(node => node.tag === "fragment" ? node.children : [node]));
+      },
+      prepend(node) { this.children.unshift(node); },
+      contains(node) { return this.children.includes(node); },
+      insertBefore(fragment, anchor) {
+        const index = this.children.indexOf(anchor);
+        assert.ok(index >= 0);
+        this.children.splice(index, 0, ...fragment.children);
+      },
+    };
+  }
+  const render = new Function("deps", `
+    const { $, data, selection, stopsById, expressOnly, platformFilter,
+      busMatchesHeadFilter, groupBusesByDirection, directionHeadingText, element,
+      timeText, routeParts, appendServiceBadges, countdownText, cardStopDiffers,
+      clickableCard, document, requestAnimationFrame, departureRenderGuard } = deps;
+    ${fulldaySource}
+    return renderFullday;
+  `)({
+    $: () => list, data, selection, stopsById: new Map(), expressOnly: false,
+    platformFilter: null, busMatchesHeadFilter: bus => allowedHead === undefined || bus.head === allowedHead,
+    groupBusesByDirection, directionHeadingText, element: makeNode,
+    timeText: String, routeParts: () => ({ chainOnly: true }), appendServiceBadges: () => {},
+    countdownText: String, cardStopDiffers: () => false, clickableCard: () => {},
+    document: { createDocumentFragment: () => makeNode("fragment") },
+    requestAnimationFrame: cb => frames.push(cb),
+    departureRenderGuard: { isCurrent: () => current },
+  });
+  render({ buses }, null, null, now, 1, selection);
+  return {
+    order: () => list.children.slice(1).map(node =>
+      node.tag === "h3" ? node.label : Number(node.firstChild.firstChild.label)),
+    next: () => list.children.filter(node => node.classList.has("fd-next"))
+      .map(node => Number(node.firstChild.firstChild.label)),
+    finish() { while (frames.length) frames.shift()(); },
+    cancel() { current = false; },
+  };
+}
+
+const scheduledBus = (template, scheduled, predicted = scheduled) =>
+  ({ ...template, scheduled, predicted });
+const day = [scheduledBus(sakuramachi, 4), scheduledBus(nagamine, 2, 3),
+  scheduledBus(suidocho, 3), scheduledBus(omine, 1)];
+const synced = renderDay(day, 3);
+assert.deepEqual(synced.order(), ["小峯・長嶺団地方面", 1, 2, "水道町・桜町方面", 3, 4]);
+assert.deepEqual(synced.next(), [2]);
+const filtered = renderDay(day, 3, { allowedHead: 0 });
+assert.deepEqual(filtered.order(), [4]);
+assert.deepEqual(filtered.next(), [4]);
+assert.deepEqual(renderDay(day, 3, { nearby: true }).order(), [1, 2, 3, 4]);
+
+// 表示順で次の便は250番目（0始まり）。初期範囲の先頭が方面見出しになる。
+const evenTimes = Array.from({ length: 230 }, (_, i) => 2 * i);
+const oddTimes = evenTimes.map(time => time + 1);
+const longDay = evenTimes.flatMap((time, i) => [
+  scheduledBus(sakuramachi, time, time === 40 ? 39 : time),
+  scheduledBus(nagamine, oddTimes[i]),
+]);
+const split = renderDay(longDay, 40);
+assert.deepEqual(split.next(), [41]);
+assert.deepEqual(split.order(), ["長嶺団地方面", ...oddTimes.slice(0, 60)]);
+split.finish();
+assert.deepEqual(split.order(), ["桜町方面", ...evenTimes, "長嶺団地方面", ...oddTimes]);
+assert.deepEqual(split.next(), [41]);
+
+const cancelled = renderDay(longDay, 40);
+const initialOrder = cancelled.order();
+cancelled.cancel();
+cancelled.finish();
+assert.deepEqual(cancelled.order(), initialOrder);
+
 console.log("test-dirgroups: OK");
