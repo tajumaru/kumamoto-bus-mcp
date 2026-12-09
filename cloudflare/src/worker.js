@@ -1539,7 +1539,10 @@ export class PushStore {
         testSent = true;
       } catch { /* 送信失敗でも登録自体は有効。testSent:false で伝える */ }
     }
-    return Response.json({ ok: true, testSent, stops: record.stops.length });
+    return Response.json({
+      ok: true, testSent, stops: record.stops.length,
+      retainedStops: record.stops.map(({ name, id }) => ({ name: name ?? null, id: id ?? null })),
+    });
   }
 
   async unsubscribe(body) {
@@ -1702,21 +1705,22 @@ export class PushStore {
 // 個人情報の扱い：預かるのは行き先とバス停のペイロードだけ。
 // 有効期限は10分（本人の指定：保存の消滅期間は短く）。受け取りが
 // 完了したらその場で消し、期限を超えたものは受け取り時と新規
-// 発行時の掃除で消す。番号は推測されにくい乱数にし、試行回数に
+// 発行時・アラームの掃除で消す。番号は推測されにくい乱数にし、試行回数に
 // 歯止めをかけて総当たりを防ぐ。
 // 期限まわりの期間は3つに分けて決める（監査第9弾・中3）：
 // - 受け取れる期限：発行から10分（HANDOFF_TTL_MS）。
 // - 期限切れを案内できる期間：期限からさらに10分
 //   （HANDOFF_EXPIRED_NOTICE_MS）。この間は、材料が掃除で消えて
 //   いても「期限切れ（410）」と案内する（墓標 x: が担う）。
-// - 内容を消す期限：材料（c:）は期限と同時に保存先の有効期限
-//   （DO storage の expiration）でも消える。墓標と使用済みの控え
-//   （u:）も、それぞれの案内期間の終わりに消える。
+// - 内容を消す期限：材料（c:）、墓標（x:）、使用済みの控え（u:）は、
+//   それぞれの expiresAt に達したらアラームの掃除で消す。
 export const HANDOFF_TTL_MS = 10 * 60 * 1000;
 export const HANDOFF_EXPIRED_NOTICE_MS = 10 * 60 * 1000;
 export const HANDOFF_ATTEMPT_LIMIT = 20;
 const HANDOFF_ATTEMPT_WINDOW_MS = 10 * 60 * 1000;
 const HANDOFF_MAX_PAYLOAD_BYTES = 4096;
+
+const HANDOFF_EXPIRING_PREFIXES = ["c:", "u:", "x:"];
 
 export class HandoffStore {
   constructor(state, env) {
@@ -1740,19 +1744,40 @@ export class HandoffStore {
     return record.count <= HANDOFF_ATTEMPT_LIMIT;
   }
 
-  // 期限を超えた番号を掃除する（発行のついでに走らせ、誰にも
-  // 受け取られなかった番号も残り続けないようにする）。墓標（x:）も
-  // 案内期間が過ぎたら一緒に消す。材料そのものは保存先の有効期限
-  // でも消えるため、ここは受け取り・発行が無い間の後片付け。
+  // 発行時とアラームで、期限を過ぎた材料・控え・墓標を掃除する。
   async sweepExpired(now) {
     const dead = [];
-    for (const prefix of ["c:", "u:", "x:"]) {
+    for (const prefix of HANDOFF_EXPIRING_PREFIXES) {
       const entries = await this.state.storage.list({ prefix });
       for (const [key, record] of entries) {
         if (!record || typeof record.expiresAt !== "number" || record.expiresAt <= now) dead.push(key);
       }
     }
-    if (dead.length) await this.state.storage.delete(dead);
+    for (let i = 0; i < dead.length; i += 128) {
+      await this.state.storage.delete(dead.slice(i, i + 128));
+    }
+  }
+
+  async scheduleExpiryAlarm() {
+    const storage = this.state.storage;
+    let earliest = Infinity;
+    for (const prefix of HANDOFF_EXPIRING_PREFIXES) {
+      const entries = await storage.list({ prefix });
+      for (const record of entries.values()) {
+        if (Number.isFinite(record?.expiresAt)) earliest = Math.min(earliest, record.expiresAt);
+      }
+    }
+    const scheduled = await storage.getAlarm();
+    if (earliest === Infinity) {
+      if (scheduled !== null) await storage.deleteAlarm();
+    } else if (scheduled === null || earliest < scheduled) {
+      await storage.setAlarm(earliest);
+    }
+  }
+
+  async alarm() {
+    await this.sweepExpired(Date.now());
+    await this.scheduleExpiryAlarm();
   }
 
   async create(request) {
@@ -1796,15 +1821,12 @@ export class HandoffStore {
       return Response.json({ error: "busy" }, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
     const expiresAt = now + HANDOFF_TTL_MS;
-    // 材料は保存先の有効期限でも消えるようにし、期限と同時に物理的
-    // にも無くなることを保証する（掃除の機会が無くても残らない）。
-    await this.state.storage.put(`c:${code}`, { payload: text, expiresAt },
-      { expiration: Math.floor(expiresAt / 1000) });
+    // 材料の expiresAt は受け取り可否の判定とアラームの掃除に使う。
+    await this.state.storage.put(`c:${code}`, { payload: text, expiresAt });
     // 期限切れの墓標：材料が消えた後も、案内期間の間は「期限切れ」と
     // 返せるようにする（中身は持たない）。
     const noticeUntil = expiresAt + HANDOFF_EXPIRED_NOTICE_MS;
-    await this.state.storage.put(`x:${code}`, { expiresAt: noticeUntil },
-      { expiration: Math.floor(noticeUntil / 1000) });
+    await this.state.storage.put(`x:${code}`, { expiresAt: noticeUntil });
     return Response.json({ code, expiresAt }, { headers: { "Cache-Control": "no-store" } });
   }
 
@@ -1836,7 +1858,7 @@ export class HandoffStore {
     const record = await this.state.storage.get(key);
     if (!record) {
       // 材料が既に消えている場合でも、墓標が生きていれば「期限
-      // 切れ」と案内する（掃除や保存先の有効期限で材料だけ先に
+      // 切れ」と案内する（アラームなどの掃除で材料だけ先に
       // 消えていても、案内が「番号違い」に化けないようにするため）。
       const tomb = await this.state.storage.get(tombKey);
       if (tomb && typeof tomb.expiresAt === "number" && tomb.expiresAt > Date.now()) {
@@ -1854,8 +1876,7 @@ export class HandoffStore {
       if (!tomb) {
         const base = typeof record.expiresAt === "number" ? record.expiresAt : Date.now();
         const noticeUntil = base + HANDOFF_EXPIRED_NOTICE_MS;
-        await this.state.storage.put(tombKey, { expiresAt: noticeUntil },
-          { expiration: Math.floor(noticeUntil / 1000) });
+        await this.state.storage.put(tombKey, { expiresAt: noticeUntil });
       }
       return Response.json({ error: "expired" }, { status: 410, headers: { "Cache-Control": "no-store" } });
     }
@@ -1866,8 +1887,7 @@ export class HandoffStore {
     // （期限後に「期限切れ」と「使用済み」が食い違わないように）。
     await this.state.storage.delete(key);
     await this.state.storage.delete(tombKey);
-    await this.state.storage.put(usedKey, { expiresAt: record.expiresAt },
-      { expiration: Math.floor(record.expiresAt / 1000) });
+    await this.state.storage.put(usedKey, { expiresAt: record.expiresAt });
     let payload = null;
     try { payload = JSON.parse(record.payload); } catch { /* 壊れた材料は error として返す */ }
     if (!payload) {
@@ -1884,7 +1904,11 @@ export class HandoffStore {
     if (request.method !== "POST") {
       return new Response(null, { status: 405, headers: { Allow: "POST" } });
     }
-    return pathname === "/api/handoff" ? this.create(request) : this.claim(request);
+    try {
+      return await (pathname === "/api/handoff" ? this.create(request) : this.claim(request));
+    } finally {
+      await this.scheduleExpiryAlarm();
+    }
   }
 }
 

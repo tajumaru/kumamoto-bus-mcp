@@ -54,6 +54,11 @@ function samePushStop(a, b) {
   return (a.name ?? null) === (b.name ?? null) && (a.id ?? null) === (b.id ?? null);
 }
 
+function reconcilePushStops(localStops, retainedStops) {
+  if (!Array.isArray(retainedStops)) return localStops;
+  return localStops.filter(entry => retainedStops.some(stop => samePushStop(entry, stop)));
+}
+
 function savePushStops() {
   try { localStorage.setItem(pushStopsKey, JSON.stringify(pushStops)); } catch {}
 }
@@ -140,6 +145,8 @@ async function refillDailyPush() {
   const dailies = pushStops.filter(entry => entry.kind === "daily"
     && entry.anchorId && Number.isFinite(entry.trip) && Number.isFinite(entry.minutes));
   if (!dailies.length) return;
+  let changed = false;
+  let retainedStops;
   try {
     if (await ensureTimesForStops(dailies.map(entry => entry.anchorId)) === false) return;
     let subscription = await pushRegistration.pushManager.getSubscription();
@@ -151,7 +158,6 @@ async function refillDailyPush() {
         userVisibleOnly: true, applicationServerKey: pushKeyBytes(pushPublicKey),
       });
     }
-    let changed = false;
     for (const entry of dailies) {
       // ダイヤ改正で便番号がずれていれば、まず現在の時刻表で便を
       // 特定し直す。特定できなければ通知は休眠したままになるので、
@@ -196,10 +202,16 @@ async function refillDailyPush() {
       if (response.ok) {
         entry.upcoming = upcoming;
         changed = true;
+        retainedStops = (await response.json()).retainedStops;
       }
     }
-    if (changed) savePushStops();
   } catch { /* 再充填できなくても通常動作は続ける。次回起動で再試行する */ }
+  // 新しい購読先に再充填する場合もあるので、再送を終えた時点の一覧で照合する。
+  const reconciled = reconcilePushStops(pushStops, retainedStops);
+  const removed = reconciled.length !== pushStops.length;
+  pushStops = reconciled;
+  if (changed || removed) savePushStops();
+  if (removed && selection) renderDepartures();
 }
 
 // ホーム画面に追加したアプリとして開いているかどうか。
@@ -456,6 +468,7 @@ async function togglePush(btn, stop) {
     if (!response.ok) throw new Error("購読の登録に失敗しました");
     const result = await response.json();
     pushStops.push({ ...localEntry, leadMinutes: leadSnapshot });
+    pushStops = reconcilePushStops(pushStops, result.retainedStops);
     savePushStops();
     pushOptionsFor = null;
     renderDepartures();

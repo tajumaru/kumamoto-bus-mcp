@@ -49,6 +49,9 @@ function makeEnv({ geoImpl, stops }) {
     sliceFunction("distanceMeters") + "\n" +
     sliceFunction("showStatusError") + "\n" +
     sliceFunction("clearStatusError") + "\n" +
+    sliceFunction("makeGenerationGuard") +
+    html.match(/^const locateNearbyGuard = .*;$/m)[0] + "\n" +
+    "let selection = null;\n" +
     sliceFunction("locateNearbyStops") +
     "\nreturn { locateNearbyStops };",
   );

@@ -317,11 +317,15 @@ if (VoiceRecognition) {
   });
 }
 
+const locateNearbyGuard = makeGenerationGuard();
+
 // 現在地から近いバス停を拾って「現在地付近のバス停」の一覧を開く。
 // fresh の時はキャッシュ済みの位置を使わず取り直す（一覧側の
 // 「現在地を更新」用）。onSettled は成否によらず終わりに1回呼ぶ
 // （呼び出し側のボタンの状態を戻すため）。
 function locateNearbyStops(fresh, onSettled) {
+  const gen = locateNearbyGuard.next();
+  const target = selection;
   if (!data) { onSettled?.(); return; }
   const status = $("geo-status");
   status.hidden = false;
@@ -333,6 +337,10 @@ function locateNearbyStops(fresh, onSettled) {
   }
   status.textContent = "現在地を探しています…";
   navigator.geolocation.getCurrentPosition(position => {
+    if (!locateNearbyGuard.isCurrent(gen) || selection !== target) {
+      onSettled?.();
+      return;
+    }
     const { latitude, longitude } = position.coords;
     const nearest = data.stops.filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
       .map(stop => ({ stop, distance: distanceMeters(latitude, longitude, stop) }))
