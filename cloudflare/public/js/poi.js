@@ -58,6 +58,11 @@ function poiEntryKeys(category, name, branch, yomi) {
   const keys = [branch ? `${name} ${branch}` : name];
   if (yomi) keys.push(yomi);
   if (category === "station") keys.push(`${name}駅`);
+  // 「ナミ」など短い名前も、像の接尾辞を外した完全一致で拾う。
+  if (category === "sightseeing" && name.endsWith("像")) {
+    keys.push(name.slice(0, -1));
+    if (yomi?.endsWith("ぞう")) keys.push(yomi.slice(0, -2));
+  }
   return keys;
 }
 
