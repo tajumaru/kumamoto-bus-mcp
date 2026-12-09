@@ -143,7 +143,7 @@ const generationGuard = fn(core, "makeGenerationGuard");
   assert.ok(start >= 0);
   const handler = simple.slice(start, simple.indexOf("\n});", start) + 4);
   const makeEvent = new Function("pending",
-    generationGuard + declaration(home, "eventTripGuard") +
+    generationGuard + declaration(home, "eventTripGuard") + declaration(detail, "showBusGuard") +
     declaration(core, "jst") + declaration(core, "daySeconds") +
     fn(home, "eventNowParts") + fn(departures, "serviceDay") +
     fn(home, "findEventBus") + fn(home, "openEventTrip") + `
