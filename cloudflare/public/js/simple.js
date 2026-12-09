@@ -21,6 +21,7 @@ function applySimpleMode(on, save = true) {
     eventTripGuard.invalidate();
   }
   if (simpleMode && simpleView === "voice") stopSpeech();
+  resetSimpleDeleteModes();
   simpleMode = on;
   document.documentElement.dataset.simple = on ? "on" : "off";
   document.body.classList.toggle("simple-mode", on);
@@ -43,6 +44,7 @@ function renderSimpleViews() {
   if (!simpleMode) return;
   // 行き先が入ったお知らせはホームでだけ出す。ホームを離れたら消す。
   if (simpleView !== "home") {
+    resetSimpleDeleteModes();
     simpleDestNotice = null;
     simpleHomeNotice = null;
   }
@@ -64,6 +66,15 @@ function renderSimpleViews() {
 // かんたんホームで削除確認を出しているバス停名（再描画をまたいで保持する）。
 let simpleDeleteConfirm = null;
 let simpleDestDeleteConfirm = null;
+let simpleStopDeleteMode = false;
+let simpleDestDeleteMode = false;
+
+function resetSimpleDeleteModes() {
+  if (simpleStopDeleteMode) simpleDeleteConfirm = null;
+  if (simpleDestDeleteMode) simpleDestDeleteConfirm = null;
+  simpleStopDeleteMode = false;
+  simpleDestDeleteMode = false;
+}
 
 // かんたんホーム：いつものバス停（お気に入り＋自動学習、usualNames と
 // 同じ顔ぶれ）を大きなボタンで出す。検索欄と候補はここでは触らない
@@ -99,11 +110,23 @@ function renderSimpleHome() {
   paintSimpleHomeStop();
   box.replaceChildren();
   const hint = $("simple-home")?.querySelector(".simple-hint");
+  const deleteButton = $("simple-usual-delete");
   if (!data) {
     if (hint) hint.hidden = true;
+    simpleStopDeleteMode = false;
+    deleteButton.hidden = true;
+    deleteButton.setAttribute("aria-pressed", "false");
     return;
   }
   const names = usualNames();
+  if (!names.length) simpleStopDeleteMode = false;
+  deleteButton.hidden = !names.length;
+  deleteButton.setAttribute("aria-pressed", String(simpleStopDeleteMode));
+  deleteButton.onclick = () => {
+    simpleStopDeleteMode = !simpleStopDeleteMode;
+    simpleDeleteConfirm = null;
+    renderSimpleHome();
+  };
   if (hint) hint.hidden = !names.length;
   if (simpleDeleteConfirm && !names.includes(simpleDeleteConfirm)) simpleDeleteConfirm = null;
   if (!names.length) {
@@ -114,10 +137,12 @@ function renderSimpleHome() {
     if (name === simpleDeleteConfirm) {
       box.append(simpleDeleteConfirmBox(name, () => {
         simpleDeleteConfirm = null;
+        simpleStopDeleteMode = false;
         removeUsual(name);
         renderSimpleViews();
       }, () => {
         simpleDeleteConfirm = null;
+        simpleStopDeleteMode = false;
         renderSimpleHome();
       }));
       continue;
@@ -175,6 +200,15 @@ function paintSimpleDests() {
   const dests = loadSimpleDests();
   list.replaceChildren();
   wrap.hidden = !dests.length;
+  const deleteButton = $("simple-dest-delete");
+  if (!dests.length) simpleDestDeleteMode = false;
+  deleteButton.hidden = !dests.length;
+  deleteButton.setAttribute("aria-pressed", String(simpleDestDeleteMode));
+  deleteButton.onclick = () => {
+    simpleDestDeleteMode = !simpleDestDeleteMode;
+    simpleDestDeleteConfirm = null;
+    renderSimpleHome();
+  };
   if (simpleDestDeleteConfirm &&
       JSON.stringify(dests[simpleDestDeleteConfirm.index]) !== simpleDestDeleteConfirm.entry) {
     simpleDestDeleteConfirm = null;
@@ -190,9 +224,11 @@ function paintSimpleDests() {
           saveSimpleDests(saved);
         }
         simpleDestDeleteConfirm = null;
+        simpleDestDeleteMode = false;
         renderSimpleViews();
       }, () => {
         simpleDestDeleteConfirm = null;
+        simpleDestDeleteMode = false;
         renderSimpleHome();
       }));
       continue;
@@ -205,14 +241,15 @@ function paintSimpleDests() {
     if (!dest.label.includes(dest.name)) {
       btn.append(element("span", dest.name, "simple-dest-sub"));
     }
-    // 時刻表がまだ無い間は押せない形にしておく（読み込みが終われば
-    // 描き直しで押せるようになる）。
-    if (!data) btn.disabled = true;
-    attachSimplePress(btn, () => {
+    // 行き方を開く操作には時刻表が必要。保存済みのボタンは読み込み中も消せる。
+    if (!data && !simpleDestDeleteMode) btn.disabled = true;
+    const confirmDelete = () => {
       simpleDeleteConfirm = null;
       simpleDestDeleteConfirm = { index, entry };
       renderSimpleHome();
-    }, () => {
+    };
+    attachSimplePress(btn, confirmDelete, () => {
+      if (simpleDestDeleteMode) return confirmDelete();
       if (!data) return;
       simpleDestDeleteConfirm = null;
       stopSpeech();
@@ -262,11 +299,13 @@ function paintSimpleHomeStop() {
 // pointercancel では長押しにしない。確認の表示は click の発火後に
 // ずらし、指の下に「はい」が現れて誤って押される事故を防ぐ。
 function attachSimpleStopPress(btn, name) {
-  attachSimplePress(btn, () => {
+  const confirmDelete = () => {
     simpleDestDeleteConfirm = null;
     simpleDeleteConfirm = name;
     renderSimpleHome();
-  }, () => {
+  };
+  attachSimplePress(btn, confirmDelete, () => {
+    if (simpleStopDeleteMode) return confirmDelete();
     simpleDeleteConfirm = null;
     simpleOpenStop(name);
   });
@@ -2192,7 +2231,7 @@ async function submitSimpleCode() {
       // （届け損ねにしない）。ただし画面の操作は同じ開き直しの
       // 時だけ行う：閉じた後の完了で、もう一度閉じる処理を
       // 呼んだり、開き直した画面の数字を消したりしない。
-      applyDestLink(result.dests, result.home);
+      applyDestLink(result.dests, result.home, simpleMode);
       simpleDestNotice = destImportNotice;
       simpleHomeNotice = homeImportNotice;
       simpleLineNotice = lineImportNotice;

@@ -402,29 +402,64 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
       append(...children) { this.children.push(...children); },
       replaceChildren() { this.children = []; },
       addEventListener(type, handler) { handlers[type] = handler; },
-      emit(type, event) { handlers[type](event); },
+      setAttribute(name, value) { this[name] = value; },
+      emit(type, event) {
+        const handler = handlers[type] ?? this[`on${type}`];
+        handler(event);
+      },
     };
   }
 
   const wrap = {};
   const list = element("div");
   const voice = { scrollIntoView() {} };
-  const nodes = { "simple-dests": wrap, "simple-dest-list": list, "simple-voice": voice };
+  const usual = element("div");
+  const destToggle = element("button");
+  const stopToggle = element("button");
+  const nodes = {
+    "simple-home": { querySelector: () => null },
+    "simple-dests": wrap,
+    "simple-dest-list": list,
+    "simple-usual": usual,
+    "simple-dest-delete": destToggle,
+    "simple-usual-delete": stopToggle,
+    "simple-voice": voice,
+  };
+  const stopNames = [];
+  const openedStops = [];
+  const removedStops = [];
   const pending = [];
   const opened = [];
   let now = 1000;
-  const paint = new Function(
+  const { renderSimpleViews, setView } = new Function(
     "$", "element", "loadSimpleDests", "saveSimpleDests", "Date", "setTimeout", "simpleVoiceShowPlace",
-    "const data = {}; let simpleDeleteConfirm, simpleDestDeleteConfirm, simpleDestNotice, simpleView;" +
-    "let simpleVoiceRequest = 0; function stopSpeech() {}" +
-    "const renderSimpleHome = paintSimpleDests, renderSimpleViews = paintSimpleDests;" +
-    ["paintSimpleDests", "attachSimplePress", "simpleDeleteConfirmBox"].map(sliceFunction).join("") +
-    "return paintSimpleDests;",
-  )(id => nodes[id], element, api.loadSimpleDests, api.saveSimpleDests,
+    "usualNames", "removeUsual", "simpleOpenStop",
+    `
+    const data = {};
+    let simpleMode = true, simpleView = "home";
+    let simpleDeleteConfirm, simpleDestDeleteConfirm, simpleDestNotice, simpleHomeNotice;
+    let simpleStopDeleteMode = false, simpleDestDeleteMode = false;
+    let simpleVoiceRequest = 0;
+    function stopSpeech() {}
+    function paintSimpleDutyButton() {}
+    function paintSimpleHomeStop() {}
+    function renderSimpleDepartures() {}
+    ` +
+    [
+      "renderSimpleViews", "renderSimpleHome", "paintSimpleDests", "resetSimpleDeleteModes",
+      "attachSimpleStopPress", "attachSimplePress", "simpleDeleteConfirmBox",
+    ].map(sliceFunction).join("") +
+    "return { renderSimpleViews, setView(view) { simpleView = view; renderSimpleViews(); } };",
+  )(id => nodes[id] ?? (id === "simple-dest-notice" ? null : nodes[id] = {}),
+    element, api.loadSimpleDests, api.saveSimpleDests,
     { now: () => now }, (fn, delay) => pending.push({ fn, delay }),
-    place => opened.push(place.name));
+    place => opened.push(place.name), () => stopNames,
+    name => { removedStops.push(name); stopNames.splice(stopNames.indexOf(name), 1); },
+    name => openedStops.push(name));
 
-  paint();
+  renderSimpleViews();
+  assert.equal(destToggle.hidden, false);
+  assert.equal(stopToggle.hidden, true);
   const point = { clientX: 20, clientY: 20 };
   const button = list.children[1];
   let contextMenuSuppressed = false;
@@ -444,6 +479,7 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
   button.emit("pointerup");
   button.emit("click");
   assert.deepEqual(opened, [destB.name], "短いタップで行き方を開く");
+  setView("home");
 
   function confirmLongPress(target) {
     target.emit("pointerdown", point);
@@ -457,7 +493,7 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
     fn();
   }
 
-  confirmLongPress(button);
+  confirmLongPress(list.children[1]);
   let confirmation = list.children[1];
   assert.equal(list.children[0].className, "simple-dest-btn");
   assert.equal(confirmation.className, "simple-del-confirm");
@@ -476,6 +512,59 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
   list.children[0].children[1].children[0].emit("click");
   assert.deepEqual(JSON.parse(store.get("kumamoto-bus-simple-dests")), []);
   assert.equal(wrap.hidden, true, "最後の行き先を消すとセクションを隠す");
+  assert.equal(destToggle.hidden, true);
+
+  // 区画ごとのボタンから、既存の確認と削除に進む。
+  api.saveSimpleDests([destA, sameLabel]);
+  stopNames.push("桜町バスターミナル", "通町筋");
+  setView("home");
+  assert.equal(destToggle.hidden, false);
+  assert.equal(stopToggle.hidden, false);
+  const pressed = toggle => toggle["aria-pressed"];
+  for (const section of [
+    { toggle: destToggle, other: stopToggle, items: list, label: destA.label,
+      assertSaved: deleted => assert.deepEqual(api.loadSimpleDests(), deleted ? [sameLabel] : [destA, sameLabel]) },
+    { toggle: stopToggle, other: destToggle, items: usual, label: stopNames[0],
+      assertSaved: deleted => assert.deepEqual(removedStops, deleted ? ["桜町バスターミナル"] : []) },
+  ]) {
+    const { toggle, other, items, label, assertSaved } = section;
+    toggle.emit("click");
+    renderSimpleViews();
+    assert.equal(pressed(toggle), "true", "再描画しても消す用モードが続く");
+    assert.equal(pressed(other), "false", "もう一方の区画は通常のまま");
+    toggle.emit("click");
+    assert.equal(pressed(toggle), "false");
+    assert.notEqual(items.children[0].className, "simple-del-confirm");
+
+    toggle.emit("click");
+    setView("departures");
+    setView("home");
+    assert.equal(pressed(toggle), "false", "ホームに戻った時は通常に戻る");
+
+    for (const choice of [1, 0]) {
+      toggle.emit("click");
+      items.children[0].emit("click");
+      const [question, actions] = items.children[0].children;
+      assert.equal(question.textContent, `${label}を消しますか？`);
+      assert.deepEqual(opened, [destB.name], "削除対象のタップで行き方を開かない");
+      assert.deepEqual(openedStops, [], "削除対象のタップでバス停を開かない");
+      actions.children[choice].emit("click");
+      assert.equal(pressed(toggle), "false");
+      assertSaved(choice === 0);
+    }
+  }
+  stopToggle.emit("click");
+  usual.children[0].emit("click");
+  usual.children[0].children[1].children[0].emit("click");
+  assert.equal(stopToggle.hidden, true, "最後のバス停を消すと削除ボタンを隠す");
+}
+
+for (const [toggleId, listId] of [
+  ["simple-dest-delete", "simple-dest-list"], ["simple-usual-delete", "simple-usual"],
+]) {
+  assert.match(pageHtml, new RegExp(
+    `<button[^>]*id="${toggleId}"[^>]*hidden>ボタンを消す</button>\\s*<div id="${listId}">`,
+  ));
 }
 
 // --- 番号ポップアップ ---
@@ -576,12 +665,14 @@ function makeRenderHomeHarness(homeFns) {
   const record = name => () => { calls.push(name); };
   const box = { replaceChildren: () => {}, append: () => {} };
   const homeEl = { querySelector: () => null };
-  const $ = id => (id === "simple-usual" ? box : id === "simple-home" ? homeEl : null);
+  const deleteToggle = { setAttribute() {} };
+  const nodes = { "simple-usual": box, "simple-home": homeEl, "simple-usual-delete": deleteToggle };
+  const $ = id => nodes[id];
   const factory = new Function(
     "$", "data", "element",
     "renderSimpleReturnKeep", "paintSimpleDutyButton", "paintSimpleBousai",
     "paintSimpleShelter", "paintSimpleKansui", "paintSimpleDests", "paintSimpleHomeStop",
-    "let simpleDeleteConfirm = null;\n" +
+    "let simpleDeleteConfirm = null, simpleStopDeleteMode = false;\n" +
     sliceFunction("renderSimpleHome") +
     "\nreturn { renderSimpleHome };",
   );

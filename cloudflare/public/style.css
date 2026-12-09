@@ -1098,6 +1098,13 @@
   .simple-dest-btn { display: block; width: 100%; text-align: left; font-size: 1.5rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
   .simple-dest-btn:hover { background: var(--primary-dark); }
   .simple-dest-btn:disabled { opacity: .55; }
+  .simple-delete-toggle[aria-pressed="true"] { background: var(--alert); color: white; border-color: var(--alert); }
+  #simple-dest-delete[aria-pressed="true"] + #simple-dest-list > .simple-dest-btn,
+  #simple-usual-delete[aria-pressed="true"] + #simple-usual > .simple-stop-btn {
+    background: var(--warn);
+    color: var(--ink);
+    border: 2px dashed var(--alert);
+  }
   .simple-dest-label { display: block; }
   .simple-dest-sub { display: block; font-size: 1.05rem; font-weight: 700; opacity: .75; margin-top: .2rem; }
   /* 行き先が届いた直後のお知らせ：大きな文字で、何が入ったかを

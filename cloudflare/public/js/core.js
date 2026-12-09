@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 273;
+const APP_VERSION = 274;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -446,7 +446,7 @@ function isLineInAppBrowser() {
 
 // 読み解いた行き先と自宅の保存と、かんたんモードの有効化。同期で
 // 読めた旧形式と、解凍を待った圧縮形式の共通の後処理。
-function applyDestLink(dests, home) {
+function applyDestLink(dests, home, activateSimpleMode = true) {
   if (!dests && !home) return;
   // 行き先と自宅は別々に保存する（自宅だけのリンクで、前に届いた
   // 行き先を消したりはしない）。
@@ -461,6 +461,7 @@ function applyDestLink(dests, home) {
   // LINE の内ブラウザで開いた時は、標準ブラウザへの開き直しを
   // 案内する（保存が内ブラウザ側に残るため）。
   if (isLineInAppBrowser()) lineImportNotice = true;
+  if (!activateSimpleMode) return;
   // かんたんモードの有効化は head のスクリプトが dataset に読み込み
   // 済みなので、そちらも上書きしておく（この後の simple.js の初期化
   // が拾う）。保存キーも揃え、次回起動でも維持されるようにする。

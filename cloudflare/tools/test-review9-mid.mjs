@@ -193,6 +193,7 @@ function makeSimpleHarness(overrides = {}) {
     `
     const applyCalls = [];
     let destImportNotice = null; let homeImportNotice = null; let lineImportNotice = false;
+    const simpleMode = true;
     let simpleDestNotice = null; let simpleHomeNotice = null; let simpleLineNotice = false;
     const counts = { views: 0, unlocks: 0, locks: 0, names: 0 };
     function applyDestLink(d, h) { applyCalls.push([d, h]); destImportNotice = "入りました"; }
