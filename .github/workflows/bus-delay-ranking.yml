@@ -30,7 +30,7 @@ jobs:
         run: node cloudflare/tools/delay-ranking.mjs
       - name: 差分があれば PR を作る
         env:
-          GH_TOKEN: <redacted>
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$(git status --porcelain -- cloudflare/analysis/delay-ranking.md)" ]; then
             echo "ランキングに差分なし"
