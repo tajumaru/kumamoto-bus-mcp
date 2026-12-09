@@ -1095,7 +1095,15 @@ function routeParts(bus) {
   const rawRoute = String(data.routes[bus.route]);
   const [routeName, ...viaParts] = rawRoute.split("：");
   const via = viaParts.join("：");
-  return { rawRoute, routeName, via, chainOnly: !via && rawRoute.includes("→") };
+  const chainOnly = !via && rawRoute.includes("→");
+  let cardVia = via;
+  if (chainOnly) {
+    const lastSeparator = Math.max(rawRoute.lastIndexOf("→"), rawRoute.lastIndexOf("～"));
+    cardVia = rawRoute.slice(lastSeparator + 1) === data.heads[bus.head]
+      ? rawRoute.slice(0, lastSeparator)
+      : rawRoute;
+  }
+  return { rawRoute, routeName, via, chainOnly, cardVia };
 }
 
 // 発車カード共通の部品：終バス・始発・種別バッジを時刻の行に足す。
@@ -1560,12 +1568,11 @@ function renderDepartures() {
       (bus.delay ?? 0) >= 300 ? "delay-late" : undefined));
     appendServiceBadges(row, bus, last, first);
     row.append(favoriteIconButton(line));
-    const { rawRoute, routeName, via, chainOnly } = routeParts(bus);
+    const { routeName, chainOnly, cardVia } = routeParts(bus);
     card.append(row, element("p", chainOnly
       ? `${data.heads[bus.head]}行き`
       : `${routeName} ／ ${data.heads[bus.head]}行き`, "line"));
-    const sub = via || (chainOnly ? rawRoute : "");
-    if (sub) card.append(element("small", `経由：${sub}`, "muted"));
+    if (cardVia) card.append(element("small", `経由：${cardVia}`, "muted"));
     if (fares.flat?.[bus.route]) card.append(element("small", `運賃 ${fares.flat[bus.route]}円（全区間均一）`, "muted"));
     const trend = trendNote(bus);
     if (trend) card.append(element("small", trend, "muted"));
@@ -1646,7 +1653,7 @@ function renderFullday(fullday, last, first, now, generation, target) {
     const card = element("article", undefined, "bus fd-card");
     const row = element("div", undefined, "row");
     row.append(element("time", timeText(bus.scheduled)));
-    const { routeName, via, chainOnly } = routeParts(bus);
+    const { routeName, chainOnly, cardVia } = routeParts(bus);
     row.append(element("span", chainOnly
       ? `${data.heads[bus.head]}行き`
       : `${routeName} ／ ${data.heads[bus.head]}行き`, "dest"));
@@ -1656,7 +1663,7 @@ function renderFullday(fullday, last, first, now, generation, target) {
       card.classList.add("fd-next");
     }
     card.append(row);
-    if (via) card.append(element("small", `経由：${via}`, "muted"));
+    if (cardVia) card.append(element("small", `経由：${cardVia}`, "muted"));
     if (bus.predicted < now) card.classList.add("fd-passed");
     if (cardStopDiffers(bus)) {
       const cardStop = stopsById.get(bus.stopId);
