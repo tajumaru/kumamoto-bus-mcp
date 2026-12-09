@@ -101,6 +101,10 @@ const factory = new Function(
     sliceFunction("orderNearbyBuses"),
     sliceLine("const nextDayCardLimit"),
     sliceFunction("nextDayFoldFlags"),
+    sliceFunction("busDirectionKey"),
+    sliceFunction("directionHeadLabel"),
+    sliceFunction("directionHeadingText"),
+    sliceFunction("groupBusesByDirection"),
     // 状態とスタブ
     "let selection = null;",
     "let fullLoaded = true;",

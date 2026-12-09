@@ -1129,6 +1129,57 @@ function nextDayFoldFlags(buses, dayBoundary) {
   });
 }
 
+// 方面分け（2026-12-09 本人承認のA案）：発車一覧では両方向の便が
+// 時系列に混ざって並ぶので、このバス停を出たあとの「次の停留所」が
+// 同じ便同士を1つの方面グループとし、見出しを付けて分ける。物理的に
+// 同じ向きに出る便を束ねる機械的な規則で、行き先名では分けていない
+// （同じ行き先でも最初の停留所が違えば別の向きとして分かれる）。
+function busDirectionKey(bus) {
+  const calls = data.trips?.[bus.index];
+  const nextStop = calls?.[bus.position + 1] ? data.stops[calls[bus.position + 1][0]] : undefined;
+  // 次の停留所が無い便（このバス停が終点の便など）は、行き先自体を
+  // キーにして独立のグループにする。推測で他のグループへ寄せない。
+  if (!nextStop) return `head:${bus.head}`;
+  return `stop:${nextStop.id}`;
+}
+
+// 見出し用の行き先名：末尾の「バスターミナル」「営業所」は見出しでは
+// 落として短くする（カード内の行き先表示は従来どおり正式名のまま）。
+function directionHeadLabel(name) {
+  const shortened = String(name).replace(/バスターミナル$/, "").replace(/営業所$/, "");
+  return shortened || String(name);
+}
+
+// グループの見出し：グループ内の行き先（短縮形で重複を除き、早い便の
+// 順）を束ねて「○○・○○方面」とする。
+function directionHeadingText(buses) {
+  const labels = [];
+  for (const bus of buses) {
+    const label = directionHeadLabel(data.heads[bus.head]);
+    if (!labels.includes(label)) labels.push(label);
+  }
+  return `${labels.join("・")}方面`;
+}
+
+// 時系列順の便の列を方面グループに分ける。グループの並びは各グループの
+// 最速便が早い順（入力が時系列順なので、最初に現れたグループから
+// 並べればそうなる）、グループ内は入力の順（時系列）を保つ。
+function groupBusesByDirection(buses) {
+  const groups = [];
+  const byKey = new Map();
+  for (const bus of buses) {
+    const key = busDirectionKey(bus);
+    let group = byKey.get(key);
+    if (!group) {
+      group = { key, buses: [] };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    group.buses.push(bus);
+  }
+  return groups;
+}
+
 function renderDepartures() {
   if (!selection) return;
   kickTripMap();
@@ -1455,19 +1506,54 @@ function renderDepartures() {
   // 翌日分と同じ見出しで、始発のまとまりだと分かるようにする。
   const todaysPool = matches.filter(bus => bus.scheduled < midnight + daySeconds);
   const dayNotStarted = todaysPool.length > 0 && todaysPool.every(bus => bus.predicted >= now);
-  let dayHeadingShown = false;
   const shown = upcoming.slice(0, 16);
   const foldFlags = nextDayFoldFlags(shown, midnight + daySeconds);
   const foldedCards = [];
-  for (const [shownIndex, bus] of shown.entries()) {
-    if (!dayHeadingShown) {
-      if (bus.scheduled >= midnight + daySeconds) {
-        list.append(element("h3", "翌日の始発", "day-heading"));
-        dayHeadingShown = true;
-      } else if (dayNotStarted) {
-        list.append(element("h3", "本日の始発", "day-heading"));
+  // 表示項目の列（カードと見出し）を先に組み立てる。方面分けは
+  // 単独のバス停の発車一覧だけが対象（現在地付近の一覧はバス停自体が
+  // 混ざるので対象外）。グループが1つだけの時は見出しを出さず、
+  // 並びも従来どおり時系列のままにする。畳み判定（foldFlags）は
+  // 並べ替え前の便にひも付けて持ち回る。
+  const dirGroups = selection.distances ? null : groupBusesByDirection(shown);
+  const displayItems = [];
+  if (dirGroups && dirGroups.length >= 2) {
+    const foldedByBus = new Map(shown.map((bus, i) => [bus, foldFlags[i]]));
+    for (const group of dirGroups) {
+      displayItems.push({ heading: directionHeadingText(group.buses) });
+      for (const bus of group.buses) displayItems.push({ bus, folded: foldedByBus.get(bus) });
+    }
+  } else {
+    shown.forEach((bus, i) => displayItems.push({ bus, folded: foldFlags[i] }));
+  }
+  // 日付の見出し（翌日の始発／本日の始発）は、表示順で最初にきっかけに
+  // なる便の直前に出す。方面見出しと重なる時は日付の見出しを先に出す。
+  let dayTrigger = null;
+  for (const item of displayItems) {
+    if (!item.bus) continue;
+    if (item.bus.scheduled >= midnight + daySeconds) {
+      dayTrigger = { bus: item.bus, text: "翌日の始発" };
+      break;
+    }
+    if (dayNotStarted) {
+      dayTrigger = { bus: item.bus, text: "本日の始発" };
+      break;
+    }
+  }
+  let dayHeadingShown = false;
+  for (const [itemIndex, item] of displayItems.entries()) {
+    if (item.heading) {
+      const nextBus = displayItems.slice(itemIndex + 1).find(entry => entry.bus)?.bus;
+      if (dayTrigger && nextBus === dayTrigger.bus && !dayHeadingShown) {
+        list.append(element("h3", dayTrigger.text, "day-heading"));
         dayHeadingShown = true;
       }
+      list.append(element("h3", item.heading, "dir-heading"));
+      continue;
+    }
+    const bus = item.bus;
+    if (dayTrigger && bus === dayTrigger.bus && !dayHeadingShown) {
+      list.append(element("h3", dayTrigger.text, "day-heading"));
+      dayHeadingShown = true;
     }
     const card = element("article", undefined, "bus");
     const row = element("div", undefined, "row");
@@ -1514,7 +1600,7 @@ function renderDepartures() {
     }
     clickableCard(card, () => showBus(bus),
       `${timeText(bus.predicted)}発 ${data.heads[bus.head]}行きの経由を見る`);
-    if (foldFlags[shownIndex]) {
+    if (item.folded) {
       card.classList.add("nextday-folded");
       foldedCards.push(card);
     }
