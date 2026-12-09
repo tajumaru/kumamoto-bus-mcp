@@ -287,6 +287,9 @@ function ensurePlaceMap() {
   placeMapTileLayer().addTo(placeMap);
 }
 
+// build-poi.py の EXTRA_PLACES に収録した麦わらの一味像と同期。
+const pirateStatueNames = new Set(["ルフィ像", "サンジ像", "ゾロ像"]);
+
 async function openMapPick(trigger, previous) {
   const modal = $("place-map-modal");
   const bar = $("place-map-pick-bar");
@@ -409,16 +412,19 @@ async function openMapPick(trigger, previous) {
       // 地図上のラベルは短く（名前＋店舗名まで）。最寄りバス停の補足は
       // 一覧表示用の流儀で、地図では位置そのものが目印になるため付けない。
       const label = entry.branch ? `${entry.name} ${entry.branch}` : entry.name;
+      const isPirateStatue = pirateStatueNames.has(entry.name);
+      const pinClass = isPirateStatue ? "map-pin-pirate" : "map-poi-pin";
+      const pinSize = isPirateStatue ? 26 : 13;
       L.marker([entry.lat, entry.lon], {
         title: label,
         icon: L.divIcon({
           className: "",
-          html: '<div class="map-poi-pin"></div>',
-          iconSize: [13, 13],
-          iconAnchor: [6.5, 6.5],
+          html: `<div class="${pinClass}"></div>`,
+          iconSize: [pinSize, pinSize],
+          iconAnchor: [pinSize / 2, pinSize / 2],
         }),
       }).addTo(facilityGroup).bindTooltip(element("span", label), {
-        permanent: true, direction: "top", offset: [0, -8], className: "map-poi-label",
+        permanent: true, direction: "top", offset: [0, -pinSize / 2 - 1.5], className: "map-poi-label",
       }).on("click", event => {
         // 地図に伝播した同じクリックだけを見送る。
         facilityClick = event.originalEvent;
@@ -522,12 +528,12 @@ async function openPlaceMap() {
   placeMapLayer?.remove();
   const group = L.layerGroup();
   const bounds = [[lat, lon]];
-  // 行き先：しずくピンの先端を場所の座標に合わせ、上に「行き先」
-  // バッジを重ねる（どちらも熊本城ブラック＋金）。
+  // 行き先の印の上に「行き先」バッジを重ねる。
+  const pinClass = pirateStatueNames.has(place.name) ? "place-pin-pirate map-pin-pirate" : "place-pin-mark";
   L.marker([lat, lon], {
     icon: L.divIcon({
       className: "",
-      html: '<div class="place-pin-wrap"><span class="place-pin">行き先</span><span class="place-pin-mark"></span></div>',
+      html: `<div class="place-pin-wrap"><span class="place-pin">行き先</span><span class="${pinClass}"></span></div>`,
       iconSize: [40, 54],
       iconAnchor: [20, 54],
     }),
