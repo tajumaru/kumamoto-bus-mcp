@@ -8,6 +8,8 @@ from collections import defaultdict
 from pathlib import Path
 from zipfile import ZipFile
 
+from seasonal_closures import apply_closures, load_closures
+
 ROOT = Path(__file__).resolve().parents[1]
 WEEK = "monday tuesday wednesday thursday friday saturday sunday".split()
 
@@ -28,6 +30,7 @@ def calendar_key(slug, mask, start, end, add, remove):
 
 
 def main(directory):
+    closures = load_closures()
     data = json.loads((ROOT / "public/data.json").read_text())
     stop_indices = {stop["id"]: index for index, stop in enumerate(data["stops"])}
     group_indices = {
@@ -62,20 +65,20 @@ def main(directory):
             exceptions = defaultdict(lambda: ([], []))
             for row in read(archive, "calendar_dates"):
                 exceptions[row["service_id"]][int(row["exception_type"]) - 1].append(row["date"])
-            groups = {}
+            service_keys = {}
             for row in read(archive, "calendar"):
                 key = calendar_key(slug, "".join(row[day] for day in WEEK), row["start_date"],
                                    row["end_date"], *exceptions[row["service_id"]])
-                groups[row["service_id"]] = group_indices.get(key)
+                service_keys[row["service_id"]] = key
             # calendar.txt に無く calendar_dates の追加日だけに載る
             # service（臨時便）も、export-data.py と同じ形のグループで
             # 引けるようにする（レビュー第4弾・中7）。
             for service_id, (add, rem) in exceptions.items():
-                if service_id in groups or not add:
+                if service_id in service_keys or not add:
                     continue
                 dates = sorted(add + rem)
                 key = calendar_key(slug, "0000000", dates[0], dates[-1], add, rem)
-                groups[service_id] = group_indices.get(key)
+                service_keys[service_id] = key
             calls = defaultdict(list)
             for row in read(archive, "stop_times"):
                 stop = stop_indices.get(slug + ":" + row["stop_id"])
@@ -94,8 +97,12 @@ def main(directory):
                         continue
                     kept.append((seq, stop, minute))
                 pattern = tuple((stop, minute) for _, stop, minute in kept)
-                group = groups.get(trip["service_id"])
-                signature = (group, routes[trip["route_id"]], trip["trip_headsign"])
+                key = service_keys.get(trip["service_id"])
+                if key is None:
+                    continue
+                route = routes[trip["route_id"]]
+                group = group_indices.get(apply_closures(key, route, closures))
+                signature = (group, route, trip["trip_headsign"])
                 for index in by_pattern.get(pattern, ()):
                     if signatures[index] == signature:
                         sequences = [seq for seq, _, _ in kept]

@@ -12,6 +12,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -39,7 +40,7 @@ for slug in ${JSON.stringify(slugs)}:
         ),
         "calendar.txt": (
             "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\\n"
-            "SVC1,1,1,1,1,1,1,1,20260101,20261231\\n"
+            "SVC1,1,1,1,1,1,1,1,20260101,20270131\\n"
         ),
         "calendar_dates.txt": (
             "service_id,date,exception_type\\n"
@@ -68,6 +69,14 @@ for slug in ${JSON.stringify(slugs)}:
             "F1,R1,Z3,Z2\\n"
         ),
     }
+    if slug == "sankobus":
+        files["routes.txt"] += "R2,SS,SS：熊本城周遊バス\\n"
+        files["trips.txt"] += "R2,SVC1,T3,城\\n"
+        files["stop_times.txt"] += (
+            "T3,08:00:00,08:00:00,S1,1,,\\n"
+            "T3,08:10:00,08:10:00,S2,2,,\\n"
+        )
+        files["calendar_dates.txt"] += "SVC1,20270101,1\\n"
     with ZipFile(out / (slug + ".zip"), "w") as archive:
         for name, text in files.items():
             archive.writestr(name, text)
@@ -93,7 +102,8 @@ try {
   await mkdir(pub, { recursive: true });
   await mkdir(pylib, { recursive: true });
   for (const name of ["export-data.py", "add-yomi.py", "build-trip-map.py",
-                      "build-fares.py", "build-lite.mjs"]) {
+                      "build-fares.py", "build-lite.mjs", "seasonal_closures.py",
+                      "seasonal-periods.json"]) {
     await cp(join(toolsDir, name), join(tools, name));
   }
   await writeFile(join(pylib, "pykakasi.py"), pykakasiStub);
@@ -116,7 +126,7 @@ try {
   const readJson = async name => JSON.parse(await readFile(join(pub, name), "utf8"));
   const data = await readJson("data.json");
   assert.match(data.version ?? "", /^[a-f0-9]{64}$/, "data.json に版番号が付く");
-  assert.equal(data.trips.length, slugs.length * 2,
+  assert.equal(data.trips.length, slugs.length * 2 + 1,
     "通常便と calendar_dates のみの臨時便が取り込まれる（レビュー第4弾・中7）");
   const special = data.groups.filter(group => group.mask === "0000000");
   assert.equal(special.length, slugs.length, "臨時便用の追加日だけのグループができる");
@@ -147,6 +157,23 @@ try {
         "発車一覧に同一の行は重複しない（中6）");
     }
   }
+
+  const departures = await readFile(new URL("../public/js/departures.js", import.meta.url), "utf8");
+  const runsOn = runInNewContext(departures.slice(0, departures.indexOf("// ダイヤ種別")) + "\nrunsOn");
+  const regular = data.routes.indexOf("sankobusテスト路線");
+  const castle = data.routes.indexOf("SS：熊本城周遊バス");
+  const startGroups = data.times["sankobus:S1"];
+  const counts = (key, weekday) => {
+    const rows = Object.entries(startGroups)
+      .filter(([index]) => runsOn(data.groups[index], { key, weekday }))
+      .flatMap(([, departures]) => departures);
+    return [regular, castle].map(route => rows.filter(row => row[1] === route).length);
+  };
+  assert.deepEqual(counts("20261229", 1), [1, 1]);
+  for (const [key, weekday] of [["20261230", 2], ["20261231", 3], ["20270101", 4], ["20270102", 5]]) {
+    assert.deepEqual(counts(key, weekday), [1, 0], key);
+  }
+  assert.deepEqual(counts("20270103", 6), [1, 1]);
 
   const lite = await readJson("stops-lite.json");
   assert.equal(lite.version, data.version, "stops-lite.json の版が一致する");
