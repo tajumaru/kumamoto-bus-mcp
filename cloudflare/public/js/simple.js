@@ -56,6 +56,7 @@ function renderSimpleViews() {
 
 // かんたんホームで削除確認を出しているバス停名（再描画をまたいで保持する）。
 let simpleDeleteConfirm = null;
+let simpleDestDeleteConfirm = null;
 
 // かんたんホーム：いつものバス停（お気に入り＋自動学習、usualNames と
 // 同じ顔ぶれ）を大きなボタンで出す。検索欄と候補はここでは触らない
@@ -104,7 +105,14 @@ function renderSimpleHome() {
   }
   for (const name of names) {
     if (name === simpleDeleteConfirm) {
-      box.append(simpleDeleteConfirmBox(name));
+      box.append(simpleDeleteConfirmBox(name, () => {
+        simpleDeleteConfirm = null;
+        removeUsual(name);
+        renderSimpleViews();
+      }, () => {
+        simpleDeleteConfirm = null;
+        renderSimpleHome();
+      }));
       continue;
     }
     const btn = element("button", name, "simple-stop-btn");
@@ -160,7 +168,28 @@ function paintSimpleDests() {
   const dests = loadSimpleDests();
   list.replaceChildren();
   wrap.hidden = !dests.length;
-  for (const dest of dests) {
+  if (simpleDestDeleteConfirm &&
+      JSON.stringify(dests[simpleDestDeleteConfirm.index]) !== simpleDestDeleteConfirm.entry) {
+    simpleDestDeleteConfirm = null;
+  }
+  for (const [index, dest] of dests.entries()) {
+    const entry = JSON.stringify(dest);
+    if (simpleDestDeleteConfirm?.index === index) {
+      list.append(simpleDeleteConfirmBox(dest.label, () => {
+        const saved = loadSimpleDests();
+        // 描画後に保存内容が変わっていたら、別の行き先を消さない。
+        if (JSON.stringify(saved[index]) === entry) {
+          saved.splice(index, 1);
+          saveSimpleDests(saved);
+        }
+        simpleDestDeleteConfirm = null;
+        renderSimpleViews();
+      }, () => {
+        simpleDestDeleteConfirm = null;
+        renderSimpleHome();
+      }));
+      continue;
+    }
     const btn = element("button", undefined, "simple-dest-btn");
     btn.type = "button";
     btn.append(element("span", dest.label, "simple-dest-label"));
@@ -172,8 +201,13 @@ function paintSimpleDests() {
     // 時刻表がまだ無い間は押せない形にしておく（読み込みが終われば
     // 描き直しで押せるようになる）。
     if (!data) btn.disabled = true;
-    btn.addEventListener("click", () => {
+    attachSimplePress(btn, () => {
+      simpleDeleteConfirm = null;
+      simpleDestDeleteConfirm = { index, entry };
+      renderSimpleHome();
+    }, () => {
       if (!data) return;
+      simpleDestDeleteConfirm = null;
       stopSpeech();
       simpleDestNotice = null;
       simpleView = "voice";
@@ -221,6 +255,17 @@ function paintSimpleHomeStop() {
 // pointercancel では長押しにしない。確認の表示は click の発火後に
 // ずらし、指の下に「はい」が現れて誤って押される事故を防ぐ。
 function attachSimpleStopPress(btn, name) {
+  attachSimplePress(btn, () => {
+    simpleDestDeleteConfirm = null;
+    simpleDeleteConfirm = name;
+    renderSimpleHome();
+  }, () => {
+    simpleDeleteConfirm = null;
+    simpleOpenStop(name);
+  });
+}
+
+function attachSimplePress(btn, onLongPress, onTap) {
   let downAt = 0;
   let startX = 0;
   let startY = 0;
@@ -238,12 +283,9 @@ function attachSimpleStopPress(btn, name) {
   });
   btn.addEventListener("pointercancel", () => { downAt = 0; });
   btn.addEventListener("pointerup", () => {
-    if (downAt && !moved && Date.now() - downAt >= 500) {
+    if (!btn.disabled && downAt && !moved && Date.now() - downAt >= 500) {
       longPressed = true;
-      setTimeout(() => {
-        simpleDeleteConfirm = name;
-        renderSimpleHome();
-      }, 50);
+      setTimeout(onLongPress, 50);
     }
     downAt = 0;
   });
@@ -253,30 +295,21 @@ function attachSimpleStopPress(btn, name) {
       longPressed = false;
       return;
     }
-    simpleDeleteConfirm = null;
-    simpleOpenStop(name);
+    if (!btn.disabled) onTap();
   });
 }
 
-// 削除確認その場版：「はい」で通常モードの「消す」と同じ removeUsual を
-// 操作し（保存データは共通）、一覧を即時に描き直す。
-function simpleDeleteConfirmBox(name) {
+// かんたんホームの削除確認を、対象ボタンの位置に表示する。
+function simpleDeleteConfirmBox(name, onConfirm, onCancel) {
   const wrap = element("div", undefined, "simple-del-confirm");
   wrap.append(element("p", `${name}を消しますか？`, "simple-del-q"));
   const row = element("div", undefined, "simple-del-row");
   const yes = element("button", "はい", "simple-del-yes");
   yes.type = "button";
-  yes.addEventListener("click", () => {
-    simpleDeleteConfirm = null;
-    removeUsual(name);
-    renderSimpleViews();
-  });
+  yes.addEventListener("click", onConfirm);
   const no = element("button", "やめる", "simple-del-no");
   no.type = "button";
-  no.addEventListener("click", () => {
-    simpleDeleteConfirm = null;
-    renderSimpleHome();
-  });
+  no.addEventListener("click", onCancel);
   row.append(yes, no);
   wrap.append(row);
   return wrap;
@@ -2084,9 +2117,7 @@ function openSimpleCodeModal() {
   simpleCodeSession = simpleCodeGuard.next();
   simpleCodeDigits = "";
   renderSimpleCodeDisplay();
-  const status = $("simple-code-status");
-  status.textContent = "";
-  status.hidden = true;
+  $("simple-code-status").textContent = "";
   $("simple-code-modal").hidden = false;
   lockBodyScroll();
 }
@@ -2112,14 +2143,13 @@ async function submitSimpleCode() {
   const status = $("simple-code-status");
   const say = (text, speech) => {
     status.textContent = text;
-    status.hidden = false;
     if (speech) speakSimpleText(speech);
   };
   const code = simpleCodeDigits;
   if (code.length !== 4) return;
   const session = simpleCodeSession;
   simpleCodeBusy = true;
-  status.hidden = true;
+  status.textContent = "";
   try {
     const result = await claimHandoffCode(code);
     if (result.ok) {
