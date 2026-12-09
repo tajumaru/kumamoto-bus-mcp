@@ -541,6 +541,10 @@
   .bousai-headline { font-size: .9rem; }
   .bousai-meta { font-size: .85rem; font-weight: 700; }
   .bousai-portal { display: inline-block; margin-top: .45rem; font-size: .85rem; font-weight: 700; color: inherit; }
+
+  body:not(.simple-mode) #weather-line:not([hidden]) { display: block; padding: .2rem 1rem; color: var(--muted); font-size: .85rem; text-decoration: none; }
+  #weather-line > span + span { margin-left: .25rem; font-size: .65rem; }
+  body.simple-mode #weather-line { display: none; }
   /* かんたんモードの防災の帯：大きな文字で、行き先ボタン等より上。 */
   #simple-bousai { border-radius: 1rem; margin-bottom: 1rem; }
   #simple-bousai.bousai-advisory { background: #f7d54d; color: var(--ink); }

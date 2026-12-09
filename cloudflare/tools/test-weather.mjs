@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import worker, { parseWeatherForecast } from "../src/worker.js";
+
+const evening = [
+  {
+    publishingOffice: "熊本地方気象台",
+    reportDatetime: "2026-12-09T17:00:00+09:00",
+    timeSeries: [{
+      timeDefines: ["2026-12-09T17:00:00+09:00", "2026-12-10T00:00:00+09:00", "2026-12-11T00:00:00+09:00"],
+      areas: [
+        { area: { name: "阿蘇地方", code: "430020" }, weatherCodes: ["100", "100", "100"] },
+        { area: { name: "熊本地方", code: "430010" }, weatherCodes: ["200", "212", "200"] },
+      ],
+    }],
+  },
+];
+const morning = structuredClone(evening);
+morning[0].reportDatetime = "2026-12-10T05:00:00+09:00";
+morning[0].timeSeries[0].timeDefines = ["2026-12-10T05:00:00+09:00", "2026-12-11T00:00:00+09:00"];
+morning[0].timeSeries[0].areas = [
+  { area: { name: "熊本地方", code: "430010" }, weatherCodes: ["110", "300"] },
+];
+
+const beforeMidnight = Date.parse("2026-12-09T23:59:59+09:00");
+const afterMidnight = Date.parse("2026-12-10T00:00:00+09:00");
+assert.deepEqual(parseWeatherForecast(evening, beforeMidnight), {
+  date: "2026-12-09", weatherCode: "200", reportDatetime: evening[0].reportDatetime, office: "熊本地方気象台",
+});
+assert.deepEqual(parseWeatherForecast(evening, Date.parse("2026-12-10T02:00:00+09:00")), {
+  date: "2026-12-10", weatherCode: "212", reportDatetime: evening[0].reportDatetime, office: "熊本地方気象台",
+});
+assert.equal(parseWeatherForecast(morning, Date.parse("2026-12-10T08:00:00+09:00"))?.weatherCode, "110");
+const utcMorning = structuredClone(morning);
+utcMorning[0].timeSeries[0].timeDefines[0] = "2026-12-09T20:00:00Z";
+assert.equal(parseWeatherForecast(utcMorning, afterMidnight)?.weatherCode, "110");
+assert.equal(parseWeatherForecast(evening, Date.parse("2026-12-12T00:00:00+09:00")), null);
+assert.equal(parseWeatherForecast({}, beforeMidnight), null);
+const missingArea = structuredClone(evening);
+missingArea[0].timeSeries[0].areas.pop();
+assert.equal(parseWeatherForecast(missingArea, beforeMidnight), null);
+const broken = structuredClone(evening);
+broken[0].timeSeries[0].timeDefines[0] = "不正な日時";
+assert.equal(parseWeatherForecast(broken, beforeMidnight), null);
+
+const originalFetch = globalThis.fetch;
+const originalNow = Date.now;
+const originalCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
+const cache = new Map();
+const request = new Request("https://example.com/api/weather");
+try {
+  Object.defineProperty(globalThis, "caches", {
+    configurable: true,
+    value: { default: {
+      match: async key => cache.get(key.url)?.clone(),
+      put: async (key, response) => { cache.set(key.url, response); },
+    } },
+  });
+  Date.now = () => beforeMidnight;
+  let fetchCount = 0;
+  globalThis.fetch = async url => {
+    assert.equal(url, "https://www.jma.go.jp/bosai/forecast/data/forecast/430000.json");
+    fetchCount += 1;
+    return Response.json(evening);
+  };
+  const ok = await worker.fetch(request, {});
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("Cache-Control"), "public, max-age=1800");
+  assert.deepEqual(await ok.json(), { ...parseWeatherForecast(evening, beforeMidnight), fetchedAt: beforeMidnight });
+  assert.equal((await (await worker.fetch(request, {})).json()).weatherCode, "200");
+  assert.equal(fetchCount, 1);
+  Date.now = () => afterMidnight;
+  assert.equal((await (await worker.fetch(request, {})).json()).weatherCode, "212");
+  assert.equal(fetchCount, 2);
+
+  cache.clear();
+  for (const fetcher of [
+    async () => { throw new Error("network down"); },
+    async () => new Response(null, { status: 503 }),
+    async () => new Response("{"),
+    async () => Response.json(broken),
+  ]) {
+    globalThis.fetch = fetcher;
+    const fail = await worker.fetch(request, {});
+    assert.equal(fail.status, 200);
+    assert.equal(fail.headers.get("Cache-Control"), "no-store");
+    assert.deepEqual(await fail.json(), { weatherCode: null });
+    assert.equal(cache.size, 0);
+  }
+  const methodNotAllowed = await worker.fetch(new Request(request, { method: "POST" }), {});
+  assert.equal(methodNotAllowed.status, 405);
+  assert.equal(methodNotAllowed.headers.get("Allow"), "GET");
+} finally {
+  globalThis.fetch = originalFetch;
+  Date.now = originalNow;
+  if (originalCaches) Object.defineProperty(globalThis, "caches", originalCaches);
+  else delete globalThis.caches;
+}
+
+const home = await readFile(new URL("../public/js/home.js", import.meta.url), "utf8");
+function sliceFunction(name) {
+  const start = home.indexOf(`function ${name}(`);
+  assert.ok(start >= 0);
+  return home.slice(start, home.indexOf("\n}\n", start) + 3);
+}
+const weatherMarksFor = new Function(`${sliceFunction("weatherMarksFor")}\nreturn weatherMarksFor;`)();
+for (const [code, expected] of [
+  ["200", "☁️"], ["212", "☁️→☔"], ["100", "☀️"], ["300", "☔"], ["400", "❄️"], ["110", "☀️→☁️"],
+  ["111", "☀️→☁️"], ["113", "☀️→☔"], ["211", "☁️→☀️"], ["213", "☁️→☔"], ["223", "☁️"], ["424", "❄️"],
+  ["101", "☀️"], ["202", "☁️"], ["303", "☔"], ["999", null], ["2x0", null], [null, null],
+]) {
+  assert.equal(weatherMarksFor(code), expected, String(code));
+}
+
+const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+assert.match(html, /<main>\s*<aside id="bousai-banner"[^>]*><\/aside>\s*<a id="weather-line"[^>]*\shidden>/);
+assert.ok(html.indexOf('id="weather-line"') < html.indexOf('id="nearby-home-section"'));
+assert.match(home, /getJson\("\/api\/weather"/);
+const simple = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
+assert.doesNotMatch(simple, /weather-line/);
+
+console.log("test-weather: OK");
