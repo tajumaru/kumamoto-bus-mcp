@@ -160,9 +160,12 @@ async function searchPoiPlaces(query) {
   for (const term of terms) {
     const looseNeedle = poiMatchKey(term);
     if (!looseNeedle) continue;
+    // 作品名の完全一致を、地図でも使う麦わらの一味像10体の共通別名にする。
+    const matchesPirateGroup = looseNeedle === poiMatchKey("ワンピース");
     const matches = [];
     for (const entry of poiIndexFor(poiData)) {
-      const rank = poiRankFor(entry.looseKeys, looseNeedle);
+      const rank = matchesPirateGroup && pirateStatueNames.has(entry.name)
+        ? 0 : poiRankFor(entry.looseKeys, looseNeedle);
       if (rank === null) continue;
       matches.push({
         name: entry.name, lat: entry.lat, lon: entry.lon, branch: entry.branch, rank,

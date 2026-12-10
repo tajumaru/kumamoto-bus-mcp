@@ -51,7 +51,9 @@ const indexDeclStart = html.indexOf("let poiSearchIndex");
 assert.ok(indexDeclStart >= 0, "poiSearchIndex の宣言が無い");
 const indexDecl = html.slice(indexDeclStart, html.indexOf(";", indexDeclStart) + 1);
 
+const pirateNamesSource = sliceBetween("const pirateStatueNames = new Set(", ");");
 const source = [
+  pirateNamesSource,
   sliceFunction("distanceMeters"),
   indexDecl,
   sliceFunction("nearestStopName"),
@@ -174,7 +176,6 @@ assert.ok(datsumou.some(place => place.name === "脱毛サロン N_coco"),
 const buildPoi = await readFile(new URL("build-poi.py", import.meta.url), "utf8");
 const extraPlaces = buildPoi.match(/^EXTRA_PLACES = \[\n([\s\S]*?)^\]/m)[1];
 const extraStatues = [...extraPlaces.matchAll(/^\s+\("sightseeing", "([^"]+像)",/gm)].map(match => match[1]);
-const pirateNamesSource = sliceBetween("const pirateStatueNames = new Set(", ");");
 const pirateNames = new Function(`${pirateNamesSource} return [...pirateStatueNames];`)();
 const statueQueries = [
   ["ルフィ", "るふぃぞう"],
@@ -196,6 +197,12 @@ for (const [character, reading] of statueQueries) {
   for (const query of [character, name, reading, reading.slice(0, -2)]) {
     assert.ok(names(await searchPoiPlaces(query)).includes(name), `「${query}」で${name}が候補に出る`);
   }
+}
+
+for (const query of ["ワンピース", "わんぴーす"]) {
+  const results = await searchPoiPlaces(query);
+  assert.deepEqual(names(results).sort(), pirateNames, `「${query}」で像10体すべてが候補に出る`);
+  assert.ok(results.every(place => place.matchTier === 0), "像10体は同じ完全一致の段に入る");
 }
 
 const updateFacilities = sliceBetween("const updateFacilities = () => {", "facilityGroup).bindTooltip");
