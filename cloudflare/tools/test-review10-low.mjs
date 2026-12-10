@@ -216,7 +216,7 @@ function element(tag, textContent, className) {
     functions(departures, ["serviceDay"]),
     functions(home, [
       "setEventOpen", "eventNowParts", "eventInWindow", "eventDismissedOn",
-      "loadEventDismissed", "dismissEventToday", "currentEventPops", "eventTripCard",
+      "loadEventDismissed", "dismissEventToday", "currentEventPops", "applyEventAccent", "eventTripCard",
     ]),
     `
     const eventsData = { events: [event] };

@@ -2105,9 +2105,17 @@ function paintEventPop() {
   box.hidden = false;
 }
 
+// イベント定義にチームカラー等の差し色（accent）があれば、カードに
+// CSS変数として渡す。色は事実の範囲（チームカラー）だけに使い、
+// ロゴや公式の絵は使わない。
+function applyEventAccent(card, event) {
+  if (event.accent) card.style.setProperty("--event-accent", event.accent);
+}
+
 // 便の一覧を持つイベント（深夜バス）のカード。
 function eventTripCard(event, parts) {
   const card = element("div", undefined, "event-pop-card");
+  applyEventAccent(card, event);
   const head = element("div", undefined, "event-pop-head");
   head.append(element("p", `🌙 ${event.title}`, "event-pop-title"));
   const close = button("今日は出さない", () => dismissEventToday(event, parts));
@@ -2128,6 +2136,7 @@ function eventTripCard(event, parts) {
 // ボタンを押すと黄色い案内枠が開く。時刻表の便にはつながない。
 function eventNoticeCard(event, parts) {
   const card = element("div", undefined, "event-pop-card");
+  applyEventAccent(card, event);
   const head = element("div", undefined, "event-pop-head");
   const entry = button(
     `${event.icon ?? ""} ${event.entryLabel ?? event.title}`.trim(),
@@ -2218,6 +2227,7 @@ function paintSimpleEventPop() {
 
 function appendSimpleEvent(box, event, parts) {
   const open = element("button", event.simpleLead ?? event.title, "simple-duty-btn");
+  applyEventAccent(open, event);
   open.type = "button";
   open.setAttribute("aria-expanded", String(eventIsOpen(event)));
   open.addEventListener("click", () => {
