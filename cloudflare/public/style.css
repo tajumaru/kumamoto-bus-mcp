@@ -790,6 +790,7 @@
   /* 行き先の地図ポップアップ：画面全体に重ねるモーダル。地図本体は
      #map と同じ地理院タイルで、行き先と最寄りバス停を重ねる。 */
   .place-map-modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; place-items: center; padding: .75rem; }
+  .place-map-modal.home-place-map { z-index: 1201; }
   .place-map-box { background: var(--surface); border-radius: .8rem; padding: .8rem; width: min(100%, 52rem); max-height: 94vh; max-height: 94dvh; overflow: auto; box-shadow: 0 8px 32px rgba(38, 36, 31, .4); }
   .place-map-head { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; }
   /* 行き先の地図の見出しは2行まで。長い施設名で閉じるボタンが

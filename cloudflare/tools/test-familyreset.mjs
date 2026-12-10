@@ -76,6 +76,7 @@ function makeHarness() {
     "const familyFormGuard = makeGenerationGuard();\n" +
     "const familySearchGuard = makeGenerationGuard();\n" +
     "const familyHomeNearbyGuard = makeGenerationGuard();\n" +
+    "const familyHomePlaceGuard = makeGenerationGuard();\n" +
     "const familyBoardNearbyGuard = makeGenerationGuard();\n" +
     sliceFunction("clearFamilyInputs") +
     sliceFunction("resetFamilyCode") +

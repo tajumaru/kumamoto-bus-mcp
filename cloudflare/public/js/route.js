@@ -926,7 +926,9 @@ function itineraryMapModel(kind, item, walk, now) {
   const busLines = [];
   const tramLines = [];
   const walks = [];
-  const place = itineraryDestinationOf(item)?.place;
+  // 自宅までの徒歩は案内に残し、外部地図に渡す座標からは外す。
+  const destination = itineraryDestinationOf(item);
+  const place = destination?.privateHome ? null : destination?.place;
   const placeLat = Number(place?.lat);
   const placeLon = Number(place?.lon);
   const destPoint = Number.isFinite(placeLat) && Number.isFinite(placeLon)
@@ -1836,6 +1838,8 @@ function walkCard(now, cards) {
     earliestBus = Math.min(earliestBus, card.arr + tail);
   }
   if (!Number.isFinite(earliestBus) || walkArrival > earliestBus) return null;
+  const label = `歩くと 約${walkMinutes}分・約${Math.round(distance)}m です`;
+  if (routeDestination.privateHome) return element("p", label, "walk-card");
   const walkRoute = {
     from: [origin.lat, origin.lon],
     to: [placeLat, placeLon],
@@ -1843,7 +1847,7 @@ function walkCard(now, cards) {
     toName: placeShortLabel(place).main || "行き先",
   };
   const card = button(
-    `歩くと 約${walkMinutes}分・約${Math.round(distance)}m です`,
+    label,
     () => { void openWalkRouteMap(walkRoute); });
   card.classList.add("walk-card");
   card.append(element("span", "歩く道を地図で見る ›", "walk-card-hint"));

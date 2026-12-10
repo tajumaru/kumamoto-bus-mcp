@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 292;
+const APP_VERSION = 293;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -248,6 +248,111 @@ function saveSimpleHomeStop(stop) {
     if (valid) localStorage.setItem(simpleHomeKey, JSON.stringify(valid));
     else localStorage.removeItem(simpleHomeKey);
   } catch {}
+}
+
+// 自宅の場所は端末内で暗号化する。家族に渡す自宅のバス停とは別に扱う。
+const homePlaceStorageKey = "kumamoto-bus-home-place";
+
+function validateHomePlace(place) {
+  if (!Number.isFinite(place?.lat) || !Number.isFinite(place?.lon)) return null;
+  return validateSimpleHomeStop(place);
+}
+
+async function encryptHomePlace(key, place) {
+  const valid = validateHomePlace(place);
+  if (!valid) return null;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(valid)));
+  return {
+    iv: btoa(String.fromCharCode(...iv)),
+    data: btoa(String.fromCharCode(...new Uint8Array(ciphertext))),
+  };
+}
+
+async function decryptHomePlace(key, payload) {
+  try {
+    const iv = Uint8Array.from(atob(payload.iv), char => char.charCodeAt(0));
+    if (iv.length !== 12) return null;
+    const ciphertext = Uint8Array.from(atob(payload.data), char => char.charCodeAt(0));
+    const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
+    return validateHomePlace(JSON.parse(new TextDecoder().decode(plaintext)));
+  } catch { return null; }
+}
+
+function openHomePlaceKeyDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("kumamoto-bus-home", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("keys");
+    let blocked = false;
+    request.onsuccess = () => {
+      if (blocked) request.result.close();
+      else resolve(request.result);
+    };
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => {
+      blocked = true;
+      reject(new Error("Home key database is blocked"));
+    };
+  });
+}
+
+async function homePlaceKey(newKey) {
+  const db = await openHomePlaceKeyDb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("keys", newKey ? "readwrite" : "readonly");
+      const store = tx.objectStore("keys");
+      const request = store.get("home-place");
+      let key;
+      request.onsuccess = () => {
+        key = request.result ?? newKey;
+        if (!request.result && newKey) store.add(newKey, "home-place");
+      };
+      tx.oncomplete = () => resolve(key);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+let homePlaceMutation = Promise.resolve();
+
+async function loadHomePlace() {
+  try {
+    await homePlaceMutation;
+    const payload = localStorage.getItem(homePlaceStorageKey);
+    if (!payload) return null;
+    const key = await homePlaceKey();
+    return key ? await decryptHomePlace(key, JSON.parse(payload)) : null;
+  } catch { return null; }
+}
+
+async function saveHomePlace(place) {
+  const valid = validateHomePlace(place);
+  if (!valid) return false;
+  const saved = homePlaceMutation.then(async () => {
+    try {
+      const key = await homePlaceKey() ?? await homePlaceKey(
+        await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]));
+      const payload = await encryptHomePlace(key, valid);
+      localStorage.setItem(homePlaceStorageKey, JSON.stringify(payload));
+      return true;
+    } catch { return false; }
+  });
+  homePlaceMutation = saved;
+  return saved;
+}
+
+async function clearHomePlace() {
+  const cleared = homePlaceMutation.then(() => localStorage.removeItem(homePlaceStorageKey));
+  homePlaceMutation = cleared.catch(() => {});
+  await cleared;
+}
+
+async function effectiveHomePlace() {
+  return await loadHomePlace() ?? loadSimpleHomeStop();
 }
 
 // お知らせ文用の短い名前。ボタン名の末尾の「へ行く」は落とす

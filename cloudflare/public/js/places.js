@@ -129,8 +129,12 @@ function updatePlaceFavoriteToggle() {
   }
   box.hidden = false;
   $("place-actions-name").textContent = placeLabelOf(place);
-  const saved = isPlaceFavorite(place);
   const toggle = $("place-fav-toggle");
+  const map = $("place-map-open");
+  toggle.hidden = !!routeDestination.privateHome;
+  if (map) map.hidden = toggle.hidden;
+  if (toggle.hidden) return;
+  const saved = isPlaceFavorite(place);
   toggle.textContent = saved ? "★" : "☆";
   toggle.setAttribute("aria-pressed", saved ? "true" : "false");
   toggle.setAttribute("aria-label", saved
@@ -140,10 +144,11 @@ function updatePlaceFavoriteToggle() {
 
 $("place-fav-toggle")?.addEventListener("click", () => {
   const place = routeDestination?.place;
-  if (place) togglePlaceFavorite(place);
+  if (place && !routeDestination.privateHome) togglePlaceFavorite(place);
 });
 
-function showNearby(place, { fromMapPick = false } = {}) {
+function showNearby(place, { fromMapPick = false, privateHome = false } = {}) {
+  if (privateHome) place = { ...place, name: place.label };
   // 行き先が確定した時点で、待機中の検索（声で行き方など）は打ち切る
   // （監査ラウンド7・A3。後から古い検索結果が行き先を上書きしない）。
   placeRequest?.abort();
@@ -215,6 +220,7 @@ function showNearby(place, { fromMapPick = false } = {}) {
   }
   routeDestination = {
     place,
+    privateHome,
     ids,
     wideIds,
     walkByName,
@@ -293,7 +299,7 @@ const pirateStatueNames = new Set([
   "ブルック像", "フランキー像", "ナミ像", "ロビン像", "ジンベエ像",
 ]);
 
-async function openMapPick(trigger, previous) {
+async function openMapPick(trigger, previous, onPick) {
   const modal = $("place-map-modal");
   const bar = $("place-map-pick-bar");
   if (!bar || !modal.hidden) return;
@@ -301,7 +307,12 @@ async function openMapPick(trigger, previous) {
   const nearestLabel = $("place-map-nearest");
   const confirm = $("place-map-confirm");
   const close = $("place-map-close");
-  $("place-map-title").textContent = "行き先を地図で選ぶ";
+  $("place-map-title").textContent = onPick ? "自宅を地図で選ぶ" : "行き先を地図で選ぶ";
+  if (onPick) {
+    modal.classList.add("home-place-map");
+    $("family-modal").inert = true;
+  }
+  confirm.textContent = onPick ? "ここを自宅にする" : "ここを行き先にする";
   status.hidden = true;
   status.textContent = "";
   nearestLabel.textContent = "地図を読み込んでいます…";
@@ -312,7 +323,7 @@ async function openMapPick(trigger, previous) {
   const request = openPlaceMapModal();
   close.focus();
 
-  const pick = { trigger };
+  const pick = { trigger, onPick };
   activeMapPick = pick;
   const ready = await ensureLeaflet();
   if (request !== placeMapRequest) return;
@@ -460,15 +471,15 @@ async function openMapPick(trigger, previous) {
       ? pickedFacility : null;
     // ピンに一番近いバス停を降車候補として表示する。
     const label = !nearest
-      ? "バス停の位置情報を利用できません。"
+      ? onPick ? "地図をタップして場所を選んでください。" : "バス停の位置情報を利用できません。"
       : `降りるバス停（候補）：${nearest.stop.name}`;
     // 表示は CSS で1行に省略されるため、全文は title にも入れておく。
     if (nearestLabel.textContent !== label) {
       nearestLabel.textContent = label;
       nearestLabel.title = label;
     }
-    confirm.disabled = !nearest;
-    pick.place = !nearest ? null
+    confirm.disabled = !onPick && !nearest;
+    pick.place = confirm.disabled ? null
       : facility ? { name: facility.name, label: facility.label, lat, lon: lng }
         : { name: mapPickName, lat, lon: lng };
     updateFacilities();
@@ -507,7 +518,7 @@ async function openMapPick(trigger, previous) {
 
 async function openPlaceMap() {
   const destination = routeDestination;
-  if (!destination) return;
+  if (!destination || destination.privateHome) return;
   const place = destination.place;
   const lat = Number(place.lat);
   const lon = Number(place.lon);
@@ -874,6 +885,10 @@ function closePlaceMap() {
   if (!pick) return;
   activeMapPick = null;
   pick.cleanup?.();
+  if (pick.onPick) {
+    $("place-map-modal").classList.remove("home-place-map");
+    $("family-modal").inert = false;
+  }
   $("place-map-pick-bar").hidden = true;
   $("place-map-close").textContent = "閉じる";
   pick.trigger.focus();
@@ -883,10 +898,11 @@ $("place-map-pick")?.addEventListener("click", event => {
   void openMapPick(event.currentTarget);
 });
 $("place-map-confirm")?.addEventListener("click", () => {
-  const place = activeMapPick?.place;
-  if (!place) return;
+  const pick = activeMapPick;
+  if (!pick?.place) return;
   closePlaceMap();
-  showNearby(place, { fromMapPick: true });
+  if (pick.onPick) pick.onPick(pick.place);
+  else showNearby(pick.place, { fromMapPick: true });
 });
 $("place-map-open").addEventListener("click", openPlaceMap);
 $("place-map-close").addEventListener("click", closePlaceMap);
