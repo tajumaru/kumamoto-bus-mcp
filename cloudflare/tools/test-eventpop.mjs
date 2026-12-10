@@ -13,6 +13,7 @@
 // - 配線（置き場・描画・SW・CSS）を index.html・各JS・CSS・sw.js で見る
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { pruneEvents } from "./prune-events.mjs";
 
 const eventsJson = JSON.parse(
   await readFile(new URL("../public/events.json", import.meta.url), "utf8"));
@@ -150,6 +151,38 @@ const clientFactory = new Function(
   ].join(NL),
 );
 const { serviceDay, runsOn, eventNowParts, eventInWindow, eventDismissedOn } = clientFactory();
+
+// ホームゲームの表示期間と、取得済み・次回デプロイのデータからの除去。
+const match = eventsJson.events.find(({ id }) => id === "roasso-kanazawa-20261213");
+{
+  assert.equal(match.kind, "notice");
+  assert.equal(match.expiresOn, match.to);
+  const readEvents = new Function("eventsData", "eventNowParts", "eventInWindow",
+    "eventDismissedOn", [
+      "const loadEventDismissed = () => ({});",
+      sliceBetween(homeSource, "function currentEventPops", FEND),
+      "return currentEventPops;",
+    ].join(NL));
+  const loaded = structuredClone(eventsJson);
+  const current = readEvents(loaded, eventNowParts, eventInWindow, eventDismissedOn);
+  for (const [iso, visible, retained] of [
+    ["2026-12-10T02:59:59+09:00", false, true],
+    ["2026-12-10T03:00:00+09:00", true, true],
+    ["2026-12-13T13:00:00+09:00", true, true],
+    ["2026-12-14T02:59:59+09:00", true, true],
+    ["2026-12-14T03:00:00+09:00", false, false],
+  ]) {
+    const now = Date.parse(iso);
+    assert.equal(current(now).some(({ event }) => event.id === match.id), visible, iso);
+    assert.equal(loaded.events.some(({ id }) => id === match.id), retained, iso);
+    const deployed = pruneEvents(eventsJson, now);
+    assert.deepEqual(deployed, retained ? eventsJson.events : eventsJson.events.filter(event => event !== match));
+  }
+  // オフライン時に取得される旧版の定義も翌運行日に再表示しない。
+  loaded.events = structuredClone(eventsJson.events);
+  assert.deepEqual(current(Date.parse("2026-12-14T03:00:00+09:00")), []);
+  assert.ok(!loaded.events.some(({ id }) => id === match.id));
+}
 
 // --- 出す条件の境界 ---
 {
@@ -311,7 +344,8 @@ const nightline = eventsJson.events?.[1];
   const boxes = { "event-pop": element("div"), "simple-event": element("div") };
   const normal = boxes["event-pop"];
   const simple = boxes["simple-event"];
-  const renderers = new Function("$", "element", "button", "readCurrents", "localStorage", [
+  const renderers = new Function("$", "element", "button", "readCurrents", "localStorage",
+    "eventDirectionsButton", [
     "const eventOpenById = {};",
     "const eventDismissKey = 'dismissed';",
     homeSource.match(/^const eventDismissedInMemory = .*;$/m)[0],
@@ -336,7 +370,12 @@ const nightline = eventsJson.events?.[1];
   let definition = event;
   let now = Date.parse("2026-12-11T15:00:00+09:00");
   const stored = new Map();
-  const paint = renderers(id => boxes[id], element, text => element("button", text), () => {
+  const testButton = (label, handler) => {
+    const node = element("button", label);
+    node.addEventListener("click", handler);
+    return node;
+  };
+  const paint = renderers(id => boxes[id], element, testButton, () => {
     const parts = eventNowParts(now);
     const dismissed = JSON.parse(stored.get("dismissed") ?? "{}");
     return [definition]
@@ -346,7 +385,7 @@ const nightline = eventsJson.events?.[1];
   }, {
     getItem: key => stored.get(key),
     setItem: (key, value) => stored.set(key, value),
-  });
+  }, destination => element("button", destination.name));
 
   paint();
   simple.children[0].click();
@@ -382,6 +421,21 @@ const nightline = eventsJson.events?.[1];
   paint();
   assert.equal(normal.hidden, true, "終了時刻で通常側が消える");
   assert.equal(simple.hidden, true, "終了時刻でかんたん側の入口が消える");
+
+  definition = match;
+  now = Date.parse("2026-12-13T13:00:00+09:00");
+  paint();
+  assert.equal(normal.children[0].children.length, 1, "通常側の詳細は閉じている");
+  assert.equal(simple.children.length, 2, "かんたん側の詳細は閉じている");
+  normal.children[0].children[0].children[0].click();
+  const normalPanel = normal.children[0].children[1];
+  // 開閉状態は通常・かんたんで共有する。いったん閉じてからかんたん側で開く。
+  normal.children[0].children[0].children[0].click();
+  simple.children[0].click();
+  for (const panel of [normalPanel, simple.children[1]]) {
+    assert.ok(panel.children.some(child => child.text?.includes("JR光の森駅 北口")));
+    assert.equal(panel.children.at(-1).text, "えがお健康スタジアム");
+  }
 }
 
 // --- 配線と文言 ---

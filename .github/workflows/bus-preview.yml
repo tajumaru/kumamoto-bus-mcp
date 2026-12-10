@@ -51,6 +51,7 @@ jobs:
           assert "custom_domain" not in stripped, "custom_domain still present"
           open("wrangler.preview.toml", "w", encoding="utf-8").write(stripped)
           PY
+          node tools/prune-events.mjs
           npx -y wrangler@latest deploy --name kumamoto-bus-dev --config wrangler.preview.toml
       - name: PR にプレビュー URL をコメント
         if: steps.secrets-check.outputs.ready == 'true'
