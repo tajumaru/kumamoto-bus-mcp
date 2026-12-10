@@ -60,6 +60,8 @@ function sliceFunction(name) {
     "const usualNames = () => [];\n" +
     "const lineFavorites = () => [];\n" +
     "const routeBadge = bus => bus.index === 0 ? \"高速\" : null;\n" +
+    `${html.match(/^const RT_DEPARTURE_LOOKBACK_SEC = .*;$/m)[0]}\n` +
+    `${sliceFunction("recentRtDeparture")}\n` +
     `${sliceFunction("currentRtKeys")}\n` +
     "return { currentRtKeys, " +
     "setModes: (express, simple) => { expressOnly = express; simpleMode = simple; } };",

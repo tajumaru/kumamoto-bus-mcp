@@ -1,10 +1,18 @@
 "use strict";
+// 定刻を過ぎてから届く予測も取得できるよう、直近15分の便を再照会する。
+// 取得対象だけに使い、一覧には従来どおり未来の発車予測がある便を出す。
+const RT_DEPARTURE_LOOKBACK_SEC = 15 * 60;
+function recentRtDeparture(bus, now) {
+  return bus.scheduled < now && bus.scheduled > now - RT_DEPARTURE_LOOKBACK_SEC;
+}
+
 function currentRtKeys(routeTripIds = []) {
   const keys = new Set();
+  const recentKeys = new Set();
   const now = Date.now() / 1000;
   // 詳細を開いている便は、乗車バス停を発車した後も取得対象に残す。
-  // 通常の収集は各バス停の「これから出る便」だけなので、発車した便は
-  // 次の更新で対象から外れ、詳細の「今ここ」と降車アラームの判定が
+  // 通常の収集では発車してしばらくすると対象から外れ、詳細の
+  // 「今ここ」と降車アラームの判定が
   // 止まってしまう。先に入れておくことで、上限（300件）で切り捨て
   // られる側にも回らない。smoothRealtime の補完も取得対象の便だけを
   // 残すため、ここに入れば応答から一時的に消えても表示が続く。
@@ -17,32 +25,32 @@ function currentRtKeys(routeTripIds = []) {
     for (const [id] of tripMap[itineraryLiveTripIndex] ?? []) keys.add(id);
   }
   for (const id of routeTripIds) keys.add(id);
-  const collect = (target, limit) => {
+  const collect = (target, limit, filter = () => true) => {
     // キー収集は次の数便だけを見るので、先行分で足りる。全便分まで
     // 即読みすると、バス停を開いた直後（自動で「いつものバス停」に
     // 記録される）に裏読み込みが一斉に走る（軽量化その2）。残りは
     // ホームのカード側が後追いで読み、届けば次の収集から反映される。
     if (ensureStopDeparturesFirst(targetStopIds(target) ?? [])) return;
     const { matches } = matchingBuses(target, now);
-    const upcoming = matches.filter(bus => bus.predicted >= now)
+    const upcoming = matches.filter(bus => bus.predicted >= now && filter(bus))
       .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, limit);
     for (const bus of upcoming) {
       for (const [id] of tripMap[bus.index] ?? []) keys.add(id);
+    }
+    const recent = matches.filter(bus => bus.predicted < now && recentRtDeparture(bus, now) && filter(bus))
+      .sort((a, b) => b.scheduled - a.scheduled).slice(0, limit);
+    for (const bus of recent) {
+      for (const [id] of tripMap[bus.index] ?? []) recentKeys.add(id);
     }
   };
   // トップの「いつものバス停」のカウントダウンにも実データを渡す。
   if (data) for (const name of usualNames()) collect({ stopName: name }, 4);
   if (data) for (const favorite of lineFavorites()) collect(favorite, 4);
-  if (!selection || ensureStopDeparturesFirst(targetStopIds(selection) ?? [])) return [...keys].slice(0, 300);
-  let upcoming = matchingBuses(selection, now).matches.filter(bus => bus.predicted >= now)
-    .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
   // かんたんモードの発車一覧はこの絞り込みを表示に使わない。画面に
   // 出ている便の運行情報まで絞り込みで落とすと、一般路線の便の
   // 現在位置や遅れがいつまでも届かない（レビュー第4弾・中8）。
-  if (expressOnly && !simpleMode) upcoming = upcoming.filter(bus => routeBadge(bus));
-  for (const bus of upcoming.slice(0, 16)) {
-    for (const [id] of tripMap[bus.index] ?? []) keys.add(id);
-  }
+  if (selection) collect(selection, 16, bus => !expressOnly || simpleMode || routeBadge(bus));
+  for (const id of recentKeys) keys.add(id);
   return [...keys].slice(0, 300);
 }
 
@@ -153,7 +161,8 @@ async function refreshRealtime(routeTripIds = []) {
 
 // 終バス後の「静かな時間帯」かどうか。監視対象（選択中のバス停・
 // いつものバス停・お気に入り路線）に今日まだ出ていない便が1本も
-// 無く、次に出る便（翌日の始発）まで30分以上ある間だけ true。
+// 無く、定刻直後で予測を待っている便も無く、次に出る便（翌日の
+// 始発）まで30分以上ある間だけ true。
 // 時刻表だけの画面で運行情報の取得を続けると、更新が生きている
 // ように見えてしまうため止める（2026-12-08 本人の決め）。次の便の
 // 30分前からは通常の取得に戻し、開きっぱなしの画面でも朝には
@@ -191,7 +200,11 @@ function computeRtQuietHours(targets, now) {
     if (ensureStopDeparturesFirst(targetStopIds(target) ?? [])) return false;
     const { matches, midnight } = matchingBuses(target, now);
     for (const bus of matches) {
-      if (bus.predicted < now) continue;
+      if (bus.predicted < now) {
+        // 終バスの予測がまだ無ければ、再照会できる間は更新を続ける。
+        if (!bus.live && recentRtDeparture(bus, now) && tripMap[bus.index]?.length) return false;
+        continue;
+      }
       if (bus.scheduled < midnight + daySeconds) return false; // 今日の便が残っている
       if (bus.predicted < nextDeparture) nextDeparture = bus.predicted;
     }
