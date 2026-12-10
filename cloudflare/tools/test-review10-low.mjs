@@ -73,6 +73,7 @@ function element(tag, textContent, className) {
   const issues = [];
   const family = new Function("$", "element", "locations", "issues", [
     functions(core, ["makeGenerationGuard"]),
+    "const familyHomePlaceGuard = makeGenerationGuard();",
     section(simple, "let familyPicked = ", "\n// 同じ場所かどうか"),
     functions(simple, [
       "familyStopSearchForm", "familyLocateNearbyStops", "familyStopButtonLabel", "familyBoardFor",
@@ -89,6 +90,7 @@ function element(tag, textContent, className) {
     const familyNearbyStops = position => position.stops;
     const lockBodyScroll = () => {}, unlockBodyScroll = () => {};
     const renderFamilyResults = () => {}, renderFamilyPicked = () => {}, renderFamilyHome = () => {};
+    const renderFamilyHomePlace = () => {};
     const buildDestLinkUrl = async () => "https://example.test/#d=test";
     const createHandoffCode = () => issues.shift().promise;
     const setTimeout = () => 1, clearTimeout = () => {};

@@ -213,6 +213,7 @@ function makeSimpleHarness(overrides = {}) {
     const distanceMeters = () => 0;
     ` +
     sliceFunctionFrom(coreJs, "makeGenerationGuard") +
+    "const familyHomePlaceGuard = makeGenerationGuard();\n" +
     [
       "let familyPicked", "let familyResults", "let familyResultsOpen",
       "let familyQrUrl", "let familySentDests", "let familySentHome",
