@@ -285,12 +285,18 @@ function element(tag, textContent, className) {
 
 // 低11：表示用の方面分けと見出し挿入の部分を、カードを識別できる疑似DOMで回す。
 {
-  const arrangement = section(departures, "  const dirGroups = ", "    const card = element(");
+  const arrangement = section(departures, "  const visible = shown.map", "    const card = element(");
   const draw = new Function("shown", "data", "element", "dayNotStarted", [
-    functions(departures, ["busDirectionKey", "directionHeadLabel", "directionHeadingText", "groupBusesByDirection"]),
+    functions(departures, ["runsOn", "busDirectionKey", "directionHeadLabel", "directionHeadingText",
+      "groupBusesByDirection", "directionHeadingsForGroups", "departureDirectionSchedule",
+      "departureDirectionItems"]),
     `
     const midnight = 0, daySeconds = 86400;
     const selection = {};
+    const upcoming = shown;
+    const all = shown;
+    const targetIds = ["origin"];
+    const days = [];
     const foldFlags = shown.map(() => false);
     const list = element("div");
     `,
@@ -301,19 +307,20 @@ function element(tag, textContent, className) {
   ].join("\n"));
   const data = {
     heads: ["A", "B"],
+    times: {},
     stops: [{ id: "origin" }, { id: "a" }, { id: "b" }],
     trips: [[[0, 0], [1, 1]], [[0, 0], [2, 1]]],
   };
-  const todayA = { index: 0, head: 0, position: 0, scheduled: 80000, label: "当日A" };
-  const todayB = { index: 1, head: 1, position: 0, scheduled: 81000, label: "当日B" };
+  const todayA = { index: 0, head: 0, position: 0, day: { key: "today" }, scheduled: 80000, label: "当日A" };
+  const todayB = { index: 1, head: 1, position: 0, day: { key: "today" }, scheduled: 81000, label: "当日B" };
   const tomorrowA = { ...todayA, scheduled: 86400, label: "翌日A" };
   const tomorrowB = { ...todayB, scheduled: 87000, label: "翌日B" };
   const next = "翌日の始発";
   assert.deepEqual(draw([todayA, todayB, tomorrowA, tomorrowB], data, element), [
-    "A方面", "当日A", next, "翌日A", "B方面", "当日B", next, "翌日B",
+    "A方面", "当日A", "B方面", "当日B", next, "A方面", "翌日A", "B方面", "翌日B",
   ]);
   assert.deepEqual(draw([todayA, tomorrowA], data, element), ["当日A", next, "翌日A"]);
-  assert.deepEqual(draw([todayA, tomorrowB], data, element), ["A方面", "当日A", next, "B方面", "翌日B"]);
+  assert.deepEqual(draw([todayA, tomorrowB], data, element), ["当日A", next, "翌日B"]);
   assert.deepEqual(draw([tomorrowA, tomorrowB], data, element), [next, "A方面", "翌日A", "B方面", "翌日B"]);
   assert.deepEqual(draw([todayA, todayB], data, element, true), [
     "本日の始発", "A方面", "当日A", "B方面", "当日B",
