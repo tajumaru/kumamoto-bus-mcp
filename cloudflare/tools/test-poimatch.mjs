@@ -66,10 +66,24 @@ const source = [
   sliceFunction("poiLabel"),
   sliceFunction("searchPoiPlaces", "async function "),
 ].join("\n");
-const { searchPoiPlaces } = new Function(
+const makePoiSearch = new Function(
   "loadPoiData", "normalize", "data",
   `${source}\nreturn { searchPoiPlaces };`,
-)(async () => poiData, normalize, { stops });
+);
+const { searchPoiPlaces } = makePoiSearch(async () => poiData, normalize, { stops });
+
+for (const query of ["菊池高校", "菊池高等学校", "きくちこうこう", "きくちこうとうがっこう"]) {
+  const results = await searchPoiPlaces(query);
+  assert.equal(results[0]?.name, "県立菊池高等学校", `「${query}」の同梱施設候補の先頭`);
+}
+
+const { searchPoiPlaces: searchAbbreviatedSchool } = makePoiSearch(async () => ({
+  school: [["検証高校", 32.8, 130.7, "", "けんしょうこうこう"]],
+}), normalize, { stops });
+for (const query of ["検証高等学校", "けんしょうこうとうがっこう"]) {
+  const results = await searchAbbreviatedSchool(query);
+  assert.equal(results[0]?.name, "検証高校", `「${query}」で略称の収録データにも当たる`);
+}
 
 const names = results => results.map(place => place.name);
 

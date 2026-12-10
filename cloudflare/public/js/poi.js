@@ -80,6 +80,15 @@ function poiIndexFor(poiData) {
     for (const [name, lat, lon, branch, yomi] of entries) {
       const key = `${name}:${lat}:${lon}`;
       const looseKeys = poiEntryKeys(category, name, branch, yomi).map(poiMatchKey);
+      // 元のキーを残し、学校名の正式表記と略称を相互に引けるようにする。
+      // 読みは normalize で濁点が落ちた後の「こうとうかっこう」を使う。
+      for (const loose of [...looseKeys]) {
+        const alias = loose.replace(/高等学校|高校|こうとうかっこう|こうこう/g, part => ({
+          "高等学校": "高校", "高校": "高等学校",
+          "こうとうかっこう": "こうこう", "こうこう": "こうとうかっこう",
+        })[part]);
+        if (alias !== loose && !looseKeys.includes(alias)) looseKeys.push(alias);
+      }
       const existing = byKey.get(key);
       if (existing) {
         for (const loose of looseKeys) {

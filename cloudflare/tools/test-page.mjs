@@ -41,6 +41,8 @@ const requiredIds = [
 for (const id of requiredIds) {
   assert.ok(html.includes(`id="${id}"`), `必須要素 id="${id}" が index.html にない`);
 }
+assert.match(html, /<button type="button" id="route-reset" hidden><svg[^>]*stroke="currentColor"[^>]*aria-hidden="true"[^>]*>.*?<\/svg>入力を消す<\/button>/,
+  "行き先検索の入力を消すボタンにアイコンと文言がある");
 assert.match(html, /<title>[^<]+<\/title>/, "<title> がある");
 // お気に入り専用の一覧は廃止し、「いつものバス停」の1リストに統合した
 // （☆ のバス停はそちらで先頭に固定される）。別セクションを戻さない。
