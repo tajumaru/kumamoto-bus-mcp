@@ -39,7 +39,7 @@ assert.ok(html.includes('if (!rtQuietHours())'),
 const factory = new Function(
   "Date", "document", "$", "setInterval", "clearInterval",
   // 状態（テストから差し替える）
-  "let data = {};\n" +
+  "let data = {};\nconst tripMap = {};\n" +
   "let fullLoaded = true;\n" +
   "let fullLoadFailed = false;\n" +
   "let selection = null;\n" +
@@ -69,6 +69,8 @@ const factory = new Function(
   "let renderCount = 0;\n" +
   "function renderRealtime() { renderCount++; }\n" +
   // 実物
+  `${sliceLine("const RT_DEPARTURE_LOOKBACK_SEC")}` +
+  `${sliceFunction("recentRtDeparture")}\n` +
   `${sliceLine("const RT_QUIET_RESUME_LEAD_SEC")}` +
   `${sliceLine("let rtQuietCache")}` +
   `${sliceFunction("rtQuietHours")}\n` +
