@@ -158,17 +158,29 @@ const VEHICLE_EVIDENCE_TTL_SEC = 30 * 60;
 // 覚えていないと「証拠が出た→対象から外れる→記録が消える→
 // 証拠が無いことになって一覧に戻る」という往復になる。
 const vehiclePassedMemory = new Set();
+let vehiclePassedMidnight;
+let vehiclePassedDayKey;
 function vehiclePassedStop(bus) {
-  const key = `${bus.index}|${bus.day?.key}|${bus.stopId}`;
+  if (!bus.day?.key) return false;
+  const now = Date.now() / 1000;
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  if (midnight !== vehiclePassedMidnight) {
+    vehiclePassedMidnight = midnight;
+    vehiclePassedDayKey = serviceDay(midnight).key;
+    for (const key of vehiclePassedMemory) {
+      if (key.split("|", 2)[1] < vehiclePassedDayKey) vehiclePassedMemory.delete(key);
+    }
+  }
+  const key = `${bus.index}|${bus.day.key}|${bus.stopId}`;
   if (vehiclePassedMemory.has(key)) return true;
   for (const [id, sequences] of tripMap[bus.index] ?? []) {
     const trip = Object.prototype.hasOwnProperty.call(realtime.trips, id) ? realtime.trips[id] : undefined;
-    if (!trip || (trip.date && trip.date !== bus.day.key)) continue;
+    if (!trip || trip.date !== bus.day.key) continue;
     if (!trip.vehicle) continue;
     const at = trip.feedAt ?? trip.lastSeen ?? 0;
-    if (!(at > 0) || Date.now() / 1000 - at > VEHICLE_EVIDENCE_TTL_SEC) continue;
+    if (!(at > 0) || now - at > VEHICLE_EVIDENCE_TTL_SEC) continue;
     if (vehicleCallPosition(bus, { trip, sequences }) > bus.position) {
-      vehiclePassedMemory.add(key);
+      if (bus.day.key >= vehiclePassedDayKey) vehiclePassedMemory.add(key);
       return true;
     }
   }

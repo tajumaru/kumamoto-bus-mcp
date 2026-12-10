@@ -73,6 +73,8 @@ const factory = new Function(
   `${sliceLine("const UNCONFIRMED_DEPARTURE_WINDOW_SEC")}` +
   `${sliceLine("const VEHICLE_EVIDENCE_TTL_SEC")}` +
   `${sliceLine("const vehiclePassedMemory")}` +
+  `${sliceLine("let vehiclePassedMidnight")}` +
+  `${sliceLine("let vehiclePassedDayKey")}` +
   `${sliceFunction("vehicleCallPosition")}\n` +
   `${sliceFunction("vehiclePassedStop")}\n` +
   `${sliceFunction("unconfirmedDeparture")}\n` +

@@ -284,7 +284,7 @@ export async function checkRoasso(definitions, { getHtml = fetchHtml, now = Date
       const index = definitions.events.findIndex(event => event.to === info.match && event.id.startsWith("roasso-"));
       const previous = definitions.events[index];
       const event = makeCandidate(info, previous, details, shuttle, parking);
-      const fields = ["heading", "title", "lines", "officialUrl", "to", "expiresOn"];
+      const fields = ["heading", "title", "lines", "officialUrl", "to", "expiresOn", "entryLabel", "accent", "destination"];
       const unchanged = previous && fields.every(field => isDeepStrictEqual(previous[field], event[field])) &&
         isDeepStrictEqual(previous.notes ?? [], event.notes);
       const events = [...definitions.events];

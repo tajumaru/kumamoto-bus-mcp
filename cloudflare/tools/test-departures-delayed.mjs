@@ -173,6 +173,34 @@ feed = { [id]: {
 await run("refreshRealtime()");
 assert.ok(requested.includes(id), "車両位置が古すぎれば証拠にせず再照会を続ける");
 
+// 日付のない車両位置は、照会するサービス日を変えても証拠にならない。
+const busFor = day => `{ index: 0, position: 0, stopId: ${JSON.stringify(stopId)}, day: { key: "${day}" } }`;
+const passed = day => run(`vehiclePassedStop(${busFor(day)})`);
+const memory = () => Array.from(run("vehiclePassedMemory"));
+const vehicle = { feedAt: now, vehicle: { stopId: "999999_9", seq: 2 } };
+const setVehicle = entry => run(`realtime.trips = ${JSON.stringify({ [id]: entry })}`);
+setVehicle(vehicle);
+assert.equal(passed("20261210"), false);
+assert.equal(passed("20261211"), false);
+assert.deepEqual(memory(), []);
+
+setVehicle({ ...vehicle, date: "20261210" });
+assert.equal(passed("20261210"), true);
+assert.equal(passed("20261211"), false);
+setVehicle({ ...vehicle, date: "20261211" });
+assert.equal(passed("20261211"), true);
+assert.deepEqual(memory(), [`0|20261210|${stopId}`, `0|20261211|${stopId}`]);
+
+// 翌日の最初の判定で前日分を消し、当日分は配信から消えても保持する。
+now += 86400;
+run("realtime.trips = {}");
+assert.equal(passed("20261211"), true);
+assert.equal(passed("20261210"), false);
+assert.deepEqual(memory(), [`0|20261211|${stopId}`]);
+setVehicle({ ...vehicle, feedAt: now, date: "20261210" });
+assert.equal(passed("20261210"), true);
+assert.deepEqual(memory(), [`0|20261211|${stopId}`], "前日の深夜便の証拠は再保存しない");
+
 // The oldest unconfirmed departure survives both the per-stop and API limits.
 run("realtime.trips = {}; vehiclePassedMemory.clear()");
 const rows = timetable.times[stopId][0];

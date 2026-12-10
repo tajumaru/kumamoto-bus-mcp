@@ -15,6 +15,9 @@ const original = {
   to: "2026-12-13",
   expiresOn: "2026-12-13",
   heading: "ロアッソ熊本 vs ツエーゲン金沢",
+  entryLabel: "ロアッソ熊本｜12月13日",
+  accent: "#d6001c",
+  destination: { lat: 32.83685, lon: 130.80014, name: "えがお健康スタジアム" },
   title: "ロアッソ熊本 vs ツエーゲン金沢",
   lines: [
     { text: "2026年12月13日（日）13:00キックオフ｜えがお健康スタジアム" },
@@ -55,9 +58,9 @@ const pages = {
   "/news/9180": shuttleHtml,
   "/news/9184": "<p>事前予約受付期間：2026年12月4日（金）17:30～12月11日（金）17:00まで</p>",
 };
-function run(fixture, date = now, openBranch) {
+function run(fixture, date = now, openBranch, input = definitions) {
   let requests = 0;
-  return checkRoasso(definitions, {
+  return checkRoasso(input, {
     now: date,
     readOpenBranch: async match => openBranch?.[match],
     getHtml: async url => {
@@ -75,6 +78,22 @@ function run(fixture, date = now, openBranch) {
   assert.deepEqual(checked.result, { outcome: "nochange" });
   assert.equal(checked.definitions, definitions);
 }
+for (const [field, value] of Object.entries({
+  entryLabel: "変更前の入口ラベル",
+  accent: "#000000",
+  destination: { ...original.destination, lat: 32 },
+})) {
+  const input = { ...definitions, events: [...definitions.events.slice(0, -1), { ...original, [field]: value }] };
+  const checked = await run(pages, now, undefined, input);
+  assert.equal(checked.result.outcome, "update", field);
+  assert.deepEqual(checked.definitions.events.at(-1)[field], original[field]);
+}
+
+const workflow = await readFile(new URL("../../.github/workflows/bus-roasso-check.yml", import.meta.url), "utf8");
+const issueStep = workflow.split(/^      - name: /m).find(step => step.includes("gh api --paginate") &&
+  step.includes("gh issue comment"));
+assert.match(issueStep ?? "", /^        shell: bash$/m, "Issue の検索は pipefail が有効な bash で実行する");
+
 {
   const before = structuredClone(definitions);
   const checked = await run({ ...pages, "/news/9192": matchHtml.replace("13時", "14時15分") });

@@ -285,7 +285,7 @@ function rtLocalTick() {
 // ないため、取得の合流（重複回避）時にもそのまま使える。
 // 運行情報バナーの描画。前回と同じ内容なら作り直さない（作り直す
 // たびに開いていた項目が閉じて画面がちらつく。2026-12-10 本人報告）。
-// 内容が変わった時は、開いていた項目（見出しキーで照合）を開いた
+// 内容が変わった時は、開いていた項目（見出しと本文で照合）を開いた
 // まま差し替える。
 let alertsBannerSignature = null;
 function renderAlertsBanner(banner, alerts) {
@@ -301,9 +301,10 @@ function renderAlertsBanner(banner, alerts) {
   banner.replaceChildren(element("h2", "運行情報"));
   for (const alert of ordered) {
     const box = element("details", undefined, "alert");
-    const key = alert.header || "お知らせ";
+    const header = alert.header || "お知らせ";
+    const key = JSON.stringify([alert.header || "", alert.description || ""]);
     box.dataset.key = key;
-    const summary = element("summary", key);
+    const summary = element("summary", header);
     if (related.has(alert)) summary.append(element("span", "このバス停に関係", "rel-badge"));
     box.append(summary);
     if (alert.description) box.append(element("p", alert.description));

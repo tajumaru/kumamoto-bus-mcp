@@ -85,6 +85,7 @@ jobs:
             --body "ロアッソ熊本公式サイトの告知に基づき、イベント定義を更新しました。npm test は通過しています。"
       - name: 常設 Issue に確認が必要な理由を追記する
         if: steps.check.outputs.outcome == 'unreadable'
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_TITLE: ロアッソ試合情報の自動チェック（要確認）
