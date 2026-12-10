@@ -426,6 +426,11 @@ EXTRA_PLACES = [
     ("sightseeing", "ナミ像", 32.843123, 130.939097),
     ("sightseeing", "ロビン像", 32.891401, 130.995879),
     ("sightseeing", "ジンベエ像", 32.704281, 130.581369),
+    # くまモンの拠点3か所。住所と座標はくまモンランド・施設公式の
+    # 地図を Yahoo!マップ、OpenStreetMap、マピオンの掲載と照合。
+    ("sightseeing", "くまモンスクエア", 32.8018121, 130.712455),
+    ("sightseeing", "くまモンビレッジ", 32.800516, 130.7038347),
+    ("sightseeing", "くまモンポート八代", 32.5276359, 130.5388809),
 ]
 
 # 読みの生成はバス停と同じ add-yomi.py の to_yomi を使う（上書き辞書も
@@ -1127,6 +1132,9 @@ def classify(elements, places):
         if tags.get("amenity") == "social_facility" and not _senior_welfare(tags, name):
             skip_rules.add(("amenity", "social_facility"))
         for category, key, value in TAG_RULES:
+            # 観光として公式補完する同じ施設をスーパーに重複収録しない。
+            if category == "supermarket" and name == "くまモンスクエア":
+                continue
             if (key, value) in skip_rules:
                 continue
             if tags.get(key) == value:
