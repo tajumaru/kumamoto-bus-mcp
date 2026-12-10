@@ -13,8 +13,11 @@ const [departures, rt, core] = await Promise.all([
 const id = "sankobus:128501_6598_20261204";
 const stopId = "sankobus:104119_1";
 const timetable = {
-  stops: [{ id: stopId, name: "保田窪一丁目" }],
-  trips: [[[0, 472]], [[0, 472]]],
+  stops: [
+    { id: stopId, name: "保田窪一丁目" },
+    { id: "sankobus:999999_9", name: "先の停留所" },
+  ],
+  trips: [[[0, 472], [1, 480]], [[0, 472]]],
   times: { [stopId]: { 0: [[472, 0, 0, 0]], 1: [[472, 0, 0, 1]] } },
   groups: ["20261210", "20261211"].map(day => ({
     start: day, end: day, mask: "1111100", add: [], rem: [],
@@ -119,5 +122,53 @@ const tonight = listed();
 assert.equal(tonight.predicted, scheduled + 20 * 60, "20分遅れの予測で一覧に戻る");
 assert.equal(tonight.live, true);
 assert.equal(run(`delayText(${tonight.delay})`), "20分遅れ");
+
+// 2026-12-10夜の実例2（保田窪一丁目19:36発）：予測自体は届いていたが
+// 更新が止まって鮮度切れ（180秒超）になり、アプリは「運行情報なし」
+// と出した。実際は約24分遅れで通過済みで、車両位置は乗る停留所より
+// 先だった。車両位置が先を示す場合は、予測が古くても通過の証拠と
+// して扱い、未確認に残さない。
+now = scheduled + 24 * 60;
+feed = { [id]: {
+  date: "20261210",
+  delayAt: now - 400,
+  feedAt: now,
+  stops: { "104119_1": { dep: scheduled + 20 * 60, seq: 1 } },
+  vehicle: { stopId: "999999_9", seq: 2 },
+} };
+await run("refreshRealtime()");
+await run("refreshRealtime()");
+assert.equal(listed(), undefined, "車両が先にいれば、予測が古くても通過済みとして一覧に出さない");
+assert.ok(!requested.includes(id), "車両が先にいれば再照会の対象からも外れる");
+assert.equal(run("computeRtQuietHours([selection], Date.now() / 1000)"), true,
+  "車両が先にいれば終バス後の停止に入れる");
+
+// 車両がまだ手前なら、予測が古くても未確認のまま残す。
+run("realtime.trips = {}");
+run("vehiclePassedMemory.clear()");
+feed = { [id]: {
+  date: "20261210",
+  delayAt: now - 400,
+  feedAt: now,
+  stops: { "104119_1": { dep: scheduled + 20 * 60, seq: 1 } },
+  vehicle: { stopId: "104119_1", seq: 1 },
+} };
+await run("refreshRealtime()");
+assert.ok(requested.includes(id), "車両が手前なら未確認として再照会を続ける");
+assert.equal(run("computeRtQuietHours([selection], Date.now() / 1000)"), false,
+  "車両が手前なら終バス後の停止に入らない");
+
+// 車両位置自体が古すぎる記録は証拠にしない。
+run("realtime.trips = {}");
+run("vehiclePassedMemory.clear()");
+feed = { [id]: {
+  date: "20261210",
+  delayAt: now - 400,
+  feedAt: now - 3600,
+  stops: { "104119_1": { dep: scheduled + 20 * 60, seq: 1 } },
+  vehicle: { stopId: "999999_9", seq: 2 },
+} };
+await run("refreshRealtime()");
+assert.ok(requested.includes(id), "車両位置が古すぎれば証拠にせず再照会を続ける");
 
 console.log("test-departures-delayed: ok");
