@@ -443,6 +443,7 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
     function stopSpeech() {}
     function paintSimpleDutyButton() {}
     function paintSimpleHomeStop() {}
+    function paintSimpleHomeReturn() {}
     function renderSimpleDepartures() {}
     ` +
     [
@@ -671,7 +672,7 @@ function makeRenderHomeHarness(homeFns) {
   const factory = new Function(
     "$", "data", "element",
     "renderSimpleReturnKeep", "paintSimpleDutyButton", "paintSimpleBousai",
-    "paintSimpleShelter", "paintSimpleKansui", "paintSimpleDests", "paintSimpleHomeStop",
+    "paintSimpleShelter", "paintSimpleKansui", "paintSimpleDests", "paintSimpleHomeStop", "paintSimpleHomeReturn",
     "let simpleDeleteConfirm = null, simpleStopDeleteMode = false;\n" +
     sliceFunction("renderSimpleHome") +
     "\nreturn { renderSimpleHome };",
@@ -680,7 +681,7 @@ function makeRenderHomeHarness(homeFns) {
     $, null, () => ({}),
     homeFns.renderSimpleReturnKeep, record("paintSimpleDutyButton"),
     homeFns.paintSimpleBousai, homeFns.paintSimpleShelter, homeFns.paintSimpleKansui,
-    record("paintSimpleDests"), record("paintSimpleHomeStop"),
+    record("paintSimpleDests"), record("paintSimpleHomeStop"), () => {},
   );
   return { api, calls };
 }

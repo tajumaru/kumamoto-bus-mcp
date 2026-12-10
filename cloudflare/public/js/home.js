@@ -932,6 +932,23 @@ function appendLineCard(box, favorite, now, editing = false, move = null) {
   box.append(card);
 }
 
+const homeReturnGuard = makeGenerationGuard();
+
+async function paintHomeReturn() {
+  const entry = $("home-return-entry");
+  if (!entry) return;
+  const gen = homeReturnGuard.next();
+  const home = await effectiveHomePlace();
+  if (!homeReturnGuard.isCurrent(gen)) return;
+  const button = $("home-return");
+  entry.hidden = !home;
+  button.disabled = !data;
+  button.onclick = home ? () => {
+    showNearby({ label: home.name, lat: home.lat, lon: home.lon }, { privateHome: true });
+    $("route-panel").scrollIntoView({ block: "start" });
+  } : null;
+}
+
 function renderUsual() {
   const section = $("usual-section");
   if (!section) return;
@@ -1451,6 +1468,7 @@ let nearbyHomeAgain = false;
 // セクションごと出さない。renderUsual のたびに呼ばれ、
 // カードの時刻・あと○分もその流れで更新される。
 async function renderNearbyHome() {
+  void paintHomeReturn();
   const section = $("nearby-home-section");
   if (!section) return;
   if (nearbyHomeBusy) {
