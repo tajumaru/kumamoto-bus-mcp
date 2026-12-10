@@ -1090,6 +1090,7 @@ function showHomePlaceEditor(box, home = null) {
       for (const control of [name, query, search, map, gps, save, cancel]) control.disabled = false;
     }
   });
+  save.className = "home-place-save";
   save.disabled = !position;
   const cancel = button("変更をやめる", () => { void renderHomePlace(); });
   box.replaceChildren(name, form, map, gps, status, results, save);

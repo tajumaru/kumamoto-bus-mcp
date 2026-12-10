@@ -891,6 +891,15 @@
   .family-board-head { display: flex; align-items: center; gap: .4rem; }
   .family-board-head .family-board-picked { flex: 1 1 auto; margin: 0; }
   .family-board-clear { font-weight: 700; color: var(--alert); background: transparent; border: 0; box-shadow: none; padding: .4rem .5rem; }
+  /* 自宅登録モーダルをホームのカードと検索フォームにそろえる。 */
+  #home-place-modal .family-box { border-radius: 1rem; padding: 1rem; }
+  #home-place-modal .family-title { font-size: 1.55rem; }
+  #home-place-modal .family-name-input { background: white; border: 1px solid var(--line); border-radius: 999px; padding: .55rem .9rem; min-height: 44px; }
+  #home-place-modal button { min-height: 44px; }
+  #home-place-modal .home-place-save { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); border-radius: 999px; font-weight: 700; padding: .62rem 1.05rem; min-height: 44px; }
+  #home-place-modal .home-place-save:hover { background: var(--primary-dark); }
+  #home-place-modal .home-place-save:disabled { background: var(--warn); color: var(--muted); border-color: var(--line); }
+  #home-place-modal .family-board-result-btn { background: white; border-radius: .7rem; min-height: max(44px, 2.75rem); }
   /* 行き先：黒地＋金の縁のしずくピン（先端が場所の座標）の上に、
      同じ配色の「行き先」バッジを重ねる。バッジの文字は長い施設名でも
      1行で省略する（名前折り返しの統一ルール）。 */
