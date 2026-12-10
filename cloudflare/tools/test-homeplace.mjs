@@ -58,9 +58,11 @@ assert.doesNotMatch(family, /family-home-place/);
 assert.match(family, /② 自宅のバス停（任意）/);
 assert.match(family, /id="family-home"/);
 
-function node(textContent = "") {
+function node(textContent = "", tagName, className = "") {
   return {
     textContent,
+    tagName,
+    className,
     children: [],
     setAttribute() {},
     focus() {},
@@ -95,7 +97,8 @@ const run = new Function("$", "element", "button", "crypto", "homePlaceKey", "lo
     homePlaceSection,
     "return { paintHomeReturn, loadHomePlace, renderHomePlace };",
   ].join("\n"));
-const { paintHomeReturn, loadHomePlace, renderHomePlace } = run(id => nodes[id], (_, label) => node(label),
+const { paintHomeReturn, loadHomePlace, renderHomePlace } = run(id => nodes[id],
+  (tag, label, className) => node(label, tag, className),
   (label, onclick) => Object.assign(node(label), { onclick }), webcrypto, async () => key,
   { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value),
     removeItem: key => stored.delete(key) },
@@ -119,7 +122,32 @@ assert.equal(scrollLocks, 1);
 assert.deepEqual(nearbyCalls, []);
 await new Promise(resolve => setImmediate(resolve));
 
-const [name, , , gps, , , save] = nodes["home-place-content"].children;
+const [panel, save] = nodes["home-place-content"].children;
+assert.equal(nodes["home-place-content"].children.length, 2);
+assert.equal(panel.className, "route-group");
+const [nameLabel, name, locationLabel, form, results, map, gps, status] = panel.children;
+assert.deepEqual(panel.children.map(child => child.tagName),
+  ["label", "input", "label", "form", "div", undefined, undefined, "p"]);
+assert.equal(nameLabel.textContent, "自宅の名前");
+assert.equal(nameLabel.htmlFor, name.id);
+assert.equal(name.className, "family-name-input");
+assert.equal(locationLabel.textContent, "場所を決める");
+const [bar] = form.children;
+assert.equal(bar.className, "bar");
+const [query, search] = bar.children;
+assert.equal(query.type, "search");
+assert.equal(query.className, "");
+assert.equal(locationLabel.htmlFor, query.id);
+assert.equal(search.className, "bar-go");
+assert.equal(search.textContent, "名前で探す");
+assert.equal(search.type, "submit");
+assert.deepEqual(results.children, []);
+assert.equal(map.className, "row home-place-method");
+assert.deepEqual(map.children.map(child => child.textContent), ["地図でタップ", "名前が分からないとき"]);
+assert.equal(gps.className, "row home-place-method");
+assert.equal(gps.children[0].textContent, "今いる場所を自宅にする");
+assert.equal(status.className, "family-note");
+assert.equal(save.className, "home-place-save");
 assert.equal(save.disabled, true);
 name.value = "家の名前";
 await gps.onclick();
@@ -145,11 +173,29 @@ assert.equal(modal.hidden, true);
 change.onclick();
 assert.equal(modal.hidden, false);
 await renderHomePlace();
-const [, , remove] = nodes["home-place-content"].children;
-await remove.onclick();
+const [, edit] = nodes["home-place-content"].children;
+edit.onclick();
+const [editPanel, editSave, cancel] = nodes["home-place-content"].children;
+assert.equal(editPanel.children[1].value, name.value);
+assert.equal(editSave.disabled, false);
+assert.equal(cancel.textContent, "変更をやめる");
+cancel.onclick();
+await renderHomePlace();
+const [, , currentRemove] = nodes["home-place-content"].children;
+await currentRemove.onclick();
 await paintHomeReturn();
 assert.equal(title.textContent, "自宅を登録する");
 assert.equal(sub.textContent, "タップして自宅の場所を登録");
 assert.equal(change.hidden, true);
 assert.equal(await loadHomePlace(), null);
 console.log("home entry, registration modal and family markup passed");
+
+const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+const nameRule = css.match(/#home-place-modal \.family-name-input\s*\{([^}]+)\}/)?.[1] ?? "";
+assert.match(nameRule, /border-radius:\s*\.7rem\s*;/);
+const saveRule = css.match(/#home-place-modal \.home-place-save\s*\{([^}]+)\}/)?.[1] ?? "";
+assert.match(saveRule, /\bwidth:\s*100%\s*;/);
+assert.match(saveRule, /border-radius:\s*\.8rem\s*;/);
+assert.match(saveRule, /background:\s*var\(--primary\)/);
+assert.match(saveRule, /color:\s*var\(--primary-ink\)/);
+console.log("home place modal layout and styles passed");
