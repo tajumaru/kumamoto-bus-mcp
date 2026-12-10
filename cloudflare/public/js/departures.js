@@ -209,7 +209,7 @@ function matchingBuses(target, now) {
   const departsToday = bus => bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds;
   const hasTodayLeft = all.some(bus => departsToday(bus) && bus.predicted >= now);
   const matches = hasTodayLeft ? all.filter(bus => bus.scheduled < midnight + daySeconds) : all;
-  return { matches, midnight };
+  return { matches, midnight, all, days };
 }
 
 // 今日の全便（過ぎた便も含む、紙の時刻表の一覧用）。前日サービス日を
@@ -1188,6 +1188,98 @@ function groupBusesByDirection(buses) {
   return groups;
 }
 
+// 同文の見出しだけを経由で区別する。同じ方面に停車順が複数ある
+// 場合は、定刻順に見て他方面と区別できる最初の経由を採用する。
+function directionHeadingsForGroups(groups) {
+  const headings = new Map();
+  const byHeading = new Map();
+  for (const group of groups) {
+    const heading = directionHeadingText(group.buses);
+    headings.set(group.key, heading);
+    if (!byHeading.has(heading)) byHeading.set(heading, []);
+    byHeading.get(heading).push(group);
+  }
+  for (const [heading, duplicates] of byHeading) {
+    if (duplicates.length < 2) continue;
+    const byNextName = new Map();
+    for (const group of duplicates) {
+      if (group.key.startsWith("head:")) continue;
+      const routes = group.buses.map(bus => data.trips[bus.index].slice(bus.position + 1)
+        .map(([stopIndex]) => data.stops[stopIndex].name));
+      const nextName = routes[0][0];
+      if (!byNextName.has(nextName)) byNextName.set(nextName, []);
+      byNextName.get(nextName).push({ key: group.key, routes });
+    }
+    const used = new Set([...byNextName].filter(([, paths]) => paths.length === 1).map(([name]) => name));
+    for (const [nextName, paths] of byNextName) {
+      if (paths.length === 1) {
+        headings.set(paths[0].key, `${heading}（${nextName}経由）`);
+        continue;
+      }
+      for (const path of paths) {
+        const otherRoutes = paths.filter(other => other !== path).flatMap(other => other.routes);
+        for (const names of path.routes) {
+          // 一方が共通区間で終点になる時は、続く側だけに経由を付ける。
+          const differences = otherRoutes.map(other =>
+            names.findIndex((name, i) => name !== other[i]));
+          if (differences.includes(-1)) continue;
+          const via = names[Math.max(...differences)];
+          if (used.has(via)) continue;
+          headings.set(path.key, `${heading}（${via}経由）`);
+          used.add(via);
+          break;
+        }
+      }
+    }
+  }
+  return headings;
+}
+
+// 発車日ごとの表示に登場しうるサービス日を発車時刻表から求める。
+// その日の停車順がそろうまでは、先行分のカードを時系列で表示する。
+function departureDirectionSchedule(stopIds, days, all, remaining, start, end) {
+  const relevantDays = new Set(remaining.map(bus => bus.day.key));
+  const serviceRows = [];
+  for (const id of stopIds) {
+    for (const [group, rows] of Object.entries(data.times[id] ?? {})) {
+      for (const day of days) {
+        if (!runsOn(data.groups[group], day)) continue;
+        serviceRows.push({ day, rows });
+        if (rows.some(([minutes]) => {
+          const scheduled = day.start + minutes * 60;
+          return scheduled >= start && scheduled < end;
+        })) relevantDays.add(day.key);
+      }
+    }
+  }
+  if (serviceRows.some(({ day, rows }) => relevantDays.has(day.key) &&
+      rows.some(([, , , index]) => !data.trips[index]))) return null;
+  // 深夜便と当日の便が混ざる場合も、各方面の初出はその方面が
+  // 発車日の一覧に出るサービス日の時刻表から取る。
+  const keysByService = new Map();
+  for (const bus of [...all.filter(bus => bus.scheduled >= start && bus.scheduled < end), ...remaining]) {
+    if (!keysByService.has(bus.day.key)) keysByService.set(bus.day.key, new Set());
+    keysByService.get(bus.day.key).add(busDirectionKey(bus));
+  }
+  return all.filter(bus => keysByService.get(bus.day.key)?.has(busDirectionKey(bus)));
+}
+
+function departureDirectionItems(remaining, visible, schedule) {
+  if (schedule === null) return visible;
+  const scheduledOrder = (a, b) => a.scheduled - b.scheduled ||
+    a.index - b.index || a.position - b.position;
+  const groups = groupBusesByDirection([...remaining].sort(scheduledOrder));
+  if (groups.length < 2) return visible;
+  const headings = directionHeadingsForGroups(groups);
+  const visibleByKey = new Map(groupBusesByDirection(visible.map(item => item.bus))
+    .map(group => [group.key, group.buses]));
+  const itemsByBus = new Map(visible.map(item => [item.bus, item]));
+  return groupBusesByDirection([...schedule].sort(scheduledOrder)).flatMap(({ key }) => {
+    const buses = visibleByKey.get(key);
+    return buses ? [{ heading: headings.get(key) }, ...buses.map(bus => itemsByBus.get(bus))] : [];
+  });
+}
+
 function renderDepartures() {
   if (!selection) return;
   kickTripMap();
@@ -1298,7 +1390,7 @@ function renderDepartures() {
     return;
   }
   const now = Date.now() / 1000;
-  const { matches, midnight } = matchingBuses(selection, now);
+  const { matches, midnight, all, days } = matchingBuses(selection, now);
   // 「本日の全便」との切替。全便モードでも行き先チップと
   // 高速・特急・空港の絞り込みはそのまま効かせる。
   const fullday = fulldayMode ? fulldayBuses(selection, now) : null;
@@ -1517,24 +1609,19 @@ function renderDepartures() {
   const shown = upcoming.slice(0, 16);
   const foldFlags = nextDayFoldFlags(shown, midnight + daySeconds);
   const foldedCards = [];
-  // 表示項目の列（カードと見出し）を先に組み立てる。方面分けは
-  // 単独のバス停の発車一覧だけが対象（現在地付近の一覧はバス停自体が
-  // 混ざるので対象外）。グループが1つだけの時は見出しを出さず、
-  // 並びも従来どおり時系列のままにする。畳み判定（foldFlags）は
-  // 並べ替え前の便にひも付けて持ち回る。
-  const dirGroups = selection.distances ? null : groupBusesByDirection(shown);
-  const displayItems = [];
-  const grouped = dirGroups && dirGroups.length >= 2;
-  if (grouped) {
-    const foldedByBus = new Map(shown.map((bus, i) => [bus, foldFlags[i]]));
-    for (const group of dirGroups) {
-      displayItems.push({ heading: directionHeadingText(group.buses) });
-      for (const bus of group.buses) displayItems.push({ bus, folded: foldedByBus.get(bus) });
-    }
-  } else {
-    shown.forEach((bus, i) => displayItems.push({ bus, folded: foldFlags[i] }));
-  }
-  // 表示順で翌日便のまとまりが始まるたびに見出しを出す。
+  // カードの枠と畳み判定は従来の列で確定し、発車日ごとに方面を並べる。
+  const visible = shown.map((bus, i) => ({ bus, folded: foldFlags[i] }));
+  const nextMidnight = midnight + daySeconds;
+  const byDay = selection.distances ? visible : [false, true].flatMap(nextDay => {
+    const forDay = bus => (bus.scheduled >= nextMidnight) === nextDay;
+    const cards = visible.filter(item => forDay(item.bus));
+    if (!cards.length) return [];
+    const remaining = upcoming.filter(forDay);
+    const schedule = departureDirectionSchedule(targetIds, days, all, remaining,
+      nextDay ? nextMidnight : midnight, nextDay ? nextMidnight + daySeconds : nextMidnight);
+    return departureDirectionItems(remaining, cards, schedule);
+  });
+  const displayItems = byDay.some(item => item.heading) ? byDay : visible;
   // 方面の先頭と重なる時は日付の見出しを先に出す。
   let nextDayHeadingShown = false;
   let firstBus = true;
@@ -1546,7 +1633,6 @@ function renderDepartures() {
     }
     const bus = item.bus;
     const isNextDay = bus.scheduled >= midnight + daySeconds;
-    if (grouped && !isNextDay) nextDayHeadingShown = false;
     if (isNextDay && !nextDayHeadingShown) {
       list.append(element("h3", "翌日の始発", "day-heading"));
       nextDayHeadingShown = true;
@@ -1643,9 +1729,10 @@ function renderFullday(fullday, last, first, now, generation, target) {
   const displayRows = grouped ? dirGroups.flatMap(group => group.buses) : rows;
   const directionHeadings = new Map();
   if (grouped) {
+    const headings = directionHeadingsForGroups(dirGroups);
     let start = 0;
     for (const group of dirGroups) {
-      directionHeadings.set(start, directionHeadingText(group.buses));
+      directionHeadings.set(start, headings.get(group.key));
       start += group.buses.length;
     }
   }

@@ -105,6 +105,9 @@ const factory = new Function(
     sliceFunction("directionHeadLabel"),
     sliceFunction("directionHeadingText"),
     sliceFunction("groupBusesByDirection"),
+    sliceFunction("directionHeadingsForGroups"),
+    sliceFunction("departureDirectionSchedule"),
+    sliceFunction("departureDirectionItems"),
     // 状態とスタブ
     "let selection = null;",
     "let fullLoaded = true;",
@@ -147,8 +150,8 @@ const factory = new Function(
     // 便データは固定の2本（行き先違いで絞り込み行も出る形）
     "const nowSec = Date.now() / 1000;",
     "const midnight = Math.floor(nowSec / 86400) * 86400;",
-    "const fakeBuses = [0, 1].map(i => ({ index: i, stopId: \"s1\", route: 0, head: i, scheduled: nowSec + 600 + i * 900, predicted: nowSec + 600 + i * 900, live: false, delay: 0 }));",
-    "const matchingBuses = () => ({ matches: fakeBuses, midnight });",
+    "const fakeBuses = [0, 1].map(i => ({ index: i, stopId: \"s1\", route: 0, head: i, day: { key: 0 }, scheduled: nowSec + 600 + i * 900, predicted: nowSec + 600 + i * 900, live: false, delay: 0 }));",
+    "const matchingBuses = () => ({ matches: fakeBuses, midnight, all: fakeBuses, days: [] });",
     "const fulldayBuses = () => null;",
     "const lastDepartures = () => [];",
     "const firstDepartures = () => [];",
@@ -181,7 +184,7 @@ function makeEnv() {
   const documentStub = { hidden: false, createElement: tag => new FakeElement(tag) };
   const stopsById = new Map([["s1", { id: "s1", name: "熊高正門前", pf: "" }]]);
   const stopsByName = new Map([["熊高正門前", ["s1"]]]);
-  const data = { heads: ["行き先A", "行き先B"] };
+  const data = { heads: ["行き先A", "行き先B"], times: {} };
   const env = factory(documentStub, { speechSynthesis: {} }, realtime, stopsById, stopsByName, data);
   env.select();
   return { env, realtime };

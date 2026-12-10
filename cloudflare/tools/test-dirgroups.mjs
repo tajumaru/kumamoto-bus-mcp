@@ -37,13 +37,14 @@ const data = {
 };
 const bus = (index, head) => ({ index, head, position: 0 });
 
-const factory = new Function(
-  "data",
-  `${sliceFunction("busDirectionKey")}\n${sliceFunction("directionHeadLabel")}\n` +
-  `${sliceFunction("directionHeadingText")}\n${sliceFunction("groupBusesByDirection")}\n` +
-  "return { busDirectionKey, directionHeadLabel, directionHeadingText, groupBusesByDirection };",
-);
-const { busDirectionKey, directionHeadLabel, directionHeadingText, groupBusesByDirection } = factory(data);
+const helpers = ["runsOn", "busDirectionKey", "directionHeadLabel", "directionHeadingText",
+  "groupBusesByDirection", "directionHeadingsForGroups", "departureDirectionSchedule",
+  "departureDirectionItems"];
+const factory = new Function("data",
+  helpers.map(name => sliceFunction(`${name}(`)).join("\n") +
+  `return { ${helpers.join(", ")} };`);
+const { busDirectionKey, directionHeadLabel, directionHeadingText, groupBusesByDirection,
+  directionHeadingsForGroups, departureDirectionSchedule, departureDirectionItems } = factory(data);
 
 // --- グループ分け規則：次の停留所が同じ便は同じグループ ---
 assert.equal(busDirectionKey(bus(0, 0)), "stop:bus:201", "桜町行きは次の停留所で決まる");
@@ -75,9 +76,9 @@ assert.equal(groupBusesByDirection([sakuramachi, suidocho]).length, 1, "一方�
 assert.equal(directionHeadingText([sakuramachi, bus(0, 0)]), "桜町方面", "同じ行き先は見出しで重ねない");
 
 // --- 描画側の配線：方面分けは通常の発車一覧だけ・2グループ以上で見出し ---
-assert.ok(departuresJs.includes('selection.distances ? null : groupBusesByDirection(shown)'),
+assert.ok(departuresJs.includes('selection.distances ? visible :'),
   "現在地付近の一覧は方面分けの対象外になっている");
-assert.ok(departuresJs.includes("dirGroups.length >= 2"), "見出しは2グループ以上の時だけ出す");
+assert.ok(departuresJs.includes("groups.length < 2"), "見出しは2グループ以上の時だけ出す");
 assert.ok(departuresJs.includes('"dir-heading"'), "方面見出しの要素を描いている");
 assert.ok(style.includes(".dir-heading"), "方面見出しのスタイルがある");
 assert.ok(style.includes(".dir-heading::before"), "方面見出しに金のダイヤ印がある");
@@ -110,7 +111,7 @@ function renderDay(buses, now, { allowedHead, nearby = false } = {}) {
   }
   const render = new Function("deps", `
     const { $, data, selection, stopsById, expressOnly, platformFilter,
-      busMatchesHeadFilter, groupBusesByDirection, directionHeadingText, element,
+      busMatchesHeadFilter, groupBusesByDirection, directionHeadingsForGroups, element,
       timeText, routeParts, appendServiceBadges, countdownText, cardStopDiffers,
       clickableCard, document, requestAnimationFrame, departureRenderGuard } = deps;
     ${fulldaySource}
@@ -118,7 +119,7 @@ function renderDay(buses, now, { allowedHead, nearby = false } = {}) {
   `)({
     $: () => list, data, selection, stopsById: new Map(), expressOnly: false,
     platformFilter: null, busMatchesHeadFilter: bus => allowedHead === undefined || bus.head === allowedHead,
-    groupBusesByDirection, directionHeadingText, element: makeNode,
+    groupBusesByDirection, directionHeadingsForGroups, element: makeNode,
     timeText: String, routeParts: () => ({ chainOnly: true }), appendServiceBadges: () => {},
     countdownText: String, cardStopDiffers: () => false, clickableCard: () => {},
     document: { createDocumentFragment: () => makeNode("fragment") },
@@ -167,5 +168,105 @@ const initialOrder = cancelled.order();
 cancelled.cancel();
 cancelled.finish();
 assert.deepEqual(cancelled.order(), initialOrder);
+
+// 先頭16本の外に別方面がある。窓がずれても母数は残り全便。
+const renderUpcoming = (remaining, schedule = remaining) => {
+  const byPrediction = [...remaining].sort((a, b) => a.predicted - b.predicted);
+  const visible = byPrediction.slice(0, 16).map((bus, i) => ({ bus, folded: i >= 10 }));
+  return departureDirectionItems(byPrediction, visible, schedule);
+};
+const titles = items => items.flatMap(item => item.heading ? [item.heading] : []);
+const city = Array.from({ length: 17 }, (_, i) => scheduledBus(sakuramachi, i + 1));
+const other = scheduledBus(nagamine, 20);
+assert.deepEqual(titles(renderUpcoming([...city, other])), ["桜町方面"]);
+assert.deepEqual(titles(renderUpcoming([...city.slice(1), other])), ["桜町方面"]);
+assert.deepEqual(titles(renderUpcoming([...city.slice(2), other])), ["桜町方面", "長嶺団地方面"]);
+
+// 過ぎた最初の便で決まる方面順と、残り便の定刻順で決まる見出し。
+// RTで方面間・方面内の予測順を同時に逆転させる。
+const early = scheduledBus(sakuramachi, 1);
+const remaining = [scheduledBus(omine, 3), scheduledBus(suidocho, 4), scheduledBus(sakuramachi, 5)];
+const schedule = [early, ...remaining];
+const expected = ["水道町・桜町方面", "小峯方面"];
+assert.deepEqual(titles(renderUpcoming(remaining, schedule)), expected);
+[remaining[0].predicted, remaining[1].predicted, remaining[2].predicted] = [9, 8, 2];
+const afterRt = renderUpcoming(remaining, schedule);
+assert.deepEqual(titles(afterRt), expected);
+assert.deepEqual(afterRt.flatMap(item => item.bus ? [item.bus.scheduled] : []), [5, 4, 3]);
+
+// 16:39:00には両方面、16:39:01からは片方。1グループになったら
+// さらに時刻が進んでも見出しは付かない。
+const boundary = 16 * 3600 + 39 * 60;
+const boundaryBuses = [early, scheduledBus(nagamine, boundary),
+  scheduledBus(suidocho, boundary + 60), scheduledBus(sakuramachi, boundary + 120)];
+const at = time => titles(renderUpcoming(boundaryBuses.filter(bus => bus.predicted >= time), boundaryBuses));
+assert.deepEqual(at(boundary), ["水道町・桜町方面", "長嶺団地方面"]);
+assert.deepEqual(at(boundary + 1), []);
+assert.deepEqual(at(boundary + 61), []);
+
+// 先行分はカードだけを描き、全便の停車順が来たら初めて見出しを描く。
+// 他の曜日・サービス日専用の便の停車順は待たない。
+const service = { key: "20261210", start: 0, weekday: 3 };
+const nextService = { key: "20261211", start: 86400, weekday: 4 };
+const loaded = schedule.map(item => ({ ...item, day: service }));
+data.groups = [
+  { start: "20261210", end: "20261211", add: [], rem: [], mask: "0001000" },
+  { start: "20261210", end: "20261211", add: [], rem: [], mask: "0000100" },
+];
+data.times = { "bus:100": { 0: loaded.map(item => [item.scheduled / 60, 0, item.head, item.index]),
+  1: [[600, 0, 0, 99]] } };
+const directionSchedule = (all, upcoming) =>
+  departureDirectionSchedule(["bus:100"], [service, nextService], all, upcoming, 0, 86400);
+const firstLoad = loaded.filter(item => item.index !== early.index);
+const savedTrip = data.trips[early.index];
+delete data.trips[early.index];
+assert.equal(directionSchedule(firstLoad, firstLoad), null);
+assert.deepEqual(renderUpcoming(firstLoad, null).map(item => item.bus), [...firstLoad].reverse());
+data.trips[early.index] = savedTrip;
+assert.deepEqual(titles(renderUpcoming(loaded.slice(1), directionSchedule(loaded, loaded.slice(1)))), expected);
+data.trips[99] = [[0, 600]];
+assert.deepEqual(titles(renderUpcoming(loaded.slice(1), directionSchedule(loaded, loaded.slice(1)))), expected);
+
+// 翌日0時台の便は、暦日が変わっても所属するサービス日の初出順。
+const overnight = [early, scheduledBus(omine, 3), scheduledBus(nagamine, 86410),
+  scheduledBus(suidocho, 86420)].map(item => ({ ...item, day: service }));
+const nextDateSchedule = departureDirectionSchedule(["bus:100"], [service, nextService],
+  overnight, overnight.slice(2), 86400, 172800);
+assert.deepEqual(titles(renderUpcoming(overnight.slice(2), nextDateSchedule)),
+  ["水道町方面", "長嶺団地方面"]);
+
+// 同文の時だけ経由を付ける。先頭16本の外の相手も比較対象。
+data.stops[1].name = "水辺プラザ";
+data.stops[2].name = "河原町";
+const sameHead = scheduledBus(bus(2, 0), 20);
+assert.deepEqual(renderDay([city[0], sameHead], 0).order(),
+  ["桜町方面（水辺プラザ経由）", 1, "桜町方面（河原町経由）", 20]);
+assert.deepEqual(titles(renderUpcoming([...city, sameHead])), ["桜町方面（水辺プラザ経由）"]);
+assert.deepEqual(titles(renderUpcoming([...city.slice(2), sameHead])),
+  ["桜町方面（水辺プラザ経由）", "桜町方面（河原町経由）"]);
+data.stops[2].name = "水辺プラザ";
+data.stops.push({ id: "bus:401", name: "辛島町" }, { id: "bus:501", name: "河原町" });
+data.trips[0].push([3, 620]);
+data.trips[2].push([4, 620]);
+assert.deepEqual(renderDay([city[0], sameHead], 0).order(),
+  ["桜町方面（辛島町経由）", 1, "桜町方面（河原町経由）", 20]);
+data.trips[2][2][0] = 3;
+assert.deepEqual(renderDay([city[0], sameHead], 0).order(), ["桜町方面", 1, "桜町方面", 20]);
+// 第1段の「四つ角経由」が既にある場合は、同名の次停留所を
+// 通る方面の別の停車順から区別できる経由を探す。
+data.stops.push({ id: "bus:601", name: "四つ角" }, { id: "bus:701", name: "上在" });
+data.trips.push([[0, 600], [5, 602]], [[0, 610], [1, 612], [5, 613]],
+  [[0, 620], [1, 622], [6, 623]]);
+data.trips[0].pop();
+data.trips[2].pop();
+const multiVia = [city[0], sameHead, scheduledBus(bus(100, 0), 2),
+  scheduledBus(bus(101, 0), 3), scheduledBus(bus(102, 0), 4)];
+assert.deepEqual(titles(renderUpcoming(multiVia)),
+  ["桜町方面（上在経由）", "桜町方面（四つ角経由）", "桜町方面"]);
+
+const terminal = scheduledBus(bus(4, 0), 30);
+assert.deepEqual(renderDay([city[0], terminal], 0).order(),
+  ["桜町方面（水辺プラザ経由）", 1, "桜町方面", 30]);
+assert.deepEqual(renderDay([city[0], other], 0).order(), ["桜町方面", 1, "長嶺団地方面", 20]);
 
 console.log("test-dirgroups: OK");
