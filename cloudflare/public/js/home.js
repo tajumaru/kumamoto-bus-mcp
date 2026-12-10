@@ -1017,11 +1017,14 @@ function refreshHomeReturnButtons() {
 
 function showHomePlaceEditor(box, home = null) {
   let position = home;
+  const panel = element("div", undefined, "route-group");
+  const nameLabel = element("label", "自宅の名前", "home-place-label");
   const name = element("input", undefined, "family-name-input");
+  name.id = "home-place-name";
+  nameLabel.htmlFor = name.id;
   name.type = "text";
   name.maxLength = 60;
   name.value = home?.name ?? "自宅";
-  name.setAttribute("aria-label", "自宅の名前");
   const status = element("p", "", "family-note");
   status.setAttribute("role", "status");
   const results = element("div");
@@ -1031,14 +1034,20 @@ function showHomePlaceEditor(box, home = null) {
     status.textContent = "場所を選びました。名前を確認して保存してください。";
     save.disabled = false;
   };
+  const locationLabel = element("label", "場所を決める", "home-place-label");
   const form = element("form");
-  const query = element("input", undefined, "family-name-input");
+  const bar = element("div", undefined, "bar");
+  bar.innerHTML = '<svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
+  const query = element("input");
+  query.id = "home-place-query";
+  locationLabel.htmlFor = query.id;
   query.type = "search";
   query.placeholder = "地名・施設名";
   query.setAttribute("aria-label", "自宅を探す地名・施設名");
-  const search = element("button", "名前で探す");
+  const search = element("button", "名前で探す", "bar-go");
   search.type = "submit";
-  form.append(query, search);
+  bar.append(query, search);
+  form.append(bar);
   const startPick = message => {
     results.replaceChildren();
     status.textContent = message;
@@ -1066,6 +1075,9 @@ function showHomePlaceEditor(box, home = null) {
     });
   });
   map.setAttribute("aria-haspopup", "dialog");
+  map.className = "row home-place-method";
+  map.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="var(--accent)" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>';
+  map.append(element("span", "地図でタップ"), element("small", "名前が分からないとき"));
   const gps = button("今いる場所を自宅にする", async () => {
     const gen = startPick("現在地を探しています…");
     const found = await currentPosition().catch(() => null);
@@ -1073,6 +1085,9 @@ function showHomePlaceEditor(box, home = null) {
     if (found) select(found);
     else status.textContent = "現在地を取得できませんでした。";
   });
+  gps.className = "row home-place-method";
+  gps.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>';
+  gps.append(element("span", "今いる場所を自宅にする"));
   const save = button("保存", async () => {
     const place = validateHomePlace({ ...position, name: name.value });
     if (!place) {
@@ -1093,7 +1108,8 @@ function showHomePlaceEditor(box, home = null) {
   save.className = "home-place-save";
   save.disabled = !position;
   const cancel = button("変更をやめる", () => { void renderHomePlace(); });
-  box.replaceChildren(name, form, map, gps, status, results, save);
+  panel.append(nameLabel, name, locationLabel, form, results, map, gps, status);
+  box.replaceChildren(panel, save);
   if (home) box.append(cancel);
 }
 
