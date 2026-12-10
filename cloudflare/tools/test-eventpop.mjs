@@ -330,8 +330,9 @@ const nightline = eventsJson.events?.[1];
 
 // --- 一覧を作り直す条件（通常・かんたん） ---
 {
-  function element(_tag, text) {
+  function element(tag, text) {
     return {
+      tag,
       text,
       children: [],
       classList: { add() {} },
@@ -361,6 +362,7 @@ const nightline = eventsJson.events?.[1];
     sliceBetween(homeSource, "function eventTripCard", FEND),
     sliceBetween(homeSource, "function eventNoticeCard", FEND),
     sliceBetween(homeSource, "function eventNoticePanel", FEND),
+    sliceBetween(homeSource, "function appendEventOfficialLink", FEND),
     sliceBetween(homeSource, "function paintSimpleEventPop", FEND),
     sliceBetween(homeSource, "function appendSimpleEvent", FEND),
     sliceBetween(homeSource, "function simpleEventTripPanel", FEND),
@@ -434,7 +436,11 @@ const nightline = eventsJson.events?.[1];
   simple.children[0].click();
   for (const panel of [normalPanel, simple.children[1]]) {
     assert.ok(panel.children.some(child => child.text?.includes("JR光の森駅 北口")));
-    assert.equal(panel.children.at(-1).text, "えがお健康スタジアム");
+    assert.ok(panel.children.some(child => child.text === "えがお健康スタジアム"));
+    const [link] = panel.children.at(-1).children;
+    assert.equal(link.tag, "a");
+    assert.equal(link.text, "公式サイトで試合情報を見る");
+    assert.equal(link.href, "https://roasso-k.com/news/9192");
   }
 }
 

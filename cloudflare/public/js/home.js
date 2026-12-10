@@ -2162,7 +2162,17 @@ function eventNoticePanel(event) {
     panel.append(element("p", note, "event-notice-note"));
   }
   if (event.destination) panel.append(eventDirectionsButton(event.destination));
+  appendEventOfficialLink(panel, event.officialUrl, "event-notice-line");
   return panel;
+}
+
+function appendEventOfficialLink(panel, url, rowClass) {
+  if (!url?.startsWith("https://")) return;
+  const link = element("a", "公式サイトで試合情報を見る");
+  link.href = url;
+  const row = element("p", undefined, rowClass);
+  row.append(link);
+  panel.append(row);
 }
 
 function eventDirectionsButton(destination) {
@@ -2262,6 +2272,7 @@ function simpleEventNoticePanel(event) {
     panel.append(element("p", note, "simple-event-note"));
   }
   if (event.destination) panel.append(eventDirectionsButton(event.destination));
+  appendEventOfficialLink(panel, event.officialUrl, "simple-event-note");
   return panel;
 }
 
