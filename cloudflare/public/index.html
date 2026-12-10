@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="293">
+<meta name="busdoko-app-version" content="294">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -263,8 +263,8 @@ function splashIsDay(now) {
     <p id="install-android">Android の場合：右上のメニュー（点が縦に3つのボタン）を開いて、「ホーム画面に追加」または「アプリをインストール」を選んでください。</p>
     <button type="button" id="install-guide-close">閉じる</button>
   </aside>
-  <section id="home-return-entry" hidden>
-    <button type="button" id="home-return" class="row" style="width: 100%">自宅に帰る</button>
+  <section id="home-return-entry">
+    <button type="button" id="home-return" class="row" style="width: 100%">自宅を登録する</button>
   </section>
   <section id="simple-entry">
     <button type="button" class="simple-entry-card" id="simple-on">
@@ -646,6 +646,16 @@ function splashIsDay(now) {
   <button type="button" id="sw-update-button">更新する</button>
   <button type="button" id="sw-update-close">あとで</button>
 </div>
+<div id="home-place-modal" class="family-modal" role="dialog" aria-modal="true" aria-labelledby="home-place-title" hidden>
+  <div class="family-box">
+    <div class="family-head">
+      <p id="home-place-title" class="family-title">自宅（帰る場所）</p>
+      <button type="button" id="home-place-close">閉じる</button>
+    </div>
+    <p class="family-note">この端末の「自宅に帰る」で使います。</p>
+    <div id="home-place-content"></div>
+  </div>
+</div>
 <div id="family-modal" class="family-modal" role="dialog" aria-modal="true" aria-labelledby="family-title" hidden>
   <div class="family-box">
     <div class="family-head">
@@ -669,11 +679,6 @@ function splashIsDay(now) {
       <h3 class="family-heading">② 自宅のバス停（任意）</h3>
       <p class="family-note">決めておくと、行き先と一緒に渡せます。受け取った側のホームの一番上に、大きなボタンで出ます。</p>
       <div id="family-home"></div>
-      <section aria-labelledby="family-home-place-title">
-        <h3 id="family-home-place-title" class="family-heading">自宅（帰る場所）</h3>
-        <p class="family-note">この端末の「自宅に帰る」で使います。</p>
-        <div id="family-home-place"></div>
-      </section>
       <button type="button" id="family-to-names" class="family-primary">つぎへ</button>
     </div>
     <div id="family-step2" hidden>
