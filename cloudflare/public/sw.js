@@ -11,7 +11,7 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v286";
+const CACHE_NAME = "busdoko-v287";
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
@@ -149,6 +149,7 @@ self.addEventListener("fetch", event => {
   if (url.origin !== self.location.origin) return;
   // リアルタイム情報は絶対にキャッシュしない。
   if (url.pathname.startsWith("/api/")) return;
+  if (url.pathname.startsWith("/stop/")) return;
   // SW 自身の更新チェックを邪魔しない。
   if (url.pathname === "/sw.js") return;
 

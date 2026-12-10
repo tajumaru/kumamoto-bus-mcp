@@ -52,6 +52,8 @@ jobs:
         run: python3 cloudflare/tools/build-fares.py "$RUNNER_TEMP/gtfs"
       - name: poi.json（施設データ）を再生成する
         run: python3 cloudflare/tools/build-poi.py cloudflare/public/poi.json
+      - name: 停留所ページを再生成する
+        run: node cloudflare/tools/build-stop-pages.mjs
       - name: 自動テスト
         working-directory: cloudflare
         run: npm test
@@ -59,7 +61,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$(git status --porcelain -- cloudflare/public/tram.json cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/stops-routes.json cloudflare/public/stops-geo.json cloudflare/public/trip-map.json cloudflare/public/route-map.json cloudflare/public/poi.json cloudflare/public/fares.json cloudflare/public/times-chunks cloudflare/public/trips-chunks)" ]; then
+          if [ -z "$(git status --porcelain -- cloudflare/public/tram.json cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/stops-routes.json cloudflare/public/stops-geo.json cloudflare/public/trip-map.json cloudflare/public/route-map.json cloudflare/public/poi.json cloudflare/public/fares.json cloudflare/public/times-chunks cloudflare/public/trips-chunks cloudflare/public/stop cloudflare/public/sitemap.xml)" ]; then
             echo "時刻表データに差分なし"
             exit 0
           fi
@@ -67,7 +69,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
-          git add cloudflare/public/tram.json cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/stops-routes.json cloudflare/public/stops-geo.json cloudflare/public/trip-map.json cloudflare/public/route-map.json cloudflare/public/poi.json cloudflare/public/fares.json cloudflare/public/times-chunks cloudflare/public/trips-chunks
+          git add cloudflare/public/tram.json cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/stops-routes.json cloudflare/public/stops-geo.json cloudflare/public/trip-map.json cloudflare/public/route-map.json cloudflare/public/poi.json cloudflare/public/fares.json cloudflare/public/times-chunks cloudflare/public/trips-chunks cloudflare/public/stop cloudflare/public/sitemap.xml
           git commit -m "時刻表データを GTFS フィードから再生成"
           git push origin "$branch"
           gh pr create --base main --head "$branch" \
