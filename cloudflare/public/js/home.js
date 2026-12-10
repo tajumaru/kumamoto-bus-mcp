@@ -938,13 +938,19 @@ async function paintHomeReturn() {
   const entry = $("home-return-entry");
   if (!entry) return;
   const gen = homeReturnGuard.next();
-  const home = await effectiveHomePlace();
+  const registered = Boolean(await loadHomePlace());
   if (!homeReturnGuard.isCurrent(gen)) return;
   const button = $("home-return");
+  const change = $("home-return-change");
   entry.hidden = false;
-  button.textContent = home ? "自宅に帰る" : "自宅を登録する";
-  button.disabled = Boolean(home) && !data;
-  button.onclick = home ? () => {
+  $("home-return-title").textContent = registered ? "自宅に帰る" : "自宅を登録する";
+  $("home-return-sub").textContent = registered ? "今いる場所から自宅への帰り方" : "タップして自宅の場所を登録";
+  change.hidden = !registered;
+  change.onclick = openHomePlaceModal;
+  button.disabled = registered && !data;
+  button.onclick = registered ? async () => {
+    const home = await effectiveHomePlace();
+    if (!home) return;
     showNearby({ label: home.name, lat: home.lat, lon: home.lon }, { privateHome: true });
     $("route-panel").scrollIntoView({ block: "start" });
   } : openHomePlaceModal;

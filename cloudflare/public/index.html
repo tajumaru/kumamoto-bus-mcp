@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="294">
+<meta name="busdoko-app-version" content="295">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -264,7 +264,17 @@ function splashIsDay(now) {
     <button type="button" id="install-guide-close">閉じる</button>
   </aside>
   <section id="home-return-entry">
-    <button type="button" id="home-return" class="row" style="width: 100%">自宅を登録する</button>
+    <button type="button" id="home-return" class="simple-entry-card">
+      <span class="simple-entry-icon" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7M5 9v11h14V9M10 20v-6h4v6"/></svg>
+      </span>
+      <span class="simple-entry-text">
+        <span class="simple-entry-title" id="home-return-title">自宅を登録する</span>
+        <span class="simple-entry-sub" id="home-return-sub">タップして自宅の場所を登録</span>
+      </span>
+      <span class="simple-entry-chev" aria-hidden="true">›</span>
+    </button>
+    <button type="button" id="home-return-change" hidden>自宅を変更する</button>
   </section>
   <section id="simple-entry">
     <button type="button" class="simple-entry-card" id="simple-on">
