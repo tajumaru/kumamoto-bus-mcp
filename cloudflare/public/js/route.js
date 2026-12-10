@@ -478,6 +478,8 @@ function timelineDot(walk, tram = false) {
 function showItinerary(kind, item, walk = null) {
   const now = Date.now() / 1000;
   currentItinerary = { kind, item, walk };
+  closeWalkDiagram();
+  $("walk-diagram-open")?.remove();
   // 帰り検索の候補を開いた時は、その便を「今日の帰り」に残す
   // （検索時点の先頭便より、実際に選んだ便を優先する）。
   if (item?.returnKeep && !item.hasTram) {
@@ -592,6 +594,11 @@ function showItinerary(kind, item, walk = null) {
     list.append(li);
     prevLi = li;
     prevStep = step;
+  }
+  const destination = itineraryDestinationOf(item);
+  if (destination?.privateHome === true && (kind === "direct" || kind === "transfer")
+      && item.walkDestMinutes && !document.body.classList.contains("simple-mode")) {
+    void addWalkDiagramButton(currentItinerary, destination.place);
   }
   itineraryFareLegs = farePairs;
   const section = $("itinerary");
@@ -1050,6 +1057,143 @@ async function resolveWalkLatLngs(walkSeg, fetchRoute = fetchWalkRouteLatLngs) {
   return road?.length >= 2
     ? { latlngs: road, road: true }
     : { latlngs: [walkSeg.from, walkSeg.to], road: false };
+}
+
+// 道順点のうち、近すぎる点は方位の計算から除く。距離は元の
+// 点列沿いに測り、除いた点や終点までの短い区間も含める。
+function walkDiagramEntries(latlngs) {
+  const points = [];
+  let total = 0;
+  for (let i = 0; i < latlngs.length; i++) {
+    const [lat, lon] = latlngs[i];
+    if (i > 0) total += distanceMeters(...latlngs[i - 1], { lat, lon });
+    const prev = points[points.length - 1];
+    if (!prev || distanceMeters(...prev.point, { lat, lon }) >= 5) {
+      points.push({ point: latlngs[i], meters: total });
+    }
+  }
+
+  const bearing = ([lat, lon], [nextLat, nextLon]) =>
+    Math.atan2((nextLon - lon) * Math.cos(lat * Math.PI / 180), nextLat - lat) * 180 / Math.PI;
+  const turns = [];
+  let lastCandidateMeters = -Infinity;
+  for (let i = 1; i < points.length - 1; i++) {
+    const { point, meters } = points[i];
+    const incoming = bearing(points[i - 1].point, point);
+    const outgoing = bearing(point, points[i + 1].point);
+    const change = (outgoing - incoming + 540) % 360 - 180;
+    if (Math.abs(change) < 45) continue;
+    const candidate = { point, meters, change };
+    // 近接候補が続く間は同じまとまりとし、同角度なら先に現れた点を残す。
+    if (meters - lastCandidateMeters > 40) {
+      turns.push(candidate);
+    } else if (Math.abs(change) > Math.abs(turns[turns.length - 1].change)) {
+      turns[turns.length - 1] = candidate;
+    }
+    lastCandidateMeters = meters;
+  }
+
+  const entries = [{ step: { type: "start" } }];
+  let previousMeters = 0;
+  for (const { point, meters, change } of turns) {
+    entries.push({
+      point,
+      step: { type: "turn", direction: change > 0 ? "right" : "left", metersFromPrev: meters - previousMeters },
+    });
+    previousMeters = meters;
+  }
+  entries.push({ step: { type: "goal", metersFromPrev: total - previousMeters } });
+  return entries;
+}
+
+function walkDiagramSteps(latlngs) {
+  return walkDiagramEntries(latlngs).map(({ step }) => step);
+}
+
+function walkDiagramLandmark(poiData, lat, lon) {
+  let nearest = null;
+  let nearestMeters = Infinity;
+  for (const category of Object.values(poiData ?? {})) {
+    for (const [name, poiLat, poiLon, branch] of category) {
+      const meters = distanceMeters(lat, lon, { lat: poiLat, lon: poiLon });
+      if (meters <= 100 && meters < nearestMeters) {
+        nearestMeters = meters;
+        nearest = branch ? `${name} ${branch}` : name;
+      }
+    }
+  }
+  return nearest;
+}
+
+async function addWalkDiagramButton(itinerary, place) {
+  const from = itineraryStopPoint(itinerary.item.arrStopName);
+  if (!from) return;
+  const to = [place.lat, place.lon];
+  const route = await resolveWalkLatLngs({ from, to }).catch(() => null);
+  if (route?.road === true && currentItinerary === itinerary && !$("itinerary").hidden
+      && !document.body.classList.contains("simple-mode")) {
+    const button = element("button", "降りてからの図を見る", "walk-diagram-open");
+    button.id = "walk-diagram-open";
+    button.type = "button";
+    button.addEventListener("click", () => openWalkDiagram(itinerary, place, route.latlngs));
+    $("itinerary-steps").after(button);
+  }
+}
+
+function closeWalkDiagram() {
+  const modal = $("walk-diagram-modal");
+  if (modal.hidden) return;
+  modal.hidden = true;
+  $("walk-diagram-content").replaceChildren();
+  unlockBodyScroll();
+  $("walk-diagram-open")?.focus();
+}
+
+$("walk-diagram-close").addEventListener("click", closeWalkDiagram);
+
+function openWalkDiagram(itinerary, place, latlngs) {
+  const modal = $("walk-diagram-modal");
+  if (!modal.hidden || currentItinerary !== itinerary) return;
+  const entries = walkDiagramEntries(latlngs);
+  const straight = entries.length === 2;
+  const list = element("ol", undefined, "walk-diagram-list");
+  const endpoint = (name, description) => {
+    const row = element("li", undefined, "walk-diagram-card");
+    row.append(element("strong", name), element("div", description, "guide-sub"));
+    return row;
+  };
+  list.append(endpoint(itinerary.item.arrStopName, "ここで降ります"));
+  const landmarks = [];
+  for (const { step, point } of entries.slice(1)) {
+    const minutes = Math.max(1, Math.ceil(step.metersFromPrev / 80));
+    list.append(element("li", `${straight ? "まっすぐ " : ""}約${minutes}分 歩く`, "walk-diagram-segment"));
+    if (step.type === "turn") {
+      const right = step.direction === "right";
+      const turn = element("li", undefined, "walk-diagram-card walk-diagram-turn");
+      const arrow = element("span");
+      const path = right ? "M5 19v-8h14m-5-5 5 5-5 5" : "M19 19v-8H5m5-5-5 5 5 5";
+      arrow.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+      const label = element("span", right ? "右に曲がる" : "左に曲がる");
+      landmarks.push({ point, label });
+      turn.append(arrow, label);
+      list.append(turn);
+    }
+  }
+  list.append(endpoint(place.name, "到着です"));
+  $("walk-diagram-content").replaceChildren(list);
+  modal.hidden = false;
+  lockBodyScroll();
+  $("walk-diagram-close").focus();
+
+  if (landmarks.length) {
+    void loadPoiData().then(poiData => {
+      if (!list.isConnected) return;
+      for (const { point, label } of landmarks) {
+        const landmark = walkDiagramLandmark(poiData, ...point);
+        if (landmark) label.append(element("span", `（目印：${landmark}）`, "guide-sub"));
+      }
+    }).catch(() => {});
+  }
 }
 
 // 徒歩の線の見た目：色は濃いオレンジ（#cf3a00）のまま、線の形は

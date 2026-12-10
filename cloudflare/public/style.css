@@ -892,6 +892,12 @@
   .family-board-head .family-board-picked { flex: 1 1 auto; margin: 0; }
   .family-board-clear { font-weight: 700; color: var(--alert); background: transparent; border: 0; box-shadow: none; padding: .4rem .5rem; }
   /* 自宅登録モーダルをホームのカードと検索フォームにそろえる。 */
+  .walk-diagram-open { margin: .6rem 0; min-height: 44px; }
+  .walk-diagram-list { list-style: none; margin: .6rem 0 0; padding: 0; }
+  .walk-diagram-card { background: white; border: 1px solid var(--line); border-radius: 1rem; padding: .8rem .9rem; overflow-wrap: anywhere; }
+  .walk-diagram-turn { display: flex; align-items: center; gap: .5rem; font-weight: 650; }
+  .walk-diagram-turn svg { display: block; }
+  .walk-diagram-segment { margin-left: 1.5rem; border-left: 2px dashed var(--line); padding: .55rem .7rem; color: var(--muted); font-weight: 650; }
   #home-place-modal .family-box { border-radius: 1rem; padding: 1rem; }
   #home-place-modal .family-title { font-size: 1.55rem; }
   #home-place-modal .home-place-label { display: block; font-size: .95rem; font-weight: 700; margin-bottom: .35rem; }
