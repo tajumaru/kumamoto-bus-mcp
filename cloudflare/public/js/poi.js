@@ -491,6 +491,22 @@ function placeSearchSignal(signal, limitMs = 15000) {
   return anySignal([signal, timeoutSignal(limitMs)]);
 }
 
+// 通信や本文の読み取りが中断後も保留された場合も、検索側の待機を終える。
+async function withPlaceSearchAbort(signal, search) {
+  const abortError = new DOMException("地名検索を中断しました。", "AbortError");
+  if (signal.aborted) throw abortError;
+  let onAbort;
+  const aborted = new Promise((_, reject) => {
+    onAbort = () => reject(abortError);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([aborted, search()]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
 // 同梱候補の検索に締切を付ける（監査ラウンド7・A4）。同梱データの
 // 読み込み（施設は最大45秒、座標は再試行込みで約27秒かかり得る）を
 // 無制限に待つと、オンライン検索の15秒枠が始まる前に利用者が
