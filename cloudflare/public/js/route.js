@@ -2481,7 +2481,8 @@ $("place-form").addEventListener("submit", async event => {
       placeLastRequest = performance.now();
       status.textContent = "地名を検索しています…";
       onlineSignal = placeSearchSignal(request.signal);
-      results = await fetchNominatim(query, onlineSignal);
+      results = await withPlaceSearchAbort(onlineSignal,
+        () => fetchNominatim(query, onlineSignal));
       // フォールバックのどこかで通信に失敗したら、その空結果は「本当に
       // 0件」とは限らない。失敗した検索はキャッシュせず、通信が戻れば
       // 同じ語句でも探し直せるようにする。
@@ -2495,13 +2496,17 @@ $("place-form").addEventListener("submit", async event => {
         if (facility) {
           await waitPlaceSlot();
           if (!onlineSignal.aborted) {
-            try { results = await fetchNominatim(facility, onlineSignal); }
-            catch { searchFailed = true; results = []; }
+            try {
+              results = await withPlaceSearchAbort(onlineSignal,
+                () => fetchNominatim(facility, onlineSignal));
+            } catch { searchFailed = true; results = []; }
           }
         }
         if (!results.length && !onlineSignal.aborted) {
-          try { results = await overpassNameSearch(facility ?? query, onlineSignal); }
-          catch { searchFailed = true; results = []; }
+          try {
+            results = await withPlaceSearchAbort(onlineSignal,
+              () => overpassNameSearch(facility ?? query, onlineSignal));
+          } catch { searchFailed = true; results = []; }
         }
       }
       // 制限時間を過ぎていたら、0件や失敗とは分けて時間切れの案内を

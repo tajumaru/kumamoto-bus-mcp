@@ -216,4 +216,69 @@ assert.ok(localFnSource.includes("searchPoiPlaces(query)") &&
   localFnSource.includes("searchStopPlaces(query)"),
   "searchLocalPlaces は施設とバス停の両方を探す");
 
+// fetch や JSON 本文の読み取りが abort 後も保留されたときに、
+// 実際のフォーム送信が検索中の表示を抜けることを確かめる。
+const submitSource = sliceBetween('$("place-form").addEventListener("submit",', "\n});");
+const searchHelpers = [
+  "timeoutSignal", "anySignal", "placeSearchSignal", "withLocalDeadline",
+  "isAdminAreaResult", "fetchNominatim", "waitPlaceSlot", "overpassQuery",
+  "overpassPlaces", "overpassNameSearch", "withPlaceSearchAbort",
+].map(name => sliceFn(name, html.includes(`async function ${name}(`)
+  ? "async function " : "function ")).join("\n");
+
+for (const stalled of ["fetch", "body", "overpass"]) {
+  const nodes = new Map();
+  const getNode = id => {
+    if (!nodes.has(id)) nodes.set(id, { replaceChildren() {} });
+    return nodes.get(id);
+  };
+  const pending = new Promise(() => {});
+  const cache = new Map();
+  const timers = [];
+  let now = 10000;
+  const schedule = (callback, delay) => timers.push({ callback, at: now + delay });
+  let submit;
+  let stalledSignal;
+  getNode("place-form").addEventListener = (_, listener) => { submit = listener; };
+  getNode("place-query").value = "ゾロ";
+  const factory = new Function("$", "fetch", "pending", "placeCache", "setTimeout", `
+    const data = {};
+    const overpassEndpoints = ["https://overpass.example/api"];
+    const performance = { now: () => 10000 };
+    let placeLastRequest = -Infinity;
+    let routeDestination, routeOrigin;
+    const hideDutyBlock = () => {};
+    const clearStatusError = () => {};
+    const showStatusError = (status, message) => { status.textContent = message; };
+    const beginPlaceSearch = () => new AbortController();
+    const searchLocalPlaces = () => pending;
+    const poiCategoryWordMatch = () => null;
+    // 実時間を待たず、同梱とオンラインの締切を発火させる。
+    const AbortSignal = undefined;
+    ${searchHelpers}
+    ${submitSource}
+  `);
+  factory(getNode, async (url, { signal }) => {
+    if (stalled === "overpass" && String(url).includes("nominatim")) {
+      return { ok: true, json: async () => [] };
+    }
+    stalledSignal = signal;
+    return stalled === "fetch" ? pending : { ok: true, json: () => pending };
+  }, pending, cache, schedule);
+
+  const completion = submit({ preventDefault() {} });
+  while (timers.length) {
+    timers.sort((a, b) => a.at - b.at);
+    const { callback, at } = timers.shift();
+    now = at;
+    callback();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(stalledSignal?.aborted, true, `${stalled}: 通信の中断を確認`);
+  assert.match(getNode("place-status").textContent, /地名検索に時間がかかりました/,
+    `${stalled}: 中断後も検索中の表示が残る`);
+  await completion;
+  assert.equal(cache.has("ゾロ"), false, `${stalled}: 時間切れの結果をキャッシュしない`);
+}
+
 console.log("test-destsearch: ok");
