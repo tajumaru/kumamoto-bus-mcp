@@ -69,7 +69,12 @@ const factory = new Function(
   "let renderCount = 0;\n" +
   "function renderRealtime() { renderCount++; }\n" +
   // 実物
+  "let realtime = { trips: {} };\n" +
   `${sliceLine("const UNCONFIRMED_DEPARTURE_WINDOW_SEC")}` +
+  `${sliceLine("const VEHICLE_EVIDENCE_TTL_SEC")}` +
+  `${sliceLine("const vehiclePassedMemory")}` +
+  `${sliceFunction("vehicleCallPosition")}\n` +
+  `${sliceFunction("vehiclePassedStop")}\n` +
   `${sliceFunction("unconfirmedDeparture")}\n` +
   `${sliceLine("const RT_QUIET_RESUME_LEAD_SEC")}` +
   `${sliceLine("let rtQuietCache")}` +

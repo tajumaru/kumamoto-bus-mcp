@@ -141,6 +141,40 @@ function vehicleCallPosition(bus, live) {
   return -1;
 }
 
+// 車両位置が「通過した」証拠になるか。予測が古くて currentTrip が
+// 記録を返さない便でも、車両位置が乗る停留所より先を示していれば
+// 通過は確かめられる。車両位置は遅れて届くことはあっても、まだ
+// 着いていない停留所より先を指すことはない（古い位置ほど手前に
+// なる）ので、通過の判定に限れば証拠になる。現在位置の表示に
+// 使わないのは、古い位置を「今ここ」と見せないためで、理由が違う
+// （eventPosition のコメント参照）。2026-12-10夜の実例：保田窪一丁目
+// 19:36発は予測の更新が止まって鮮度切れになり「運行情報なし」と
+// 出たが、実際は約24分遅れで通過済みで、車両は6つ先にいた。
+// 車両位置自体の鮮度は feedAt（車両位置の時刻でも進む）で測り、
+// 古すぎる記録は証拠にしない。
+const VEHICLE_EVIDENCE_TTL_SEC = 30 * 60;
+// 一度「先にいる」と確かめた証拠は、その日のうちは覚えておく。
+// 取得対象から外れた便の記録は次の取得で手元から消えるので、
+// 覚えていないと「証拠が出た→対象から外れる→記録が消える→
+// 証拠が無いことになって一覧に戻る」という往復になる。
+const vehiclePassedMemory = new Set();
+function vehiclePassedStop(bus) {
+  const key = `${bus.index}|${bus.day?.key}|${bus.stopId}`;
+  if (vehiclePassedMemory.has(key)) return true;
+  for (const [id, sequences] of tripMap[bus.index] ?? []) {
+    const trip = Object.prototype.hasOwnProperty.call(realtime.trips, id) ? realtime.trips[id] : undefined;
+    if (!trip || (trip.date && trip.date !== bus.day.key)) continue;
+    if (!trip.vehicle) continue;
+    const at = trip.feedAt ?? trip.lastSeen ?? 0;
+    if (!(at > 0) || Date.now() / 1000 - at > VEHICLE_EVIDENCE_TTL_SEC) continue;
+    if (vehicleCallPosition(bus, { trip, sequences }) > bus.position) {
+      vehiclePassedMemory.add(key);
+      return true;
+    }
+  }
+  return false;
+}
+
 function estimate(bus, position, departure = false, live = currentTrip(bus), skipPositionFallback = false) {
   const [stopIndex, minutes] = data.trips[bus.index][position];
   const stop = data.stops[stopIndex];
@@ -188,7 +222,8 @@ function estimate(bus, position, departure = false, live = currentTrip(bus), ski
 const UNCONFIRMED_DEPARTURE_WINDOW_SEC = 60 * 60;
 function unconfirmedDeparture(bus, now) {
   return !bus.live && bus.scheduled < now
-    && now - bus.scheduled < UNCONFIRMED_DEPARTURE_WINDOW_SEC;
+    && now - bus.scheduled < UNCONFIRMED_DEPARTURE_WINDOW_SEC
+    && !vehiclePassedStop(bus);
 }
 
 function targetStopIds(target) {
