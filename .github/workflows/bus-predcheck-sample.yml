@@ -1,0 +1,32 @@
+name: bus-predcheck-sample
+
+on:
+  schedule:
+    - cron: "*/5 20-23,0-15 * * *" # JST 5:00〜翌日0:55
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bus-predcheck
+  cancel-in-progress: false
+
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BUSDOKO_PREDCHECK_PATH: ".bus-predcheck/samples.jsonl"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/cache@v4
+        with:
+          path: "${{ env.BUSDOKO_PREDCHECK_PATH }}"
+          key: "bus-predcheck-v1-${{ github.run_id }}-${{ github.run_attempt }}"
+          restore-keys: "bus-predcheck-v1-"
+      - name: 本番の発車予測を記録する
+        run: node cloudflare/tools/predcheck.mjs sample
