@@ -157,6 +157,7 @@ const match = eventsJson.events.find(({ id }) => id === "roasso-kanazawa-2026121
 {
   assert.equal(match.kind, "notice");
   assert.equal(match.expiresOn, match.to);
+  assert.match(match.accent ?? "", /^#[0-9a-f]{6}$/i, "ロアッソ戦にはチームカラーの差し色が付いている");
   const readEvents = new Function("eventsData", "eventNowParts", "eventInWindow",
     "eventDismissedOn", [
       "const loadEventDismissed = () => ({});",
@@ -335,6 +336,7 @@ const nightline = eventsJson.events?.[1];
       tag,
       text,
       children: [],
+      style: { props: {}, setProperty(k, v) { this.props[k] = v; } },
       classList: { add() {} },
       setAttribute() {},
       addEventListener(_type, handler) { this.click = handler; },
@@ -359,6 +361,7 @@ const nightline = eventsJson.events?.[1];
     sliceBetween(homeSource, "const eventPopSignatures", ";"),
     sliceBetween(homeSource, "function prepareEventPop", FEND),
     sliceBetween(homeSource, "function paintEventPop", FEND),
+    sliceBetween(homeSource, "function applyEventAccent", FEND),
     sliceBetween(homeSource, "function eventTripCard", FEND),
     sliceBetween(homeSource, "function eventNoticeCard", FEND),
     sliceBetween(homeSource, "function eventNoticePanel", FEND),

@@ -605,9 +605,9 @@
      小さなカード。常設要素ではないので、帯や入口とは別の落ち
      着いた色にする。行は便ごとに1行で、タップで便の案内へ。 */
   #event-pop { background: #eef2fa; border: 2px solid #33507e; padding: 0; overflow: hidden; }
-  .event-pop-card { display: flex; flex-direction: column; gap: .15rem; padding: .8rem 1rem; }
+  .event-pop-card { display: flex; flex-direction: column; gap: .15rem; padding: .8rem 1rem; box-shadow: inset 6px 0 0 var(--event-accent, transparent); }
   .event-pop-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-  .event-pop-title { font-weight: 900; font-size: 1.15rem; margin: 0; }
+  .event-pop-title { font-weight: 900; font-size: 1.15rem; margin: 0; color: var(--event-accent, inherit); }
   .event-pop-close { font-size: .85rem; padding: .35rem .6rem; min-height: 44px; white-space: nowrap; }
   .event-pop-lead { font-size: .95rem; font-weight: 700; margin: .15rem 0 0; }
   .event-pop-list { display: flex; flex-direction: column; gap: .5rem; margin-top: .6rem; }
@@ -620,7 +620,7 @@
   /* 案内だけのイベント（城下まちナイトライン）の入り口と案内枠。
      案内枠は冠水の注意書きと同じ黄色地＋濃い枠で、タップで便に
      つながる白い行とは見た目で区別する。 */
-  .event-notice-entry { font-size: 1rem; font-weight: 800; text-align: left; background: none; border: none; box-shadow: none; padding: .35rem 0; min-height: 44px; color: inherit; cursor: pointer; }
+  .event-notice-entry { font-size: 1rem; font-weight: 800; text-align: left; background: none; border: none; box-shadow: none; padding: .35rem 0; min-height: 44px; color: var(--event-accent, inherit); cursor: pointer; }
   .event-notice-panel { background: #fff8e1; border: 1px solid #8a6d00; border-radius: 10px; padding: .7rem .85rem; margin-top: .5rem; }
   .event-notice-heading { font-size: 1.05rem; font-weight: 900; line-height: 1.45; margin: 0; }
   .event-notice-line { font-size: .95rem; font-weight: 400; line-height: 1.6; margin: .35rem 0 0; }
@@ -1089,7 +1089,7 @@
      当番医カードと同じ形（白地・角丸14px・影）に揃え、名前・科目・
      時間・距離・住所・お知らせ・電話を1枚に収める。電話はカード
      内の黒いボタン。文字とボタンはかんたんモード用に大きく保つ。 */
-  .simple-duty-btn { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; background: var(--warn); }
+  .simple-duty-btn { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; background: var(--warn); box-shadow: inset 0 0 0 4px var(--event-accent, transparent); }
   .simple-duty-message { font-size: 1.35rem; font-weight: 800; line-height: 1.5; }
   .simple-duty-entry { display: flex; flex-direction: column; background: white; border-radius: 14px; padding: 1.1rem 1.2rem; box-shadow: 0 1px 3px rgba(60, 50, 20, .12); margin: .6rem 0; }
   .simple-duty-entry button { min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none; color: inherit; }
