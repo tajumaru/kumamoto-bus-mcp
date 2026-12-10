@@ -1967,8 +1967,11 @@ function currentEventPops(nowMs = Date.now()) {
   const events = eventsData && Array.isArray(eventsData.events) ? eventsData.events : [];
   if (!events.length) return [];
   const parts = eventNowParts(nowMs);
+  const retained = events.filter(event =>
+    !event?.expiresOn || event.expiresOn.replaceAll("-", "") >= parts.key);
+  if (retained.length !== events.length) eventsData.events = retained;
   const dismissed = loadEventDismissed();
-  return events
+  return retained
     .filter(candidate =>
       eventInWindow(candidate, parts) && !eventDismissedOn(dismissed, candidate, parts.key))
     .map(event => ({ event, parts }));
@@ -2158,7 +2161,40 @@ function eventNoticePanel(event) {
   for (const note of event.notes ?? []) {
     panel.append(element("p", note, "event-notice-note"));
   }
+  if (event.destination) panel.append(eventDirectionsButton(event.destination));
+  appendEventOfficialLink(panel, event.officialUrl, "event-notice-line");
   return panel;
+}
+
+function appendEventOfficialLink(panel, url, rowClass) {
+  if (!url?.startsWith("https://")) return;
+  const link = element("a", "公式サイトで試合情報を見る");
+  link.href = url;
+  const row = element("p", undefined, rowClass);
+  row.append(link);
+  panel.append(row);
+}
+
+function eventDirectionsButton(destination) {
+  const action = button("通常のバスでの行き方を検索", async () => {
+    const input = $("place-query");
+    if (simpleMode) applySimpleMode(false, false);
+    input.value = destination.name;
+    input.dispatchEvent(new Event("input"));
+    input.scrollIntoView({ block: "center" });
+    input.focus({ preventScroll: true });
+    const status = $("place-status");
+    if (!data) {
+      showStatusError(status, "バスのデータを読み込み中です。読み込み後にもう一度お試しください。", true);
+      return;
+    }
+    const request = beginPlaceSearch();
+    await ensureGeo();
+    if (request.signal.aborted || simpleMode || input.value !== destination.name) return;
+    showNearby(destination);
+  });
+  action.classList.add("event-directions");
+  return action;
 }
 
 // かんたんモードの入口：大きな文字のボタンで開き、一覧も大きな
@@ -2222,8 +2258,7 @@ function simpleEventTripPanel(event) {
   return panel;
 }
 
-// かんたんモードの案内（城下まちナイトライン）。大きな文字で
-// 案内文だけを出す。時刻表の便にはつながない。
+// かんたんモードの案内。大きな文字で内容を出す。
 function simpleEventNoticePanel(event) {
   const panel = element("div", undefined, "simple-event-panel");
   if (event.heading) {
@@ -2236,6 +2271,8 @@ function simpleEventNoticePanel(event) {
   for (const note of event.notes ?? []) {
     panel.append(element("p", note, "simple-event-note"));
   }
+  if (event.destination) panel.append(eventDirectionsButton(event.destination));
+  appendEventOfficialLink(panel, event.officialUrl, "simple-event-note");
   return panel;
 }
 
