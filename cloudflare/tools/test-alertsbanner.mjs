@@ -52,7 +52,7 @@ const changed = alertsA();
 changed[1] = { header: "タッチ決済がご利用いただけます", description: "内容が更新された" };
 renderAlertsBanner(banner, changed);
 assert.equal(banner.rebuilds, 2, "内容が変わったのに作り直していない");
-const reopened = banner.children.find(c => c.dataset.key === "運休のお知らせ");
+const reopened = banner.children[1];
 assert.equal(reopened.open, true, "開いていた項目が閉じてしまった");
 
 // 空になったら隠す。空のままでは作り直さない。
@@ -61,5 +61,16 @@ assert.equal(banner.hidden, true);
 assert.equal(banner.rebuilds, 3);
 renderAlertsBanner(banner, []);
 assert.equal(banner.rebuilds, 3, "空のままで作り直している");
+
+// 同見出しでも、本文が別なら開閉状態は独立して復元する。
+const sameHeader = [
+  { header: "運休", description: "A線は運休" },
+  { header: "運休", description: "B線は運休" },
+];
+renderAlertsBanner(banner, sameHeader);
+banner.children[1].open = true;
+renderAlertsBanner(banner, [sameHeader[1], sameHeader[0]]);
+assert.equal(banner.children[1].open, false, "閉じていた別本文の項目は閉じたまま");
+assert.equal(banner.children[2].open, true, "並び順が変わっても同じ本文の項目だけ開く");
 
 console.log("test-alertsbanner: ok");
