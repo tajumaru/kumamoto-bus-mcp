@@ -1,0 +1,52 @@
+name: bus-predcheck-report
+
+on:
+  schedule:
+    - cron: "50 14 * * *" # 毎晩 23:50 JST。その日の運行がほぼ終わる時刻
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+# 手動実行と定期実行が同時に履歴を更新したり Issue を作成したりしないようにする。
+concurrency:
+  group: bus-predcheck
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON('10') }}
+    env:
+      BUSDOKO_PREDCHECK_PATH: ".bus-predcheck/samples.jsonl"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/cache/restore@v4
+        with:
+          path: "${{ env.BUSDOKO_PREDCHECK_PATH }}"
+          key: "bus-predcheck-v1-${{ github.run_id }}-${{ github.run_attempt }}"
+          restore-keys: "bus-predcheck-v1-"
+      - name: 記録から予測の答え合わせを作る
+        run: node cloudflare/tools/predcheck.mjs report > "$RUNNER_TEMP/predcheck.md"
+      - name: 常設 Issue にレポートを追記する
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_TITLE: "予測の答え合わせ（毎晩）"
+        run: |
+          # 検索インデックスの反映を待たず、閉じた Issue も含めて照合する。
+          issue_number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" |
+            jq --slurp --raw-output --arg title "$ISSUE_TITLE" '
+              [.[][] | select(.title == $title and (has("pull_request") | not))]
+              | min_by(.number).number // empty
+            ')
+          if [ -z "$issue_number" ]; then
+            issue_number=$(gh api --method POST "repos/$GITHUB_REPOSITORY/issues" \
+              -f title="$ISSUE_TITLE" -f body="本番の発車予測の答え合わせを、毎晩コメントとして追記します。" \
+              --jq '.number')
+          fi
+          gh issue comment "$issue_number" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/predcheck.md"
