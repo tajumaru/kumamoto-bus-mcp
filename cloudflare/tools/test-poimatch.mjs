@@ -230,6 +230,18 @@ const style = await readFile(new URL("../public/style.css", import.meta.url), "u
 assert.match(style, /\.map-pin-pirate\s*\{[^}]*data:image\/svg\+xml/);
 assert.match(style, /\.place-pin-pirate\s*\{/);
 
+// くまモンの拠点は、表記と読みのどちらでも観光施設として1件ずつ出る。
+const kumamonPlaces = ["くまモンスクエア", "くまモンビレッジ", "くまモンポート八代"];
+for (const query of ["くまモン", "くまもん"]) {
+  const results = await searchPoiPlaces(query);
+  assert.deepEqual(names(results).sort(), [...kumamonPlaces].sort(), `「${query}」で3拠点が候補に出る`);
+}
+for (const name of kumamonPlaces) {
+  const categories = Object.entries(poiData).flatMap(([category, entries]) =>
+    entries.filter(entry => entry[0] === name).map(() => category));
+  assert.deepEqual(categories, ["sightseeing"], `${name}は観光施設として1件だけ収録される`);
+}
+
 // チップ（カテゴリボタン）の対象は従来の7種＋美容室の8種だけ。
 // 名前検索専用のカテゴリ（宿泊・温浴・観光など）は poi.js の
 // poiCategories に足さない（画面のカテゴリボタンを増やさないための
