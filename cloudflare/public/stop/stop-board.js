@@ -40,15 +40,14 @@ function timeLabel(minutes) {
       const delay = event?.delay ?? trip.delay;
       if (Number.isFinite(delay)) return bus.scheduled + delay;
     }
-    return bus.scheduled;
+    return null;
   }
 
   function candidates(now, midnight) {
     return [...departuresOn(midnight - daySeconds), ...departuresOn(midnight)]
       .map(bus => ({ ...bus, predicted: predict(bus, now) }))
-      .filter(bus => bus.predicted >= now)
-      .sort((a, b) => a.predicted - b.predicted)
-      .slice(0, 8);
+      .filter(bus => bus.predicted === null ? bus.scheduled > now - 3600 : bus.predicted >= now)
+      .sort((a, b) => (a.predicted ?? a.scheduled) - (b.predicted ?? b.scheduled));
   }
 
   function render(rows, now, midnight) {
@@ -60,13 +59,16 @@ function timeLabel(minutes) {
       return;
     }
     const list = document.createElement("ul");
-    for (const bus of rows) {
-      const delay = bus.predicted - bus.scheduled;
-      const wait = Math.max(0, Math.ceil((bus.predicted - now) / 60));
-      const status = Math.abs(delay) < 60 ? "定刻通り"
-        : `約${Math.round(Math.abs(delay) / 60)}分${delay > 0 ? "遅れ" : "早い"}`;
+    for (const bus of rows.slice(0, 8)) {
       const item = document.createElement("li");
-      item.textContent = `${bus.head}方面 · 定刻 ${timeLabel(bus.minute)} · あと${wait}分 · ${status}`;
+      item.textContent = `${bus.head}方面 · 定刻 ${timeLabel(bus.minute)}`;
+      if (bus.predicted !== null) {
+        const delay = bus.predicted - bus.scheduled;
+        const wait = Math.max(0, Math.ceil((bus.predicted - now) / 60));
+        const status = Math.abs(delay) < 60 ? "定刻通り"
+          : `約${Math.round(Math.abs(delay) / 60)}分${delay > 0 ? "遅れ" : "早い"}`;
+        item.textContent += ` · あと${wait}分 · ${status}`;
+      }
       list.append(item);
     }
     board.replaceChildren(list);
@@ -80,15 +82,23 @@ function timeLabel(minutes) {
     const midnight = midnightInJapan(now);
     const rows = candidates(now, midnight);
     render(rows, now, midnight);
-    const ids = [...new Set(rows.flatMap(bus => bus.feedTripIds))];
+    const ids = [...new Set(rows.filter((bus, index) => index < 8 || bus.scheduled < now && bus.predicted === null)
+      .flatMap(bus => bus.feedTripIds))];
     if (!ids.length) return;
     pending = true;
     try {
-      const response = await fetch(`/api/rt?trips=${ids.map(encodeURIComponent).join(",")}`, {
-        signal: AbortSignal.timeout(12000),
-      });
-      if (!response.ok || response.headers.has("X-RT-Stale")) throw new Error("予測を取得できません");
-      trips = (await response.json()).trips ?? {};
+      const batches = [];
+      for (let offset = 0; offset < ids.length; offset += 300) {
+        batches.push(ids.slice(offset, offset + 300));
+      }
+      const snapshots = await Promise.all(batches.map(async batch => {
+        const response = await fetch(`/api/rt?trips=${batch.map(encodeURIComponent).join(",")}`, {
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!response.ok || response.headers.has("X-RT-Stale")) throw new Error("予測を取得できません");
+        return (await response.json()).trips;
+      }));
+      trips = Object.assign({}, ...snapshots);
     } catch {
       trips = {};
     } finally {

@@ -29,6 +29,7 @@ const departure = scheduled + 9 * 60;
 let now = scheduled - 30;
 let feed = {};
 let requested;
+const batches = [];
 const stopsById = new Map(timetable.stops.map(stop => [stop.id, stop]));
 const context = vm.createContext({
   Date: class extends Date { static now() { return now * 1000; } },
@@ -40,6 +41,7 @@ const context = vm.createContext({
   async fetch(path) {
     const url = new URL(path, "https://example.test");
     requested = (url.searchParams.get("trips") ?? "").split(",");
+    batches.push(requested);
     const trips = Object.fromEntries(Object.entries(feed).filter(([key]) => requested.includes(key)));
     return { ok: true, headers: new Headers(), json: async () => ({ trips, generatedAt: now, feedAt: now }) };
   },
@@ -170,5 +172,24 @@ feed = { [id]: {
 } };
 await run("refreshRealtime()");
 assert.ok(requested.includes(id), "車両位置が古すぎれば証拠にせず再照会を続ける");
+
+// The oldest unconfirmed departure survives both the per-stop and API limits.
+run("realtime.trips = {}; vehiclePassedMemory.clear()");
+const rows = timetable.times[stopId][0];
+for (let index = 2; index <= 305; index++) {
+  rows.push([473, 0, 0, index]);
+  timetable.trips[index] = [[0, 473]];
+  tripMap[index] = [[`sankobus:crowd-${index}`]];
+}
+now = scheduled + 25 * 60;
+feed = { [id]: { ...prediction, delayAt: now, stops: { "104119_1": { dep: now + 120 } } },
+  "sankobus:crowd-305": { date: "20261210", delayAt: now, delay: 1800 } };
+batches.length = 0;
+await run(`refreshRealtime(Array.from({ length: 300 }, (_, index) => "route:" + index))`);
+assert.deepEqual(batches.map(batch => batch.length), [300, 5]);
+assert.equal(batches[0][0], id);
+assert.ok(batches[1].includes("sankobus:crowd-305"));
+assert.ok(run('realtime.trips["sankobus:crowd-305"]'));
+assert.equal(listed().predicted, now + 120);
 
 console.log("test-departures-delayed: ok");

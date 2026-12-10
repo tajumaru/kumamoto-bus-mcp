@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const origin = "https://roasso-k.com";
@@ -12,6 +13,7 @@ const slugs = new Map([
 ]);
 const dateKey = date => date.toISOString().slice(0, 10);
 const time = value => value.replace(/^0(?=\d:)/, "");
+const MAX_PAGES = 8;
 const nochange = { outcome: "nochange" };
 
 function decodeEntities(text) {
@@ -70,14 +72,14 @@ export function extractListing(html) {
     const [, posted, title] = entry;
     const kind = articleKind(title);
     const fixture = title.match(/(\d{1,2})\s*[\/月]\s*(\d{1,2})日?\s*(?:[（(][^）)]*[）)])?\s*([^】\]\n]*?)戦(?=[）)】\]\s]|$)/);
-    if (!kind || !fixture || /アウェイ/.test(fixture[3])) return [];
+    if (!fixture || /アウェイ/.test(fixture[3])) return [];
     const opponent = fixture[3]
       .replace(/^.*ホームゲーム[・\s：:]*/, "")
       .replace(/^.*(?:節|対戦)[\s（(・：:]*/, "")
       .trim();
     const match = matchDate(posted, Number(fixture[1]), Number(fixture[2]));
     if (!match || !opponent) return [];
-    return [{ path, title, posted, kind, match, opponent, home: title.includes("ホームゲーム") }];
+    return [{ path, title, posted, kind: kind ?? "unknown", match, opponent, home: title.includes("ホームゲーム") }];
   });
 }
 
@@ -114,6 +116,8 @@ export function extractArticle(html) {
     returnStart: text.match(returnStart),
     restriction: text.match(restriction),
     deadline: text.match(deadline),
+    mentionsDeadline: /予約[^\n]*(?:受付期間|受付締切|締切)/.test(text),
+    mentionsRestriction: /通行禁止時間/.test(text),
     related,
   };
 }
@@ -134,6 +138,13 @@ function makeCandidate(info, previous, details, shuttle, parking) {
   const monday = new Date(date.getTime() - ((weekday + 6) % 7) * dayMs);
   const slug = slugs.get(opponent);
   const title = `ロアッソ熊本 vs ${opponent}`;
+  const previousNotes = previous?.notes ?? [];
+  if (!parking.deadline && (parking.available || parking.mentionsDeadline || previousNotes.some(note => note.includes("事前予約制")))) {
+    throw new Error(`${match}：駐車・シャトルの事前予約締切を確認できません`);
+  }
+  if (!details.restriction && (details.mentionsRestriction || previousNotes.some(note => note.includes("通行禁止")))) {
+    throw new Error(`${match}：通行禁止時間を確認できません`);
+  }
   const notes = [];
   if (parking.deadline) {
     const [, m, d, until] = parking.deadline;
@@ -185,7 +196,7 @@ async function fetchHtml(url) {
 
 function nextMatches(articles, today) {
   return articles.filter(article => article.match >= today &&
-    (article.kind === "match" || (article.kind === "access" && article.home)))
+    (article.kind === "match" || (article.home && ["access", "unknown"].includes(article.kind))))
     .sort((a, b) => a.match.localeCompare(b.match) || newestFirst(a, b));
 }
 
@@ -193,12 +204,12 @@ function newestFirst(a, b) {
   return b.posted.localeCompare(a.posted) || Number(b.path.slice(6)) - Number(a.path.slice(6));
 }
 
-export async function checkRoasso(definitions, { getHtml = fetchHtml, now = Date.now() } = {}) {
+export async function checkRoasso(definitions, { getHtml = fetchHtml, now = Date.now(), readOpenBranch = async () => undefined } = {}) {
   const today = dateKey(new Date(new Date(now).getTime() + 9 * 3_600_000));
   const pages = new Map();
   async function get(path) {
     if (!pages.has(path)) {
-      if (pages.size >= 5) throw new Error("公式サイトの取得上限（5件）に達しました");
+      if (pages.size >= MAX_PAGES) throw new Error("公式サイトの取得上限（5件）に達しました");
       try {
         const html = await getHtml(origin + path);
         pages.set(path, html);
@@ -236,7 +247,13 @@ export async function checkRoasso(definitions, { getHtml = fetchHtml, now = Date
       if (!first) return { result: nochange, definitions };
       const info = candidates.find(article => article.match === first.match &&
         article.opponent === first.opponent && article.kind === "match");
-      if (!info) return { result: nochange, definitions };
+      if (!info) {
+        if (candidates.some(article => article.match === first.match && article.kind === "unknown")) {
+          throw new Error(`${first.match}：ホームゲームの記事見出しを認識できません（${origin}${first.path}）`);
+        }
+        attempted.add(first.match);
+        continue;
+      }
 
       const details = extractArticle(await get(info.path));
       if (!info.home && !details.atVenue && details.otherVenue) {
@@ -257,7 +274,10 @@ export async function checkRoasso(definitions, { getHtml = fetchHtml, now = Date
         const path = listed?.path ?? details.related[kind];
         if (!path) return {};
         const article = extractArticle(await get(path));
-        return listed || article.kind === kind ? article : {};
+        if (!listed && article.kind !== kind) {
+          throw new Error(`${origin}${path}：関連する案内の見出しを認識できません`);
+        }
+        return { ...article, available: true };
       }
       const shuttle = await companion("shuttle");
       const parking = await companion("parking");
@@ -265,16 +285,19 @@ export async function checkRoasso(definitions, { getHtml = fetchHtml, now = Date
       const previous = definitions.events[index];
       const event = makeCandidate(info, previous, details, shuttle, parking);
       const fields = ["heading", "title", "lines", "officialUrl", "to", "expiresOn"];
-      if (previous && fields.every(field => isDeepStrictEqual(previous[field], event[field])) &&
-          isDeepStrictEqual(previous.notes ?? [], event.notes)) {
-        return { result: nochange, definitions };
-      }
-
+      const unchanged = previous && fields.every(field => isDeepStrictEqual(previous[field], event[field])) &&
+        isDeepStrictEqual(previous.notes ?? [], event.notes);
       const events = [...definitions.events];
       events[index === -1 ? events.length : index] = event;
+      const latest = unchanged ? definitions : { ...definitions, events };
+      const openBranch = await readOpenBranch(info.match);
+      if (openBranch ? isDeepStrictEqual(openBranch, latest) : unchanged) {
+        attempted.add(info.match);
+        continue;
+      }
       return {
         result: { outcome: "update", match: info.match, opponent: info.opponent },
-        definitions: { ...definitions, events },
+        definitions: latest,
       };
     }
   } catch (error) {
@@ -289,7 +312,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const now = nowIndex === -1 ? Date.now() : Date.parse(args[nowIndex + 1]);
   if (!Number.isFinite(now)) throw new Error("--now には ISO 日時を指定してください");
   const definitions = JSON.parse(await readFile(path, "utf8"));
-  const checked = await checkRoasso(definitions, { now });
+  const checked = await checkRoasso(definitions, {
+    now,
+    async readOpenBranch(match) {
+      const directory = process.env.BUSDOKO_ROASSO_OPEN_BRANCHES;
+      if (!directory) return undefined;
+      try {
+        return JSON.parse(await readFile(join(directory, `${match}.json`), "utf8"));
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        return undefined;
+      }
+    },
+  });
   if (checked.result.outcome === "update" && !args.includes("--dry-run")) {
     await writeFile(path, JSON.stringify(checked.definitions) + "\n");
   }

@@ -26,7 +26,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: "${{ env.BUSDOKO_PREDCHECK_PATH }}"
-          key: "bus-predcheck-v1-${{ github.run_id }}-${{ github.run_attempt }}"
-          restore-keys: "bus-predcheck-v1-"
+          key: "bus-predcheck-v2-${{ github.run_id }}-${{ github.run_attempt }}"
+          restore-keys: "bus-predcheck-v2-"
       - name: 本番の発車予測を記録する
         run: node cloudflare/tools/predcheck.mjs sample

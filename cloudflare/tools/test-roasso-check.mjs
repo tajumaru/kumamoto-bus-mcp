@@ -55,13 +55,14 @@ const pages = {
   "/news/9180": shuttleHtml,
   "/news/9184": "<p>事前予約受付期間：2026年12月4日（金）17:30～12月11日（金）17:00まで</p>",
 };
-function run(fixture, date = now) {
+function run(fixture, date = now, openBranch) {
   let requests = 0;
   return checkRoasso(definitions, {
     now: date,
+    readOpenBranch: async match => openBranch?.[match],
     getHtml: async url => {
       assert.equal(new URL(url).origin, "https://roasso-k.com");
-      assert.ok(++requests <= 5);
+      assert.ok(++requests <= 8);
       const path = url.slice("https://roasso-k.com".length);
       if (!(path in fixture)) throw new Error(`offline: ${path}`);
       return fixture[path];
@@ -116,8 +117,43 @@ function run(fixture, date = now) {
   for (const fixture of [{ ...pages, "/news/9180": "<p>詳細は後日発表</p>" }, {}]) {
     const checked = await run(fixture);
     assert.equal(checked.result.outcome, "unreadable");
-    assert.match(checked.result.reason, /必要情報|offline/);
+    assert.match(checked.result.reason, /必要情報|offline|見出し/);
     assert.equal(checked.definitions, definitions);
   }
 }
+{
+  const changedTitle = link(9192, title + "試合案内");
+  const checked = await run({ "/news": changedTitle, "/news?category_id=1": changedTitle });
+  assert.equal(checked.result.outcome, "unreadable");
+  assert.match(checked.result.reason, /見出し/);
+}
+{
+  const checked = await run({ ...pages, "/news/9184": "<p>事前予約受付期間：公式案内参照</p>" });
+  assert.equal(checked.result.outcome, "unreadable");
+  assert.match(checked.result.reason, /締切/);
+  assert.equal(checked.definitions, definitions);
+}
+{
+  const next = link(9199, "【12/19（土）ホームゲーム・FC琉球戦】試合情報②");
+  const checked = await run({
+    ...pages,
+    "/news": pages["/news"] + next,
+    "/news/9199": "<p>【日時】12月19日（土）14時キックオフ<br>【会場】えがお健康スタジアム</p>" + shuttleHtml,
+  });
+  assert.deepEqual(checked.result, { outcome: "update", match: "2026-12-19", opponent: "FC琉球" });
+}
+
+{
+  const earlier = await run({ ...pages, "/news/9192": matchHtml.replace("13時", "14時") });
+  const open = { "2026-12-13": earlier.definitions };
+  const same = await run({ ...pages, "/news/9192": matchHtml.replace("13時", "14時") }, now, open);
+  assert.equal(same.result.outcome, "nochange");
+  const newer = await run({ ...pages, "/news/9192": matchHtml.replace("13時", "15時") }, now, open);
+  assert.equal(newer.result.outcome, "update");
+  assert.match(newer.definitions.events.at(-1).lines[0].text, /15:00キックオフ/);
+  const reverted = await run(pages, now, open);
+  assert.equal(reverted.result.outcome, "update");
+  assert.deepEqual(reverted.definitions, definitions);
+}
+
 console.log("roasso-check: OK");
