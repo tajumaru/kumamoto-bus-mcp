@@ -1,9 +1,13 @@
 "use strict";
-// 定刻を過ぎてから届く予測も取得できるよう、直近15分の便を再照会する。
-// 取得対象だけに使い、一覧には従来どおり未来の発車予測がある便を出す。
-const RT_DEPARTURE_LOOKBACK_SEC = 15 * 60;
+// 定刻を過ぎても「行った証拠」が無い便は、猶予の間は取得対象に残す
+// （判定は departures.js の unconfirmedDeparture）。予測が後から
+// 届けば一覧に戻り、証拠が出れば外れる。
+// 予測がある便は、予測の時刻を過ぎた直後だけ確定まで少し追う
+// （発車の実績や記録の終了が次の取得で届くため）。
+const RT_PASSED_SETTLE_SEC = 5 * 60;
 function recentRtDeparture(bus, now) {
-  return bus.scheduled < now && bus.scheduled > now - RT_DEPARTURE_LOOKBACK_SEC;
+  if (bus.live) return bus.predicted > now - RT_PASSED_SETTLE_SEC;
+  return unconfirmedDeparture(bus, now);
 }
 
 function currentRtKeys(routeTripIds = []) {
@@ -201,8 +205,8 @@ function computeRtQuietHours(targets, now) {
     const { matches, midnight } = matchingBuses(target, now);
     for (const bus of matches) {
       if (bus.predicted < now) {
-        // 終バスの予測がまだ無ければ、再照会できる間は更新を続ける。
-        if (!bus.live && recentRtDeparture(bus, now) && tripMap[bus.index]?.length) return false;
+        // 終バスの予測がまだ無ければ、猶予の間は更新を続ける。
+        if (unconfirmedDeparture(bus, now) && tripMap[bus.index]?.length) return false;
         continue;
       }
       if (bus.scheduled < midnight + daySeconds) return false; // 今日の便が残っている

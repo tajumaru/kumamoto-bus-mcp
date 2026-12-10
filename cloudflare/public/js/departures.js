@@ -176,6 +176,21 @@ function estimate(bus, position, departure = false, live = currentTrip(bus), ski
   };
 }
 
+// 予測がまだ無い便を「もう行った」と言い切らないための猶予（秒）。
+// 便を一覧から外すのは「行った証拠」（予測の時刻を過ぎた・運行情報の
+// 記録が終わった）がある時だけ、という原則の証拠が無い側の受け皿。
+// 予測がある便は予測そのもので判定し、この猶予は使わない。
+// 60分の根拠：観測された遅れの最大は約35分（2026-12-09の実測）。
+// 2026-12-10夜には約20分遅れの便が、従来の15分の再照会窓を超えて
+// 一覧から消えた（保田窪本町18:37発）。窓より大きい遅れに負けない
+// よう、実測の最大に余裕を見て60分とし、それを超えたら運休・記録
+// 終了の側に倒して際限なく残さない。
+const UNCONFIRMED_DEPARTURE_WINDOW_SEC = 60 * 60;
+function unconfirmedDeparture(bus, now) {
+  return !bus.live && bus.scheduled < now
+    && now - bus.scheduled < UNCONFIRMED_DEPARTURE_WINDOW_SEC;
+}
+
 function targetStopIds(target) {
   const anchor = target.stopId ? stopsById.get(target.stopId) : undefined;
   return target.ids ?? (anchor ? stopsByLabel.get(groupKey(anchor)) ?? [target.stopId]
@@ -207,7 +222,11 @@ function matchingBuses(target, now) {
   // いつものバス停はすべてこの収集を通るので、ここで揃えれば表示
   // ごとに結果がずれない。
   const departsToday = bus => bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds;
-  const hasTodayLeft = all.some(bus => departsToday(bus) && bus.predicted >= now);
+  // 「まだ来る」には、予測が未来の便のほかに、行った証拠がまだ無い
+  // 便（unconfirmedDeparture）も数える。証拠が無い便まで終わった
+  // ことにすると、遅れて走っている便を終バス扱いで切り捨てる。
+  const hasTodayLeft = all.some(bus => departsToday(bus)
+    && (bus.predicted >= now || unconfirmedDeparture(bus, now)));
   const matches = hasTodayLeft ? all.filter(bus => bus.scheduled < midnight + daySeconds) : all;
   return { matches, midnight, all, days };
 }
@@ -1420,7 +1439,11 @@ function renderDepartures() {
   }
   const last = lastDepartures(pool);
   const first = firstDepartures(pool);
-  const upcomingAll = matches.filter(bus => bus.predicted >= now)
+  // 行った証拠が無い便（unconfirmedDeparture）は、定刻を過ぎていても
+  // 一覧に残す。現在地付近の一覧（distances）では歩けるかどうかの
+  // 判定が予測時刻に依存するので、そちらには入れない。
+  const upcomingAll = matches.filter(bus => bus.predicted >= now
+    || (!selection.distances && unconfirmedDeparture(bus, now)))
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
   // 行き先チップ：このバス停から出る行き先が2つ以上ある時に並べる。
   // 全便モードでは過ぎた便も含めた今日の全便を行き先の母数にする
@@ -1566,7 +1589,8 @@ function renderDepartures() {
     selection.distances, now);
   // 読み上げ用に、画面に出ている先頭2本を控える。あと何分は押した
   // 時点で数え直すので、予測時刻と遅れだけを持っておく。
-  speechBuses = upcoming.slice(0, 2).map(bus => ({
+  // 読み上げは、証拠が無い便（定刻が過去）を次のバスとして読まない。
+  speechBuses = upcoming.filter(bus => !unconfirmedDeparture(bus, now)).slice(0, 2).map(bus => ({
     head: data.heads[bus.head],
     predicted: bus.predicted,
     delay: bus.live ? bus.delay : 0,
@@ -1647,9 +1671,9 @@ function renderDepartures() {
     const card = element("article", undefined, "bus");
     const row = element("div", undefined, "row");
     const line = { stopId: bus.stopId, route: String(bus.route), head: String(bus.head) };
-    const countdown = countdownText(bus.predicted, now);
+    const pending = unconfirmedDeparture(bus, now);
     row.append(element("time", nextDayPrefix(bus, midnight) + timeText(bus.predicted)),
-      element("span", countdown, "cd"));
+      element("span", pending ? "運行情報なし" : countdownText(bus.predicted, now), "cd"));
     if (bus.live) row.append(element("small", `予測（定刻 ${timeText(bus.scheduled)}・${delayText(bus.delay)}）`,
       (bus.delay ?? 0) >= 300 ? "delay-late" : undefined));
     appendServiceBadges(row, bus, last, first);
@@ -1659,6 +1683,8 @@ function renderDepartures() {
       ? `${data.heads[bus.head]}行き`
       : `${routeName} ／ ${data.heads[bus.head]}行き`, "line"));
     if (cardVia) card.append(element("small", `経由：${cardVia}`, "muted"));
+    if (pending) card.append(element("small",
+      "定刻を過ぎていますが、運行情報がまだ届いていません。遅れている可能性があります。", "muted"));
     if (fares.flat?.[bus.route]) card.append(element("small", `運賃 ${fares.flat[bus.route]}円（全区間均一）`, "muted"));
     const trend = trendNote(bus);
     if (trend) card.append(element("small", trend, "muted"));

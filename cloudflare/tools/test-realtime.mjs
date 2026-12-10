@@ -49,6 +49,10 @@ const factory = new Function(
   "const usualNames = () => [];\n" +
   "const lineFavorites = () => [];\n" +
   "const routeBadge = () => null;\n" +
+  `${sliceLine("const UNCONFIRMED_DEPARTURE_WINDOW_SEC")}` +
+  `${sliceFunction("unconfirmedDeparture")}\n` +
+  `${sliceLine("const RT_PASSED_SETTLE_SEC")}` +
+  `${sliceFunction("recentRtDeparture")}\n` +
   `${sliceFunction("currentRtKeys")}\n` +
   "return { currentTrip, estimate, eventPosition, predictionsLive, rtStatusText, currentRtKeys, " +
   "setActiveBus: value => { activeBus = value; }, " +

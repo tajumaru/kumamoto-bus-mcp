@@ -75,6 +75,8 @@ function sliceFunction(name) {
   const start = 1767193200; // 2026-01-01 00:00 JST
   const serviceDay = dayStart => ({ start: dayStart });
   const factory = new Function("targetStopIds", "busesAtStop", "serviceDay", "jst", "daySeconds",
+    `${html.match(/^const UNCONFIRMED_DEPARTURE_WINDOW_SEC = .*;$/m)[0]}\n` +
+    `${sliceFunction("unconfirmedDeparture")}\n` +
     `${sliceFunction("matchingBuses")} return { matchingBuses };`);
   const bus = (dayStart, at) => ({ day: { start: dayStart }, scheduled: at, predicted: at });
   const makeEnv = buses => factory(() => ["s"], () => buses, serviceDay, jst, daySeconds);

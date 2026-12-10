@@ -69,8 +69,8 @@ const factory = new Function(
   "let renderCount = 0;\n" +
   "function renderRealtime() { renderCount++; }\n" +
   // 実物
-  `${sliceLine("const RT_DEPARTURE_LOOKBACK_SEC")}` +
-  `${sliceFunction("recentRtDeparture")}\n` +
+  `${sliceLine("const UNCONFIRMED_DEPARTURE_WINDOW_SEC")}` +
+  `${sliceFunction("unconfirmedDeparture")}\n` +
   `${sliceLine("const RT_QUIET_RESUME_LEAD_SEC")}` +
   `${sliceLine("let rtQuietCache")}` +
   `${sliceFunction("rtQuietHours")}\n` +
@@ -136,9 +136,13 @@ selectWith([todayBus, tomorrowBus]);
 assert.equal(env.rtQuietHours(M + 22 * 3600), false, "今日の便が残っていれば止めない");
 
 // 終バス後（今日の便は出発済み、残りは翌日の始発だけ）で、始発まで
-// 30分以上ある間は止める。
+// 30分以上ある間は止める。この疑似環境では tripMap が空で再照会の
+// 対象にできないため、猶予の判定は test-departures-delayed 側で
+// 実物の tripMap を使って確かめる。
 selectWith([todayBus, tomorrowBus]);
 assert.equal(env.rtQuietHours(M + 23 * 3600 + 1800), true, "終バス後は止める");
+selectWith([todayBus, tomorrowBus]);
+assert.equal(env.rtQuietHours(M + 23 * 3600 + 3660), true, "猶予を過ぎても終バス後として止める");
 
 // 始発30分前を切ったら再開する（境界ちょうどで再開）。
 selectWith([todayBus, tomorrowBus]);
@@ -168,7 +172,7 @@ env.setActiveBus({ index: 0 }, true);
 assert.equal(env.rtQuietHours(M + 23 * 3600 + 1800), false, "走行中の便を追っている間は止めない");
 env.setActiveBus(null, false);
 selectWith([todayBus, tomorrowBus]);
-assert.equal(env.rtQuietHours(M + 23 * 3600 + 1800), true, "便が走り終えたら止める");
+assert.equal(env.rtQuietHours(M + 23 * 3600 + 3660), true, "便が走り終えたら止める");
 
 // いつものバス停に今日の便が残っていれば、選択中が終わっていても
 // 止めない（ホームのカードが監視対象）。いつものバス停側は、今日の
@@ -176,9 +180,9 @@ assert.equal(env.rtQuietHours(M + 23 * 3600 + 1800), true, "便が走り終え�
 selectWith([todayBus, tomorrowBus]);
 {
   env.registerMatches("いつもの停",
-    { matches: [{ scheduled: M + 23 * 3600, predicted: M + 23 * 3600 + 3600 }], midnight: M });
+    { matches: [{ scheduled: M + 23 * 3600, predicted: M + 23 * 3600 + 7200, live: true }], midnight: M });
   env.setUsual(["いつもの停"]);
-  assert.equal(env.rtQuietHours(M + 23 * 3600 + 1800), false,
+  assert.equal(env.rtQuietHours(M + 23 * 3600 + 3660), false,
     "いつものバス停に今日の便が残っていれば止めない");
   env.setUsual([]);
 }
@@ -187,7 +191,7 @@ selectWith([todayBus, tomorrowBus]);
 {
   selectWith([todayBus, tomorrowBus]);
   const before = env.counts().matchingCalls;
-  const now = M + 23 * 3600 + 1800;
+  const now = M + 23 * 3600 + 3660;
   assert.equal(env.rtQuietHours(now), true);
   assert.equal(env.counts().matchingCalls, before + 1, "初回は計算する");
   assert.equal(env.rtQuietHours(now + 10), true, "15秒以内はキャッシュで答える");

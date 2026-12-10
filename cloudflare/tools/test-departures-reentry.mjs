@@ -172,6 +172,8 @@ const factory = new Function(
     "const showBus = () => {};",
     "const renderFullday = () => {};",
     // 実物
+    sliceLine("const UNCONFIRMED_DEPARTURE_WINDOW_SEC"),
+    sliceFunction("unconfirmedDeparture"),
     sliceFunction("paintRtStatus"),
     sliceFunction("renderDepartures"),
   ].join("\n") +

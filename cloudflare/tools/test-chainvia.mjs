@@ -24,6 +24,7 @@ function element(tag, label, className) {
 }
 const { routeParts, upcomingCard, fulldayCard } = new Function("data", "element", `
   const timeText = String;
+  const unconfirmedDeparture = () => false;
   const countdownText = () => "";
   const nextDayPrefix = () => "";
   const favoriteIconButton = () => element("button");

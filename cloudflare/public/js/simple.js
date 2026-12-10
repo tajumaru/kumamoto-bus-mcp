@@ -519,7 +519,12 @@ function renderSimpleDepartures() {
   const upcoming = matches.filter(bus => bus.predicted >= now)
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
   if (!upcoming.length) {
-    list.append(element("p", "今日の残りのバスはなかよ。", "simple-none"));
+    // 行った証拠がまだ無い便があれば、終わったとは言わない。
+    const pending = matches.find(bus => bus.scheduled >= midnight
+      && bus.scheduled < midnight + daySeconds && unconfirmedDeparture(bus, now));
+    list.append(element("p", pending
+      ? `定刻${timeText(pending.scheduled)}のバスは、まだ情報が来ていないよ。遅れているかもしれないから、もうちょっと待ってみて。`
+      : "今日の残りのバスはなかよ。", "simple-none"));
     return;
   }
   for (const bus of upcoming) {
