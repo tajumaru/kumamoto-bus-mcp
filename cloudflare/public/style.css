@@ -252,6 +252,7 @@
   .route-head { margin-bottom: .7rem; }
   .route-head h2 { margin: 0; }
   #route-reset { margin-left: auto; font-size: .85rem; padding: .3rem .7rem; }
+  #route-reset svg { vertical-align: middle; margin-right: .25em; }
   /* 旅程カード：発→（乗り換え）→着を縦に並べ、時刻とバス停を大きく出す。 */
   .itin-row { display: flex; align-items: baseline; gap: .55rem; }
   .itin-row time { flex: none; font-size: 1.2rem; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }

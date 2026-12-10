@@ -2676,6 +2676,11 @@ async function sheltersResponse() {
 export default {
   async fetch(request, env) {
     const requestUrl = new URL(request.url);
+    if (requestUrl.protocol === "http:" && requestUrl.hostname === "norukuma.com") {
+      requestUrl.protocol = "https:";
+      requestUrl.port = "";
+      return Response.redirect(requestUrl, 301);
+    }
     if (requestUrl.pathname === "/api/duty") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       return dutyResponse(env);
