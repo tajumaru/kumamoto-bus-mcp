@@ -56,6 +56,7 @@
 - **待ちを跨いだら世代を確認する**。描画の途中で `await` / `then` / 再入しうる呼び出し（`paintRtStatus` は鮮度切替で `renderDepartures` を呼び戻す）を跨いだ後ろで DOM に足す時は、必ず世代がまだ最新か確かめてから足す。世代は共通部品 `makeGenerationGuard`（core.js）で作り、`next()` で番号を取り、`isCurrent(番号)` で照合する。ファイルごとに変数名や形をばらけさせない。
 - **実例（2026-12-06）**：`renderDepartures` が `paintRtStatus(true)` の後ろに世代チェックなしで操作ブロックと読み上げボタンを足していたため、鮮度切替の再入で両方が二重に出た（実機）。回帰は `tools/test-departures-reentry.mjs` が再入を再現して個数で固定している。新しい描画関数を作る時も、再入・遅延完了で二重にならないかをこの形でテストに残す。
 - **全便表示の分割描画（2026-12-06）**：`renderFullday` は240枚を超える時、「次のバス」の前後だけを先に描き、残りをフレーム単位で足す（後ろ→前の順）。続きを足す前に世代・バス停・アンカーの生存を確かめ、崩れていたら静かに打ち切る。カードは断片（DocumentFragment）に組んでから一括で差し込み、`fd-card` の `content-visibility` で画面外の描画を省く。
+- **運行情報バナー**：`renderAlertsBanner`（realtime.js）は、表示順に並べた見出し・本文・「このバス停に関係」の有無を署名として比較する。同じ署名なら DOM を作り直さず、変わった時は見出しで照合し、開いていた項目を開いたまま差し替える。
 
 ### 絵素材（月＋城）の正本ルール
 
@@ -116,7 +117,8 @@
 
 **発車案内**
 
-- 便を一覧から外す判断は、予測時刻を過ぎたことや運行情報の記録終了など「行った証拠」を原則とする。実装では予測がある便は予測時刻で判定し、予測がない便は定刻から60分未満（`UNCONFIRMED_DEPARTURE_WINDOW_SEC`、`unconfirmedDeparture`）を「まだ来る」として扱い、運行情報の再照会対象に残す。猶予の間は通常のバス停一覧に「運行情報なし」と出し、現在地付近の一覧と読み上げからは除く。かんたんモードで先の便が見つからない場合は、未確認の便があれば遅れの可能性を案内する。
+- 便を一覧から外す判断は、予測時刻を過ぎたことや運行情報の記録終了など「行った証拠」を原則とする。実装では予測がある便は予測時刻で判定し、予測がなく車両の通過も確認できない便は定刻から60分未満（`UNCONFIRMED_DEPARTURE_WINDOW_SEC`、`unconfirmedDeparture`）を「まだ来る」として扱い、運行情報の再照会対象に残す。猶予の間は通常のバス停一覧にピル型の「運行情報なし」バッジ（クラス `cd nolive-badge`）と「遅れている可能性があります。」の1行を出し、現在地付近の一覧と読み上げからは除く。かんたんモードで先の便が見つからない場合は、未確認の便があれば遅れの可能性を案内する。
+- **車両位置による通過の確認**：`vehiclePassedStop` は予測の鮮度判定（`predictionsLive`）を通さず、生の運行情報から車両が乗車停留所より先に進んだかを調べる。位置は遅れて届いても実際の車両より先を指さないため、通過の証拠にできる。位置の記録は `feedAt`（なければ `lastSeen`）から1800秒以内（`VEHICLE_EVIDENCE_TTL_SEC`）に限る。確認済みの通過は `vehiclePassedMemory` に便・運行日・停留所ごとに記憶し、再照会対象から外れた後に一覧へ戻るのを防ぐ。
 - バス停の発車一覧と「本日の全便」で同じ方面見出しが並ぶ時は「（○○経由）」を添える。次の停留所名を基本とし、同じなら区別できる先の停留所を使う。通常の一覧は発車日ごとに時刻表の定刻順で方面の並びを決め、停車順データがそろうまでは時系列で表示する。
 - 行き先×のりばの絞り込みチップは相互に連動し、組み合わせが0件になる候補は選べない（時刻の経過で無効になった選択は自動で外れる）。チップの母数は全便表示と通常表示で揃えてある。
 - 絞り込みチップは折りたたみ式で、選ぶと畳み、条件は上の1行に残る。
@@ -157,6 +159,8 @@
 
 - 通常モードは気象庁の熊本地方の今日の予報を ☀️・☁️・☔・❄️ で表示し、「のち」は矢印でつなぐ。予報が取れなければ表示を隠す。
 - ホームのイベント案内は `public/events.json` の定義を使う。ロアッソ熊本対ツエーゲン金沢戦の交通案内が `expiresOn` を使う第1号で、定義を次のホームゲームに入れ替えて使い回せる。期限日を過ぎた定義は画面の表示判定から外れ、本番・プレビューのデプロイ時にも `tools/prune-events.mjs` が配信用 JSON から除去する。期限日の切り替えはサービス日基準（JST 午前3時）。
+- イベントごとの任意項目 `accent` は16進カラー（ロアッソ熊本の案内は `#d6001c`）。`applyEventAccent` が CSS 変数 `--event-accent` に設定し、カードの左バー・見出し・かんたんモードの入口ボタンの枠に使う。省略時は従来の見た目になる。
+- 通常モードの入口には短い `entryLabel`（例「ロアッソ熊本｜12月13日」、省略時は `title`）を使い、対戦相手を含む正式な見出しは詳細に置く。試合の詳細は要点に絞る（ロアッソ熊本の案内では `lines` 3行と `notes` 2行）。案内の全文は `officialUrl` のリンク先に委ねる。
 - 冠水に注意の場所: 防災の帯が出ていて雨系の警報（大雨 03・洪水 04・大雨特別 33・土砂災害危険 49、warning 以上）がある時だけ、帯と避難所入口の下に入口カード（かんたんモードは大きなボタン）を出す。注意報のみ・帯なしでは出ない。地図は共有モーダルでハザードマップポータルの洪水浸水想定区域（想定最大規模）タイル（統合版＋熊本県版43）を実行時に重ねるだけで、ピン・自前の面・道の線は描かない。凡例（公式の浸水深6段）と出典「出典：ハザードマップポータルサイト」は地図の下に常時出す。冠水想定箇所（国土交通省九州地方整備局の一覧で照合した熊本市内11件、座標つき）は同梱の `kansui.json` が正で、地図の下の一覧（区→名前順、行タップで地図を寄せる）で出す。実況表現（「冠水しています」等）は使わず、益本氏の実況マップへのリンクも貼らない。行き方には一言だけ添える（道順は変えない）: 想定箇所の座標から300m以内を通る＝「冠水しやすい場所（○○の一帯）を通ります」、行き先そのものが300m以内＝「行き先は冠水しやすい場所です。様子を見て、無理をしないでください」（強い方が勝つ）。判定は座標ベースで、表示（タイルの区域）とは土台が違うため「区域の中／外」は断定しない。読み上げには足さない。設計書は ~/workspace/your_files/busdoko-kansui/design.md
 - 帯の色は曜日で変わる（平日＝黒、土曜＝青、日曜・祝日＝赤。祝日が土曜と重なれば赤）。曜日の字の色と「本日は○○ダイヤです。」の表示もある。
 - スプラッシュの昼夜は熊本の日の出・日の入りで切り替わり（計算できない時は 6:00–17:59 を昼とする）、昼夜どちらか一方の城の画像だけを読み込む。
@@ -242,23 +246,25 @@ GTFS-RT の復号は手書きの protobuf リーダー（`Reader` / `decodeFeed`
 
 時刻表の読み込み経路（端末側）: lite で検索を有効化 → 路線情報を裏で合流 → バス停を開く時に times 分割、便の詳細で trips 分割を段階読み込み。本体 data.json は分割が欠けた時のフォールバックと復旧用。
 
+主要10停留所には静的ページがある。`tools/build-stop-pages.mjs` が `bus-data-refresh` で動き、`public/stop/` のページと共通の表示用スクリプト、`public/sitemap.xml` を生成する。サイトマップの正本は生成スクリプト。各ページは自停留所の時刻表を埋め込んでおり、表示時に `data.json` 全体を読まず、ライブ情報は `/api/rt` だけから取得する。HTML の容量は #440 の計測で圧縮時約27〜96 KB。
+
 ## 5. キャッシュと版数
 
 Service Worker（`public/sw.js`）は stale-while-revalidate で、キャッシュを2つに分ける。
 
-- 画面側 `busdoko-vNN`（現在 **v96**）: HTML・style.css・js 14ファイル。install 時に style.css と js 一式を先読みする。
+- 画面側 `busdoko-vNN`（現在 **v290**）: HTML・style.css・js 14ファイル。install 時に style.css と js 一式を先読みする。
 - データ側 `busdoko-data`（版なし）: DATA_PATHS（data.json・lite・routes・geo・poi・fares・trip-map・route-map）と times/trips の分割ファイル。画面の版が上がっても時刻表を取り直さないため分離している。activate 時は旧画面キャッシュからデータファイルを引き継いでから旧版を消す。
 - `/api/` は絶対にキャッシュしない。
 
 版数の上げ方（画面側を変更する PR の必須手順）:
 
-1. `public/sw.js` の `CACHE_NAME` を `busdoko-vNN` の +1 にする。
+1. `public/sw.js` の `CACHE_NAME` を `busdoko-vNN` の +1 にし、`js/core.js` の `APP_VERSION` と `index.html` の meta `busdoko-app-version` も同じ版にそろえる。
 2. `tools/test-sw.mjs` の期待値（現行版数の文字列）も同じ PR で一致させる。ずれているとテストが落ちる。
 3. **マージ直前に origin/main の最新版数を必ず確認する**。並行 PR が先に版数を消費していることが多く、衝突の定番箇所。
 
 `_headers`: `/sw.js`・`/style.css`・`/js/*` は `no-cache`、`/data.json`・`/trip-map.json`・manifest は `max-age=86400`、アイコン（`icon-*-v4.png`）は immutable 30日。アイコンのファイル名に版（v4）が付いているのは、iOS Safari のアイコンキャッシュが強いための対策。絵素材の正本ルールは §2 の「絵素材（月＋城）の正本ルール」を見ること。
 
-## 6. テストの地図（`tools/test-*.mjs`、`npm test` で全29スイート）
+## 6. テストの地図（`tools/test-*.mjs`、`npm test` で全122スイート）
 
 ネットワークに接続しない決定的なテストのみ。対象関数の切り出し＋合成データが基本形です。
 
@@ -300,6 +306,27 @@ Service Worker（`public/sw.js`）は stale-while-revalidate で、キャッシ�
 | test-rtquiet | 終バス後の運行情報の取得停止（監視対象に今日の便が無く次便まで30分以上で停止、始発30分前で再開、判定材料が無い時は止めない、取得タイマーと再描画タイマーの切り替え） |
 | test-voiceplace / test-voiceroute | 音声入力の言い回し除去（「〜まで行きたいんですけど」等）と、声で行き方まで一気の流れ・マイクの停止対策 |
 | test-placesearch | 地名検索（オンライン）全体の制限時間（15秒）と時間切れの案内 |
+| test-departures-delayed | 定刻を過ぎた未確認便の猶予と、車両位置による通過判定 |
+| test-predcheck | 発車予測の記録・通過の確定・時間帯別の誤差集計 |
+| test-stop-pages | 主要停留所のページとサイトマップの生成、再生成 |
+| test-nolivebadge | 運行情報なしバッジと短い案内文 |
+| test-alertsbanner | 同じ内容で作り直さず、更新時も開いていた項目を保持すること |
+
+表のほかに `npm test` が実行するスイート（実行順）:
+
+- `test-https-redirect`、`test-lastbadge`、`test-seasonalcheck`、`test-lastbus`、`test-poispeed`、`test-placesel`
+- `test-mappick`、`test-destsearch`、`test-nolivenote`、`test-dowcolor`、`test-filternarrow`、`test-poimatch`
+- `test-sticky`、`test-maprace`、`test-review7`、`test-poll`、`test-simplevoice`、`test-simplestopvoice`
+- `test-visits`、`test-suntime`、`test-restdefer`、`test-guidewalk`、`test-duty`、`test-transfercaution`
+- `test-itinmap`、`test-usual`、`test-usualedit`、`test-favcap`、`test-usualunify`、`test-poicategory`
+- `test-georefresh`、`test-itinreturn`、`test-ridetime`、`test-nearbywalk`、`test-detail-scroll`、`test-routefold`
+- `test-returnkeep`、`test-headertoggles`、`test-mappick-oneline`、`test-simpleminutes`、`test-homepolish`、`test-usualcard`
+- `test-rainradar`、`test-bousai`、`test-weather`、`test-topzone`、`test-tram`、`test-shelters`
+- `test-placechips`、`test-kansui`、`test-usageweek`、`test-poinear`、`test-arriveby`、`test-dayprefix`
+- `test-walkfold`、`test-colorvision`、`test-emptystate`、`test-nextdayfold`、`test-feedback`、`test-familyreset`
+- `test-familyfix`、`test-handoff`、`test-familyrequire`、`test-scrolllock`、`test-areafilter`、`test-weekday-service`
+- `test-datafresh`、`test-walkmap`、`test-familycode`、`test-familyunpick`、`test-familyqr`、`test-eventpop`
+- `test-review10-mid`、`test-review10-low`、`test-dirgroups`、`test-delayreport`、`test-chainvia`、`test-simplereview`
 
 ## 7. 運用フロー
 
@@ -314,9 +341,13 @@ Service Worker（`public/sw.js`）は stale-while-revalidate で、キャッシ�
 | 名前 | 間隔 | 役割 |
 |---|---|---|
 | bus-health | 30分ごと | 本番 `/api/rt` の走行中便数を見張る（JST 06:00–23:00 の評価時間帯に30便未満、または API 自体の異常で Issue を立て、回復で閉じる）。異常時は `/api/diag` の内容も Issue に載せる |
-| bus-data-refresh | 週1回（月曜 12:00 JST）＋手動 | GTFS を取り直して時刻表・分割・運賃・施設を再生成し、差分があれば PR を開く（直接デプロイはしない） |
+| bus-data-refresh | 週1回（月曜 12:00 JST）＋手動 | GTFS を取り直して時刻表・分割・運賃・施設・停留所ページ・サイトマップを再生成し、差分があれば PR を開く（直接デプロイはしない） |
 | bus-delay-ranking | 週1回（火曜 12:00 JST）＋手動 | 本番の trends を全便分集計し、`cloudflare/analysis/delay-ranking.md` の更新 PR を開く（`tools/delay-ranking.mjs`） |
+| bus-predcheck-sample | JST 05:00〜翌00:55 に5分おき＋手動 | `tools/predcheck.mjs sample` で本番の `/api/rt`・`data.json`・`trip-map.json` を読み、4停留所の発車予測を記録する |
+| bus-predcheck-report | 毎晩23:50 JST＋手動 | `tools/predcheck.mjs report` でその日の記録を集計し、常設 Issue「予測の答え合わせ（毎晩）」にコメントを追記する |
 | bus-vapid | 手動のみ | VAPID 鍵まわりの補助（secret の登録はオーナー側） |
+
+予測の答え合わせは BusDoko 単独で行う。車両位置で通過を確認した時か、配信から初めて消えた時点で最後の発車時刻を過ぎていた時に、最後に配信された発車時刻を答え合わせに使う。公式サイト「バスきたくまさん」は `robots.txt` で AI クローラーを名指しして `Disallow` にしているため、自動取得・比較は行わない。
 
 GitHub Actions が PR を作るには、リポジトリ設定「GitHub Actions にプルリクエストの作成と承認を許可する」の有効化が必要（2026-12-04 に有効化済み）。
 
