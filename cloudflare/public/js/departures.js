@@ -1708,7 +1708,10 @@ function renderDepartures() {
     const line = { stopId: bus.stopId, route: String(bus.route), head: String(bus.head) };
     const pending = unconfirmedDeparture(bus, now);
     row.append(element("time", nextDayPrefix(bus, midnight) + timeText(bus.predicted)),
-      element("span", pending ? "運行情報なし" : countdownText(bus.predicted, now), "cd"));
+      // 運行情報が無い便は、長い説明文でなくバッジでひと目で分かる
+      // 形にする（2026-12-10 本人指示）。
+      element("span", pending ? "運行情報なし" : countdownText(bus.predicted, now),
+        pending ? "cd nolive-badge" : "cd"));
     if (bus.live) row.append(element("small", `予測（定刻 ${timeText(bus.scheduled)}・${delayText(bus.delay)}）`,
       (bus.delay ?? 0) >= 300 ? "delay-late" : undefined));
     appendServiceBadges(row, bus, last, first);
@@ -1718,8 +1721,7 @@ function renderDepartures() {
       ? `${data.heads[bus.head]}行き`
       : `${routeName} ／ ${data.heads[bus.head]}行き`, "line"));
     if (cardVia) card.append(element("small", `経由：${cardVia}`, "muted"));
-    if (pending) card.append(element("small",
-      "定刻を過ぎていますが、運行情報がまだ届いていません。遅れている可能性があります。", "muted"));
+    if (pending) card.append(element("small", "遅れている可能性があります。", "muted"));
     if (fares.flat?.[bus.route]) card.append(element("small", `運賃 ${fares.flat[bus.route]}円（全区間均一）`, "muted"));
     const trend = trendNote(bus);
     if (trend) card.append(element("small", trend, "muted"));
