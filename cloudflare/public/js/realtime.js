@@ -12,6 +12,7 @@ function recentRtDeparture(bus, now) {
 
 function currentRtKeys(routeTripIds = []) {
   const keys = new Set();
+  const delayedKeys = new Set();
   const recentKeys = new Set();
   const now = Date.now() / 1000;
   // 詳細を開いている便は、乗車バス停を発車した後も取得対象に残す。
@@ -28,34 +29,40 @@ function currentRtKeys(routeTripIds = []) {
   if (itineraryLiveTripIndex !== null && !$("itinerary").hidden) {
     for (const [id] of tripMap[itineraryLiveTripIndex] ?? []) keys.add(id);
   }
-  for (const id of routeTripIds) keys.add(id);
-  const collect = (target, limit, filter = () => true) => {
+  const collect = (target, limit, filter = () => true, selected = false) => {
     // キー収集は次の数便だけを見るので、先行分で足りる。全便分まで
     // 即読みすると、バス停を開いた直後（自動で「いつものバス停」に
     // 記録される）に裏読み込みが一斉に走る（軽量化その2）。残りは
     // ホームのカード側が後追いで読み、届けば次の収集から反映される。
     if (ensureStopDeparturesFirst(targetStopIds(target) ?? [])) return;
     const { matches } = matchingBuses(target, now);
+    const delayed = matches.filter(bus => unconfirmedDeparture(bus, now) && filter(bus))
+      .sort((a, b) => a.scheduled - b.scheduled);
+    for (const bus of selected ? delayed : delayed.slice(0, limit)) {
+      for (const [id] of tripMap[bus.index] ?? []) delayedKeys.add(id);
+    }
     const upcoming = matches.filter(bus => bus.predicted >= now && filter(bus))
       .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, limit);
     for (const bus of upcoming) {
       for (const [id] of tripMap[bus.index] ?? []) keys.add(id);
     }
-    const recent = matches.filter(bus => bus.predicted < now && recentRtDeparture(bus, now) && filter(bus))
+    const recent = matches.filter(bus => bus.live && bus.predicted < now && recentRtDeparture(bus, now) && filter(bus))
       .sort((a, b) => b.scheduled - a.scheduled).slice(0, limit);
     for (const bus of recent) {
       for (const [id] of tripMap[bus.index] ?? []) recentKeys.add(id);
     }
   };
+  const pinned = [...keys];
+  // かんたんモードの発車一覧は高速・特急・空港の絞り込みを使わない。
+  if (selection) collect(selection, 16, bus => !expressOnly || simpleMode || routeBadge(bus), true);
+  const required = new Set([...pinned, ...delayedKeys]);
   // トップの「いつものバス停」のカウントダウンにも実データを渡す。
   if (data) for (const name of usualNames()) collect({ stopName: name }, 4);
   if (data) for (const favorite of lineFavorites()) collect(favorite, 4);
-  // かんたんモードの発車一覧はこの絞り込みを表示に使わない。画面に
-  // 出ている便の運行情報まで絞り込みで落とすと、一般路線の便の
-  // 現在位置や遅れがいつまでも届かない（レビュー第4弾・中8）。
-  if (selection) collect(selection, 16, bus => !expressOnly || simpleMode || routeBadge(bus));
   for (const id of recentKeys) keys.add(id);
-  return [...keys].slice(0, 300);
+  // 選択中の未確認便が300 IDを超えた場合は複数のリクエストで取得する。
+  return [...new Set([...required, ...delayedKeys, ...routeTripIds, ...keys])]
+    .slice(0, Math.max(300, required.size));
 }
 
 function routesAtStops(ids) {
@@ -114,7 +121,12 @@ async function refreshRealtime(routeTripIds = []) {
   if (!fullLoaded || fullLoadFailed) return;
   if (document.hidden) return;
   const keys = currentRtKeys(routeTripIds);
-  const query = keys.length ? `?trips=${keys.map(encodeURIComponent).join(",")}` : "?alerts=1";
+  const queries = [];
+  for (let offset = 0; offset < keys.length; offset += 300) {
+    queries.push(`?trips=${keys.slice(offset, offset + 300).map(encodeURIComponent).join(",")}`);
+  }
+  if (!queries.length) queries.push("?alerts=1");
+  const query = queries.join("&");
   if (rtFetchMark.query === query && (rtFetchMark.inFlight || Date.now() - rtFetchMark.at < 2000)) {
     renderRealtime();
     return;
@@ -127,24 +139,22 @@ async function refreshRealtime(routeTripIds = []) {
   const mark = { query, at: Date.now(), inFlight: true };
   rtFetchMark = mark;
   try {
-    const response = await fetch(`/api/rt${query}`, {
+    const responses = await Promise.all(queries.map(part => fetch(`/api/rt${part}`, {
       signal: timeoutSignal(12000),
-      headers: rtEtag ? { "If-None-Match": rtEtag } : {},
-    });
+      headers: queries.length === 1 && rtEtag ? { "If-None-Match": rtEtag } : {},
+    })));
     if (generation !== rtGeneration) return;
-    if (response.status === 304) {
-      // 手元のデータが最新。generatedAt も進めない（更新時刻の意味を
-      // 変えない）。stale かどうかだけ応答ヘッダーから拾い直す。
-      rtState = response.headers.has("X-RT-Stale") ? "stale" : "live";
-    } else {
-      if (!response.ok) throw new Error();
-      const fresh = await response.json();
+    const [response] = responses;
+    if (response.status !== 304) {
+      if (responses.some(part => !part.ok)) throw new Error();
+      const [fresh, ...rest] = await Promise.all(responses.map(part => part.json()));
       if (generation !== rtGeneration) return;
+      for (const part of rest) Object.assign(fresh.trips, part.trips);
       if (keys.length) smoothRealtime(fresh, keys);
       realtime = fresh;
-      rtEtag = response.headers.get("ETag");
-      rtState = response.headers.has("X-RT-Stale") ? "stale" : "live";
+      rtEtag = queries.length === 1 ? response.headers.get("ETag") : null;
     }
+    rtState = responses.some(part => part.headers.has("X-RT-Stale")) ? "stale" : "live";
     rtRetryArmed = true;
   } catch {
     if (generation !== rtGeneration) return;

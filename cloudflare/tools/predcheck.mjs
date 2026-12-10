@@ -8,6 +8,10 @@ const DAY = 86400;
 const JST_OFFSET = 9 * 3600;
 const PREDICTION_TTL = 180;
 const MISSED_AFTER = 3600;
+const SNAPSHOT_TTL = 120;
+const VEHICLE_TTL = 1800;
+const MAX_SAMPLE_GAP = 8 * 60;
+const REPORT_CUTOFF = 23 * 3600 + 50 * 60;
 const KEEP_DAYS = 14;
 const BANDS = [
   [900, "15分以上前"],
@@ -55,10 +59,13 @@ function departures(data, tripMap, targets, now) {
           const ids = (tripMap.entries[tripIndex] ?? []).map(([id]) => id).filter(Boolean);
           if (!ids.length) continue;
           const scheduledDep = start + minute * 60;
-          const key = stopKey(serviceDate, tripIndex, stopId);
+          // Feed aliases belong to one timetable trip. Use its first sorted ID
+          // so timetable refreshes can reorder rows without reusing a key.
+          const scheduleId = [...ids].sort()[0];
+          const key = stopKey(serviceDate, scheduleId, stopId);
           const previous = scheduled.get(key);
           if (!previous || previous.scheduledDep > scheduledDep) {
-            scheduled.set(key, { serviceDate, tripIndex, stopId, scheduledDep, ids });
+            scheduled.set(key, { serviceDate, tripIndex, stopId, scheduledDep, ids, scheduleId });
           }
         }
       }
@@ -67,10 +74,48 @@ function departures(data, tripMap, targets, now) {
   return scheduled;
 }
 
+function uniqueSankoIds(ids) {
+  const unique = new Map();
+  for (const id of new Set(ids)) {
+    const base = id.match(/^(sankobus:.+)_\d{8}$/)?.[1];
+    if (base) unique.set(base, unique.has(base) ? null : id);
+  }
+  return unique;
+}
+
+function correctedTrips(trips, entries) {
+  const corrected = new Map(Object.entries(trips));
+  const timetable = uniqueSankoIds(entries.flatMap(row => (row ?? []).map(([id]) => id)));
+  for (const [base, id] of uniqueSankoIds(Object.keys(trips))) {
+    const wanted = timetable.get(base);
+    if (id && wanted && !corrected.has(wanted)) {
+      corrected.delete(id);
+      corrected.set(wanted, trips[id]);
+    }
+  }
+  return corrected;
+}
+
+// 23:50以降に確定した行は翌日の集計に属する。
+function reportDay(at) {
+  return jstDate(at + DAY - REPORT_CUTOFF);
+}
+
 export function sample(records, data, tripMap, snapshot, sampledAt) {
   const today = jstDate(sampledAt);
   const oldest = jstDate(sampledAt - (KEEP_DAYS - 1) * DAY);
   const history = records.filter(({ date }) => date >= oldest && date <= today);
+  const coverage = history.findLast(row => row.kind === "coverage");
+  if (snapshot.stale || !Number.isFinite(snapshot.feedAt) || snapshot.feedAt <= 0 ||
+      sampledAt - snapshot.feedAt > SNAPSHOT_TTL) {
+    if (coverage?.coveredFrom != null) history.push({ kind: "coverage", date: today, sampledAt, coveredFrom: null });
+    return history;
+  }
+
+  // 5分間隔の採取が途切れたら、定刻からの観測をやり直す。
+  const coveredFrom = coverage?.coveredFrom != null && sampledAt >= coverage.sampledAt &&
+    sampledAt - coverage.sampledAt <= MAX_SAMPLE_GAP ? coverage.coveredFrom : sampledAt;
+  history.push({ kind: "coverage", date: today, sampledAt, coveredFrom });
   const targets = new Set(data.stops.filter(({ name }) => TARGET_NAMES.has(name)).map(({ id }) => id));
   const scheduled = departures(data, tripMap, targets, sampledAt);
   const scheduledByTrip = new Map();
@@ -89,17 +134,20 @@ export function sample(records, data, tripMap, snapshot, sampledAt) {
   const seen = new Set();
   const finals = new Set();
   const stale = new Set();
-  const missed = new Set();
+  const assessed = new Set();
   const pending = new Map();
   const observations = new Map();
+  function recordKey({ serviceDate, date, scheduleId, tripId, stopId }) {
+    return stopKey(serviceDate ?? date, scheduleId ?? tripId, stopId);
+  }
   for (const row of history) {
-    const serviceDate = row.serviceDate ?? row.date;
-    const key = stopKey(serviceDate, row.tripId, row.stopId);
+    const key = recordKey(row);
     switch (row.kind) {
-      case "seen": seen.add(tripKey(row.date, row.tripId)); break;
+      case "seen": if (row.stopId) seen.add(key); break;
       case "final": finals.add(key); break;
-      case "stale": stale.add(stopKey(row.date, row.tripId, row.stopId)); break;
-      case "missed": missed.add(stopKey(serviceDate, row.tripIndex, row.stopId)); break;
+      case "stale": stale.add(key); break;
+      case "uncovered":
+      case "missed": assessed.add(key); break;
       case "pending": pending.set(key, row); break;
       case "obs":
         if (!observations.has(key)) observations.set(key, []);
@@ -116,95 +164,102 @@ export function sample(records, data, tripMap, snapshot, sampledAt) {
       errSec: predictedDep - actualDep,
     })) : [];
     const date = Number.isFinite(actualDep) ? jstDate(Math.min(actualDep, sampledAt)) : today;
-    history.push({ kind: "final", date, ...identity, actualDep, evidence, bandErrors, noPrediction: !usable.length });
+    history.push({ kind: "final", date, ...identity, actualDep, evidence, bandErrors, reportDate: reportDay(sampledAt), noPrediction: !usable.length });
     finals.add(key);
     pending.delete(key);
   }
 
   const live = new Set();
-  for (const [tripId, trip] of Object.entries(snapshot.trips)) {
+  const observed = new Set();
+  for (const [tripId, trip] of correctedTrips(snapshot.trips, tripMap.entries)) {
     const serviceDate = /^\d{8}$/.test(trip.date ?? "") ? trip.date : today;
     if (serviceDate < oldest || serviceDate > today) continue;
     const id = tripKey(serviceDate, tripId);
     live.add(id);
     const scheduledStops = scheduledByTrip.get(id);
-    if (scheduledStops && !seen.has(id)) {
-      seen.add(id);
-      history.push({ kind: "seen", date: serviceDate, tripId });
-    }
     const agency = tripId.slice(0, tripId.indexOf(":"));
     const stopIds = new Set(scheduledStops?.keys());
     for (const rawId of Object.keys(trip.stops ?? {})) {
       const stopId = `${agency}:${rawId}`;
       if (targets.has(stopId)) stopIds.add(stopId);
     }
-    // A stop may disappear from an update while the trip itself is still live.
-    for (const stopId of targets) {
-      if (pending.has(stopKey(serviceDate, tripId, stopId))) stopIds.add(stopId);
-    }
     for (const stopId of stopIds) {
-      const key = stopKey(serviceDate, tripId, stopId);
-      if (finals.has(key)) continue;
-      const identity = { serviceDate, tripId, stopId };
+      const departure = scheduledStops?.get(stopId);
+      const identity = { serviceDate, tripId, tripIndex: departure?.tripIndex, scheduleId: departure?.scheduleId, stopId };
+      const key = recordKey(identity);
       const stop = trip.stops?.[stopId.slice(agency.length + 1)];
+      const scheduledDep = departure?.scheduledDep;
+      const predictedDep = Number.isFinite(stop?.dep) ? stop.dep :
+        Number.isFinite(stop?.delay) && Number.isFinite(scheduledDep) ? scheduledDep + stop.delay : undefined;
+      if (Number.isFinite(predictedDep) && !seen.has(key)) {
+        seen.add(key);
+        history.push({ kind: "seen", date: serviceDate, ...identity });
+      }
+      if (finals.has(key)) continue;
       const previous = pending.get(key);
-      const seq = Number.isFinite(stop?.seq) ? stop.seq : previous?.seq;
-      const dep = Number.isFinite(stop?.dep) ? stop.dep : previous?.dep ?? null;
-      const scheduledDep = scheduledStops?.get(stopId)?.scheduledDep;
-      if (Number.isFinite(seq) && Number.isFinite(trip.vehicle?.seq) && trip.vehicle.seq > seq) {
+      const seq = Number.isFinite(stop?.seq) ? stop.seq :
+        previous?.tripId === tripId ? previous.seq : undefined;
+      const dep = predictedDep ?? previous?.dep ?? null;
+      const vehicleAt = trip.feedAt ?? trip.lastSeen;
+      if (Number.isFinite(seq) && Number.isFinite(trip.vehicle?.seq) && trip.vehicle.seq > seq &&
+          vehicleAt > 0 && sampledAt - vehicleAt <= VEHICLE_TTL) {
         finalize(key, identity, dep, "vehicle");
         continue;
       }
-      if (Number.isFinite(dep) || Number.isFinite(seq)) {
+      if ((Number.isFinite(predictedDep) || Number.isFinite(stop?.seq)) &&
+          (!previous || previous.tripId === tripId || (!Number.isFinite(previous.dep) && Number.isFinite(dep)))) {
         pending.set(key, { kind: "pending", date: serviceDate, ...identity, dep, seq });
       }
-      if (Number.isFinite(stop?.dep) && stop.dep > sampledAt) {
+      if (predictedDep > sampledAt && !observed.has(key)) {
+        observed.add(key);
         history.push({
-          kind: "obs", date: serviceDate, ...identity, sampledAt, predictedDep: stop.dep,
+          kind: "obs", date: serviceDate, ...identity, sampledAt, predictedDep,
           delayAt: trip.delayAt ?? null, scheduledDep,
         });
       }
-      const staleKey = stopKey(today, tripId, stopId);
-      if (scheduledDep < sampledAt && !fresh(trip.delayAt, sampledAt) && !stale.has(staleKey)) {
-        stale.add(staleKey);
-        history.push({ kind: "stale", date: today, ...identity });
+      if (scheduledDep < sampledAt && seen.has(key) && !fresh(trip.delayAt, sampledAt) && !stale.has(key)) {
+        stale.add(key);
+        history.push({ kind: "stale", date: today, ...identity, reportDate: reportDay(sampledAt) });
       }
     }
   }
 
   for (const [key, row] of pending) {
-    const { serviceDate, tripId, stopId, dep, absentAt } = row;
-    if (live.has(tripKey(serviceDate, tripId)) || absentAt !== undefined) continue;
+    const { serviceDate, tripId, tripIndex, scheduleId, stopId, dep, absentAt } = row;
+    const ids = scheduled.get(key)?.ids ?? [tripId];
+    if (ids.some(id => live.has(tripKey(serviceDate, id))) || absentAt !== undefined) continue;
     if (Number.isFinite(dep) && dep < sampledAt) {
-      finalize(key, { serviceDate, tripId, stopId }, dep, "feed");
+      finalize(key, { serviceDate, tripId, tripIndex, scheduleId, stopId }, dep, "feed");
     } else {
       pending.set(key, { ...row, absentAt: sampledAt });
     }
   }
 
-  for (const [key, { serviceDate, tripIndex, stopId, scheduledDep, ids }] of scheduled) {
+  // A deadline can fall between the last sample of one day and the first of the next.
+  const assessmentStart = Math.min(midnight(today), coverage?.sampledAt ?? sampledAt);
+  for (const [key, { serviceDate, tripIndex, stopId, scheduledDep, scheduleId }] of scheduled) {
     const deadline = scheduledDep + MISSED_AFTER;
-    if (deadline < midnight(today) || sampledAt <= deadline || missed.has(key)) continue;
-    if (ids.some((id) => seen.has(tripKey(serviceDate, id)))) continue;
-    history.push({ kind: "missed", date: jstDate(scheduledDep), serviceDate, tripIndex, stopId });
+    if (deadline < assessmentStart || sampledAt <= deadline || assessed.has(key) || seen.has(key)) continue;
+    const kind = coveredFrom <= scheduledDep ? "missed" : "uncovered";
+    history.push({ kind, date: jstDate(scheduledDep), serviceDate, tripIndex, scheduleId, stopId, reportDate: reportDay(sampledAt) });
   }
 
   return history.filter((row) => row.kind !== "pending" && (
-    row.kind !== "obs" || !finals.has(stopKey(row.serviceDate, row.tripId, row.stopId))
+    row.kind !== "obs" || !finals.has(recordKey(row))
   )).concat([...pending.values()]).filter(({ date }) => date >= oldest && date <= today);
 }
 
 export function report(records, now) {
   const date = jstDate(now);
-  const rows = records.filter((row) => row.date === date &&
-    ["obs", "seen", "pending", "final", "stale", "missed"].includes(row.kind));
+  const rows = records.filter(row => (row.reportDate ?? row.date) === date &&
+    ["final", "stale", "missed", "uncovered"].includes(row.kind));
   if (!rows.length) return "記録なし\n";
 
   const finals = rows.filter(({ kind }) => kind === "final");
   const errors = finals.flatMap(({ bandErrors }) => bandErrors);
   const lines = [
     "# BusDoko 予測の答え合わせ", "",
-    `- 対象日 ${date.slice(0, 4)}年${Number(date.slice(4, 6))}月${Number(date.slice(6))}日（日本時間）`, "",
+    `- 集計日 ${date.slice(0, 4)}年${Number(date.slice(4, 6))}月${Number(date.slice(6))}日（23:50締め、日本時間）`, "",
     "## 発車予測の誤差", "",
     "| 予測を見た時点 | 平均誤差 | 3分以上外れた割合 | 件数 |",
     "|---|---:|---:|---:|",
@@ -219,6 +274,7 @@ export function report(records, now) {
   lines.push("", "## 予測を拾えなかった件数", "",
     `- 定刻を過ぎても予測の更新が止まっていた便と停留所 ${rows.filter(({ kind }) => kind === "stale").length}件`,
     `- 定刻の60分後まで一度も配信に現れなかった便と停留所 ${rows.filter(({ kind }) => kind === "missed").length}件`,
+    `- 採取履歴が定刻から締切までそろわず判定できなかった便と停留所 ${rows.filter(({ kind }) => kind === "uncovered").length}件`,
     `- 通過の証拠があり、使える予測がなかった便と停留所 ${finals.filter(({ noPrediction }) => noPrediction).length}件`,
     "",
     "通過時刻には配信に残った最後の発車時刻を使います。車両位置で裏付けた通過と、便が配信から消えたときに推定した通過を含みます。", "");
@@ -234,19 +290,20 @@ function readRecords(path) {
   }
 }
 
-async function fetchJson(path, timeoutMs) {
+async function fetchJson(path, timeoutMs, withStale = false) {
   const response = await fetch(`https://norukuma.com${path}`, {
     redirect: "error", signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error(`${path} が HTTP ${response.status}`);
-  return response.json();
+  const body = await response.json();
+  return withStale ? { ...body, stale: response.headers.has("X-RT-Stale") } : body;
 }
 
 async function main(mode) {
   const path = process.env.BUSDOKO_PREDCHECK_PATH ??
     join(dirname(fileURLToPath(import.meta.url)), "data", "predcheck.jsonl");
   if (mode === "report") {
-    process.stdout.write(report(readRecords(path), Math.floor(Date.now() / 1000)));
+    process.stdout.write(report(readRecords(path), Math.floor(Date.now() / 1000) - REPORT_CUTOFF));
     return;
   }
   if (mode !== "sample") throw new Error("使い方: node cloudflare/tools/predcheck.mjs sample|report");
@@ -255,7 +312,7 @@ async function main(mode) {
   if (!tripMap.version || data.version !== tripMap.version) {
     throw new Error("data.json と trip-map.json の版が一致しません");
   }
-  const snapshot = await fetchJson("/api/rt", 60_000);
+  const snapshot = await fetchJson("/api/rt", 60_000, true);
   if (!snapshot.trips || typeof snapshot.trips !== "object" || Array.isArray(snapshot.trips)) {
     throw new Error("/api/rt に便の一覧がありません");
   }

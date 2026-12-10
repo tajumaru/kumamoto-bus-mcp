@@ -97,7 +97,7 @@ const document = {
     assert.equal(typeof handler, "function");
   },
 };
-runInNewContext(boardScript, {
+const openBoard = () => runInNewContext(boardScript, {
   document,
   Date: class extends Date { static now() { return now; } },
   AbortSignal,
@@ -116,6 +116,7 @@ runInNewContext(boardScript, {
     } }));
   },
 });
+openBoard();
 await new Promise(resolve => setImmediate(resolve));
 assert.deepEqual(requests[0], ["feed:1", "feed:3", "feed:4", "feed:5", "feed:6", "feed:7", "feed:8", "feed:9"]);
 assert.match(board.textContent, /深夜方面 · 定刻 24:40 · あと11分 · 定刻通り/);
@@ -129,10 +130,20 @@ document.hidden = false;
 fail = true;
 await refresh();
 assert.doesNotMatch(board.textContent, /約2分遅れ/);
-assert.match(board.textContent, /深夜方面 · 定刻 24:40 · あと10分 · 定刻通り/);
-now = today + 9 * 3600000;
+assert.match(board.textContent, /深夜方面 · 定刻 24:40$/m);
+assert.doesNotMatch(board.textContent, /定刻通り|あと/);
+now = today + 10 * 3600000;
 await refresh();
 assert.match(board.textContent, /本日の運行は終了しました。翌日の始発は 6:00（朝方面）/);
 assert.equal(requests.length, 2);
+
+// Open a new page after the scheduled time with no cached predictions.
+now = today + 481 * 60000;
+fail = false;
+openBoard();
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(requests.length, 3);
+assert.ok(requests.at(-1).includes("feed:3"), "定刻後に初めて表示した便のIDも照会する");
+assert.match(board.textContent, /臨時方面 · 定刻 8:00 .*約2分遅れ/);
 
 console.log("OK 停留所ページ10件、サイトマップ11件、再生成と発車表示");

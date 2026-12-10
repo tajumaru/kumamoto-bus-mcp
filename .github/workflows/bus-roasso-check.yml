@@ -27,7 +27,18 @@ jobs:
           node-version: "22"
       - name: 公式のお知らせを確認する
         id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          export BUSDOKO_ROASSO_OPEN_BRANCHES="$RUNNER_TEMP/roasso-branches"
+          mkdir -p "$BUSDOKO_ROASSO_OPEN_BRANCHES"
+          open_branches=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json headRefName,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository == false and (.headRefName | test("^roasso-event-[0-9]{4}-[0-9]{2}-[0-9]{2}$"))) | .headRefName')
+          for branch in $open_branches; do
+            git fetch origin "refs/heads/$branch:refs/remotes/origin/$branch"
+            git show "origin/$branch:cloudflare/public/events.json" > "$BUSDOKO_ROASSO_OPEN_BRANCHES/${branch#roasso-event-}.json"
+          done
           node cloudflare/tools/roasso-check.mjs > "$RUNNER_TEMP/roasso.json"
           jq -r '"outcome=" + .outcome' "$RUNNER_TEMP/roasso.json" >> "$GITHUB_OUTPUT"
       - name: 自動テスト
@@ -43,21 +54,31 @@ jobs:
           opponent=$(jq -r .opponent "$RUNNER_TEMP/roasso.json")
           branch="roasso-event-$match"
           existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --head "$branch" --json number --jq '.[0].number // empty')
-          if [ -n "$existing" ]; then
-            exit 0
-          fi
-
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git switch -c "$branch"
-          git add cloudflare/public/events.json
-          git commit -m "$match ロアッソ熊本ホームゲームの案内を更新"
-          # 前回の PR 作成が中断された場合や閉じられた場合も再実行できる。
-          git fetch origin "refs/heads/$branch:refs/remotes/origin/$branch" || {
-            if [ -n "$(git ls-remote --heads origin "refs/heads/$branch")" ]; then
-              exit 1
+          file=cloudflare/public/events.json
+          if [ -n "$existing" ]; then
+            git fetch origin "refs/heads/$branch:refs/remotes/origin/$branch"
+            if git diff --quiet "origin/$branch" -- "$file"; then
+              exit 0
             fi
-          }
+            cp "$file" "$RUNNER_TEMP/roasso-events.json"
+            git restore -- "$file"
+            git switch -c "$branch" "origin/$branch"
+            cp "$RUNNER_TEMP/roasso-events.json" "$file"
+          else
+            git switch -c "$branch"
+            # 前回の PR 作成が中断された場合や閉じられた場合も再実行できる。
+            if [ -n "$(git ls-remote --heads origin "refs/heads/$branch")" ]; then
+              git fetch origin "refs/heads/$branch:refs/remotes/origin/$branch"
+            fi
+          fi
+          git add "$file"
+          git commit -m "$match ロアッソ熊本ホームゲームの案内を更新"
+          if [ -n "$existing" ]; then
+            git push origin "$branch"
+            exit 0
+          fi
           git push --force-with-lease origin "$branch"
           gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
             --title "$match ロアッソ熊本 vs $opponent のバス案内" \

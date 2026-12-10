@@ -2,7 +2,7 @@ name: bus-predcheck-report
 
 on:
   schedule:
-    - cron: "50 14 * * *" # 毎晩 23:50 JST。その日の運行がほぼ終わる時刻
+    - cron: "0 16 * * *" # 翌日 01:00 JST。前日 23:50 締めの集計
   workflow_dispatch:
 
 permissions:
@@ -25,11 +25,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache@v4
         with:
           path: "${{ env.BUSDOKO_PREDCHECK_PATH }}"
-          key: "bus-predcheck-v1-${{ github.run_id }}-${{ github.run_attempt }}"
-          restore-keys: "bus-predcheck-v1-"
+          key: "bus-predcheck-v2-${{ github.run_id }}-${{ github.run_attempt }}"
+          restore-keys: "bus-predcheck-v2-"
+      - name: 集計前に本番の発車予測を記録する
+        run: node cloudflare/tools/predcheck.mjs sample
       - name: 記録から予測の答え合わせを作る
         run: node cloudflare/tools/predcheck.mjs report > "$RUNNER_TEMP/predcheck.md"
       - name: 常設 Issue にレポートを追記する

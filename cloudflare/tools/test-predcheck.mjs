@@ -33,11 +33,13 @@ const tripMap = {
   ],
 };
 const trip = (dep, delayAt, vehicleSeq = 2) => ({
-  date, stops: { a: { dep, seq: 2 }, b: { dep, seq: 3 } }, delayAt, vehicle: { seq: vehicleSeq },
+  date, stops: { a: { dep, seq: 2 }, b: { dep, seq: 3 } }, delayAt, feedAt: delayAt, vehicle: { seq: vehicleSeq },
 });
 
 let records = [];
-const take = (at, trips) => { records = sample(records, data, tripMap, { trips }, at); };
+const take = (at, trips, extra = {}) => {
+  records = sample(records, data, tripMap, { trips, feedAt: at, ...extra }, at);
+};
 const byKind = (kind) => records.filter((row) => row.kind === kind);
 
 const actual = scheduledDep + 120;
@@ -68,7 +70,7 @@ take(scheduledDep + 1, {
   "bus:normal": trip(actual, scheduledDep),
   "other:trip": trip(actual, scheduledDep),
   "bus:stale": trip(actual, scheduledDep - 180),
-  "bus:no-time": { date, stops: { a: { seq: 1 } }, vehicle: { seq: 2 } },
+  "bus:no-time": { date, feedAt: scheduledDep, stops: { a: { seq: 1 } }, vehicle: { seq: 2 } },
 });
 take(scheduledDep + 2, {
   "bus:normal": trip(actual, scheduledDep),
@@ -92,11 +94,11 @@ assert.equal(byKind("final").find(({ tripId }) => tripId === "other:trip").evide
 assert.equal(byKind("final").find(({ tripId }) => tripId === "bus:stale").noPrediction, true);
 assert.equal(byKind("final").find(({ tripId }) => tripId === "bus:no-time").actualDep, null);
 
-take(scheduledDep + 3600, {});
+for (let at = scheduledDep + 300; at <= scheduledDep + 3600; at += 300) take(at, {});
 assert.equal(byKind("missed").length, 0);
 take(scheduledDep + 3601, {});
 take(scheduledDep + 3602, {});
-assert.deepEqual(byKind("missed").map(({ tripIndex }) => tripIndex), [2, 6]);
+assert.deepEqual(byKind("missed").map(({ tripIndex }) => tripIndex), [2, 4, 6]);
 
 const markdown = report(records, start + 23 * 3600);
 assert.match(markdown, /\| 15分以上前 \| 2\.0分 \| 50\.0% \| 2 \|/);
@@ -104,13 +106,13 @@ assert.match(markdown, /\| 10分以上15分未満 \| 3\.0分 \| 50\.0% \| 2 \|/)
 assert.match(markdown, /\| 5分以上10分未満 \| 0\.5分 \| 0\.0% \| 2 \|/);
 assert.match(markdown, /\| 5分未満（直前） \| 0\.2分 \| 0\.0% \| 5 \|/);
 assert.match(markdown, /更新が止まっていた便と停留所 1件/);
-assert.match(markdown, /配信に現れなかった便と停留所 2件/);
+assert.match(markdown, /配信に現れなかった便と停留所 3件/);
 assert.match(markdown, /使える予測がなかった便と停留所 2件/);
 assert.equal(report([], start), "記録なし\n");
 assert.equal(report(records, start + 86400), "記録なし\n");
-const retained = sample(records, data, tripMap, { trips: {} }, start + 13 * 86400);
+const retained = sample(records, data, tripMap, { trips: {}, stale: true }, start + 13 * 86400);
 assert.ok(retained.length);
-assert.deepEqual(sample(retained, data, tripMap, { trips: {} }, start + 14 * 86400), []);
+assert.deepEqual(sample(records, data, tripMap, { trips: {} }, start + 14 * 86400), []);
 
 records = [];
 take(actual - 100, { "bus:normal": trip(actual, actual - 100) });
@@ -127,9 +129,76 @@ assert.equal(byKind("final")[0].noPrediction, true);
 
 const overnight = start + 25 * 3600;
 const overnightData = { ...data, times: { [stopId]: { 0: [[1445, 0, 0, 0]] } } };
-let overnightRows = sample([], overnightData, tripMap, { trips: {} }, overnight);
-assert.equal(overnightRows.length, 0);
-overnightRows = sample(overnightRows, overnightData, tripMap, { trips: {} }, overnight + 301);
-assert.deepEqual(overnightRows, [{ kind: "missed", date: "20261211", serviceDate: date, tripIndex: 0, stopId }]);
+let overnightRows = [];
+for (let at = overnight - 3600; at <= overnight + 600; at += 300) {
+  overnightRows = sample(overnightRows, overnightData, tripMap, { trips: {}, feedAt: at }, at);
+}
+assert.deepEqual(overnightRows.filter(row => row.kind === "missed"), [
+  { kind: "missed", date: "20261211", serviceDate: date, tripIndex: 0, scheduleId: "bus:normal", stopId, reportDate: "20261211" },
+]);
+
+// A 23:59 deadline can only be assessed by the next day's sample.
+const midnightData = { ...data, times: { [stopId]: { 0: [[1379, 0, 0, 0]] } } };
+let midnightRows = [];
+for (let at = start + 1375 * 60; at <= start + 86400; at += 300) {
+  midnightRows = sample(midnightRows, midnightData, tripMap, { trips: {}, feedAt: at }, at);
+}
+assert.equal(midnightRows.find(row => row.kind === "missed")?.reportDate, "20261211");
+
+// Cold start and a gap before the deadline both produce uncovered rows.
+records = [];
+take(scheduledDep + 7200, {});
+assert.equal(byKind("missed").length, 0);
+assert.ok(byKind("uncovered").length);
+assert.match(report(records, scheduledDep + 7200), /判定できなかった便と停留所 [1-9]/);
+records = [];
+take(scheduledDep - 10, {});
+take(scheduledDep + 3601, {});
+assert.equal(byKind("missed").length, 0);
+assert.ok(byKind("uncovered").length);
+
+// Neither a stale response nor an old vehicle can confirm passage.
+records = [];
+take(actual - 30, { "bus:normal": trip(actual, actual - 30) });
+take(actual + 1, {}, { stale: true });
+take(actual + 2, {}, { feedAt: actual - 121 });
+assert.equal(byKind("final").length, 0);
+assert.equal(byKind("missed").length, 0);
+take(actual + 3, { "bus:normal": { ...trip(actual, actual, 3), feedAt: actual - 1800 } });
+assert.equal(byKind("final").length, 0);
+
+// A prediction at A does not cover B. Two IDs at A share one final.
+const twoStops = {
+  ...data,
+  stops: [...data.stops, { id: "bus:b", name: "熊本駅前" }],
+  times: { [stopId]: { 0: [[600, 0, 0, 4]] }, "bus:b": { 0: [[600, 0, 0, 4]] } },
+};
+let shared = [];
+const seenAtA = at => ({ date, delayAt: at, feedAt: at, stops: { a: { dep: actual, seq: 2 } }, vehicle: { seq: 3 } });
+for (let at = scheduledDep; at <= scheduledDep + 3900; at += 300) {
+  shared = sample(shared, twoStops, tripMap, {
+    feedAt: at, trips: { "bus:seen": seenAtA(at), "bus:alias": seenAtA(at) },
+  }, at);
+}
+assert.deepEqual(shared.filter(row => row.kind === "final").map(row => row.stopId), [stopId]);
+assert.deepEqual(shared.filter(row => row.kind === "missed").map(row => row.stopId), ["bus:b"]);
+
+const sanko = "sankobus:line_20261210";
+const sankoData = { ...twoStops, stops: [{ id: "sankobus:a", name: "熊本駅前" }],
+  times: { "sankobus:a": { 0: [[600, 0, 0, 0]] } } };
+const rawSanko = { trips: { "sankobus:line_20261209": trip(actual, scheduledDep) }, feedAt: scheduledDep };
+const corrected = sample([], sankoData, { entries: [[[sanko]]] }, rawSanko, scheduledDep);
+assert.equal(corrected.find(row => row.kind === "seen")?.tripId, sanko);
+const ambiguous = sample([], sankoData, { entries: [[[sanko]], [["sankobus:line_20261211"]]] },
+  rawSanko, scheduledDep);
+assert.ok(!ambiguous.some(row => row.kind === "seen" && row.tripIndex === 0));
+
+const late = start + 23 * 3600 + 51 * 60;
+records = [];
+take(late, { "bus:normal": trip(late - 120, late, 3) });
+assert.equal(byKind("final")[0].date, date);
+assert.doesNotMatch(report(records, late), /通過の証拠/);
+assert.match(report(records, late + 86400), /使える予測がなかった便と停留所 1件/);
+assert.doesNotMatch(report(records, late + 2 * 86400), /通過の証拠/);
 
 console.log("prediction self-check tests passed");
