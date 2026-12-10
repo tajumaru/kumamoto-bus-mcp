@@ -1,0 +1,83 @@
+name: bus-roasso-check
+
+on:
+  schedule:
+    - cron: "0 3 * * 3" # 毎週水曜 12:00 JST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: bus-roasso-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: 公式のお知らせを確認する
+        id: check
+        run: |
+          node cloudflare/tools/roasso-check.mjs > "$RUNNER_TEMP/roasso.json"
+          jq -r '"outcome=" + .outcome' "$RUNNER_TEMP/roasso.json" >> "$GITHUB_OUTPUT"
+      - name: 自動テスト
+        if: steps.check.outputs.outcome == 'update'
+        working-directory: cloudflare
+        run: npm test
+      - name: イベント定義の PR を作る
+        if: steps.check.outputs.outcome == 'update'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          match=$(jq -r .match "$RUNNER_TEMP/roasso.json")
+          opponent=$(jq -r .opponent "$RUNNER_TEMP/roasso.json")
+          branch="roasso-event-$match"
+          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --head "$branch" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add cloudflare/public/events.json
+          git commit -m "$match ロアッソ熊本ホームゲームの案内を更新"
+          # 前回の PR 作成が中断された場合や閉じられた場合も再実行できる。
+          git fetch origin "refs/heads/$branch:refs/remotes/origin/$branch" || {
+            if [ -n "$(git ls-remote --heads origin "refs/heads/$branch")" ]; then
+              exit 1
+            fi
+          }
+          git push --force-with-lease origin "$branch"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+            --title "$match ロアッソ熊本 vs $opponent のバス案内" \
+            --body "ロアッソ熊本公式サイトの告知に基づき、イベント定義を更新しました。npm test は通過しています。"
+      - name: 常設 Issue に確認が必要な理由を追記する
+        if: steps.check.outputs.outcome == 'unreadable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_TITLE: ロアッソ試合情報の自動チェック（要確認）
+        run: |
+          issue_number=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" |
+            jq --slurp --raw-output --arg title "$ISSUE_TITLE" '
+              [.[][] | select(.title == $title and (has("pull_request") | not))]
+              | min_by(.number).number // empty
+            ')
+          if [ -z "$issue_number" ]; then
+            issue_number=$(gh api --method POST "repos/$GITHUB_REPOSITORY/issues" \
+              -f title="$ISSUE_TITLE" -f body="ロアッソ熊本公式サイトの告知を自動確認できなかった場合に、ここへ記録します。" \
+              --jq '.number')
+          fi
+          reason=$(jq -r .reason "$RUNNER_TEMP/roasso.json")
+          printf '確認日時 %s\n\n%s\n' "$(TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M:%S %Z')" "$reason" > "$RUNNER_TEMP/roasso-issue.md"
+          gh issue comment "$issue_number" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/roasso-issue.md"
