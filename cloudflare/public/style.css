@@ -455,6 +455,9 @@
   .bus .row { flex-wrap: wrap; }
   .bus .row time { flex: none; white-space: nowrap; }
   .bus .row .cd { margin-left: auto; white-space: nowrap; flex: none; }
+  /* 運行情報なしのバッジ：枠付きの小さいピルで、カウントダウンの
+     位置に置く。色は落として「情報が無い」ことを静かに示す。 */
+  .bus .row .cd.nolive-badge { font-size: .8rem; font-weight: 700; color: var(--muted); border: 1.5px solid var(--muted); border-radius: 999px; padding: .12rem .6rem; }
   .bus .row .dest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bus .row small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bus .row .last, .bus .row .first, .bus .row .badge { flex: none; white-space: nowrap; }
