@@ -941,12 +941,153 @@ async function paintHomeReturn() {
   const home = await effectiveHomePlace();
   if (!homeReturnGuard.isCurrent(gen)) return;
   const button = $("home-return");
-  entry.hidden = !home;
-  button.disabled = !data;
+  entry.hidden = false;
+  button.textContent = home ? "自宅に帰る" : "自宅を登録する";
+  button.disabled = Boolean(home) && !data;
   button.onclick = home ? () => {
     showNearby({ label: home.name, lat: home.lat, lon: home.lon }, { privateHome: true });
     $("route-panel").scrollIntoView({ block: "start" });
-  } : null;
+  } : openHomePlaceModal;
+}
+
+const homePlaceGuard = makeGenerationGuard();
+
+function openHomePlaceModal() {
+  const modal = $("home-place-modal");
+  if (!modal.hidden) return;
+  modal.hidden = false;
+  lockBodyScroll();
+  $("home-place-close").focus();
+  void renderHomePlace();
+}
+
+function closeHomePlaceModal() {
+  const modal = $("home-place-modal");
+  if (modal.hidden) return;
+  modal.hidden = true;
+  homePlaceGuard.invalidate();
+  $("home-place-content").replaceChildren();
+  unlockBodyScroll();
+  $("home-return").focus();
+}
+
+$("home-place-close").addEventListener("click", closeHomePlaceModal);
+
+async function renderHomePlace() {
+  const box = $("home-place-content");
+  if (!box) return;
+  const gen = homePlaceGuard.next();
+  box.replaceChildren(element("p", "読み込んでいます…", "muted"));
+  const home = await loadHomePlace();
+  if (!homePlaceGuard.isCurrent(gen)) return;
+  box.replaceChildren();
+  if (!home) {
+    showHomePlaceEditor(box);
+    return;
+  }
+  const status = element("p", home.name);
+  status.setAttribute("role", "status");
+  const remove = button("削除", async () => {
+    change.disabled = true;
+    remove.disabled = true;
+    try {
+      await clearHomePlace();
+      refreshHomeReturnButtons();
+      if (homePlaceGuard.isCurrent(gen)) void renderHomePlace();
+    } catch {
+      status.textContent = "自宅を削除できませんでした。";
+      change.disabled = false;
+      remove.disabled = false;
+    }
+  });
+  const change = button("変更", () => showHomePlaceEditor(box, home));
+  box.append(status, change, remove);
+}
+
+function refreshHomeReturnButtons() {
+  void paintSimpleHomeReturn();
+  void paintHomeReturn();
+}
+
+function showHomePlaceEditor(box, home = null) {
+  let position = home;
+  const name = element("input", undefined, "family-name-input");
+  name.type = "text";
+  name.maxLength = 60;
+  name.value = home?.name ?? "自宅";
+  name.setAttribute("aria-label", "自宅の名前");
+  const status = element("p", "", "family-note");
+  status.setAttribute("role", "status");
+  const results = element("div");
+  const select = place => {
+    position = place;
+    results.replaceChildren();
+    status.textContent = "場所を選びました。名前を確認して保存してください。";
+    save.disabled = false;
+  };
+  const form = element("form");
+  const query = element("input", undefined, "family-name-input");
+  query.type = "search";
+  query.placeholder = "地名・施設名";
+  query.setAttribute("aria-label", "自宅を探す地名・施設名");
+  const search = element("button", "名前で探す");
+  search.type = "submit";
+  form.append(query, search);
+  const startPick = message => {
+    results.replaceChildren();
+    status.textContent = message;
+    return homePlaceGuard.next();
+  };
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const text = query.value.trim();
+    if (!text) return;
+    const gen = startPick("探しています…");
+    const matches = await withLocalDeadline(searchLocalPlaces(text)).catch(() => []) ?? [];
+    if (!homePlaceGuard.isCurrent(gen)) return;
+    const places = dedupePlaces(matches).slice(0, 8);
+    status.textContent = places.length ? "自宅にする場所を選んでください。" : "場所が見つかりませんでした。";
+    for (const place of places) {
+      const item = button(placeLabelOf(place), () => select({ lat: Number(place.lat), lon: Number(place.lon) }));
+      item.classList.add("family-board-result-btn");
+      results.append(item);
+    }
+  });
+  const map = button("地図でタップ", () => {
+    const gen = startPick("");
+    void openMapPick(map, undefined, place => {
+      if (homePlaceGuard.isCurrent(gen)) select(place);
+    });
+  });
+  map.setAttribute("aria-haspopup", "dialog");
+  const gps = button("今いる場所を自宅にする", async () => {
+    const gen = startPick("現在地を探しています…");
+    const found = await currentPosition().catch(() => null);
+    if (!homePlaceGuard.isCurrent(gen)) return;
+    if (found) select(found);
+    else status.textContent = "現在地を取得できませんでした。";
+  });
+  const save = button("保存", async () => {
+    const place = validateHomePlace({ ...position, name: name.value });
+    if (!place) {
+      status.textContent = "自宅の名前を入力してください。";
+      return;
+    }
+    const gen = startPick("保存しています…");
+    for (const control of [name, query, search, map, gps, save, cancel]) control.disabled = true;
+    const saved = await saveHomePlace(place);
+    if (saved) {
+      if (homePlaceGuard.isCurrent(gen)) closeHomePlaceModal();
+      refreshHomeReturnButtons();
+    } else if (homePlaceGuard.isCurrent(gen)) {
+      status.textContent = "自宅を保存できませんでした。もう一度お試しください。";
+      for (const control of [name, query, search, map, gps, save, cancel]) control.disabled = false;
+    }
+  });
+  save.disabled = !position;
+  const cancel = button("変更をやめる", () => { void renderHomePlace(); });
+  box.replaceChildren(name, form, map, gps, status, results, save);
+  if (home) box.append(cancel);
 }
 
 function renderUsual() {

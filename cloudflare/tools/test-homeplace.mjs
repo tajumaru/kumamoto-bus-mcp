@@ -4,11 +4,13 @@ import { readFile } from "node:fs/promises";
 
 const source = await readFile(new URL("../public/js/core.js", import.meta.url), "utf8");
 
-function coreFunction(name) {
-  const start = source.search(new RegExp(`^(?:async )?function ${name}\\(`, "m"));
+function readFunction(text, name) {
+  const start = text.search(new RegExp(`^(?:async )?function ${name}\\(`, "m"));
   assert.ok(start >= 0, name);
-  return source.slice(start, source.indexOf("\n}\n", start) + 3);
+  return text.slice(start, text.indexOf("\n}\n", start) + 3);
 }
+
+const coreFunction = name => readFunction(source, name);
 
 const { encryptHomePlace, decryptHomePlace } = new Function("crypto", [
   ...["validateSimpleHomeStop", "validateHomePlace", "encryptHomePlace", "decryptHomePlace"].map(coreFunction),
@@ -47,3 +49,84 @@ assert.equal(await effectiveHomePlace(async () => home, () => homeStop)(), home)
 assert.equal(await effectiveHomePlace(async () => null, () => homeStop)(), homeStop);
 assert.equal(await effectiveHomePlace(async () => null, () => null)(), null);
 console.log("home place encryption and fallback passed");
+
+const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+assert.match(html, /<section id="home-return-entry">/);
+const family = html.slice(html.indexOf('<div id="family-modal"'), html.indexOf('<script src="/js/core.js">'));
+assert.ok(family.startsWith('<div id="family-modal"'));
+assert.doesNotMatch(family, /family-home-place/);
+assert.match(family, /② 自宅のバス停（任意）/);
+assert.match(family, /id="family-home"/);
+
+function node(textContent = "") {
+  return {
+    textContent,
+    children: [],
+    setAttribute() {},
+    focus() {},
+    scrollIntoView() {},
+    addEventListener(type, handler) { this[type] = handler; },
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+  };
+}
+
+const ids = ["home-return-entry", "home-return", "route-panel",
+  "home-place-modal", "home-place-close", "home-place-content"];
+const nodes = Object.fromEntries(ids.map(id => [id, node()]));
+nodes["home-place-modal"].hidden = true;
+const stored = new Map();
+const nearbyCalls = [];
+let scrollLocks = 0;
+const homeSource = await readFile(new URL("../public/js/home.js", import.meta.url), "utf8");
+const homePlaceSection = homeSource.slice(homeSource.indexOf("const homeReturnGuard"),
+  homeSource.indexOf("function renderUsual()"));
+const run = new Function("$", "element", "button", "crypto", "homePlaceKey", "localStorage",
+  "loadSimpleHomeStop", "currentPosition", "showNearby", "lockBodyScroll", "unlockBodyScroll", [
+    'const data = {};',
+    'const paintSimpleHomeReturn = () => {};',
+    source.match(/^const homePlaceStorageKey = .*;$/m)[0],
+    'let homePlaceMutation = Promise.resolve();',
+    ...["makeGenerationGuard", "validateSimpleHomeStop", "validateHomePlace", "encryptHomePlace",
+      "decryptHomePlace", "loadHomePlace", "saveHomePlace", "effectiveHomePlace"].map(coreFunction),
+    homePlaceSection,
+    "return { paintHomeReturn, loadHomePlace };",
+  ].join("\n"));
+const { paintHomeReturn, loadHomePlace } = run(id => nodes[id], (_, label) => node(label),
+  (label, onclick) => Object.assign(node(label), { onclick }), webcrypto, async () => key,
+  { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value) },
+  () => null, async () => ({ lat: home.lat, lon: home.lon }),
+  (...args) => nearbyCalls.push(args), () => ++scrollLocks, () => --scrollLocks);
+
+const entry = nodes["home-return-entry"];
+const homeButton = nodes["home-return"];
+const modal = nodes["home-place-modal"];
+await paintHomeReturn();
+assert.equal(entry.hidden, false);
+assert.equal(homeButton.textContent, "自宅を登録する");
+homeButton.onclick();
+assert.equal(modal.hidden, false);
+assert.equal(scrollLocks, 1);
+await new Promise(resolve => setImmediate(resolve));
+
+const [name, , , gps, , , save] = nodes["home-place-content"].children;
+assert.equal(save.disabled, true);
+name.value = "家の名前";
+await gps.onclick();
+await save.onclick();
+assert.equal(modal.hidden, true);
+assert.equal(scrollLocks, 0);
+const payload = stored.get("kumamoto-bus-home-place");
+assert.ok(payload);
+assert.doesNotMatch(payload, /家の名前|"lat"|"lon"|32\.8|130\.7/);
+assert.deepEqual(await loadHomePlace(), { ...home, name: name.value });
+
+await paintHomeReturn();
+assert.equal(entry.hidden, false);
+assert.equal(homeButton.textContent, "自宅に帰る");
+homeButton.onclick();
+assert.deepEqual(nearbyCalls, [
+  [{ label: name.value, lat: home.lat, lon: home.lon }, { privateHome: true }],
+]);
+assert.equal(modal.hidden, true);
+console.log("home entry, registration modal and family markup passed");

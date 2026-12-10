@@ -310,7 +310,7 @@ async function openMapPick(trigger, previous, onPick) {
   $("place-map-title").textContent = onPick ? "自宅を地図で選ぶ" : "行き先を地図で選ぶ";
   if (onPick) {
     modal.classList.add("home-place-map");
-    $("family-modal").inert = true;
+    $("home-place-modal").inert = true;
   }
   confirm.textContent = onPick ? "ここを自宅にする" : "ここを行き先にする";
   status.hidden = true;
@@ -887,7 +887,7 @@ function closePlaceMap() {
   pick.cleanup?.();
   if (pick.onPick) {
     $("place-map-modal").classList.remove("home-place-map");
-    $("family-modal").inert = false;
+    $("home-place-modal").inert = false;
   }
   $("place-map-pick-bar").hidden = true;
   $("place-map-close").textContent = "閉じる";
