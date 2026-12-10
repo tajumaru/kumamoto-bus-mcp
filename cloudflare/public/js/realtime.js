@@ -273,21 +273,39 @@ function rtLocalTick() {
 
 // 取得済みのリアルタイム情報でバナーと各画面を描き直す。通信を伴わ
 // ないため、取得の合流（重複回避）時にもそのまま使える。
-function renderRealtime() {
-  const banner = $("alerts");
-  const alerts = realtime.alerts.filter(alert => alert.header || alert.description);
-  banner.hidden = !alerts.length;
-  banner.replaceChildren(element("h2", "運行情報"));
+// 運行情報バナーの描画。前回と同じ内容なら作り直さない（作り直す
+// たびに開いていた項目が閉じて画面がちらつく。2026-12-10 本人報告）。
+// 内容が変わった時は、開いていた項目（見出しキーで照合）を開いた
+// まま差し替える。
+let alertsBannerSignature = null;
+function renderAlertsBanner(banner, alerts) {
   const related = relatedAlerts(alerts);
   const ordered = [...alerts].sort((a, b) => Number(related.has(b)) - Number(related.has(a)));
+  const signature = JSON.stringify(ordered.map(alert =>
+    [alert.header || "", alert.description || "", related.has(alert) ? 1 : 0]));
+  if (signature === alertsBannerSignature) return;
+  const openKeys = new Set([...banner.querySelectorAll("details.alert")]
+    .filter(box => box.open).map(box => box.dataset.key));
+  alertsBannerSignature = signature;
+  banner.hidden = !ordered.length;
+  banner.replaceChildren(element("h2", "運行情報"));
   for (const alert of ordered) {
     const box = element("details", undefined, "alert");
-    const summary = element("summary", alert.header || "お知らせ");
+    const key = alert.header || "お知らせ";
+    box.dataset.key = key;
+    const summary = element("summary", key);
     if (related.has(alert)) summary.append(element("span", "このバス停に関係", "rel-badge"));
     box.append(summary);
     if (alert.description) box.append(element("p", alert.description));
+    if (openKeys.has(key)) box.open = true;
     banner.append(box);
   }
+}
+
+function renderRealtime() {
+  const banner = $("alerts");
+  const alerts = realtime.alerts.filter(alert => alert.header || alert.description);
+  renderAlertsBanner(banner, alerts);
   renderDepartures();
   updateDetails();
   renderUsual();
