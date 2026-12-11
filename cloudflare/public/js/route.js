@@ -595,14 +595,14 @@ function showItinerary(kind, item, walk = null) {
     prevLi = li;
     prevStep = step;
   }
+  itineraryFareLegs = farePairs;
+  const section = $("itinerary");
+  section.hidden = false;
   const destination = itineraryDestinationOf(item);
   if (destination?.privateHome === true && (kind === "direct" || kind === "transfer")
       && item.walkDestMinutes && !document.body.classList.contains("simple-mode")) {
     void addWalkDiagramButton(currentItinerary, destination.place);
   }
-  itineraryFareLegs = farePairs;
-  const section = $("itinerary");
-  section.hidden = false;
   updateItineraryFare();
   // 冠水の一言（雨系の警報時だけ。道順は変えない）。home.js 側が
   // 条件とデータを持ち、ここでは開いた行き方で描き直すだけ。
@@ -1126,16 +1126,25 @@ function walkDiagramLandmark(poiData, lat, lon) {
 }
 
 async function addWalkDiagramButton(itinerary, place) {
-  const from = itineraryStopPoint(itinerary.item.arrStopName);
-  if (!from) return;
-  const to = [place.lat, place.lon];
-  const route = await resolveWalkLatLngs({ from, to }).catch(() => null);
-  if (route?.road === true && currentItinerary === itinerary && !$("itinerary").hidden
+  const nearest = nearestHomeStop({ lat: place.lat, lon: place.lon });
+  if (!nearest) return;
+  const to = itineraryStopPoint(nearest.name);
+  if (!to) return;
+  const sameStop = itinerary.item.arrStopName === nearest.name;
+  let latlngs = [];
+  if (!sameStop) {
+    const from = itineraryStopPoint(itinerary.item.arrStopName);
+    if (!from) return;
+    const route = await resolveWalkLatLngs({ from, to }).catch(() => null);
+    if (route?.road !== true) return;
+    latlngs = route.latlngs;
+  }
+  if (currentItinerary === itinerary && !$("itinerary").hidden
       && !document.body.classList.contains("simple-mode")) {
     const button = element("button", "降りてからの図を見る", "walk-diagram-open");
     button.id = "walk-diagram-open";
     button.type = "button";
-    button.addEventListener("click", () => openWalkDiagram(itinerary, place, route.latlngs));
+    button.addEventListener("click", () => openWalkDiagram(itinerary, nearest, latlngs));
     $("itinerary-steps").after(button);
   }
 }
@@ -1151,10 +1160,10 @@ function closeWalkDiagram() {
 
 $("walk-diagram-close").addEventListener("click", closeWalkDiagram);
 
-function openWalkDiagram(itinerary, place, latlngs) {
+function openWalkDiagram(itinerary, nearest, latlngs) {
   const modal = $("walk-diagram-modal");
   if (!modal.hidden || currentItinerary !== itinerary) return;
-  const entries = walkDiagramEntries(latlngs);
+  const entries = latlngs.length ? walkDiagramEntries(latlngs) : [];
   const straight = entries.length === 2;
   const list = element("ol", undefined, "walk-diagram-list");
   const endpoint = (name, description) => {
@@ -1179,7 +1188,9 @@ function openWalkDiagram(itinerary, place, latlngs) {
       list.append(turn);
     }
   }
-  list.append(endpoint(place.name, "到着です"));
+  if (entries.length) list.append(endpoint(nearest.name, "自宅の最寄りのバス停"));
+  const homeMinutes = Math.max(1, Math.ceil(nearest.distance / 80));
+  list.append(element("li", `ここから自宅まで 約${homeMinutes}分`, "walk-diagram-segment"));
   $("walk-diagram-content").replaceChildren(list);
   modal.hidden = false;
   lockBodyScroll();

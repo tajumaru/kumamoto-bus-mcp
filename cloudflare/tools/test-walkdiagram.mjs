@@ -71,8 +71,103 @@ assert.equal(walkDiagramLandmark(pois, ...point(160, 0)), null);
 assert.equal(walkDiagramLandmark(null, ...a), null);
 
 const show = readFunction(route, "showItinerary");
-assert.match(show, /const destination = itineraryDestinationOf\(item\);\s+if \(destination\?\.privateHome === true[^{}]+\{\s+void addWalkDiagramButton\(currentItinerary, destination\.place\);\s+\}/);
-const add = readFunction(route, "addWalkDiagramButton");
-assert.match(add, /if \(route\?\.road === true && currentItinerary === itinerary[^{}]+\{[^{}]+\$\("itinerary-steps"\)\.after\(button\);\s+\}/);
+assert.match(show, /section\.hidden = false;\s+const destination = itineraryDestinationOf\(item\);\s+if \(destination\?\.privateHome === true && \(kind === "direct" \|\| kind === "transfer"\)\s+&& item\.walkDestMinutes && !document\.body\.classList\.contains\("simple-mode"\)\) \{\s+void addWalkDiagramButton\(currentItinerary, destination\.place\);\s+\}/);
 assert.equal((route.match(/addWalkDiagramButton\(/g) ?? []).length, 2);
-console.log("walk diagram steps, landmarks and button guards passed");
+
+function element(tag, text, className) {
+  return {
+    tag, text, className, children: [],
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+    addEventListener(type, handler) { this[type] = handler; },
+    focus() {},
+  };
+}
+
+const home = { name: "登録した自宅名", lat: 32.812345, lon: 130.712345 };
+const itinerary = { item: { arrStopName: "降車バス停" } };
+async function renderDiagram({
+  nearest = { name: "最寄りバス停", distance: 81 },
+  destinationPoint = c, road = true, stale = false, hidden = false, simple = false,
+} = {}) {
+  const urls = [];
+  const nodes = {
+    itinerary: { hidden },
+    "itinerary-steps": { after(button) { this.button = button; } },
+    "walk-diagram-modal": { hidden: true },
+    "walk-diagram-content": element("div"),
+    "walk-diagram-close": element("button"),
+  };
+  const deps = {
+    $: id => nodes[id],
+    document: { body: { classList: { contains: name => name === "simple-mode" && simple } } },
+    currentItinerary: stale ? {} : itinerary,
+    nearestHomeStop(position) {
+      assert.deepEqual(position, { lat: home.lat, lon: home.lon });
+      return nearest;
+    },
+    itineraryStopPoint: name => ({
+      "降車バス停": a,
+      "最寄りバス停": destinationPoint,
+    })[name] ?? null,
+    element,
+    timeoutSignal: () => undefined,
+    async fetch(url) {
+      urls.push(url);
+      return {
+        ok: road,
+        json: async () => ({ routes: [{ geometry: { coordinates: [a, b, c].map(([lat, lon]) => [lon, lat]) } }] }),
+      };
+    },
+    lockBodyScroll() {},
+    loadPoiData: async () => null,
+  };
+  const addButton = new Function(...Object.keys(deps), [
+    readFunction(places, "distanceMeters"),
+    ...["fetchWalkRouteLatLngs", "resolveWalkLatLngs", "walkDiagramEntries",
+      "walkDiagramLandmark", "openWalkDiagram", "addWalkDiagramButton"].map(name => readFunction(route, name)),
+    "return addWalkDiagramButton;",
+  ].join("\n"))(...Object.values(deps));
+  await addButton(itinerary, home);
+  const button = nodes["itinerary-steps"].button;
+  button?.click();
+  return { urls, button, rows: nodes["walk-diagram-content"].children[0]?.children };
+}
+
+const expectedStart = ["降車バス停", "ここで降ります"];
+const diagram = await renderDiagram();
+assert.deepEqual(diagram.urls, [
+  `https://router.project-osrm.org/route/v1/foot/${a[1]},${a[0]};${c[1]},${c[0]}?overview=full&geometries=geojson`,
+]);
+for (const coordinate of [home.lat, home.lon]) {
+  assert.ok(!diagram.urls[0].includes(String(coordinate)));
+}
+assert.deepEqual(diagram.rows[0].children.map(node => node.text), expectedStart);
+assert.ok(diagram.rows.some(row => row.className === "walk-diagram-card walk-diagram-turn"));
+assert.deepEqual(diagram.rows.at(-2).children.map(node => node.text), ["最寄りバス停", "自宅の最寄りのバス停"]);
+assert.equal(diagram.rows.at(-1).text, "ここから自宅まで 約2分");
+assert.ok(!JSON.stringify(diagram.rows).includes(home.name));
+
+for (const [distance, minutes] of [[0, 1], [80, 1], [81, 2], [160, 2], [161, 3]]) {
+  const same = await renderDiagram({ nearest: { name: "降車バス停", distance } });
+  assert.deepEqual(same.urls, []);
+  assert.equal(same.rows.length, 2);
+  assert.deepEqual(same.rows[0].children.map(node => node.text), expectedStart);
+  assert.equal(same.rows[1].text, `ここから自宅まで 約${minutes}分`);
+  assert.equal(same.rows[1].className, "walk-diagram-segment");
+}
+
+const failed = await renderDiagram({ road: false });
+assert.equal(failed.urls.length, 1);
+assert.equal(failed.button, undefined);
+for (const options of [{ nearest: null }, { destinationPoint: null }]) {
+  const missing = await renderDiagram(options);
+  assert.deepEqual(missing.urls, []);
+  assert.equal(missing.button, undefined);
+}
+for (const guard of ["stale", "hidden", "simple"]) {
+  const same = await renderDiagram({ nearest: { name: "降車バス停", distance: 0 }, [guard]: true });
+  assert.deepEqual(same.urls, []);
+  assert.equal(same.button, undefined);
+}
+console.log("walk diagram steps, landmarks, OSRM coordinates, minutes and button guards passed");
