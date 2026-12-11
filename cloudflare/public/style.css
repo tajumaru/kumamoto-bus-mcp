@@ -1059,13 +1059,13 @@
   #home-place-modal button { min-height: 44px; }
   #home-place-modal button:not(.home-place-save, .bar-go, .family-board-clear) { background: white; }
   /* 最寄りバス停の名前は砂嵐で隠し、さわった時だけ出す。 */
-  #home-place-modal button.home-nearest-veil { display: inline-block; min-width: 6.5em; min-height: 1.3em; padding: 0 .45rem; vertical-align: -.32em;
-    border: 0; border-radius: .4rem; box-shadow: none; color: inherit; cursor: pointer;
-    background-color: #26221c; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='90' height='90' filter='url(%23n)' opacity='0.65'/%3E%3C/svg%3E");
-    background-size: 90px 90px; animation: home-nearest-noise .5s steps(3) infinite; }
-  #home-place-modal button.home-nearest-veil:hover { background-color: #26221c; }
-  #home-place-modal button.home-nearest-veil[data-shown="true"] { min-width: 0; background: none; animation: none; }
-  @keyframes home-nearest-noise { 0% { background-position: 0 0; } 33% { background-position: -28px 14px; } 66% { background-position: 16px -20px; } 100% { background-position: 0 0; } }
+  #home-place-modal button.home-nearest-veil { display: inline-block; min-width: 3.2em; height: 1.5em; min-height: 1.5em; padding: 0 .3rem; vertical-align: -.28em;
+    border: 0; border-radius: .32rem; box-shadow: inset 0 0 0 1px rgba(0,0,0,.28); color: inherit; cursor: pointer;
+    background-color: #2b2721; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='90' height='90' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+    background-size: 54px 54px; animation: home-nearest-noise .9s steps(4) infinite; }
+  #home-place-modal button.home-nearest-veil:hover { background-color: #2b2721; }
+  #home-place-modal button.home-nearest-veil[data-shown="true"] { min-width: 0; background: none; animation: none; box-shadow: none; }
+  @keyframes home-nearest-noise { 0% { background-position: 0 0; } 25% { background-position: -14px 8px; } 50% { background-position: 9px -11px; } 75% { background-position: -6px -5px; } 100% { background-position: 0 0; } }
   #home-place-modal .family-board-clear { margin-top: .35rem; }
   #home-place-modal .home-place-delete-status:empty { margin: 0; }
   #home-place-modal .home-place-method { width: 100%; margin-top: .5rem; text-align: left; }
