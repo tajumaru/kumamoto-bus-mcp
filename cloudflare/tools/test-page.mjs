@@ -21,7 +21,7 @@ const requiredIds = [
   "place-form", "place-map-pick", "place-query", "place-status", "places", "nearby", "route-reset",
   "place-voice-button", "place-voice-status",
   "route-voice-button", "route-voice-status",
-  "place-favs", "place-actions", "place-actions-name", "place-fav-toggle", "place-map-open",
+  "place-favs", "place-actions", "place-actions-name", "place-actions-near", "place-fav-toggle", "place-map-open",
   "time-mode-depart", "time-mode-arrive", "arrive-by-time",
   "departures", "stop-title", "stop-actions", "bus-status", "buses",
   "details", "detail-title", "detail-icons", "detail-back-row", "detail-back-itinerary", "detail-trend", "detail-status", "map-toggle", "map", "map-radar-ui", "map-radar-btn", "map-radar-time", "map-radar-legend", "route-list",
