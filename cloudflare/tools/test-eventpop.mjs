@@ -346,11 +346,15 @@ const nightline = eventsJson.events?.[1];
       replaceChildren() { this.children.length = 0; },
     };
   }
-  const boxes = { "event-pop": element("div"), "simple-event": element("div") };
+  const boxes = { "event-pop": element("div"), "simple-event": element("div"),
+    "nightbus-modal": element("div"), "nightbus-content": element("div"),
+    "nightbus-title": element("p"), "nightbus-close": element("button") };
+  boxes["nightbus-modal"].hidden = true;
   const normal = boxes["event-pop"];
   const simple = boxes["simple-event"];
   const renderers = new Function("$", "element", "button", "readCurrents", "localStorage",
-    "eventDirectionsButton", "openEventDirections", [
+    "eventDirectionsButton", "openEventDirections", "lockBodyScroll", "unlockBodyScroll", "openEventTrip", [
+    "let nightBusOpener = null;",
     "const eventOpenById = {};",
     "const eventDismissKey = 'dismissed';",
     homeSource.match(/^const eventDismissedInMemory = .*;$/m)[0],
@@ -367,6 +371,8 @@ const nightline = eventsJson.events?.[1];
     sliceBetween(homeSource, "function paintEventPop", FEND),
     sliceBetween(homeSource, "function applyEventAccent", FEND),
     sliceBetween(homeSource, "function eventTripCard", FEND),
+    sliceBetween(homeSource, "function openNightBus", FEND),
+    sliceBetween(homeSource, "function closeNightBus", FEND),
     sliceBetween(homeSource, "function eventNoticeCard", FEND),
     sliceBetween(homeSource, "function eventMatchdayCard", FEND),
     sliceBetween(homeSource, "function eventNoticePanel", FEND),
@@ -386,6 +392,7 @@ const nightline = eventsJson.events?.[1];
     return node;
   };
   let searched;
+  let tripOpened;
   const paint = renderers(id => boxes[id], element, testButton, () => {
     const parts = eventNowParts(now);
     const dismissed = JSON.parse(stored.get("dismissed") ?? "{}");
@@ -396,9 +403,24 @@ const nightline = eventsJson.events?.[1];
   }, {
     getItem: key => stored.get(key),
     setItem: (key, value) => stored.set(key, value),
-  }, destination => element("button", destination.name), destination => { searched = destination; });
+  }, destination => element("button", destination.name), destination => { searched = destination; },
+  () => {}, () => {}, item => { tripOpened = item; });
 
   paint();
+  // 深夜バス：通常側の顔は帯だけ。帯を押すとポップアップに便が並び、
+  // 行を押すとポップアップが閉じて便につながる。
+  const [band, bandDismiss] = normal.children[0].children;
+  assert.equal(band.tag, "button");
+  assert.equal(bandDismiss.text, "今日は出さない");
+  const nightModal = boxes["nightbus-modal"];
+  assert.equal(nightModal.hidden, true);
+  band.click();
+  assert.equal(nightModal.hidden, false, "帯を押すとポップアップが開く");
+  const nightList = boxes["nightbus-content"].children[0];
+  assert.equal(nightList.children.length, event.items.length, "ポップアップに便が並ぶ");
+  nightList.children[0].click();
+  assert.equal(tripOpened, event.items[0], "行を押すと便につながる");
+  assert.equal(nightModal.hidden, true, "行を押すとポップアップが閉じる");
   simple.children[0].click();
   assert.equal(simple.children.length, 3, "かんたん側で一覧が開く");
   const [card] = normal.children;
@@ -507,6 +529,16 @@ const nightline = eventsJson.events?.[1];
 {
   assert.ok(indexSource.includes('id="event-pop"'), "通常モードの置き場が無い");
   assert.ok(indexSource.includes('id="simple-event"'), "かんたんモードの置き場が無い");
+  assert.ok(indexSource.includes('id="nightbus-modal"'), "深夜バスのポップアップが無い");
+  assert.ok(indexSource.includes('id="nightbus-content"'), "深夜バスのポップアップの中身の置き場が無い");
+  for (const name of ["event-night", "event-night-band", "event-night-title",
+    "event-night-lead", "event-night-chip", "event-night-close"]) {
+    assert.ok(styleSource.includes(`.${name}`), `${name} のCSSが無い`);
+  }
+  // 色つきカードのボタンは全体の button:hover（ベージュ）を打ち消す。
+  for (const name of ["event-match-main", "event-match-link", "event-night-band", "event-night-close"]) {
+    assert.ok(styleSource.includes(`.${name}:hover`), `${name} の hover 打ち消しが無い`);
+  }
   assert.ok(homeSource.includes('getJson("./events.json")'), "events.json の読み込みが無い");
   assert.ok(homeSource.includes("function paintEventPop"), "通常モードの描画が無い");
   assert.ok(homeSource.includes("function paintSimpleEventPop"), "かんたんモードの描画が無い");

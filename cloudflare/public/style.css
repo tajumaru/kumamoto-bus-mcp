@@ -629,6 +629,68 @@
   .event-notice-line { font-size: .95rem; font-weight: 400; line-height: 1.6; margin: .35rem 0 0; }
   .event-notice-line-strong { font-weight: 800; }
   .event-notice-note { font-size: .88rem; font-weight: 400; color: var(--muted); line-height: 1.55; margin: .5rem 0 0; }
+  /* 深夜バスの帯：顔は夜空の帯だけ、便の一覧はポップアップへ。 */
+  .event-night {
+    position: relative;
+    padding: 0;
+    overflow: hidden;
+    color: #fff;
+    background: radial-gradient(circle at 88% 8%, #ffffff2e 0 2px, transparent 3px),
+      radial-gradient(circle at 76% 16%, #ffffff40 0 1.5px, transparent 2.5px),
+      radial-gradient(circle at 93% 24%, #ffffff33 0 1.5px, transparent 2.5px),
+      radial-gradient(circle at 64% 6%, #ffffff2e 0 1.5px, transparent 2.5px),
+      linear-gradient(160deg, #0b1035 0%, #1b2a6b 55%, #2c3e8f 100%);
+    box-shadow: none;
+  }
+  .event-night-band {
+    display: grid;
+    gap: .3rem;
+    width: 100%;
+    padding: .95rem 1rem 1.05rem;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .event-night-title { font-size: 1.55rem; font-weight: 900; padding-right: 6.8rem; }
+  .event-night-lead { font-size: .98rem; font-weight: 700; opacity: .94; }
+  .event-night-chip {
+    justify-self: start;
+    margin-top: .45rem;
+    display: inline-grid;
+    align-items: center;
+    min-height: 44px;
+    padding: .35rem .8rem;
+    border-radius: 1rem;
+    background: #0007;
+    color: #ffd34d;
+    font-size: .92rem;
+    font-weight: 800;
+  }
+  /* 色つきカードの上のボタンは、全体の button:hover（ベージュ）を
+     受けない。iPhone ではタップ後に hover が残って色が変わって
+     見えるため（ロアッソのカードで実機報告あり）。 */
+  .event-match-main:hover, .event-match-link:hover,
+  .event-night-band:hover, .event-night-close:hover { background: transparent; }
+  .event-night-close {
+    position: absolute;
+    top: .3rem;
+    right: .6rem;
+    min-height: 44px;
+    padding: .2rem 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    font-size: .85rem;
+    font-weight: 700;
+    text-decoration: underline;
+    opacity: .9;
+  }
   .event-matchday {
     color: #fff;
     background: radial-gradient(circle at 97% 0%, #ffffff12 0 3.5rem, transparent 3.55rem),

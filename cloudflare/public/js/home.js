@@ -2248,7 +2248,7 @@ async function openEventTrip(item) {
   if (bus) await showBus(bus);
 }
 
-function eventPopRow(item) {
+function eventPopRow(item, onSelect) {
   const main = `${item.dep} ${item.fromLabel}発 ${item.head}行き`;
   if (item.infoOnly) {
     const row = element("div", undefined, "event-pop-row event-pop-row-info");
@@ -2257,7 +2257,10 @@ function eventPopRow(item) {
     if (item.note) row.append(element("span", item.note, "event-pop-row-sub"));
     return row;
   }
-  const row = button(main, () => { void openEventTrip(item); });
+  const row = button(main, () => {
+    if (onSelect) onSelect(item);
+    else void openEventTrip(item);
+  });
   row.classList.add("event-pop-row");
   const sub = element("span", item.company, "event-pop-row-sub");
   row.append(sub);
@@ -2311,25 +2314,61 @@ function applyEventAccent(card, event) {
   if (event.accent) card.style.setProperty("--event-accent", event.accent);
 }
 
-// 便の一覧を持つイベント（深夜バス）のカード。
+// 便の一覧を持つイベント（深夜バス）のカード。顔は夜空の帯だけに
+// 絞り（ロアッソのマッチデーと同じ考え方）、便の一覧は帯を押した
+// 時のポップアップに出す。
 function eventTripCard(event, parts) {
-  const card = element("div", undefined, "event-pop-card");
+  const card = element("div", undefined, "event-pop-card event-night");
   applyEventAccent(card, event);
-  const head = element("div", undefined, "event-pop-head");
-  head.append(element("p", `🌙 ${event.title}`, "event-pop-title"));
+  const band = button(undefined, () => openNightBus(event, band));
+  band.classList.add("event-night-band");
+  band.append(element("span", `${event.icon ?? "🌙"} ${event.title}`, "event-night-title"));
+  if (event.lead) band.append(element("span", event.lead, "event-night-lead"));
+  band.append(element("span", "タップで便の一覧を見る", "event-night-chip"));
+  card.append(band);
   const close = button("今日は出さない", () => dismissEventToday(event, parts));
   close.classList.add("event-pop-close");
-  head.append(close);
-  card.append(head);
-  if (event.lead) card.append(element("p", event.lead, "event-pop-lead"));
-  const list = element("div", undefined, "event-pop-list");
-  for (const item of event.items ?? []) list.append(eventPopRow(item));
-  card.append(list);
-  for (const note of event.notes ?? []) {
-    card.append(element("p", note, "event-pop-note"));
-  }
+  close.classList.add("event-night-close");
+  card.append(close);
   return card;
 }
+
+let nightBusOpener = null;
+
+function openNightBus(event, opener) {
+  const modal = $("nightbus-modal");
+  if (!modal.hidden) return;
+  nightBusOpener = opener ?? null;
+  $("nightbus-title").textContent = `${event.icon ?? "🌙"} ${event.title}`;
+  const content = $("nightbus-content");
+  const list = element("div", undefined, "event-pop-list");
+  for (const item of event.items ?? []) {
+    list.append(eventPopRow(item, selected => {
+      closeNightBus();
+      void openEventTrip(selected);
+    }));
+  }
+  content.replaceChildren();
+  content.append(list);
+  for (const note of event.notes ?? []) {
+    content.append(element("p", note, "event-pop-note"));
+  }
+  modal.hidden = false;
+  lockBodyScroll();
+  $("nightbus-close").focus?.();
+}
+
+function closeNightBus() {
+  const modal = $("nightbus-modal");
+  if (modal.hidden) return;
+  modal.hidden = true;
+  $("nightbus-content").replaceChildren();
+  unlockBodyScroll();
+  nightBusOpener?.focus?.();
+  nightBusOpener = null;
+}
+
+$("nightbus-close").addEventListener("click", closeNightBus);
 
 // 案内だけのイベント（城下まちナイトライン）のカード。入り口の
 // ボタンを押すと黄色い案内枠が開く。時刻表の便にはつながない。
