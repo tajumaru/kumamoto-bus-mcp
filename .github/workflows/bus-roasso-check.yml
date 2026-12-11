@@ -41,6 +41,26 @@ jobs:
           done
           node cloudflare/tools/roasso-check.mjs > "$RUNNER_TEMP/roasso.json"
           jq -r '"outcome=" + .outcome' "$RUNNER_TEMP/roasso.json" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.outcome == 'update' || github.event_name == 'workflow_dispatch'
+        with:
+          python-version: "3.12"
+      - name: 画像生成の依存関係をインストールする
+        if: steps.check.outputs.outcome == 'update' || github.event_name == 'workflow_dispatch'
+        run: |
+          pip install Pillow
+          sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+      - name: 告知画像と投稿文の下書きを生成する
+        if: steps.check.outputs.outcome == 'update' || github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: python3 cloudflare/tools/roasso-card.py --events cloudflare/public/events.json --out-dir "$RUNNER_TEMP/roasso-card"
+      - name: 告知画像と投稿文の下書きを保存する
+        if: steps.check.outputs.outcome == 'update' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: roasso-card
+          path: ${{ runner.temp }}/roasso-card/
+          retention-days: 90
       - name: 自動テスト
         if: steps.check.outputs.outcome == 'update'
         working-directory: cloudflare
