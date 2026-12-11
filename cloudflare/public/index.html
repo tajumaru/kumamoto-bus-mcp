@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="308">
+<meta name="busdoko-app-version" content="309">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -77,7 +77,7 @@ function splashIsDay(now) {
   <div class="startup-art">
     <div class="startup-glow"></div>
     <img class="startup-art-img" alt="">
-    <script>document.querySelector(".startup-art-img").src = document.documentElement.dataset.splash === "day" ? "/castle-sun-v1.webp" : "/castle-moon-v1.webp";</script>
+    <script>document.querySelector(".startup-art-img").src = document.documentElement.dataset.splash === "day" ? "/castle-sun-v1.png" : "/castle-moon-v1.png";</script>
   </div>
   <div class="startup-title">くまもとバスどこ？</div>
   <div class="startup-sub">KUMAMOTO BUSDOKO</div>
@@ -203,7 +203,7 @@ function splashIsDay(now) {
 </svg>
 <div class="led">
   <div class="led-art" aria-hidden="true">
-    <img class="led-castle-img" src="/castle-moon-v1.webp" alt="">
+    <img class="led-castle-img" src="/castle-moon-v1.png" alt="">
     <svg class="led-bus" viewBox="0 10 340 262"><use href="#bus-front"/></svg>
   </div>
   <div class="led-text">

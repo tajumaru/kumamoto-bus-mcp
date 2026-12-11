@@ -76,7 +76,7 @@ assert.ok(!html.includes("splashHour"), "固定時刻だけの旧判定は残っ
   assert.ok(isDay.includes("Number.isFinite"), "計算結果が有限でない時はフォールバックする");
 }
 // 使う方だけ読み込む仕組み（PR #263）はそのまま。
-assert.ok(html.includes('dataset.splash === "day" ? "/castle-sun-v1.webp" : "/castle-moon-v1.webp"'),
+assert.ok(html.includes('dataset.splash === "day" ? "/castle-sun-v1.png" : "/castle-moon-v1.png"'),
   "画像の片方だけ読み込む分岐が残っている");
 
 console.log("test-suntime: OK（日の出・日の入りの照合、昼夜判定、フォールバック）");
