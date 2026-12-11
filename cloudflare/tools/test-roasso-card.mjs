@@ -53,6 +53,16 @@ try {
   assert.equal(await readFile(join(noShuttle.out, "roasso-post-20261213.txt"), "utf8"),
     "12月13日（日）はロアッソ熊本のホームゲーム！ツエーゲン金沢戦、13:00キックオフ。バスはバスどこで探してね。#熊本\n");
 
+  const structured = await run({
+    ...fixture,
+    kickoffAt: "2026-12-13T13:00:00+09:00",
+    lines: fixture.lines.slice(1),
+  }, "structured-kickoff");
+  assert.equal(structured.status, 0, structured.stderr);
+  assert.deepEqual(await readFile(join(structured.out, "roasso-card-20261213.png")), png);
+  assert.equal(await readFile(join(structured.out, "roasso-post-20261213.txt"), "utf8"),
+    await readFile(join(withShuttle.out, "roasso-post-20261213.txt"), "utf8"));
+
   const noKickoff = await run({ ...fixture, lines: fixture.lines.slice(1) }, "no-kickoff");
   assert.ok(noKickoff.status > 0, noKickoff.stderr);
   assert.match(noKickoff.stderr, /キックオフ/);
@@ -61,4 +71,4 @@ try {
   await rm(tmp, { recursive: true, force: true });
 }
 
-console.log("roasso-card: 3 scenarios passed");
+console.log("roasso-card: 4 scenarios passed");

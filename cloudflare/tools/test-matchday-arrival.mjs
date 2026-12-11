@@ -44,6 +44,13 @@ assert.equal(preset(null, jstSec("2026-12-12T10:00:00+09:00")), null);
 const night = { style: "matchday", lines: [{ text: "2026年12月13日（日）19:00キックオフ｜えがお健康スタジアム" }] };
 assert.deepEqual(preset(night, jstSec("2026-12-13T10:00:00+09:00")), { value: "18:00", tomorrow: false });
 
+const kickoffAt = "2026-12-13T13:00:00+09:00";
+const structured = { style: "matchday", kickoffAt };
+assert.deepEqual(preset(structured, jstSec("2026-12-12T10:00:00+09:00")), { value: "12:00", tomorrow: true });
+assert.deepEqual(preset(structured, jstSec("2026-12-13T09:00:00+09:00")), { value: "12:00", tomorrow: false });
+assert.deepEqual(preset({ ...night, kickoffAt }, jstSec("2026-12-13T10:00:00+09:00")), { value: "12:00", tomorrow: false });
+assert.deepEqual(preset({ ...match, kickoffAt: "invalid" }, jstSec("2026-12-13T09:00:00+09:00")), { value: "12:00", tomorrow: false });
+
 // --- 配線：openEventDirections が試合の時だけ既定を入れる ---
 const openSource = sliceBetween(homeSource, "async function openEventDirections", FEND);
 function makeHarness() {

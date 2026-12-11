@@ -14,6 +14,7 @@ const original = {
   from: "2026-12-10",
   to: "2026-12-13",
   expiresOn: "2026-12-13",
+  kickoffAt: "2026-12-13T13:00:00+09:00",
   heading: "ロアッソ熊本 vs ツエーゲン金沢",
   entryLabel: "ロアッソ熊本｜12月13日",
   accent: "#d6001c",
@@ -126,6 +127,7 @@ assert.match(issueStep ?? "", /^        shell: bash$/m, "Issue の検索は pipe
   assert.equal(added.id, "roasso-ryukyu-20270220");
   assert.equal(added.from, "2027-02-15");
   assert.equal(added.expiresOn, "2027-02-20");
+  assert.equal(added.kickoffAt, "2027-02-20T14:05:00+09:00");
   assert.match(added.lines[2].text, /約40分間隔/);
   assert.deepEqual(added.notes, []);
   assert.deepEqual(checked.definitions.events.slice(0, -1), definitions.events);

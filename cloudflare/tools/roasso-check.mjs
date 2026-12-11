@@ -163,6 +163,7 @@ function makeCandidate(info, previous, details, shuttle, parking) {
     heading: title,
     icon: "⚽",
     id: previous?.id ?? `roasso-${slug ? slug + "-" : ""}${match.replaceAll("-", "")}`,
+    kickoffAt: `${match}T${details.kickoff.time.padStart(5, "0")}:00+09:00`,
     accent: "#d6001c",
     kind: "notice",
     style: "matchday",
