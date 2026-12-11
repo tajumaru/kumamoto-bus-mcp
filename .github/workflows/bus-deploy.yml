@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "cloudflare/**"
+  workflow_dispatch:
 
 concurrency:
   group: bus-deploy
