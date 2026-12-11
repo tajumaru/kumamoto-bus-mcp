@@ -22,13 +22,13 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-assert.match(sw, /const CACHE_NAME = "busdoko-v299";/, "キャッシュ名は busdoko-v299");
+assert.match(sw, /const CACHE_NAME = "busdoko-v300";/, "キャッシュ名は busdoko-v300");
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
 assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を先読みキャッシュする");
 assert.ok(sw.includes('new Request("/", { cache: "reload" })'), "install 時にトップページ HTML を画面側キャッシュへ先読みする（監査ラウンド7・A1）");
 assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キャッシュへ先読みする");
-for (const path of ["/js/core.js", "/js/qr.js", "/js/simple.js", "/js/home.js", "/js/push.js", "/js/stops.js", "/js/departures.js", "/js/detail.js", "/js/map.js", "/js/places.js", "/js/route.js", "/js/poi.js", "/js/realtime.js", "/js/data.js", "/js/startup.js"]) {
+for (const path of ["/js/core.js", "/js/qr.js", "/js/simple.js", "/js/home.js", "/js/push.js", "/js/stops.js", "/js/departures.js", "/js/detail.js", "/js/map.js", "/js/places.js", "/js/route.js", "/js/walk-direction.js", "/js/poi.js", "/js/realtime.js", "/js/data.js", "/js/startup.js"]) {
   assert.ok(sw.includes(`"${path}"`), `install 時に ${path} を画面側キャッシュへ先読みする`);
 }
 
@@ -65,9 +65,9 @@ for (const path of ["/js/core.js", "/js/qr.js", "/js/simple.js", "/js/home.js", 
   }
   assert.equal(await visit("/?stop=1"), "old");
   assert.deepEqual([...entries], [[`${origin}/`, "new"]]);
-  assert.equal(cacheName, "busdoko-v299");
+  assert.equal(cacheName, "busdoko-v300");
   assert.equal(await visit("/style.css"), "new");
-  assert.equal(cacheName, "busdoko-v299", "style.css は画面側キャッシュに入る");
+  assert.equal(cacheName, "busdoko-v300", "style.css は画面側キャッシュに入る");
   for (const path of ["/times-chunks/times-0.json", "/trips-chunks/trips-31.json"]) {
     assert.equal(await visit(path), "new");
     assert.equal(cacheName, "busdoko-data");
@@ -137,20 +137,23 @@ for (const path of ["/js/core.js", "/js/qr.js", "/js/simple.js", "/js/home.js", 
   assert.ok(!okEnv.wasSkipped(), "関係ない message では有効化しない");
   okEnv.handlers.get("message")({ data: { type: "SKIP_WAITING" } });
   assert.ok(okEnv.wasSkipped(), "SKIP_WAITING の message で有効化する");
-  assert.ok(okEnv.stores.get("busdoko-v299")?.size >= 16,
-    "HTML と style.css と JS 14本が画面側キャッシュに先読みされる");
+  assert.ok(okEnv.stores.get("busdoko-v300")?.size >= 17,
+    "HTML と style.css と JS 15本が画面側キャッシュに先読みされる");
   // 監査ラウンド7・A1：更新直後のオフライン起動に必要な HTML が
   // 新キャッシュに入っていること（入っていないと起動できない）。
-  assert.ok(okEnv.stores.get("busdoko-v299")?.has(`${origin}/`),
+  assert.ok(okEnv.stores.get("busdoko-v300")?.has(`${origin}/`),
     "トップページ HTML が新キャッシュに先読みされる（A1）");
+
+  assert.ok(okEnv.stores.get("busdoko-v300")?.has(`${origin}/js/walk-direction.js`),
+    "徒歩方向判定の JS が画面側キャッシュに先読みされる");
 
   const ngEnv = makeEnv("/js/stops.js");
   let ngDone;
   ngEnv.handlers.get("install")({ waitUntil: promise => { ngDone = promise; } });
   await assert.rejects(ngDone, "先読みが途中で失敗したら install が失敗する");
   assert.ok(!ngEnv.wasSkipped(), "失敗時は新しい SW を有効にしない");
-  assert.ok(ngEnv.deleted.includes("busdoko-v299"), "半端な新キャッシュを消す");
-  assert.ok(!ngEnv.stores.has("busdoko-v299"), "新キャッシュは残らない（旧版が動き続ける）");
+  assert.ok(ngEnv.deleted.includes("busdoko-v300"), "半端な新キャッシュを消す");
+  assert.ok(!ngEnv.stores.has("busdoko-v300"), "新キャッシュは残らない（旧版が動き続ける）");
 }
 
 // --- 版番号の三者一致（画面・JS・SW） ---

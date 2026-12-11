@@ -77,8 +77,14 @@ const originSource = routeSource.slice(0, routeSource.indexOf('$("route-geo-butt
 const nodes = new Map();
 const $ = id => {
   if (!nodes.has(id)) {
+    const classes = new Set();
     nodes.set(id, {
       hidden: true,
+      classList: {
+        add: name => classes.add(name),
+        remove: name => classes.delete(name),
+        contains: name => classes.has(name),
+      },
       children: [],
       addEventListener(type, handler) { this[type] = handler; },
       replaceChildren(...children) { this.children = children; },
@@ -228,8 +234,11 @@ function confirmPicker() {
   $("nearby-heading").hidden = false;
   geolocation = undefined;
   assert.equal($("place-map-confirm").disabled, false);
+  const modal = $("place-map-modal");
+  modal.classList.add("home-place-map");
   $("place-map-confirm").click();
-  assert.equal($("place-map-modal").hidden, true);
+  assert.equal(modal.hidden, true);
+  assert.equal(modal.classList.contains("home-place-map"), false);
   assert.deepEqual($("nearby").children, []);
   assert.equal($("nearby-heading").hidden, true);
   assert.equal($("route-panel").hidden, false);

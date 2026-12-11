@@ -1150,6 +1150,7 @@ async function addWalkDiagramButton(itinerary, place) {
 }
 
 function closeWalkDiagram() {
+  closeWalkDirection();
   const modal = $("walk-diagram-modal");
   if (modal.hidden) return;
   modal.hidden = true;
@@ -1191,7 +1192,16 @@ function openWalkDiagram(itinerary, nearest, latlngs) {
   if (entries.length) list.append(endpoint(nearest.name, "自宅の最寄りのバス停"));
   const homeMinutes = Math.max(1, Math.ceil(nearest.distance / 80));
   list.append(element("li", `ここから自宅まで 約${homeMinutes}分`, "walk-diagram-segment"));
-  $("walk-diagram-content").replaceChildren(list);
+  const content = $("walk-diagram-content");
+  content.replaceChildren(list);
+  if (latlngs.length >= 2) {
+    const direction = element("button", "方向あってる？", "walk-diagram-open");
+    direction.type = "button";
+    direction.addEventListener("click", () => openWalkDirection(latlngs, {
+      fromName: itinerary.item.arrStopName, toName: nearest.name,
+    }));
+    content.append(direction);
+  }
   modal.hidden = false;
   lockBodyScroll();
   $("walk-diagram-close").focus();

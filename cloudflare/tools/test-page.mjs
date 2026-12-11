@@ -106,7 +106,7 @@ for (const [index, source] of scripts.entries()) {
 // --- 段階3: 本体スクリプトは public/js/ へ分割し、<script src> を元の順序で読み込む ---
 const expectedScripts = [
   "core.js", "qr.js", "simple.js", "home.js", "push.js", "stops.js", "departures.js",
-  "detail.js", "map.js", "places.js", "route.js", "poi.js", "realtime.js",
+  "detail.js", "map.js", "places.js", "route.js", "walk-direction.js", "poi.js", "realtime.js",
   "data.js", "startup.js",
 ];
 const scriptTags = [...html.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/script>/g)]

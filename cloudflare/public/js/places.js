@@ -870,7 +870,9 @@ async function openKansuiMap(spots) {
 
 function closePlaceMap() {
   ++placeMapRequest;
-  $("place-map-modal").hidden = true;
+  const modal = $("place-map-modal");
+  modal.hidden = true;
+  modal.classList.remove("home-place-map");
   unlockBodyScroll();
   // 雨雲レーダーも一緒に片付ける（重ねたまま閉じない）。
   hideRainRadarUi();
@@ -886,7 +888,6 @@ function closePlaceMap() {
   activeMapPick = null;
   pick.cleanup?.();
   if (pick.onPick) {
-    $("place-map-modal").classList.remove("home-place-map");
     $("home-place-modal").inert = false;
   }
   $("place-map-pick-bar").hidden = true;
