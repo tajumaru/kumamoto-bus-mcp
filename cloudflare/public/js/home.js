@@ -2512,14 +2512,17 @@ function eventDirectionsButton(destination) {
 // 時間」の既定にする（2026-12-12 本人の希望）。締切が今日か明日で、
 // まだ過ぎていない時だけ入れる。それ以外（3日以上先・締切を過ぎた後）
 // は null を返し、今までどおり「いまから探す」にする。キックオフは
-// 定義の1行目（例「2026年12月13日（日）13:00キックオフ｜…」）から読む。
+// kickoffAt を優先し、読めなければ定義の1行目から読む。
 function matchdayArrivalPreset(event, now = Date.now() / 1000) {
-  const text = event?.lines?.[0]?.text ?? "";
-  const date = text.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/);
-  const time = text.match(/(\d{1,2}):(\d{2})キックオフ/);
-  if (!date || !time) return null;
-  const kickoff = Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3])) / 1000
-    + Number(time[1]) * 3600 + Number(time[2]) * 60 - jst;
+  let kickoff = typeof event?.kickoffAt === "string" ? Date.parse(event.kickoffAt) / 1000 : NaN;
+  if (!Number.isFinite(kickoff)) {
+    const text = event?.lines?.[0]?.text ?? "";
+    const date = text.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/);
+    const time = text.match(/(\d{1,2}):(\d{2})キックオフ/);
+    if (!date || !time) return null;
+    kickoff = Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3])) / 1000
+      + Number(time[1]) * 3600 + Number(time[2]) * 60 - jst;
+  }
   const deadline = kickoff - 3600;
   if (deadline <= now) return null;
   const dayOf = value => Math.floor((value + jst) / daySeconds);

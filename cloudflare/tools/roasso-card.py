@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate a Roasso home-game card and a social post draft."""
 import argparse
-from datetime import date
+from datetime import date, datetime
 import json
 import os
 from pathlib import Path
@@ -49,12 +49,23 @@ def select_event(events, event_id):
 def match_details(event):
     heading = event.get("heading") or event.get("title") or ""
     opponent = heading.partition("ロアッソ熊本 vs ")[2].strip()
-    day = match_date(event)
+    kickoff_at = event.get("kickoffAt")
+    dt = None
+    if isinstance(kickoff_at, str):
+        try:
+            dt = datetime.fromisoformat(kickoff_at)
+        except ValueError:
+            pass
     lines = [line.get("text") or "" for line in event.get("lines") or []]
-    kickoff = next(
-        (match[1] for line in lines if (match := re.search(r"(\d{1,2}:\d{2})キックオフ", line))),
-        None,
-    )
+    if dt is not None:
+        day = dt.date()
+        kickoff = f"{dt.hour}:{dt.minute:02d}"
+    else:
+        day = match_date(event)
+        kickoff = next(
+            (match[1] for line in lines if (match := re.search(r"(\d{1,2}:\d{2})キックオフ", line))),
+            None,
+        )
     venue = ((event.get("destination") or {}).get("name") or "").strip()
     missing = [
         name for name, value in (
