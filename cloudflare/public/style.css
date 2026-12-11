@@ -133,6 +133,11 @@
   /* 追従中の細い帯の下に、scrollIntoView で先頭へ寄せた要素が隠れないように。 */
   main > section, main > aside { scroll-margin-top: calc(3.6rem + env(safe-area-inset-top, 0px)); }
   section, aside { background: var(--surface); border-radius: 1rem; margin-bottom: 1rem; padding: 1rem; }
+  .major-stops { border: 1px solid var(--line); }
+  .major-stop-list { list-style: none; margin: 0; padding: 0; }
+  .major-stop-list li + li { border-top: 1px solid var(--line); }
+  .major-stop-list a { display: flex; align-items: center; min-height: 44px; padding: .35rem .5rem; color: var(--primary); }
+  .major-stop-list a:hover { background: var(--hover); }
   aside { background: var(--warn); }
   #data-update { font-weight: 700; }
   #data-update button { margin-left: .5rem; padding: .3rem .6rem; }

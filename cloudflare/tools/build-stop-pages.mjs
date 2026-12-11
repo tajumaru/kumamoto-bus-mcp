@@ -220,7 +220,7 @@ function summarize(rows) {
 }
 
 function stopPage(target) {
-  const { name, slug, yomi, stops } = target;
+  const { name, slug, yomi, stops, lat, lon } = target;
   const groups = {};
   const departures = {};
   const stopIds = stops.map(stop => stop.id);
@@ -244,14 +244,27 @@ function stopPage(target) {
   const summaries = byType.map(indices => summarize(indices.flatMap(index =>
     departures[index].map(([minute, head]) => [minute, headNames[head]]))));
   const weekday = summaries[0];
-  const description = `${name}のバスがあと何分で来るかを表示。主な行き先は${weekday.heads.slice(0, 3).map(([head]) => head).join("、")}。平日の始発は${weekday.first}、終バスは${weekday.last}です。`;
+  const weekdayDestinations = weekday.heads.slice(0, 3).map(([head]) => head).join("、");
+  const description = `${name}のバスがあと何分で来るかを表示。主な行き先は${weekdayDestinations}。平日の始発は${weekday.first}、終バスは${weekday.last}です。`;
   const landmarks = [...new Set(Object.values(poi).flat()
     .map(([label, lat, lon]) => [label, distance(target, lat, lon)])
     .sort((a, b) => a[1] - b[1]).map(([label]) => label))].slice(0, 5);
+  const weekdaySentence = weekdayDestinations
+    ? `平日は${weekdayDestinations}などへ向かうバスがあり、始発は${weekday.first}、終バスは${weekday.last}です。`
+    : "平日の運行はありません。";
+  const landmarkSentence = landmarks.length ? `停留所の近くには${landmarks.slice(0, 3).join("、")}があります。` : "";
   const nearby = targets.filter(stop => stop !== target)
     .map(stop => ({ ...stop, distance: distance(target, stop.lat, stop.lon) }))
     .sort((a, b) => a.distance - b.distance).slice(0, 3);
   const title = `${name}のバス あと何分・時刻表 | Kumamoto BusDoko`;
+  const url = `${origin}/stop/${slug}/`;
+  const structuredData = {
+    "@context": "https://schema.org",
+    "@type": "BusStop",
+    name,
+    url,
+    geo: { "@type": "GeoCoordinates", latitude: lat, longitude: lon },
+  };
   return `<!doctype html>
 <html lang="ja">
 <head>
@@ -259,18 +272,30 @@ function stopPage(target) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(description)}">
-<link rel="canonical" href="${origin}/stop/${slug}/">
+<link rel="canonical" href="${url}">
+<script type="application/ld+json">${jsonForHtml(structuredData)}</script>
 <style>
-:root { color-scheme: dark; background: #161616; color: #faf7ef; font: 112.5%/1.6 system-ui, sans-serif; }
-body { margin: 0 auto; max-width: 42rem; padding: 1.25rem; }
-h1 { font-size: clamp(1.8rem, 6vw, 2.6rem); line-height: 1.25; margin: .25em 0; }
-h2 { font-size: 1.35rem; }
+:root { color-scheme: dark; background: #111; color: #faf7ef; font: 112.5%/1.6 system-ui, sans-serif; }
+body { margin: 0 auto; max-width: 42rem; padding: clamp(1rem, 4vw, 1.5rem); overflow-wrap: anywhere; }
+.castle-band { background: #090909; border-bottom: 1px solid #514d45; padding: .25rem .75rem; margin-bottom: 1rem; }
+.castle-band img { display: block; width: auto; height: 4.5rem; }
+h1 { font-size: clamp(1.8rem, 6vw, 2.8rem); line-height: 1.25; margin: 0; }
+.reading { color: #ffdc88; font-size: 1.1rem; margin: .3rem 0 1rem; }
+.landmarks { color: #c8c2b6; font-size: .85rem; }
+h2 { font-size: 1.2rem; margin: 0 0 .6rem; }
 h3 { margin: 0; }
-section { margin-block: 1.6rem; }
-article, #stop-board { background: #252421; border: 1px solid #514d45; border-radius: .65rem; padding: .85rem 1rem; margin-block: .65rem; }
+h4 { margin: .7rem 0 .25rem; }
+section, nav { margin-block: 1.8rem; }
+article { background: #1b1a18; border: 1px solid #514d45; border-radius: .65rem; padding: .75rem .9rem; margin-block: .65rem; font-size: .9rem; }
+article p, article ul { margin-block: .35rem 0; }
 ul { padding-inline-start: 1.35rem; }
-#stop-board ul { margin: 0; }
 li { margin-block: .35rem; }
+#live-heading { color: #ffdc88; font-size: 1.5rem; }
+#stop-board { background: #211d15; border: 1px solid #ffdc88; border-radius: .75rem; padding: 1rem; font-size: 1.1rem; }
+#stop-board ul { margin: 0; padding: 0; list-style: none; }
+#stop-board li { margin: 0; padding-block: .45rem; }
+#stop-board li + li { border-top: 1px solid #514d45; }
+nav, footer { border-top: 1px solid #514d45; padding-top: .85rem; font-size: .9rem; }
 a { color: #ffdc88; }
 .app { display: inline-block; color: #1b1711; background: #ffdc88; padding: .65rem 1rem; border-radius: .55rem; font-weight: bold; }
 </style>
@@ -279,9 +304,11 @@ a { color: #ffdc88; }
 <body>
 <main>
 <header>
+<div class="castle-band"><img src="/castle-moon-v1.png" alt="" width="560" height="442"></div>
 <h1>${escapeHtml(name)}</h1>
-<p>${escapeHtml(yomi)}</p>
-<p>近くの施設　${landmarks.map(escapeHtml).join("、")}</p>
+<p class="reading">${escapeHtml(yomi)}</p>
+<p>${escapeHtml(weekdaySentence + landmarkSentence)}</p>
+<p class="landmarks">近くの施設　${landmarks.map(escapeHtml).join("、")}</p>
 </header>
 <section aria-labelledby="live-heading">
 <h2 id="live-heading">バスはあと何分</h2>
@@ -302,6 +329,7 @@ ${summaries.map(({ first, last, heads }, index) => `<article>
 </nav>
 <p><a class="app" href="${origin}/?name=${encodeURIComponent(name)}">アプリでこの停留所を開く</a></p>
 </main>
+<footer><a href="/">トップページ</a></footer>
 <script type="application/json" id="stop-data">${jsonForHtml({ groups, departures, byType, heads: headNames, stopIds, feedTrips })}</script>
 </body>
 </html>

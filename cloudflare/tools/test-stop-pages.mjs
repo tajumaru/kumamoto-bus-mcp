@@ -34,7 +34,21 @@ for (const [index, [slug, name]] of [...stops].entries()) {
   const page = original[index];
   assert.ok(page.includes(`<h1>${name}</h1>`));
   assert.ok(page.includes(`<title>${name}のバス あと何分・時刻表 | Kumamoto BusDoko</title>`));
-  assert.ok(page.includes(`href="${site}/stop/${slug}/"`));
+  const url = `${site}/stop/${slug}/`;
+  assert.ok(page.includes(`<link rel="canonical" href="${url}">`));
+  const structuredData = page.match(/<script type="application\/ld\+json">(.+)<\/script>/);
+  assert.ok(structuredData, slug);
+  const matchingStops = source.stops.filter(stop => stop.name === name);
+  const { lat, lon } = matchingStops[0];
+  assert.ok(Number.isFinite(lat) && Number.isFinite(lon), slug);
+  assert.deepEqual(JSON.parse(structuredData[1]), {
+    "@context": "https://schema.org",
+    "@type": "BusStop",
+    name,
+    url,
+    geo: { "@type": "GeoCoordinates", latitude: lat, longitude: lon },
+  });
+  assert.ok(page.includes('<a href="/">トップページ</a>'), slug);
   assert.ok(page.includes(`href="${site}/?name=${encodeURIComponent(name)}"`));
   for (const type of ["平日", "土曜", "日曜・祝日"]) assert.ok(page.includes(`<h3>${type}</h3>`));
   assert.equal([...page.matchAll(/始発 \d+:\d{2} ／ 終バス \d+:\d{2}/g)].length, 3);
@@ -42,7 +56,7 @@ for (const [index, [slug, name]] of [...stops].entries()) {
   const embedded = page.match(/<script type="application\/json" id="stop-data">(.+)<\/script>/);
   assert.ok(embedded, slug);
   const { departures, heads, stopIds, feedTrips, groups, byType } = JSON.parse(embedded[1]);
-  const matchingIds = source.stops.filter(stop => stop.name === name).map(stop => stop.id);
+  const matchingIds = matchingStops.map(stop => stop.id);
   assert.deepEqual(stopIds, matchingIds);
   let rowCount = 0;
   for (const [group, rows] of Object.entries(departures)) {
