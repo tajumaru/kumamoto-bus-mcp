@@ -674,7 +674,7 @@
   /* 色つきカードの上のボタンは、全体の button:hover（ベージュ）を
      受けない。iPhone ではタップ後に hover が残って色が変わって
      見えるため（ロアッソのカードで実機報告あり）。 */
-  .event-match-main:hover, .event-match-link:hover,
+  .event-matchday-main:hover, .event-matchday-more:hover, .event-matchday-close:hover,
   .event-night-band:hover, .event-night-close:hover { background: transparent; }
   .event-night-close {
     position: absolute;
