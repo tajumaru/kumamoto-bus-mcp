@@ -1018,20 +1018,13 @@ function refreshHomeReturnButtons() {
 function showHomePlaceEditor(box, home = null) {
   let position = home;
   const panel = element("div", undefined, "route-group");
-  const nameLabel = element("label", "自宅の名前", "home-place-label");
-  const name = element("input", undefined, "family-name-input");
-  name.id = "home-place-name";
-  nameLabel.htmlFor = name.id;
-  name.type = "text";
-  name.maxLength = 60;
-  name.value = home?.name ?? "自宅";
   const status = element("p", "", "family-note");
   status.setAttribute("role", "status");
   const results = element("div");
   const select = place => {
     position = place;
     results.replaceChildren();
-    status.textContent = "場所を選びました。名前を確認して保存してください。";
+    status.textContent = "場所を選びました。保存してください。";
     save.disabled = false;
   };
   const locationLabel = element("label", "場所を決める", "home-place-label");
@@ -1089,26 +1082,21 @@ function showHomePlaceEditor(box, home = null) {
   gps.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>';
   gps.append(element("span", "今いる場所を自宅にする"));
   const save = button("保存", async () => {
-    const place = validateHomePlace({ ...position, name: name.value });
-    if (!place) {
-      status.textContent = "自宅の名前を入力してください。";
-      return;
-    }
     const gen = startPick("保存しています…");
-    for (const control of [name, query, search, map, gps, save, cancel]) control.disabled = true;
-    const saved = await saveHomePlace(place);
+    for (const control of [query, search, map, gps, save, cancel]) control.disabled = true;
+    const saved = await saveHomePlace(position);
     if (saved) {
       if (homePlaceGuard.isCurrent(gen)) closeHomePlaceModal();
       refreshHomeReturnButtons();
     } else if (homePlaceGuard.isCurrent(gen)) {
       status.textContent = "自宅を保存できませんでした。もう一度お試しください。";
-      for (const control of [name, query, search, map, gps, save, cancel]) control.disabled = false;
+      for (const control of [query, search, map, gps, save, cancel]) control.disabled = false;
     }
   });
   save.className = "home-place-save";
   save.disabled = !position;
   const cancel = button("変更をやめる", () => { void renderHomePlace(); });
-  panel.append(nameLabel, name, locationLabel, form, results, map, gps, status);
+  panel.append(locationLabel, form, results, map, gps, status);
   box.replaceChildren(panel, save);
   if (home) box.append(cancel);
 }

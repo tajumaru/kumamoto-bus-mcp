@@ -12,23 +12,38 @@ function readFunction(text, name) {
 
 const coreFunction = name => readFunction(source, name);
 
-const { encryptHomePlace, decryptHomePlace } = new Function("crypto", [
+const { validateSimpleHomeStop, validateHomePlace, encryptHomePlace, decryptHomePlace } = new Function("crypto", [
   ...["validateSimpleHomeStop", "validateHomePlace", "encryptHomePlace", "decryptHomePlace"].map(coreFunction),
-  "return { encryptHomePlace, decryptHomePlace };",
+  "return { validateSimpleHomeStop, validateHomePlace, encryptHomePlace, decryptHomePlace };",
 ].join("\n"))(webcrypto);
 
 const keyOptions = { name: "AES-GCM", length: 256 };
 const key = await webcrypto.subtle.generateKey(keyOptions, false, ["encrypt", "decrypt"]);
 const otherKey = await webcrypto.subtle.generateKey(keyOptions, false, ["encrypt", "decrypt"]);
-const home = { name: "自宅", lat: 32.8, lon: 130.7 };
-const first = await encryptHomePlace(key, { ...home, name: " 自宅 ", ignored: "extra" });
-const second = await encryptHomePlace(key, home);
+const position = { lat: 32.8, lon: 130.7 };
+const home = { name: "自宅", ...position };
+assert.deepEqual(validateHomePlace(position), home);
+assert.equal(validateSimpleHomeStop(position), null);
+for (const name of ["", 10, "家".repeat(61), "実家"]) {
+  assert.deepEqual(validateHomePlace({ ...position, name }), home);
+}
+const first = await encryptHomePlace(key, position);
+const second = await encryptHomePlace(key, position);
 assert.deepEqual(Object.keys(first).sort(), ["data", "iv"]);
 assert.equal(Buffer.from(first.iv, "base64").length, 12);
 assert.notEqual(first.iv, second.iv);
 assert.notEqual(first.data, second.data);
 assert.deepEqual(await decryptHomePlace(key, first), home);
 assert.equal(await decryptHomePlace(otherKey, first), null);
+
+// 旧版と同じように利用者の名前を含むデータを暗号化して読み戻す。
+const legacyIv = webcrypto.getRandomValues(new Uint8Array(12));
+const legacyData = await webcrypto.subtle.encrypt({ name: "AES-GCM", iv: legacyIv }, key,
+  new TextEncoder().encode(JSON.stringify({ ...position, name: "実家" })));
+const legacyPayload = {
+  iv: Buffer.from(legacyIv).toString("base64"),
+  data: Buffer.from(legacyData).toString("base64"),
+};
 
 const altered = Buffer.from(first.data, "base64");
 altered[0] ^= 1;
@@ -37,7 +52,7 @@ for (const malformed of [null, {}, { ...first, iv: "AA==" }, { ...first, data: "
   assert.equal(await decryptHomePlace(key, malformed), null);
 }
 for (const invalid of [
-  { name: "" }, { name: 10 }, { name: "家".repeat(61) }, { lat: null },
+  { lat: null },
   { lon: "130" }, { lat: NaN }, { lon: Infinity }, { lat: 91 }, { lon: -181 },
 ]) {
   assert.equal(await encryptHomePlace(key, { ...home, ...invalid }), null);
@@ -52,6 +67,7 @@ console.log("home place encryption and fallback passed");
 
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 assert.match(html, /<section id="home-return-entry">/);
+assert.match(html, /<p id="home-place-title" class="family-title">自宅<\/p>/);
 const family = html.slice(html.indexOf('<div id="family-modal"'), html.indexOf('<script src="/js/core.js">'));
 assert.ok(family.startsWith('<div id="family-modal"'));
 assert.doesNotMatch(family, /family-home-place/);
@@ -125,12 +141,9 @@ await new Promise(resolve => setImmediate(resolve));
 const [panel, save] = nodes["home-place-content"].children;
 assert.equal(nodes["home-place-content"].children.length, 2);
 assert.equal(panel.className, "route-group");
-const [nameLabel, name, locationLabel, form, results, map, gps, status] = panel.children;
+const [locationLabel, form, results, map, gps, status] = panel.children;
 assert.deepEqual(panel.children.map(child => child.tagName),
-  ["label", "input", "label", "form", "div", undefined, undefined, "p"]);
-assert.equal(nameLabel.textContent, "自宅の名前");
-assert.equal(nameLabel.htmlFor, name.id);
-assert.equal(name.className, "family-name-input");
+  ["label", "form", "div", undefined, undefined, "p"]);
 assert.equal(locationLabel.textContent, "場所を決める");
 const [bar] = form.children;
 assert.equal(bar.className, "bar");
@@ -149,15 +162,18 @@ assert.equal(gps.children[0].textContent, "今いる場所を自宅にする");
 assert.equal(status.className, "family-note");
 assert.equal(save.className, "home-place-save");
 assert.equal(save.disabled, true);
-name.value = "家の名前";
 await gps.onclick();
+assert.equal(status.textContent, "場所を選びました。保存してください。");
 await save.onclick();
 assert.equal(modal.hidden, true);
 assert.equal(scrollLocks, 0);
 const payload = stored.get("kumamoto-bus-home-place");
 assert.ok(payload);
-assert.doesNotMatch(payload, /家の名前|"lat"|"lon"|32\.8|130\.7/);
-assert.deepEqual(await loadHomePlace(), { ...home, name: name.value });
+assert.doesNotMatch(payload, /自宅|"lat"|"lon"|32\.8|130\.7/);
+assert.deepEqual(await loadHomePlace(), home);
+
+stored.set("kumamoto-bus-home-place", JSON.stringify(legacyPayload));
+assert.deepEqual(await loadHomePlace(), home);
 
 await paintHomeReturn();
 assert.equal(entry.hidden, false);
@@ -166,17 +182,19 @@ assert.equal(sub.textContent, "今いる場所から自宅への帰り方");
 assert.equal(change.hidden, false);
 await homeButton.onclick();
 assert.deepEqual(nearbyCalls, [
-  [{ label: name.value, lat: home.lat, lon: home.lon }, { privateHome: true }],
+  [{ label: home.name, ...position }, { privateHome: true }],
 ]);
 assert.equal(modal.hidden, true);
 
 change.onclick();
 assert.equal(modal.hidden, false);
 await renderHomePlace();
-const [, edit] = nodes["home-place-content"].children;
+const [registeredStatus, edit] = nodes["home-place-content"].children;
+assert.equal(registeredStatus.textContent, "自宅");
 edit.onclick();
 const [editPanel, editSave, cancel] = nodes["home-place-content"].children;
-assert.equal(editPanel.children[1].value, name.value);
+assert.deepEqual(editPanel.children.map(child => child.tagName),
+  ["label", "form", "div", undefined, undefined, "p"]);
 assert.equal(editSave.disabled, false);
 assert.equal(cancel.textContent, "変更をやめる");
 cancel.onclick();
@@ -191,8 +209,7 @@ assert.equal(await loadHomePlace(), null);
 console.log("home entry, registration modal and family markup passed");
 
 const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
-const nameRule = css.match(/#home-place-modal \.family-name-input\s*\{([^}]+)\}/)?.[1] ?? "";
-assert.match(nameRule, /border-radius:\s*\.7rem\s*;/);
+assert.doesNotMatch(css, /#home-place-modal \.family-name-input/);
 const saveRule = css.match(/#home-place-modal \.home-place-save\s*\{([^}]+)\}/)?.[1] ?? "";
 assert.match(saveRule, /\bwidth:\s*100%\s*;/);
 assert.match(saveRule, /border-radius:\s*\.8rem\s*;/);
