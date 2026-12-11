@@ -607,8 +607,9 @@
   /* 期間限定のイベントポップ：条件を満たす時だけホームに出る
      小さなカード。常設要素ではないので、帯や入口とは別の落ち
      着いた色にする。行は便ごとに1行で、タップで便の案内へ。 */
-  #event-pop { background: #eef2fa; border: 2px solid #33507e; padding: 0; overflow: hidden; }
-  .event-pop-card { display: flex; flex-direction: column; gap: .15rem; padding: .8rem 1rem; box-shadow: inset 6px 0 0 var(--event-accent, transparent); }
+  /* イベントは1件ずつ独立したカードにする（共通の枠でつなげない）。 */
+  #event-pop { padding: 0; }
+  .event-pop-card { display: flex; flex-direction: column; gap: .15rem; padding: .8rem 1rem; background: #eef2fa; border: 2px solid #33507e; border-radius: 18px; overflow: hidden; box-shadow: inset 6px 0 0 var(--event-accent, transparent); }
   .event-pop-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
   .event-pop-title { font-weight: 900; font-size: 1.15rem; margin: 0; color: var(--event-accent, inherit); }
   .event-pop-close { font-size: .85rem; padding: .35rem .6rem; min-height: 44px; white-space: nowrap; }
@@ -618,8 +619,8 @@
   button.event-pop-row { cursor: pointer; }
   .event-pop-row-sub { font-size: .85rem; font-weight: 400; color: var(--muted); }
   .event-pop-note { font-size: .9rem; font-weight: 700; line-height: 1.6; margin: .5rem 0 0; }
-  /* イベントが2件並ぶ時は、カードの間に区切りを入れる。 */
-  .event-pop-card + .event-pop-card { border-top: 1px solid #33507e55; }
+  /* イベントが複数並ぶ時は、カード同士の間に隙間をあける。 */
+  .event-pop-card + .event-pop-card { margin-top: .7rem; }
   /* 案内だけのイベント（城下まちナイトライン）の入り口と案内枠。
      案内枠は冠水の注意書きと同じ黄色地＋濃い枠で、タップで便に
      つながる白い行とは見た目で区別する。 */
