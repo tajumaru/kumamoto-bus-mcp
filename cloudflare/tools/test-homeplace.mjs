@@ -197,8 +197,8 @@ change.onclick();
 assert.equal(modal.hidden, false);
 await renderHomePlace();
 const [unloadedPanel] = nodes["home-place-content"].children;
-assert.equal(unloadedPanel.children.length, 2);
-assert.equal(unloadedPanel.children[0].children[0].textContent, "自宅");
+assert.equal(unloadedPanel.children.length, 1, "見出しは題と重なるので置かない");
+assert.equal(unloadedPanel.children[0].textContent, "変更");
 assert.equal(note.hidden, true);
 
 data.stops = [
@@ -208,11 +208,15 @@ data.stops = [
 await renderHomePlace();
 const [registeredPanel, remove, deleteStatus] = nodes["home-place-content"].children;
 assert.equal(registeredPanel.className, "route-group");
-const [heading, nearest, edit] = registeredPanel.children;
-assert.equal(heading.tagName, "h2");
-assert.match(heading.innerHTML, /<svg [^>]*aria-hidden="true"/);
-assert.equal(heading.children[0].textContent, "自宅");
-assert.equal(nearest.textContent, "最寄りバス停：最寄りのバス停");
+const [nearest, edit] = registeredPanel.children;
+assert.equal(nearest.textContent, "最寄りバス停：");
+const veil = nearest.children[0];
+assert.equal(veil.className, "home-nearest-veil");
+assert.equal(veil.textContent, "", "最寄りの名前は最初は出ていない（砂嵐で隠す）");
+veil.onclick();
+assert.equal(veil.textContent, "最寄りのバス停", "さわると名前が出る");
+veil.onclick();
+assert.equal(veil.textContent, "", "もう一度さわると隠れる");
 assert.equal(edit.textContent, "変更");
 assert.equal(edit.className, "row home-place-method");
 assert.equal(remove.textContent, "削除");

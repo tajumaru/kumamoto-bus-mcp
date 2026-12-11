@@ -996,12 +996,27 @@ async function renderHomePlace() {
   }
   note.hidden = true;
   const panel = element("div", undefined, "route-group");
-  const heading = element("h2", undefined, "row home-place-heading");
-  heading.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7M5 9v11h14V9M10 20v-6h4v6"/></svg>';
-  heading.append(element("span", home.name));
-  panel.append(heading);
+  // 見出しはモーダルの題（自宅）と重なるので置かない。
   const nearest = data?.stops ? nearestHomeStop(home) : null;
-  if (nearest?.name) panel.append(element("p", `最寄りバス停：${nearest.name}`, "family-note"));
+  if (nearest?.name) {
+    // 最寄りバス停は自宅の場所が割れる情報なので、最初は砂嵐で
+    // 隠し、さわった時だけ出す。隠している間は名前を DOM にも
+    // 置かない。開くたびに隠れた状態から始まる。
+    const line = element("p", "最寄りバス停：", "family-note");
+    let veilShown = false;
+    const veil = button("", () => {
+      veilShown = !veilShown;
+      veil.textContent = veilShown ? nearest.name : "";
+      veil.setAttribute("data-shown", veilShown ? "true" : "false");
+      veil.setAttribute("aria-expanded", veilShown ? "true" : "false");
+    });
+    veil.className = "home-nearest-veil";
+    veil.setAttribute("data-shown", "false");
+    veil.setAttribute("aria-expanded", "false");
+    veil.setAttribute("aria-label", "最寄りバス停の名前を表示");
+    line.append(veil);
+    panel.append(line);
+  }
   const status = element("p", "", "family-board-none home-place-delete-status");
   status.setAttribute("role", "status");
   const remove = button("削除", async () => {
