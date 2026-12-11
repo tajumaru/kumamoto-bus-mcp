@@ -32,17 +32,33 @@ const source = JSON.parse(await read("data.json"));
 const tripMap = JSON.parse(await read("trip-map.json"));
 for (const [index, [slug, name]] of [...stops].entries()) {
   const page = original[index];
-  assert.ok(page.includes(`<h1>${name}</h1>`));
+  assert.ok(page.includes(`<h1 class="stopname">${name}</h1>`));
   assert.ok(page.includes(`<title>${name}のバス あと何分・時刻表 | Kumamoto BusDoko</title>`));
-  assert.ok(page.includes(`href="${site}/stop/${slug}/"`));
+  const url = `${site}/stop/${slug}/`;
+  assert.ok(page.includes(`<link rel="canonical" href="${url}">`));
+  const structuredData = page.match(/<script type="application\/ld\+json">(.+)<\/script>/);
+  assert.ok(structuredData, slug);
+  const matchingStops = source.stops.filter(stop => stop.name === name);
+  const { lat, lon } = matchingStops[0];
+  assert.ok(Number.isFinite(lat) && Number.isFinite(lon), slug);
+  assert.deepEqual(JSON.parse(structuredData[1]), {
+    "@context": "https://schema.org",
+    "@type": "BusStop",
+    name,
+    url,
+    geo: { "@type": "GeoCoordinates", latitude: lat, longitude: lon },
+  });
+  assert.ok(page.includes('<a href="/">トップページ</a>'), slug);
   assert.ok(page.includes(`href="${site}/?name=${encodeURIComponent(name)}"`));
-  for (const type of ["平日", "土曜", "日曜・祝日"]) assert.ok(page.includes(`<h3>${type}</h3>`));
-  assert.equal([...page.matchAll(/始発 \d+:\d{2} ／ 終バス \d+:\d{2}/g)].length, 3);
-  assert.equal([...page.matchAll(/<h4>主な行き先<\/h4>/g)].length, 3);
+  for (const type of ["平日", "土曜", "日曜・祝日"]) assert.ok(page.includes(`<h2>時刻表（${type}）</h2>`));
+  assert.equal([...page.matchAll(/<div class="k">始発<\/div><div class="v">\d+:\d{2}<\/div>/g)].length, 3);
+  assert.equal([...page.matchAll(/<div class="k">終バス<\/div><div class="v">\d+:\d{2}<\/div>/g)].length, 3);
+  assert.equal([...page.matchAll(/<h[23]>主な行き先<\/h[23]>/g)].length, 3);
+  assert.equal([...page.matchAll(/<div class="row">/g)].length, 5);
   const embedded = page.match(/<script type="application\/json" id="stop-data">(.+)<\/script>/);
   assert.ok(embedded, slug);
   const { departures, heads, stopIds, feedTrips, groups, byType } = JSON.parse(embedded[1]);
-  const matchingIds = source.stops.filter(stop => stop.name === name).map(stop => stop.id);
+  const matchingIds = matchingStops.map(stop => stop.id);
   assert.deepEqual(stopIds, matchingIds);
   let rowCount = 0;
   for (const [group, rows] of Object.entries(departures)) {
@@ -73,7 +89,17 @@ let now = today + 30 * 60000;
 let fail = false;
 const requests = [];
 let refresh;
-const board = { replaceChildren(list) { this.textContent = list.items.map(item => item.textContent).join("\n"); } };
+const createElement = tag => ({
+  tag,
+  className: "",
+  children: [],
+  label: "",
+  append(...children) { this.children.push(...children); },
+  replaceChildren(...children) { this.label = ""; this.children = children; },
+  get textContent() { return this.label + this.children.map(child => child.textContent).join(""); },
+  set textContent(label) { this.label = label; this.children = []; },
+});
+const board = createElement("div");
 const base = { start: "20261201", end: "20261231", mask: "1111100", add: [], rem: [] };
 const fixture = {
   groups: {
@@ -91,7 +117,7 @@ const fixture = {
 const document = {
   hidden: false,
   getElementById: id => id === "stop-board" ? board : { textContent: JSON.stringify(fixture) },
-  createElement: () => ({ items: [], append(item) { this.items.push(item); } }),
+  createElement,
   addEventListener: (type, handler) => {
     assert.equal(type, "visibilitychange");
     assert.equal(typeof handler, "function");
@@ -119,19 +145,23 @@ const openBoard = () => runInNewContext(boardScript, {
 openBoard();
 await new Promise(resolve => setImmediate(resolve));
 assert.deepEqual(requests[0], ["feed:1", "feed:3", "feed:4", "feed:5", "feed:6", "feed:7", "feed:8", "feed:9"]);
-assert.match(board.textContent, /深夜方面 · 定刻 24:40 · あと11分 · 定刻通り/);
-assert.match(board.textContent, /臨時方面 · 定刻 8:00 .*約2分遅れ/);
-assert.equal(board.textContent.split("\n").length, 8);
-assert.doesNotMatch(board.textContent, /朝方面/);
+assert.equal(board.children[0].textContent, "11分深夜方面24:40 発");
+assert.deepEqual(board.children[1].children.map(item => item.textContent), [
+  "そのつぎ 定刻 8:01臨時方面",
+  "さらに 452分臨時方面",
+]);
+assert.doesNotMatch(board.textContent, /朝方面|8:02/);
 document.hidden = true;
 await refresh();
 assert.equal(requests.length, 1);
 document.hidden = false;
 fail = true;
 await refresh();
-assert.doesNotMatch(board.textContent, /約2分遅れ/);
-assert.match(board.textContent, /深夜方面 · 定刻 24:40$/m);
-assert.doesNotMatch(board.textContent, /定刻通り|あと/);
+assert.equal(board.children[0].textContent, "24:40深夜方面定刻");
+assert.deepEqual(board.children[1].children.map(item => item.textContent), [
+  "そのつぎ 定刻 8:00臨時方面",
+  "さらに 定刻 8:01臨時方面",
+]);
 now = today + 10 * 3600000;
 await refresh();
 assert.match(board.textContent, /本日の運行は終了しました。翌日の始発は 6:00（朝方面）/);
@@ -144,6 +174,6 @@ openBoard();
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(requests.length, 3);
 assert.ok(requests.at(-1).includes("feed:3"), "定刻後に初めて表示した便のIDも照会する");
-assert.match(board.textContent, /臨時方面 · 定刻 8:00 .*約2分遅れ/);
+assert.equal(board.children[1].children[0].textContent, "そのつぎ 1分臨時方面");
 
 console.log("OK 停留所ページ10件、サイトマップ11件、再生成と発車表示");
