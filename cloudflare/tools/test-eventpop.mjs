@@ -156,6 +156,8 @@ const { serviceDay, runsOn, eventNowParts, eventInWindow, eventDismissedOn } = c
 const match = eventsJson.events.find(({ id }) => id === "roasso-kanazawa-20261213");
 {
   assert.equal(match.kind, "notice");
+  assert.equal(match.style, "matchday");
+  assert.ok(eventsJson.events.filter(event => event !== match).every(event => event.style === undefined));
   assert.equal(match.expiresOn, match.to);
   assert.match(match.accent ?? "", /^#[0-9a-f]{6}$/i, "ロアッソ戦にはチームカラーの差し色が付いている");
   const readEvents = new Function("eventsData", "eventNowParts", "eventInWindow",
@@ -348,7 +350,7 @@ const nightline = eventsJson.events?.[1];
   const normal = boxes["event-pop"];
   const simple = boxes["simple-event"];
   const renderers = new Function("$", "element", "button", "readCurrents", "localStorage",
-    "eventDirectionsButton", [
+    "eventDirectionsButton", "openEventDirections", [
     "const eventOpenById = {};",
     "const eventDismissKey = 'dismissed';",
     homeSource.match(/^const eventDismissedInMemory = .*;$/m)[0],
@@ -364,6 +366,7 @@ const nightline = eventsJson.events?.[1];
     sliceBetween(homeSource, "function applyEventAccent", FEND),
     sliceBetween(homeSource, "function eventTripCard", FEND),
     sliceBetween(homeSource, "function eventNoticeCard", FEND),
+    sliceBetween(homeSource, "function eventMatchdayCard", FEND),
     sliceBetween(homeSource, "function eventNoticePanel", FEND),
     sliceBetween(homeSource, "function appendEventOfficialLink", FEND),
     sliceBetween(homeSource, "function paintSimpleEventPop", FEND),
@@ -380,6 +383,7 @@ const nightline = eventsJson.events?.[1];
     node.addEventListener("click", handler);
     return node;
   };
+  let searched;
   const paint = renderers(id => boxes[id], element, testButton, () => {
     const parts = eventNowParts(now);
     const dismissed = JSON.parse(stored.get("dismissed") ?? "{}");
@@ -390,7 +394,7 @@ const nightline = eventsJson.events?.[1];
   }, {
     getItem: key => stored.get(key),
     setItem: (key, value) => stored.set(key, value),
-  }, destination => element("button", destination.name));
+  }, destination => element("button", destination.name), destination => { searched = destination; });
 
   paint();
   simple.children[0].click();
@@ -430,21 +434,58 @@ const nightline = eventsJson.events?.[1];
   definition = match;
   now = Date.parse("2026-12-13T13:00:00+09:00");
   paint();
-  assert.equal(normal.children[0].children.length, 1, "通常側の詳細は閉じている");
+  const matchCard = normal.children[0];
+  const [main, official, dismiss] = matchCard.children;
+  assert.equal(main.tag, "button");
+  const [details, chip] = main.children;
+  assert.deepEqual(details.children.map(child => child.text), [
+    "ホームゲーム開催！", match.heading, match.lines[0].text.split("｜")[0],
+    match.destination.name, ...match.lines.slice(1).map(line => line.text),
+    ...match.notes,
+  ]);
+  assert.equal(details.children[4].tag, "strong");
+  assert.equal(chip.tag, "span");
+  assert.equal(chip.text, "タップで行き方を調べる");
+  assert.equal(official.children[0].tag, "a");
+  assert.equal(official.children[0].href, match.officialUrl);
+  assert.equal(searched, undefined);
+  main.click();
+  assert.equal(searched, match.destination);
+  assert.equal(dismiss.tag, "button");
+  assert.equal(dismiss.text, "今日は出さない");
   assert.equal(simple.children.length, 2, "かんたん側の詳細は閉じている");
-  normal.children[0].children[0].children[0].click();
-  const normalPanel = normal.children[0].children[1];
-  // 開閉状態は通常・かんたんで共有する。いったん閉じてからかんたん側で開く。
-  normal.children[0].children[0].children[0].click();
   simple.children[0].click();
-  for (const panel of [normalPanel, simple.children[1]]) {
-    assert.ok(panel.children.some(child => child.text?.includes("JR光の森駅 北口")));
-    assert.ok(panel.children.some(child => child.text === "えがお健康スタジアム"));
-    const [link] = panel.children.at(-1).children;
-    assert.equal(link.tag, "a");
-    assert.equal(link.text, "公式サイトで試合情報を見る");
-    assert.equal(link.href, "https://roasso-k.com/news/9192");
+  assert.equal(normal.children[0], matchCard, "かんたん側の開閉でカードを作り直さない");
+  const simplePanel = simple.children[1];
+  assert.ok(simplePanel.children.some(child => child.text?.includes("JR光の森駅 北口")));
+  assert.ok(simplePanel.children.some(child => child.text === match.destination.name));
+  assert.equal(simplePanel.children.at(-1).children[0].href, match.officialUrl);
+
+  for (const [lines, expected] of [
+    [undefined, []],
+    [[{}], []],
+    [[{ text: "キックオフのみ" }], ["キックオフのみ"]],
+    [[{ text: "｜会場のみ" }], ["会場のみ"]],
+    [[{ text: "キックオフ｜会場" }], ["キックオフ", "会場"]],
+  ]) {
+    definition = { ...match, title: "試合名", heading: undefined, destination: undefined,
+      lines, notes: undefined, officialUrl: undefined };
+    paint();
+    const [main, dismiss] = normal.children[0].children;
+    assert.equal(main.tag, "div");
+    assert.equal(main.children.length, 1);
+    assert.deepEqual(main.children[0].children.map(child => child.text),
+      ["ホームゲーム開催！", "試合名", ...expected]);
+    assert.equal(dismiss.text, "今日は出さない");
   }
+  definition = match;
+  paint();
+  let stopped = false;
+  normal.children[0].children.at(-1).click({ stopPropagation() { stopped = true; } });
+  assert.ok(stopped);
+  assert.ok(normal.hidden);
+  assert.ok(simple.hidden);
+  assert.equal(JSON.parse(stored.get("dismissed"))[match.id], "20261213");
 }
 
 // --- 配線と文言 ---
@@ -459,6 +500,11 @@ const nightline = eventsJson.events?.[1];
   assert.ok(homeSource.includes('event.kind === "notice"'), "案内イベントの振り分けが無い");
   assert.ok(homeSource.includes("function eventNoticeCard"), "通常モードの案内カードが無い");
   assert.ok(homeSource.includes("function simpleEventNoticePanel"), "かんたんモードの案内が無い");
+  for (const name of ["event-matchday", "event-matchday-main", "event-matchday-content", "event-matchday-label",
+    "event-matchday-heading", "event-matchday-kickoff", "event-matchday-venue",
+    "event-matchday-detail", "event-matchday-chip", "event-matchday-close", "event-matchday-official"]) {
+    assert.ok(styleSource.includes(`.${name}`), `${name} のCSSが無い`);
+  }
   assert.ok(styleSource.includes(".event-notice-panel"), "案内枠のCSSが無い");
   assert.ok(styleSource.includes(".event-notice-entry"), "案内の入り口のCSSが無い");
   assert.ok(homeSource.includes("今日は出さない"), "閉じる操作の文言が無い");
