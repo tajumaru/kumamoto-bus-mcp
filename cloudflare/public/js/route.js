@@ -2391,7 +2391,11 @@ async function renderRouteResults(refreshBusTimes = true) {
   if (lastBus) box.append(lastBus);
   // 「明日」を選んだ時は、「今から歩く」案内は意味が違うので出さない。
   const walk = lastBus || tomorrowSelected() ? null : walkCard(now, cards);
-  if (walk) box.append(walk);
+  // 「自宅に帰る」ではバスを畳まない。歩きが早くても、バスで帰る
+  // つもりで来ている人に歩きを先には出さず、徒歩は事実として
+  // 結果の下に添えるだけにする（本人承認 2026-12-12）。
+  const foldBus = Boolean(walk) && destination.privateHome !== true;
+  if (walk && foldBus) box.append(walk);
   if (usedNote) box.append(element("p", usedNote, "muted"));
   const visible = cards.slice(0, 5);
   const hasTram = includeTram && routeTramDisplay(visible, true);
@@ -2401,7 +2405,9 @@ async function renderRouteResults(refreshBusTimes = true) {
     ? "カードを押すと、選んだ行き方の案内が開きます。"
     : "時刻は時刻表ベースの目安です。バスの遅れは反映されません。カードを押すと、選んだ行き方の案内が開きます。";
   // 歩いた方が早い時は、バス候補は畳んで出す（開けば従来どおり）。
-  appendRouteCards(box, visible, hasTram, tailText, Boolean(walk));
+  // ただし「自宅に帰る」では畳まず、徒歩は結果の下に添える。
+  appendRouteCards(box, visible, hasTram, tailText, foldBus);
+  if (walk && !foldBus) box.append(walk);
   if (includeTram && refreshBusTimes && typeof refreshRealtime === "function") {
     refreshRouteBusTimes(cards, isCurrent);
   }
