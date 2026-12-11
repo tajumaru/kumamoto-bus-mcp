@@ -114,8 +114,12 @@ const tail = "カードを押すと、選んだ行き方の案内が開きます
   const body = routeJs.slice(start, routeJs.indexOf("\n}\n", start));
   assert.ok(body.includes("const walk = lastBus || tomorrowSelected() ? null : walkCard(now, cards);"),
     "徒歩カードの判定は従来のまま");
-  assert.ok(body.includes("appendRouteCards(box, visible, hasTram, tailText, Boolean(walk))"),
-    "畳みは徒歩カードの有無で決まる");
+  assert.ok(body.includes("const foldBus = Boolean(walk) && destination.privateHome !== true;"),
+    "畳みは徒歩カードの有無で決まる（自宅に帰る時だけ免除）");
+  assert.ok(body.includes("appendRouteCards(box, visible, hasTram, tailText, foldBus)"),
+    "畳み判定が appendRouteCards に渡る");
+  assert.ok(body.includes("if (walk && !foldBus) box.append(walk);"),
+    "畳まない時は徒歩を結果の下に添える");
   const helper = sliceFunction("appendRouteCards");
   assert.ok(!helper.includes("walkCard("), "ヘルパー側で徒歩判定をやり直さない");
   assert.ok(!/distance|walkMinutes/.test(helper), "ヘルパーに距離・時間の閾値が無い");
