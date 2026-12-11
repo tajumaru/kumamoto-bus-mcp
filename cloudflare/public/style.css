@@ -844,7 +844,8 @@
   .place-card-main { flex: 1 1 auto; min-width: 0; }
   .place-card-label { margin: 0; font-size: .72rem; font-weight: 800; letter-spacing: .14em; color: var(--accent); }
   .place-card-label::before { content: "◆"; margin-right: .35em; font-size: .85em; }
-  .place-actions-name { margin: .3rem 0 0; font-size: 1.7rem; font-weight: 900; line-height: 1.25; color: white; overflow-wrap: anywhere; }
+  .place-actions-name { margin: .3rem 0 0; font-size: 1.7rem; font-weight: 900; line-height: 1.25; color: white; overflow-wrap: break-word; line-break: strict; }
+  .place-actions-near { margin: .2rem 0 0; font-size: 1rem; font-weight: 700; color: rgba(243, 239, 228, .85); }
   .place-card-sub { margin: .25rem 0 0; font-size: .8rem; color: rgba(243, 239, 228, .75); }
   .place-actions .stop-head-icons { gap: .5rem; }
   /* カード地の上ではアイコンボタンを明るい丸ボタンにする。登録済みの

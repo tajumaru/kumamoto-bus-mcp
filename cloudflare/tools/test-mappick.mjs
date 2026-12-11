@@ -3,6 +3,10 @@ import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 
 const source = await readFile(new URL("../public/js/places.js", import.meta.url), "utf8");
+const poiSource = await readFile(new URL("../public/js/poi.js", import.meta.url), "utf8");
+const partsStart = poiSource.indexOf("function placeLabelParts");
+const placeLabelPartsSource =
+  poiSource.slice(partsStart, poiSource.indexOf("\n}\n", partsStart) + 3);
 const [nearestMapPickStop, nearbyMapPickFacilities, clusteredMapPickFacilities] = runInNewContext(
   source + "\n;[nearestMapPickStop, nearbyMapPickFacilities, clusteredMapPickFacilities]", {
     $: () => ({ addEventListener() {} }),
@@ -130,7 +134,7 @@ const shop = { name: "施設", lat: tap.lat, lon: 130.7051 };
 let poiEntries = [shop];
 let geolocation;
 let renderedOrigin;
-const readOrigin = runInNewContext(originSource + source + "\n;() => routeOrigin", {
+const readOrigin = runInNewContext(originSource + placeLabelPartsSource + source + "\n;() => routeOrigin", {
   $,
   document: { body: { style: {} }, addEventListener() {} },
   L: {

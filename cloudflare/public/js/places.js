@@ -128,7 +128,13 @@ function updatePlaceFavoriteToggle() {
     return;
   }
   box.hidden = false;
-  $("place-actions-name").textContent = placeLabelOf(place);
+  // 名前と「（○○近く）」の補足を分けて出す。1つに繋げると長い
+  // 名前が括弧の途中で折れて読みにくい（実機報告 2026-12-12）。
+  const parts = placeLabelParts(place);
+  $("place-actions-name").textContent = parts.main;
+  const near = $("place-actions-near");
+  near.textContent = parts.near;
+  near.hidden = !parts.near;
   const toggle = $("place-fav-toggle");
   const map = $("place-map-open");
   toggle.hidden = !!routeDestination.privateHome;
