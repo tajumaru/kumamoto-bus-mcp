@@ -2436,7 +2436,7 @@ function eventMatchdayCard(event, parts) {
   const card = element("div", undefined, "event-pop-card event-matchday");
   const destination = event.destination;
   const main = destination?.name
-    ? button(undefined, () => openEventDirections(destination))
+    ? button(undefined, () => openEventDirections(destination, event))
     : element("div");
   main.classList.add("event-matchday-main");
   const content = element("span", undefined, "event-matchday-content");
@@ -2508,7 +2508,27 @@ function eventDirectionsButton(destination) {
   return action;
 }
 
-async function openEventDirections(destination) {
+// 試合カードから行き方を開く時は、キックオフの1時間前を「着きたい
+// 時間」の既定にする（2026-12-12 本人の希望）。締切が今日か明日で、
+// まだ過ぎていない時だけ入れる。それ以外（3日以上先・締切を過ぎた後）
+// は null を返し、今までどおり「いまから探す」にする。キックオフは
+// 定義の1行目（例「2026年12月13日（日）13:00キックオフ｜…」）から読む。
+function matchdayArrivalPreset(event, now = Date.now() / 1000) {
+  const text = event?.lines?.[0]?.text ?? "";
+  const date = text.match(/(\d{4})年(\d{1,2})月(\d{1,2})日/);
+  const time = text.match(/(\d{1,2}):(\d{2})キックオフ/);
+  if (!date || !time) return null;
+  const kickoff = Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3])) / 1000
+    + Number(time[1]) * 3600 + Number(time[2]) * 60 - jst;
+  const deadline = kickoff - 3600;
+  if (deadline <= now) return null;
+  const dayOf = value => Math.floor((value + jst) / daySeconds);
+  const diff = dayOf(deadline) - dayOf(now);
+  if (diff !== 0 && diff !== 1) return null;
+  return { value: timeText(deadline), tomorrow: diff === 1 };
+}
+
+async function openEventDirections(destination, event) {
   const input = $("place-query");
   if (simpleMode) applySimpleMode(false, false);
   input.value = destination.name;
@@ -2523,6 +2543,16 @@ async function openEventDirections(destination) {
   const request = beginPlaceSearch();
   await ensureGeo();
   if (request.signal.aborted || simpleMode || input.value !== destination.name) return;
+  if (event?.style === "matchday") {
+    const preset = matchdayArrivalPreset(event);
+    if (preset) {
+      setTimeDay(preset.tomorrow);
+      const timeInput = $("arrive-by-time");
+      timeInput.value = preset.value;
+      setTimeMode(true);
+      timeInput.dispatchEvent(new Event("change"));
+    }
+  }
   showNearby(destination);
 }
 
