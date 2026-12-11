@@ -2098,6 +2098,17 @@ function setEventOpen(event, open) {
   if (event) eventOpenById[event.id] = open;
 }
 
+// マッチデーの「くわしく見る」の開閉は、かんたん側の入口の開閉と
+// 混ざらないよう別のキーで持つ（通常側で詳細を開いても、かんたん側の
+// 入口は閉じたままにする）。
+function eventDetailsOpen(event) {
+  return Boolean(event && eventOpenById[`${event.id}#details`]);
+}
+
+function setEventDetailsOpen(event, open) {
+  if (event) eventOpenById[`${event.id}#details`] = open;
+}
+
 // 「いま」をサービス日で表す。深夜0時〜3時前は前日のサービス日
 // として扱う（24時以降の便は前日サービス分のため）。minutes は
 // サービス日の0時からの分数で、24:15発は 1455 になる。
@@ -2275,10 +2286,11 @@ function paintEventPop() {
   const box = $("event-pop");
   if (!box) return;
   const currents = currentEventPops();
-  // 通常側で開閉する案内イベントだけを署名に含める。
+  // 通常側で開閉する案内イベントだけを署名に含める
+  // （matchday の「くわしく見る」も開閉するので含める）。
   const openKey = currents
-    .filter(({ event }) => event.kind === "notice" && event.style !== "matchday")
-    .map(({ event }) => eventIsOpen(event));
+    .filter(({ event }) => event.kind === "notice")
+    .map(({ event }) => event.style === "matchday" ? eventDetailsOpen(event) : eventIsOpen(event));
   if (!prepareEventPop(box, currents, openKey)) return;
   if (!currents.length) {
     box.hidden = true;
@@ -2362,6 +2374,10 @@ function eventNoticePanel(event) {
   return panel;
 }
 
+// マッチデーのカードは顔が命：出すのは開催ラベル・対戦カード・
+// キックオフ・会場・行き方チップだけに絞る（承認済み試作A）。
+// シャトルや当日の注意などの詳細は「くわしく見る」を開いた時だけ
+// 小さく出す。詳細を顔に全部並べると文字の壁になる。
 function eventMatchdayCard(event, parts) {
   const card = element("div", undefined, "event-pop-card event-matchday");
   const destination = event.destination;
@@ -2369,37 +2385,57 @@ function eventMatchdayCard(event, parts) {
     ? button(undefined, () => openEventDirections(destination))
     : element("div");
   main.classList.add("event-matchday-main");
-  const details = element("span", undefined, "event-matchday-content");
-  details.append(element("span", "ホームゲーム開催！", "event-matchday-label"));
+  const content = element("span", undefined, "event-matchday-content");
+  content.append(element("span", "ホームゲーム開催！", "event-matchday-label"));
   const heading = event.heading || event.title;
-  if (heading) details.append(element("span", heading, "event-matchday-heading"));
+  if (heading) content.append(element("span", heading, "event-matchday-heading"));
 
   const [kickoff, venueFallback] = (event.lines?.[0]?.text ?? "").split("｜");
-  if (kickoff?.trim()) details.append(element("span", kickoff.trim(), "event-matchday-kickoff"));
+  if (kickoff?.trim()) content.append(element("span", kickoff.trim(), "event-matchday-kickoff"));
   const venue = destination?.name || venueFallback?.trim();
-  if (venue) details.append(element("span", venue, "event-matchday-venue"));
+  if (venue) content.append(element("span", venue, "event-matchday-venue"));
 
-  for (const line of (event.lines ?? []).slice(1)) {
-    if (line?.text) {
-      details.append(element(line.strong ? "strong" : "span", line.text, "event-matchday-detail"));
-    }
-  }
-  for (const note of event.notes ?? []) {
-    if (note) details.append(element("span", note, "event-matchday-detail"));
-  }
-
-  main.append(details);
+  main.append(content);
   if (destination?.name) {
     main.append(element("span", "タップで行き方を調べる", "event-matchday-chip"));
   }
   card.append(main);
-  appendEventOfficialLink(card, event.officialUrl, "event-matchday-official");
+
+  const detailLines = (event.lines ?? []).slice(1).filter(line => line?.text);
+  const detailNotes = (event.notes ?? []).filter(Boolean);
+  const hasDetails = detailLines.length > 0 || detailNotes.length > 0
+    || Boolean(event.officialUrl?.startsWith("https://"));
+  const open = hasDetails && eventDetailsOpen(event);
+  if (open) {
+    const details = element("div", undefined, "event-matchday-details");
+    for (const line of detailLines) {
+      details.append(element("p", line.text,
+        line.strong ? "event-matchday-detail event-matchday-detail-strong" : "event-matchday-detail"));
+    }
+    for (const note of detailNotes) {
+      details.append(element("p", note, "event-matchday-detail"));
+    }
+    appendEventOfficialLink(details, event.officialUrl, "event-matchday-official");
+    card.append(details);
+  }
+
+  const foot = element("div", undefined, "event-matchday-foot");
+  if (hasDetails) {
+    const more = button(open ? "閉じる" : "くわしく見る", () => {
+      setEventDetailsOpen(event, !eventDetailsOpen(event));
+      paintEventPop();
+    });
+    more.classList.add("event-matchday-more");
+    more.setAttribute("aria-expanded", String(open));
+    foot.append(more);
+  }
   const close = button("今日は出さない", click => {
     click.stopPropagation();
     dismissEventToday(event, parts);
   });
   close.classList.add("event-matchday-close");
-  card.append(close);
+  foot.append(close);
+  card.append(foot);
   return card;
 }
 
