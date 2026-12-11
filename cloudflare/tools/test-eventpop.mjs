@@ -536,8 +536,12 @@ const nightline = eventsJson.events?.[1];
     assert.ok(styleSource.includes(`.${name}`), `${name} のCSSが無い`);
   }
   // 色つきカードのボタンは全体の button:hover（ベージュ）を打ち消す。
-  for (const name of ["event-match-main", "event-match-link", "event-night-band", "event-night-close"]) {
+  // クラス名は home.js で実際に使っている名前と突き合わせる
+  // （v304 で名前を取り違えて空振りした教訓）。
+  for (const name of ["event-matchday-main", "event-matchday-more", "event-matchday-close",
+    "event-night-band", "event-night-close"]) {
     assert.ok(styleSource.includes(`.${name}:hover`), `${name} の hover 打ち消しが無い`);
+    assert.ok(homeSource.includes(name), `${name} が home.js で使われていない`);
   }
   assert.ok(homeSource.includes('getJson("./events.json")'), "events.json の読み込みが無い");
   assert.ok(homeSource.includes("function paintEventPop"), "通常モードの描画が無い");
