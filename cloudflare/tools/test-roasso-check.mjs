@@ -17,6 +17,7 @@ const original = {
   heading: "ロアッソ熊本 vs ツエーゲン金沢",
   entryLabel: "ロアッソ熊本｜12月13日",
   accent: "#d6001c",
+  style: "matchday",
   destination: { lat: 32.83685, lon: 130.80014, name: "えがお健康スタジアム" },
   title: "ロアッソ熊本 vs ツエーゲン金沢",
   lines: [
@@ -81,6 +82,7 @@ function run(fixture, date = now, openBranch, input = definitions) {
 for (const [field, value] of Object.entries({
   entryLabel: "変更前の入口ラベル",
   accent: "#000000",
+  style: undefined,
   destination: { ...original.destination, lat: 32 },
 })) {
   const input = { ...definitions, events: [...definitions.events.slice(0, -1), { ...original, [field]: value }] };
@@ -120,6 +122,7 @@ assert.match(issueStep ?? "", /^        shell: bash$/m, "Issue の検索は pipe
   }, "2026-12-21T01:00:00+09:00");
   assert.deepEqual(checked.result, { outcome: "update", match: "2027-02-20", opponent: "FC琉球" });
   const added = checked.definitions.events.at(-1);
+  assert.equal(added.style, "matchday");
   assert.equal(added.id, "roasso-ryukyu-20270220");
   assert.equal(added.from, "2027-02-15");
   assert.equal(added.expiresOn, "2027-02-20");

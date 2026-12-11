@@ -165,6 +165,7 @@ function makeCandidate(info, previous, details, shuttle, parking) {
     id: previous?.id ?? `roasso-${slug ? slug + "-" : ""}${match.replaceAll("-", "")}`,
     accent: "#d6001c",
     kind: "notice",
+    style: "matchday",
     lines: [
       { text: `${date.getUTCFullYear()}年${month}月${day}日（${"日月火水木金土"[weekday]}）${details.kickoff.time}キックオフ｜${venue}` },
       { strong: true, text: "JR光の森駅 北口から無料シャトル（予約不要）" },
@@ -284,7 +285,7 @@ export async function checkRoasso(definitions, { getHtml = fetchHtml, now = Date
       const index = definitions.events.findIndex(event => event.to === info.match && event.id.startsWith("roasso-"));
       const previous = definitions.events[index];
       const event = makeCandidate(info, previous, details, shuttle, parking);
-      const fields = ["heading", "title", "lines", "officialUrl", "to", "expiresOn", "entryLabel", "accent", "destination"];
+      const fields = ["heading", "title", "lines", "officialUrl", "to", "expiresOn", "entryLabel", "accent", "destination", "style"];
       const unchanged = previous && fields.every(field => isDeepStrictEqual(previous[field], event[field])) &&
         isDeepStrictEqual(previous.notes ?? [], event.notes);
       const events = [...definitions.events];

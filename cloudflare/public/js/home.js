@@ -2275,9 +2275,9 @@ function paintEventPop() {
   const box = $("event-pop");
   if (!box) return;
   const currents = currentEventPops();
-  // 通常側で開閉するのは案内イベントだけなので、その分だけ署名に含める。
+  // 通常側で開閉する案内イベントだけを署名に含める。
   const openKey = currents
-    .filter(({ event }) => event.kind === "notice")
+    .filter(({ event }) => event.kind === "notice" && event.style !== "matchday")
     .map(({ event }) => eventIsOpen(event));
   if (!prepareEventPop(box, currents, openKey)) return;
   if (!currents.length) {
@@ -2286,7 +2286,7 @@ function paintEventPop() {
   }
   for (const { event, parts } of currents) {
     box.append(event.kind === "notice"
-      ? eventNoticeCard(event, parts)
+      ? (event.style === "matchday" ? eventMatchdayCard(event, parts) : eventNoticeCard(event, parts))
       : eventTripCard(event, parts));
   }
   box.hidden = false;
@@ -2362,6 +2362,47 @@ function eventNoticePanel(event) {
   return panel;
 }
 
+function eventMatchdayCard(event, parts) {
+  const card = element("div", undefined, "event-pop-card event-matchday");
+  const destination = event.destination;
+  const main = destination?.name
+    ? button(undefined, () => openEventDirections(destination))
+    : element("div");
+  main.classList.add("event-matchday-main");
+  const details = element("span", undefined, "event-matchday-content");
+  details.append(element("span", "ホームゲーム開催！", "event-matchday-label"));
+  const heading = event.heading || event.title;
+  if (heading) details.append(element("span", heading, "event-matchday-heading"));
+
+  const [kickoff, venueFallback] = (event.lines?.[0]?.text ?? "").split("｜");
+  if (kickoff?.trim()) details.append(element("span", kickoff.trim(), "event-matchday-kickoff"));
+  const venue = destination?.name || venueFallback?.trim();
+  if (venue) details.append(element("span", venue, "event-matchday-venue"));
+
+  for (const line of (event.lines ?? []).slice(1)) {
+    if (line?.text) {
+      details.append(element(line.strong ? "strong" : "span", line.text, "event-matchday-detail"));
+    }
+  }
+  for (const note of event.notes ?? []) {
+    if (note) details.append(element("span", note, "event-matchday-detail"));
+  }
+
+  main.append(details);
+  if (destination?.name) {
+    main.append(element("span", "タップで行き方を調べる", "event-matchday-chip"));
+  }
+  card.append(main);
+  appendEventOfficialLink(card, event.officialUrl, "event-matchday-official");
+  const close = button("今日は出さない", click => {
+    click.stopPropagation();
+    dismissEventToday(event, parts);
+  });
+  close.classList.add("event-matchday-close");
+  card.append(close);
+  return card;
+}
+
 function appendEventOfficialLink(panel, url, rowClass) {
   if (!url?.startsWith("https://")) return;
   const link = element("a", "公式サイトで試合情報を見る");
@@ -2372,25 +2413,27 @@ function appendEventOfficialLink(panel, url, rowClass) {
 }
 
 function eventDirectionsButton(destination) {
-  const action = button("通常のバスでの行き方を検索", async () => {
-    const input = $("place-query");
-    if (simpleMode) applySimpleMode(false, false);
-    input.value = destination.name;
-    input.dispatchEvent(new Event("input"));
-    input.scrollIntoView({ block: "center" });
-    input.focus({ preventScroll: true });
-    const status = $("place-status");
-    if (!data) {
-      showStatusError(status, "バスのデータを読み込み中です。読み込み後にもう一度お試しください。", true);
-      return;
-    }
-    const request = beginPlaceSearch();
-    await ensureGeo();
-    if (request.signal.aborted || simpleMode || input.value !== destination.name) return;
-    showNearby(destination);
-  });
+  const action = button("通常のバスでの行き方を検索", () => openEventDirections(destination));
   action.classList.add("event-directions");
   return action;
+}
+
+async function openEventDirections(destination) {
+  const input = $("place-query");
+  if (simpleMode) applySimpleMode(false, false);
+  input.value = destination.name;
+  input.dispatchEvent(new Event("input"));
+  input.scrollIntoView({ block: "center" });
+  input.focus({ preventScroll: true });
+  const status = $("place-status");
+  if (!data) {
+    showStatusError(status, "バスのデータを読み込み中です。読み込み後にもう一度お試しください。", true);
+    return;
+  }
+  const request = beginPlaceSearch();
+  await ensureGeo();
+  if (request.signal.aborted || simpleMode || input.value !== destination.name) return;
+  showNearby(destination);
 }
 
 // かんたんモードの入口：大きな文字のボタンで開き、一覧も大きな
