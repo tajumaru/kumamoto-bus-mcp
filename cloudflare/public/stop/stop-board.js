@@ -58,20 +58,38 @@ function timeLabel(minutes) {
         : "本日の運行は終了しました。翌日の始発は時刻表でご確認ください。";
       return;
     }
-    const list = document.createElement("ul");
-    for (const bus of rows.slice(0, 8)) {
-      const item = document.createElement("li");
-      item.textContent = `${bus.head}方面 · 定刻 ${timeLabel(bus.minute)}`;
-      if (bus.predicted !== null) {
-        const delay = bus.predicted - bus.scheduled;
-        const wait = Math.max(0, Math.ceil((bus.predicted - now) / 60));
-        const status = Math.abs(delay) < 60 ? "定刻通り"
-          : `約${Math.round(Math.abs(delay) / 60)}分${delay > 0 ? "遅れ" : "早い"}`;
-        item.textContent += ` · あと${wait}分 · ${status}`;
+    const element = (tag, className = "", label = "") => {
+      const node = document.createElement(tag);
+      node.className = className;
+      node.textContent = label;
+      return node;
+    };
+    const next = element("div", "next");
+    const following = element("div", "following");
+    for (const [index, bus] of rows.slice(0, 3).entries()) {
+      const time = timeLabel(bus.minute);
+      const wait = bus.predicted === null ? null : Math.max(0, Math.ceil((bus.predicted - now) / 60));
+      const head = `${bus.head}方面`;
+      if (index === 0) {
+        const departure = element("div", "departure");
+        departure.append(element("span", wait === null ? "time" : "min", String(wait ?? time)));
+        if (wait !== null) departure.append(element("span", "unit", "分"));
+        const destination = element("div", "dest");
+        destination.append(element("b", "", head), element("span", "", wait === null ? "定刻" : `${time} 発`));
+        next.append(departure, destination);
+      } else {
+        const item = element("div", "following-bus");
+        item.append(
+          element("span", "", index === 1 ? "そのつぎ " : "さらに "),
+          element("b", "", wait === null ? `定刻 ${time}` : `${wait}分`),
+          element("br"),
+          element("span", "", head),
+        );
+        following.append(item);
       }
-      list.append(item);
     }
-    board.replaceChildren(list);
+    if (rows.length > 1) board.replaceChildren(next, following);
+    else board.replaceChildren(next);
   }
 
   const midnightInJapan = now => Math.floor((now + jst) / daySeconds) * daySeconds - jst;

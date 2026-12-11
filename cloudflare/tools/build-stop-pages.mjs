@@ -125,20 +125,38 @@ function liveBoard() {
         : "本日の運行は終了しました。翌日の始発は時刻表でご確認ください。";
       return;
     }
-    const list = document.createElement("ul");
-    for (const bus of rows.slice(0, 8)) {
-      const item = document.createElement("li");
-      item.textContent = `${bus.head}方面 · 定刻 ${timeLabel(bus.minute)}`;
-      if (bus.predicted !== null) {
-        const delay = bus.predicted - bus.scheduled;
-        const wait = Math.max(0, Math.ceil((bus.predicted - now) / 60));
-        const status = Math.abs(delay) < 60 ? "定刻通り"
-          : `約${Math.round(Math.abs(delay) / 60)}分${delay > 0 ? "遅れ" : "早い"}`;
-        item.textContent += ` · あと${wait}分 · ${status}`;
+    const element = (tag, className = "", label = "") => {
+      const node = document.createElement(tag);
+      node.className = className;
+      node.textContent = label;
+      return node;
+    };
+    const next = element("div", "next");
+    const following = element("div", "following");
+    for (const [index, bus] of rows.slice(0, 3).entries()) {
+      const time = timeLabel(bus.minute);
+      const wait = bus.predicted === null ? null : Math.max(0, Math.ceil((bus.predicted - now) / 60));
+      const head = `${bus.head}方面`;
+      if (index === 0) {
+        const departure = element("div", "departure");
+        departure.append(element("span", wait === null ? "time" : "min", String(wait ?? time)));
+        if (wait !== null) departure.append(element("span", "unit", "分"));
+        const destination = element("div", "dest");
+        destination.append(element("b", "", head), element("span", "", wait === null ? "定刻" : `${time} 発`));
+        next.append(departure, destination);
+      } else {
+        const item = element("div", "following-bus");
+        item.append(
+          element("span", "", index === 1 ? "そのつぎ " : "さらに "),
+          element("b", "", wait === null ? `定刻 ${time}` : `${wait}分`),
+          element("br"),
+          element("span", "", head),
+        );
+        following.append(item);
       }
-      list.append(item);
     }
-    board.replaceChildren(list);
+    if (rows.length > 1) board.replaceChildren(next, following);
+    else board.replaceChildren(next);
   }
 
   const midnightInJapan = now => Math.floor((now + jst) / daySeconds) * daySeconds - jst;
@@ -275,61 +293,87 @@ function stopPage(target) {
 <link rel="canonical" href="${url}">
 <script type="application/ld+json">${jsonForHtml(structuredData)}</script>
 <style>
-:root { color-scheme: dark; background: #111; color: #faf7ef; font: 112.5%/1.6 system-ui, sans-serif; }
-body { margin: 0 auto; max-width: 42rem; padding: clamp(1rem, 4vw, 1.5rem); overflow-wrap: anywhere; }
-.castle-band { background: #090909; border-bottom: 1px solid #514d45; padding: .25rem .75rem; margin-bottom: 1rem; }
-.castle-band img { display: block; width: auto; height: 4.5rem; }
-h1 { font-size: clamp(1.8rem, 6vw, 2.8rem); line-height: 1.25; margin: 0; }
-.reading { color: #ffdc88; font-size: 1.1rem; margin: .3rem 0 1rem; }
-.landmarks { color: #c8c2b6; font-size: .85rem; }
-h2 { font-size: 1.2rem; margin: 0 0 .6rem; }
-h3 { margin: 0; }
-h4 { margin: .7rem 0 .25rem; }
-section, nav { margin-block: 1.8rem; }
-article { background: #1b1a18; border: 1px solid #514d45; border-radius: .65rem; padding: .75rem .9rem; margin-block: .65rem; font-size: .9rem; }
-article p, article ul { margin-block: .35rem 0; }
-ul { padding-inline-start: 1.35rem; }
-li { margin-block: .35rem; }
-#live-heading { color: #ffdc88; font-size: 1.5rem; }
-#stop-board { background: #211d15; border: 1px solid #ffdc88; border-radius: .75rem; padding: 1rem; font-size: 1.1rem; }
-#stop-board ul { margin: 0; padding: 0; list-style: none; }
-#stop-board li { margin: 0; padding-block: .45rem; }
-#stop-board li + li { border-top: 1px solid #514d45; }
-nav, footer { border-top: 1px solid #514d45; padding-top: .85rem; font-size: .9rem; }
-a { color: #ffdc88; }
-.app { display: inline-block; color: #1b1711; background: #ffdc88; padding: .65rem 1rem; border-radius: .55rem; font-weight: bold; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif; background: #171410; color: #f5efe2; max-width: 42rem; margin-inline: auto; overflow-wrap: anywhere; }
+  .band { position: relative; background: #0d0b08; padding: 18px 20px; overflow: hidden; }
+  .band img { position: absolute; right: -30px; top: -18px; width: 210px; height: auto; }
+  .brand { font-size: 12px; letter-spacing: .18em; color: #c9a86a; font-weight: 700; position: relative; }
+  .stopname { font-size: clamp(32px, 11.3vw, 44px); font-weight: 800; margin-top: 26px; position: relative; }
+  .yomi { font-size: 15px; color: #b8ab90; margin-top: 2px; position: relative; }
+  .fac { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; position: relative; }
+  .fac span { font-size: 12px; border: 1px solid #4a4232; border-radius: 999px; padding: 4px 10px; color: #d9cdb2; background: rgba(255,255,255,.04); }
+  .hero { margin: 14px 14px 0; background: #fdfaf2; color: #1d1912; border-radius: 18px; padding: 18px 18px 14px; }
+  .hero .lbl { font-size: 13px; font-weight: 700; color: #6b5d3f; }
+  .next { display: flex; align-items: baseline; gap: 10px; margin-top: 6px; }
+  .next .min { font-size: 64px; font-weight: 800; line-height: 1; }
+  .next .unit { font-size: 20px; font-weight: 700; }
+  .next .dest { margin-left: auto; text-align: right; }
+  .next .dest b { font-size: 19px; display: block; }
+  .next .dest span { font-size: 12px; color: #6b5d3f; }
+  .following { display: flex; gap: 8px; margin-top: 12px; }
+  .following-bus { flex: 1; background: #f1ead8; border-radius: 10px; padding: 8px 10px; font-size: 13px; }
+  .following b { font-size: 16px; }
+  .card { margin: 12px 14px 0; background: #211d16; border: 1px solid #3a342a; border-radius: 18px; padding: 16px 18px; }
+  .card h2 { font-size: 15px; color: #c9a86a; letter-spacing: .08em; margin-bottom: 10px; }
+  .row { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid #322c22; font-size: 15px; }
+  .row:last-child { border-bottom: none; }
+  .row .cnt { color: #b8ab90; font-size: 13px; }
+  .tt { display: flex; gap: 8px; }
+  .tt > div { flex: 1; text-align: center; background: #2a251c; border-radius: 12px; padding: 10px 4px; }
+  .tt .k { font-size: 12px; color: #b8ab90; }
+  .tt .v { font-size: 20px; font-weight: 800; margin-top: 2px; }
+  .cta { display: block; text-decoration: none; margin: 14px; background: #c9a86a; color: #1d1912; text-align: center; font-weight: 800; font-size: 17px; border-radius: 14px; padding: 15px; }
+  .foot { text-align: center; font-size: 12px; color: #8a7d63; padding: 4px 0 22px; }
+  .departure { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+  .next .time { font-size: clamp(32px, 11vw, 56px); font-weight: 800; line-height: 1; }
+  .next .dest { min-width: 0; }
+  .following-bus { min-width: 0; }
+  .row { gap: 8px; }
+  .row .cnt { flex-shrink: 0; }
+  .card h3 { font-size: 14px; margin-top: 12px; }
+  .card ul { padding-inline-start: 1.25em; margin-top: 4px; }
+  .description { margin: 12px 20px 0; }
+  a { color: #c9a86a; }
+  .foot a { display: inline-block; margin-top: 4px; }
 </style>
 <script src="/stop/stop-board.js" defer></script>
 </head>
 <body>
 <main>
-<header>
-<div class="castle-band"><img src="/castle-moon-v1.png" alt="" width="560" height="442"></div>
-<h1>${escapeHtml(name)}</h1>
-<p class="reading">${escapeHtml(yomi)}</p>
-<p>${escapeHtml(weekdaySentence + landmarkSentence)}</p>
-<p class="landmarks">近くの施設　${landmarks.map(escapeHtml).join("、")}</p>
+<header class="band">
+<img src="/castle-moon-v1.png" alt="" width="560" height="442">
+<div class="brand">KUMAMOTO BUSDOKO</div>
+<h1 class="stopname">${escapeHtml(name)}</h1>
+<p class="yomi">${escapeHtml(yomi)}</p>
+${landmarks.length ? `<div class="fac" aria-label="近くの施設">${landmarks.map(label => `<span>${escapeHtml(label)}</span>`).join("")}</div>` : ""}
 </header>
-<section aria-labelledby="live-heading">
-<h2 id="live-heading">バスはあと何分</h2>
+<section class="hero" aria-labelledby="live-heading">
+<h2 class="lbl" id="live-heading">つぎのバスは</h2>
 <div id="stop-board">この下の時刻表をご覧ください。</div>
 </section>
-<section>
-<h2>時刻表</h2>
-${summaries.map(({ first, last, heads }, index) => `<article>
-<h3>${["平日", "土曜", "日曜・祝日"][index]}</h3>
-<p>始発 ${first} ／ 終バス ${last}</p>
-<h4>主な行き先</h4>
-<ul>${heads.map(([head, count]) => `<li>${escapeHtml(head)}　${count}本</li>`).join("")}</ul>
-</article>`).join("\n")}
+${summaries.map(({ first, last, heads }, index) => `<section class="card">
+<h2>時刻表（${["平日", "土曜", "日曜・祝日"][index]}）</h2>
+<div class="tt">
+<div><div class="k">始発</div><div class="v">${first}</div></div>
+<div><div class="k">終バス</div><div class="v">${last}</div></div>
+</div>
+${index === 0 ? "" : `<h3>主な行き先</h3>
+<ul>${heads.map(([head, count]) => `<li>${escapeHtml(head)}　${count}本</li>`).join("")}</ul>`}
+</section>`).join("\n")}
+<section class="card">
+<h2>主な行き先</h2>
+<div>
+${weekday.heads.slice(0, 5).map(([head, count]) => `<div class="row"><span>${escapeHtml(head)}</span><span class="cnt">${count}本</span></div>`).join("\n")}
+</div>
 </section>
-<nav aria-labelledby="near-heading">
+<p class="description">${escapeHtml(weekdaySentence + landmarkSentence)}</p>
+<nav class="card" aria-labelledby="near-heading">
 <h2 id="near-heading">近くの停留所</h2>
 <ul>${nearby.map(stop => `<li><a href="/stop/${stop.slug}/">${escapeHtml(stop.name)}</a></li>`).join("")}</ul>
 </nav>
-<p><a class="app" href="${origin}/?name=${encodeURIComponent(name)}">アプリでこの停留所を開く</a></p>
+<a class="cta" href="${origin}/?name=${encodeURIComponent(name)}">アプリで開く（あと何分が自動で更新）</a>
 </main>
-<footer><a href="/">トップページ</a></footer>
+<footer class="foot">Kumamoto BusDoko ・ のるくま<br><a href="/">トップページ</a></footer>
 <script type="application/json" id="stop-data">${jsonForHtml({ groups, departures, byType, heads: headNames, stopIds, feedTrips })}</script>
 </body>
 </html>
