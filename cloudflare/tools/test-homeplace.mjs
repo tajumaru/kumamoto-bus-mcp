@@ -68,6 +68,7 @@ console.log("home place encryption and fallback passed");
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 assert.match(html, /<section id="home-return-entry">/);
 assert.match(html, /<p id="home-place-title" class="family-title">自宅<\/p>/);
+assert.match(html, /<p id="home-place-note" class="family-note" hidden>この端末の「自宅に帰る」で使います。<\/p>/);
 const family = html.slice(html.indexOf('<div id="family-modal"'), html.indexOf('<script src="/js/core.js">'));
 assert.ok(family.startsWith('<div id="family-modal"'));
 assert.doesNotMatch(family, /family-home-place/);
@@ -91,18 +92,18 @@ function node(textContent = "", tagName, className = "") {
 
 const ids = ["home-return-entry", "home-return", "home-return-title", "home-return-sub",
   "home-return-change", "route-panel",
-  "home-place-modal", "home-place-close", "home-place-content"];
+  "home-place-modal", "home-place-close", "home-place-note", "home-place-content"];
 const nodes = Object.fromEntries(ids.map(id => [id, node()]));
 nodes["home-place-modal"].hidden = true;
 const stored = new Map();
 const nearbyCalls = [];
 let scrollLocks = 0;
 const homeSource = await readFile(new URL("../public/js/home.js", import.meta.url), "utf8");
+const placesSource = await readFile(new URL("../public/js/places.js", import.meta.url), "utf8");
 const homePlaceSection = homeSource.slice(homeSource.indexOf("const homePlaceGuard"),
   homeSource.indexOf("function renderUsual()"));
-const run = new Function("$", "element", "button", "crypto", "homePlaceKey", "localStorage",
+const run = new Function("$", "element", "button", "crypto", "homePlaceKey", "localStorage", "data",
   "loadSimpleHomeStop", "currentPosition", "showNearby", "lockBodyScroll", "unlockBodyScroll", [
-    'const data = {};',
     'const paintSimpleHomeReturn = () => {};',
     source.match(/^const homePlaceStorageKey = .*;$/m)[0],
     'let homePlaceMutation = Promise.resolve();',
@@ -110,14 +111,17 @@ const run = new Function("$", "element", "button", "crypto", "homePlaceKey", "lo
       "decryptHomePlace", "loadHomePlace", "saveHomePlace", "clearHomePlace", "effectiveHomePlace"].map(coreFunction),
     "const homeReturnGuard = makeGenerationGuard();",
     readFunction(homeSource, "paintHomeReturn"),
+    readFunction(homeSource, "nearestHomeStop"),
+    readFunction(placesSource, "distanceMeters"),
     homePlaceSection,
     "return { paintHomeReturn, loadHomePlace, renderHomePlace };",
   ].join("\n"));
+const data = {};
 const { paintHomeReturn, loadHomePlace, renderHomePlace } = run(id => nodes[id],
   (tag, label, className) => node(label, tag, className),
   (label, onclick) => Object.assign(node(label), { onclick }), webcrypto, async () => key,
   { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value),
-    removeItem: key => stored.delete(key) },
+    removeItem: key => stored.delete(key) }, data,
   () => homeStop, async () => ({ lat: home.lat, lon: home.lon }),
   (...args) => nearbyCalls.push(args), () => ++scrollLocks, () => --scrollLocks);
 
@@ -127,6 +131,7 @@ const title = nodes["home-return-title"];
 const sub = nodes["home-return-sub"];
 const change = nodes["home-return-change"];
 const modal = nodes["home-place-modal"];
+const note = nodes["home-place-note"];
 await paintHomeReturn();
 assert.equal(entry.hidden, false);
 assert.equal(title.textContent, "自宅を登録する");
@@ -139,6 +144,7 @@ assert.deepEqual(nearbyCalls, []);
 await new Promise(resolve => setImmediate(resolve));
 
 const [panel, save] = nodes["home-place-content"].children;
+assert.equal(note.hidden, false);
 assert.equal(nodes["home-place-content"].children.length, 2);
 assert.equal(panel.className, "route-group");
 const [locationLabel, form, results, map, gps, status] = panel.children;
@@ -152,11 +158,12 @@ assert.equal(query.type, "search");
 assert.equal(query.className, "");
 assert.equal(locationLabel.htmlFor, query.id);
 assert.equal(search.className, "bar-go");
-assert.equal(search.textContent, "名前で探す");
+assert.equal(search.textContent, "検索");
 assert.equal(search.type, "submit");
 assert.deepEqual(results.children, []);
 assert.equal(map.className, "row home-place-method");
-assert.deepEqual(map.children.map(child => child.textContent), ["地図でタップ", "名前が分からないとき"]);
+assert.equal(map.textContent, "地図から選ぶ");
+assert.deepEqual(map.children.map(child => child.textContent), ["地図から選ぶ", "名前が分からないとき"]);
 assert.equal(gps.className, "row home-place-method");
 assert.equal(gps.children[0].textContent, "今いる場所を自宅にする");
 assert.equal(status.className, "family-note");
@@ -189,9 +196,30 @@ assert.equal(modal.hidden, true);
 change.onclick();
 assert.equal(modal.hidden, false);
 await renderHomePlace();
-const [registeredStatus, edit] = nodes["home-place-content"].children;
-assert.equal(registeredStatus.textContent, "自宅");
+const [unloadedPanel] = nodes["home-place-content"].children;
+assert.equal(unloadedPanel.children.length, 2);
+assert.equal(unloadedPanel.children[0].children[0].textContent, "自宅");
+assert.equal(note.hidden, true);
+
+data.stops = [
+  { name: "遠いバス停", lat: 33, lon: 131 },
+  { name: "最寄りのバス停", ...position },
+];
+await renderHomePlace();
+const [registeredPanel, remove, deleteStatus] = nodes["home-place-content"].children;
+assert.equal(registeredPanel.className, "route-group");
+const [heading, nearest, edit] = registeredPanel.children;
+assert.equal(heading.tagName, "h2");
+assert.match(heading.innerHTML, /<svg [^>]*aria-hidden="true"/);
+assert.equal(heading.children[0].textContent, "自宅");
+assert.equal(nearest.textContent, "最寄りバス停：最寄りのバス停");
+assert.equal(edit.textContent, "変更");
+assert.equal(edit.className, "row home-place-method");
+assert.equal(remove.textContent, "削除");
+assert.equal(remove.className, "family-board-clear");
+assert.equal(deleteStatus.textContent, "");
 edit.onclick();
+assert.equal(note.hidden, false);
 const [editPanel, editSave, cancel] = nodes["home-place-content"].children;
 assert.deepEqual(editPanel.children.map(child => child.tagName),
   ["label", "form", "div", undefined, undefined, "p"]);
@@ -199,8 +227,11 @@ assert.equal(editSave.disabled, false);
 assert.equal(cancel.textContent, "変更をやめる");
 cancel.onclick();
 await renderHomePlace();
-const [, , currentRemove] = nodes["home-place-content"].children;
+assert.equal(note.hidden, true);
+const [, currentRemove] = nodes["home-place-content"].children;
 await currentRemove.onclick();
+await renderHomePlace();
+assert.equal(note.hidden, false);
 await paintHomeReturn();
 assert.equal(title.textContent, "自宅を登録する");
 assert.equal(sub.textContent, "タップして自宅の場所を登録");
