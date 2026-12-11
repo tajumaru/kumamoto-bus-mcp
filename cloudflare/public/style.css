@@ -905,9 +905,11 @@
   #home-place-modal .family-box { border-radius: 1rem; padding: 1rem; }
   #home-place-modal .family-title { font-size: 1.55rem; }
   #home-place-modal .home-place-label { display: block; font-size: .95rem; font-weight: 700; margin-bottom: .35rem; }
-  #home-place-modal .family-name-input { background: white; border: 1px solid var(--line); border-radius: .7rem; padding: .55rem .9rem; min-height: 44px; margin-bottom: .85rem; }
   #home-place-modal button { min-height: 44px; }
-  #home-place-modal button:not(.home-place-save, .bar-go) { background: white; }
+  #home-place-modal button:not(.home-place-save, .bar-go, .family-board-clear) { background: white; }
+  #home-place-modal .home-place-heading { font-size: 1.1rem; margin: 0; }
+  #home-place-modal .family-board-clear { margin-top: .35rem; }
+  #home-place-modal .home-place-delete-status:empty { margin: 0; }
   #home-place-modal .home-place-method { width: 100%; margin-top: .5rem; text-align: left; }
   #home-place-modal .home-place-method small { margin-left: auto; }
   #home-place-modal .home-place-save { display: block; width: 100%; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); border-radius: .8rem; font-size: 1.05rem; font-weight: 800; padding: .85rem 1rem; margin-top: .9rem; }
