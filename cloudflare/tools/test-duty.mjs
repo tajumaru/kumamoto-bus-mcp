@@ -782,10 +782,10 @@ const {
     ${sliceBetween(poiSource, "async function paintDutyEntry", "addEventListener(\"click\", openDutyEntry);")}
     ${sliceBetween(poiSource, "async function showDutyBlock", "\n}\n")}
     ${sliceBetween(poiSource, "function hideDutyBlock", "\n}\n")}
-    return { paintDutyEntry, hideDutyBlock, enableSimpleMode: () => { simpleMode = true; } };`,
+    return { paintDutyEntry, hideDutyBlock, searchPoiCategory, enableSimpleMode: () => { simpleMode = true; } };`,
   );
   let items = [{}];
-  const { paintDutyEntry, hideDutyBlock, enableSimpleMode } = factory(
+  const { paintDutyEntry, hideDutyBlock, searchPoiCategory, enableSimpleMode } = factory(
     id => elements[id], isDutyDay, dutyInShowWindow, dutyDateRelation, dutySuppressesHospitalList,
     async () => {
       fetched++;
@@ -793,7 +793,7 @@ const {
       return { date };
     },
     async () => items,
-    new Proxy({ hospital: { label: "病院" } }, {
+    new Proxy({ hospital: { label: "病院" }, pharmacy: { label: "薬局" } }, {
       get(target, key) {
         categories.push(key);
         return target[key];
@@ -816,10 +816,14 @@ const {
     await sameDayPaint;
     await entry.click();
     assert.deepEqual(categories, ["hospital"]);
-    assert.equal(entry.hidden, true, "カテゴリ切り替えで入口を隠す");
+    assert.equal(entry.hidden, false, "入口を押して病院カテゴリを開いても入口は残る");
     assert.equal(block.hidden, false, "病院カテゴリで当番医ブロックを出す");
     assert.equal(block.painted, true);
     assert.deepEqual(scrolled, ["duty-block"]);
+
+    await searchPoiCategory("pharmacy");
+    assert.equal(block.hidden, true, "別のカテゴリを検索すると当番医ブロックは隠れる");
+    assert.equal(entry.hidden, false, "別のカテゴリを検索しても入口は残る");
 
     Date.now = () => Date.UTC(2026, 11, 5, 12); // 土曜 21:00 JST
     await paintDutyEntry();
@@ -833,7 +837,7 @@ const {
     const pendingPaint = paintDutyEntry();
     hideDutyBlock();
     await pendingPaint;
-    assert.equal(entry.hidden, true, "閉じた後に取得が終わっても入口は戻さない");
+    assert.equal(entry.hidden, false, "ブロックを隠しても取得中だった入口は表示される");
 
     Date.now = () => Date.UTC(2026, 11, 4, 12); // 金曜 21:00 JST
     await paintDutyEntry();
@@ -1129,7 +1133,7 @@ try {
     const ids = [
       "places", "nearby", "place-status", "nearby-heading", "route-panel",
       "route-origin-form", "route-origin-results", "route-origin-status",
-      "route-origin-selected", "route-origin-label", "route-results",
+      "route-origin-selected", "route-origin-label", "route-results", "duty-entry",
     ];
     if (withDutyBlock) ids.push("duty-block");
     const elements = Object.fromEntries(ids.map(id => [id, fakeElement()]));
@@ -1172,6 +1176,8 @@ try {
   const { elements, destination } = runShowNearby(true);
   assert.equal(elements["duty-block"].hidden, true,
     "地図で行き先を選んだら当番医ブロックが隠れる");
+  assert.equal(elements["duty-entry"].hidden, false,
+    "行き方を表示しても当番医の入口は残る");
   assert.equal(elements["nearby"].children.length, 2,
     "周辺のバス停は従来どおり並ぶ");
   assert.ok(elements["place-status"].textContent.includes("直線距離からの目安"),
