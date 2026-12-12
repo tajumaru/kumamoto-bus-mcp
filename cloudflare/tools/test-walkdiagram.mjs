@@ -70,10 +70,6 @@ assert.equal(walkDiagramLandmark(pois, ...point(60, 0)), "公園");
 assert.equal(walkDiagramLandmark(pois, ...point(160, 0)), null);
 assert.equal(walkDiagramLandmark(null, ...a), null);
 
-const show = readFunction(route, "showItinerary");
-assert.match(show, /section\.hidden = false;\s+const destination = itineraryDestinationOf\(item\);\s+if \(destination\?\.privateHome === true && \(kind === "direct" \|\| kind === "transfer"\)\s+&& item\.walkDestMinutes && !document\.body\.classList\.contains\("simple-mode"\)\) \{\s+void addWalkDiagramButton\(currentItinerary, destination\.place\);\s+\}/);
-assert.equal((route.match(/addWalkDiagramButton\(/g) ?? []).length, 2);
-
 function element(tag, text, className) {
   return {
     tag, text, className, children: [],
@@ -81,27 +77,67 @@ function element(tag, text, className) {
     replaceChildren(...children) { this.children = children; },
     addEventListener(type, handler) { this[type] = handler; },
     focus() {},
+    after(button) { this.button = button; },
+    setAttribute() {},
+    scrollIntoView() {},
+    remove() {},
+    classList: { add() {} },
   };
 }
 
 const home = { name: "登録した自宅名", lat: 32.812345, lon: 130.712345 };
-const itinerary = { item: { arrStopName: "降車バス停" } };
+const facility = { name: "公開施設", lat: d[0], lon: d[1] };
+const publicDestination = { place: facility, publicFacility: true };
+const alightName = "降車バス停";
+const publicStop = { name: alightName, lat: a[0], lon: a[1] };
+const otherStop = { name: alightName, lat: b[0], lon: b[1] };
+
 async function renderDiagram({
   nearest = { name: "最寄りバス停", distance: 81 },
   destinationPoint = c, road = true, stale = false, hidden = false, simple = false,
+  destination = { place: home, privateHome: true }, kind = "direct",
+  walkDestMinutes = 2, stops = [otherStop, publicStop], hasRide = true,
+  openTwice = false, retry = false,
 } = {}) {
   const urls = [];
+  const item = { arrStopName: alightName, walkDestMinutes, destination };
+  const itinerary = { kind, item };
+  const walkRow = element("span");
   const nodes = {
-    itinerary: { hidden },
-    "itinerary-steps": { after(button) { this.button = button; } },
+    itinerary: { hidden, scrollIntoView() {} },
+    "itinerary-steps": element("ol"),
+    "itinerary-title": element("h2"),
+    "itinerary-sub": element("div"),
     "walk-diagram-modal": { hidden: true },
     "walk-diagram-content": element("div"),
     "walk-diagram-close": element("button"),
   };
+  let switchItinerary;
   const deps = {
     $: id => nodes[id],
     document: { body: { classList: { contains: name => name === "simple-mode" && simple } } },
-    currentItinerary: stale ? {} : itinerary,
+    currentItinerary: itinerary,
+    routeDestination: publicDestination,
+    data: { trips: [[[0], [1]]], stops },
+    stopsByName: new Map([[alightName, stops.map((_, id) => id)]]),
+    stopsById: new Map(stops.entries()),
+    resetItineraryReturn() {},
+    itineraryGuideSteps: () => [
+      { stop: true, time: null, leg: { alightPosition: 1 } },
+      { stop: true, time: null, alightName },
+      { stop: false, time: null, divider: "walk" },
+      { stop: true, time: null, head: "行き先 着" },
+    ],
+    itineraryLegBus: () => hasRide ? { index: 0, position: 0 } : null,
+    durationText: String,
+    placeShortLabel: place => ({ main: place.name }),
+    placeLabelParts: place => ({ main: place.name }),
+    dayPrefixSequence: () => () => "",
+    timelineDot: () => element("span"),
+    simplePositionText: () => null,
+    updateItineraryFare() {},
+    ensureFares: async () => {},
+    closeWalkDirection() {},
     nearestHomeStop(position) {
       assert.deepEqual(position, { lat: home.lat, lon: home.lon });
       return nearest;
@@ -114,24 +150,44 @@ async function renderDiagram({
     timeoutSignal: () => undefined,
     async fetch(url) {
       urls.push(url);
+      await Promise.resolve();
+      if (stale) switchItinerary();
       return {
-        ok: road,
+        ok: road || (retry && urls.length > 1),
         json: async () => ({ routes: [{ geometry: { coordinates: [a, b, c].map(([lat, lon]) => [lon, lat]) } }] }),
       };
     },
     lockBodyScroll() {},
     loadPoiData: async () => null,
   };
-  const addButton = new Function(...Object.keys(deps), [
+  const env = new Function(...Object.keys(deps), [
+    "let itineraryFareLegs, itineraryLive, itineraryLiveTripIndex;",
     readFunction(places, "distanceMeters"),
     ...["fetchWalkRouteLatLngs", "resolveWalkLatLngs", "walkDiagramEntries",
-      "walkDiagramLandmark", "openWalkDiagram", "addWalkDiagramButton"].map(name => readFunction(route, name)),
-    "return addWalkDiagramButton;",
+      "walkDiagramLandmark", "walkDiagramPoint", "walkDiagramAlightPoint",
+      "itineraryDestinationOf", "openWalkDiagram", "closeWalkDiagram",
+      "addWalkDiagramButton", "showItinerary"].map(name => readFunction(route, name)),
+    "return { addWalkDiagramButton, showItinerary, switchItinerary: () => { currentItinerary = {}; } };",
   ].join("\n"))(...Object.values(deps));
-  await addButton(itinerary, home);
-  const button = nodes["itinerary-steps"].button;
-  button?.click();
-  return { urls, button, rows: nodes["walk-diagram-content"].children[0]?.children };
+  switchItinerary = env.switchItinerary;
+  let row = walkRow;
+  if (destination?.privateHome) {
+    await env.addWalkDiagramButton(itinerary, walkRow);
+  } else {
+    env.showItinerary(kind, item);
+    row = nodes["itinerary-steps"].children.at(-2).children.at(-1);
+    assert.deepEqual(urls, [], "公開施設ではボタンを押すまで通信しない");
+  }
+  const button = row.children.find(node => node.id === "walk-diagram-open") ?? nodes["itinerary-steps"].button;
+  const pending = button?.click();
+  if (openTwice) await button.click();
+  await pending;
+  const status = button && row.children[row.children.indexOf(button) + 1];
+  const firstStatus = status?.textContent;
+  if (retry) await button.click();
+  const content = nodes["walk-diagram-content"];
+  return { urls, button, rows: content.children[0]?.children, firstStatus, status,
+    direction: content.children[1] };
 }
 
 const expectedStart = ["降車バス停", "ここで降ります"];
@@ -139,7 +195,7 @@ const diagram = await renderDiagram();
 assert.deepEqual(diagram.urls, [
   `https://router.project-osrm.org/route/v1/foot/${a[1]},${a[0]};${c[1]},${c[0]}?overview=full&geometries=geojson`,
 ]);
-for (const coordinate of [home.lat, home.lon]) {
+for (const coordinate of [home.lat, home.lon, home.name, encodeURIComponent(home.name)]) {
   assert.ok(!diagram.urls[0].includes(String(coordinate)));
 }
 assert.deepEqual(diagram.rows[0].children.map(node => node.text), expectedStart);
@@ -147,6 +203,7 @@ assert.ok(diagram.rows.some(row => row.className === "walk-diagram-card walk-dia
 assert.deepEqual(diagram.rows.at(-2).children.map(node => node.text), ["最寄りバス停", "自宅の最寄りのバス停"]);
 assert.equal(diagram.rows.at(-1).text, "ここから自宅まで 約2分");
 assert.ok(!JSON.stringify(diagram.rows).includes(home.name));
+assert.equal(diagram.direction.text, "方向あってる？");
 
 for (const [distance, minutes] of [[0, 1], [80, 1], [81, 2], [160, 2], [161, 3]]) {
   const same = await renderDiagram({ nearest: { name: "降車バス停", distance } });
@@ -165,9 +222,59 @@ for (const options of [{ nearest: null }, { destinationPoint: null }]) {
   assert.deepEqual(missing.urls, []);
   assert.equal(missing.button, undefined);
 }
-for (const guard of ["stale", "hidden", "simple"]) {
-  const same = await renderDiagram({ nearest: { name: "降車バス停", distance: 0 }, [guard]: true });
+const staleHome = await renderDiagram({ stale: true });
+assert.equal(staleHome.urls.length, 1);
+assert.equal(staleHome.button, undefined);
+for (const guard of ["hidden", "simple"]) {
+  const same = await renderDiagram({ nearest: { name: alightName, distance: 0 }, [guard]: true });
   assert.deepEqual(same.urls, []);
   assert.equal(same.button, undefined);
+}
+
+const expectedPublicUrl =
+  `https://router.project-osrm.org/route/v1/foot/${a[1]},${a[0]};${d[1]},${d[0]}?overview=full&geometries=geojson`;
+for (const kind of ["direct", "transfer"]) {
+  const result = await renderDiagram({ destination: publicDestination, kind, openTwice: true });
+  assert.ok(result.button);
+  assert.deepEqual(result.urls, [expectedPublicUrl]);
+  assert.deepEqual(result.rows[0].children.map(node => node.text), expectedStart);
+  assert.deepEqual(result.rows.at(-1).children.map(node => node.text), [facility.name, "到着です"]);
+  assert.equal(result.direction, undefined);
+}
+
+const samePoint = await renderDiagram({
+  destination: { ...publicDestination, place: { ...facility, lat: a[0], lon: a[1] } },
+});
+assert.deepEqual(samePoint.urls, []);
+assert.equal(samePoint.rows.length, 2);
+const recovered = await renderDiagram({ destination: publicDestination, road: false, retry: true });
+assert.match(recovered.firstStatus, /道順を取得できませんでした/);
+assert.deepEqual(recovered.urls, [expectedPublicUrl, expectedPublicUrl]);
+assert.equal(recovered.status.textContent, "");
+assert.ok(recovered.rows);
+const oldPublic = await renderDiagram({ destination: publicDestination, stale: true });
+assert.deepEqual(oldPublic.urls, [expectedPublicUrl]);
+assert.equal(oldPublic.rows, undefined);
+
+for (const options of [
+  { destination: { place: { ...facility, name: "地図で選んだ場所" } } },
+  { destination: { place: { ...facility, name: "保存済みの場所", publicFacility: true } } },
+  { destination: { publicFacility: true } },
+  { simple: true },
+  { stops: [otherStop, { ...publicStop, lat: "" }] },
+  { hasRide: false },
+  ...[0, -1, Infinity, NaN, "2"].map(walkDestMinutes => ({ walkDestMinutes })),
+  ...[null, undefined, "", " ", Infinity, 91].map(lat => ({
+    destination: { ...publicDestination, place: { ...facility, lat } },
+  })),
+]) {
+  const result = await renderDiagram({ destination: publicDestination, ...options });
+  assert.equal(result.button, undefined);
+  assert.deepEqual(result.urls, []);
+}
+
+for (const stops of [[publicStop], [publicStop, publicStop]]) {
+  const result = await renderDiagram({ destination: publicDestination, stops, hasRide: false });
+  assert.deepEqual(result.urls, [expectedPublicUrl]);
 }
 console.log("walk diagram steps, landmarks, OSRM coordinates, minutes and button guards passed");

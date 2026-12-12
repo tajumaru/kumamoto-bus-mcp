@@ -208,7 +208,7 @@ async function searchPoiPlaces(query) {
     // label は候補・選択後で共通に使う表示名（支店名・補足つき）。
     return matches.slice(0, 10).map(({ rank, distance, ...place }) => {
       const label = poiLabel(place.name, place.branch, place.lat, place.lon);
-      return { ...place, matchTier: rank, label, display_name: label };
+      return { ...place, matchTier: rank, label, display_name: label, publicFacility: true };
     });
   }
   return [];
@@ -896,7 +896,7 @@ async function searchPoiCategory(key) {
     status.textContent = `${found.centerNote}の近くの${category.label}です。行き先を選んでください。`;
     appendPoiCategoryItems(places, results, poi => {
       places.replaceChildren();
-      showNearby(poi);
+      showNearby(poi, { publicFacility: true });
     });
   } catch {
     if (!request.signal.aborted) {
