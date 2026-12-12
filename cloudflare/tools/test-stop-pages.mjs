@@ -9,28 +9,19 @@ const run = promisify(execFile);
 const publicDir = new URL("../public/", import.meta.url);
 const generator = fileURLToPath(new URL("./build-stop-pages.mjs", import.meta.url));
 const site = "https://norukuma.com";
-const stops = new Map([
-  ["tsumachi-suji", "通町筋"],
-  ["sakuramachi-bus-terminal", "桜町バスターミナル"],
-  ["shiyakusho-mae", "市役所前（熊本）"],
-  ["suidocho", "水道町"],
-  ["kumamoto-eki-mae", "熊本駅前"],
-  ["suizenji-eki-dori", "水前寺駅通り"],
-  ["kuhonji-kosaten", "九品寺交差点"],
-  ["miso-tenjin", "味噌天神（電車通り）"],
-  ["kotsukyoku-mae", "交通局前"],
-  ["suizenji-koen-mae", "水前寺公園前（電車通り）"],
-]);
+const stops = JSON.parse(await readFile(new URL("stop-pages.json", import.meta.url), "utf8"));
+assert.equal(stops.length, 100);
+assert.equal(new Set(stops.map(({ slug }) => slug)).size, 100);
 const read = path => readFile(new URL(path, publicDir), "utf8");
-const files = [...stops.keys()].map(slug => `stop/${slug}/index.html`);
-files.push("stop/stop-board.js", "sitemap.xml");
+const files = stops.map(({ slug }) => `stop/${slug}/index.html`);
+files.push("stop/index.html", "stop/stop-board.js", "sitemap.xml");
 
 await run(process.execPath, [generator]);
 const original = await Promise.all(files.map(read));
-assert.deepEqual((await readdir(new URL("stop/", publicDir))).sort(), [...stops.keys(), "stop-board.js"].sort());
+assert.deepEqual((await readdir(new URL("stop/", publicDir))).sort(), [...stops.map(({ slug }) => slug), "index.html", "stop-board.js"].sort());
 const source = JSON.parse(await read("data.json"));
 const tripMap = JSON.parse(await read("trip-map.json"));
-for (const [index, [slug, name]] of [...stops].entries()) {
+for (const [index, { slug, name, yomi, lat, lon }] of stops.entries()) {
   const page = original[index];
   assert.ok(page.includes(`<h1 class="stopname">${name}</h1>`));
   assert.ok(page.includes(`<title>${name}のバス あと何分・時刻表 | Kumamoto BusDoko</title>`));
@@ -39,7 +30,7 @@ for (const [index, [slug, name]] of [...stops].entries()) {
   const structuredData = page.match(/<script type="application\/ld\+json">(.+)<\/script>/);
   assert.ok(structuredData, slug);
   const matchingStops = source.stops.filter(stop => stop.name === name);
-  const { lat, lon } = matchingStops[0];
+  assert.ok(page.includes(`<p class="yomi">${yomi}</p>`), slug);
   assert.ok(Number.isFinite(lat) && Number.isFinite(lon), slug);
   assert.deepEqual(JSON.parse(structuredData[1]), {
     "@context": "https://schema.org",
@@ -51,10 +42,8 @@ for (const [index, [slug, name]] of [...stops].entries()) {
   assert.ok(page.includes('<a href="/">トップページ</a>'), slug);
   assert.ok(page.includes(`href="${site}/?name=${encodeURIComponent(name)}"`));
   for (const type of ["平日", "土曜", "日曜・祝日"]) assert.ok(page.includes(`<h2>時刻表（${type}）</h2>`));
-  assert.equal([...page.matchAll(/<div class="k">始発<\/div><div class="v">\d+:\d{2}<\/div>/g)].length, 3);
-  assert.equal([...page.matchAll(/<div class="k">終バス<\/div><div class="v">\d+:\d{2}<\/div>/g)].length, 3);
   assert.equal([...page.matchAll(/<h[23]>主な行き先<\/h[23]>/g)].length, 3);
-  assert.equal([...page.matchAll(/<div class="row">/g)].length, 5);
+
   const embedded = page.match(/<script type="application\/json" id="stop-data">(.+)<\/script>/);
   assert.ok(embedded, slug);
   const { departures, heads, stopIds, feedTrips, groups, byType } = JSON.parse(embedded[1]);
@@ -73,12 +62,27 @@ for (const [index, [slug, name]] of [...stops].entries()) {
   assert.equal(rowCount, matchingIds.flatMap(id => Object.values(source.times[id])).flat().length);
   assert.ok(Object.values(feedTrips).some(ids => ids.length));
   assert.equal(byType.length, 3);
-  assert.ok(byType.every(indices => indices.length && indices.every(group => groups[group])));
+  assert.ok(byType.every(indices => indices.every(group => groups[group])), slug);
+  const formatTime = minute => `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, "0")}`;
+  for (const [label, end] of [["始発", 0], ["終バス", -1]]) {
+    const times = byType.map(indices => {
+      const minutes = indices.flatMap(group => departures[group].map(([minute]) => minute)).sort((a, b) => a - b);
+      return minutes.length ? formatTime(minutes.at(end)) : "運行なし";
+    });
+    const pattern = new RegExp(`<div class="k">${label}</div><div class="v">([^<]+)</div>`, "g");
+    assert.deepEqual([...page.matchAll(pattern)].map(([, time]) => time), times, slug);
+  }
+  const weekdayHeads = new Set(byType[0].flatMap(group => departures[group].map(([, head]) => head)));
+  assert.equal([...page.matchAll(/<div class="row">/g)].length, Math.min(5, weekdayHeads.size), slug);
 }
 
-const [boardScript, sitemap] = original.slice(-2);
+const [indexPage, boardScript, sitemap] = original.slice(-3);
+assert.ok(indexPage.includes(`<link rel="canonical" href="${site}/stop/">`));
+assert.ok(indexPage.includes('<a class="cta" href="/">トップページ</a>'));
+assert.deepEqual([...indexPage.matchAll(/<a href="\/stop\/([^/]+)\/">([^<]+)<\/a>/g)]
+  .map(([, slug, name]) => ({ slug, name })), stops.map(({ slug, name }) => ({ slug, name })));
 assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url), [
-  `${site}/`, ...[...stops.keys()].map(slug => `${site}/stop/${slug}/`),
+  `${site}/`, `${site}/stop/`, ...stops.map(({ slug }) => `${site}/stop/${slug}/`),
 ]);
 await run(process.execPath, [generator]);
 assert.deepEqual(await Promise.all(files.map(read)), original);
@@ -176,4 +180,4 @@ assert.equal(requests.length, 3);
 assert.ok(requests.at(-1).includes("feed:3"), "定刻後に初めて表示した便のIDも照会する");
 assert.equal(board.children[1].children[0].textContent, "そのつぎ 1分臨時方面");
 
-console.log("OK 停留所ページ10件、サイトマップ11件、再生成と発車表示");
+console.log("OK 停留所ページ100件、一覧1件、サイトマップ102件、再生成と発車表示");
