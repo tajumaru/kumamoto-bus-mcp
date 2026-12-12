@@ -175,6 +175,7 @@ const factory = new Function(
     sliceLine("const UNCONFIRMED_DEPARTURE_WINDOW_SEC"),
     sliceFunction("unconfirmedDeparture"),
     sliceFunction("paintRtStatus"),
+    sliceFunction("emptyDayMessage"),
     sliceFunction("renderDepartures"),
   ].join("\n") +
   "\nreturn { renderDepartures, paintRtStatus, boxes, detailUpdates: () => detailUpdates, select: () => { selection = { stopId: \"s1\" }; } };",
