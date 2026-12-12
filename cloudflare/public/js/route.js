@@ -35,7 +35,7 @@ function setRouteOriginFromGeo() {
   $("route-origin-label").textContent = "現在地から最寄りのバス停を探しています…";
   navigator.geolocation.getCurrentPosition(position => {
     if (!isCurrent()) return;
-    const { latitude, longitude } = position.coords;
+    const { latitude, longitude, accuracy } = position.coords;
     const nearest = data.stops.filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
       .map(stop => ({ stop, distance: distanceMeters(latitude, longitude, stop) }))
       .sort((a, b) => a.distance - b.distance);
@@ -55,7 +55,7 @@ function setRouteOriginFromGeo() {
       alternates.push({ name: stop.name, distance });
     }
     $("route-origin-status").hidden = true;
-    setRouteOrigin({ name: first.stop.name, geo: true, lat: latitude, lon: longitude, distance: Math.round(first.distance), alternates });
+    setRouteOrigin({ name: first.stop.name, geo: true, lat: latitude, lon: longitude, accuracy, distance: Math.round(first.distance), alternates });
   }, () => {
     if (!isCurrent()) return;
     routeOriginFallback("現在地を取得できませんでした。位置情報の許可を確認するか、バス停名で出発地を選んでください。");
@@ -470,6 +470,10 @@ function timelineDot(walk, tram = false) {
   return dot;
 }
 
+function shouldShowAlreadyHome(distance, accuracy) {
+  return distance <= 100 && Number.isFinite(accuracy) && accuracy >= 0 && accuracy < 100;
+}
+
 // 旅程カードを選んだ時に開く案内画面。選んだ旅程そのものを、詳細画面の
 // 経由タイムラインと同じ見た目（時刻・点・縦線）で示し、各バスの区間
 // からは既存の詳細画面へ進める。最初のバスは、今の運行状況（今ここ）が
@@ -498,7 +502,8 @@ function showItinerary(kind, item, walk = null) {
     + (kind === "walk" ? 0 : (item.walkDestMinutes ?? 0) * 60);
   // 行き先が場所の時は、タイトルもバス停名でなく場所名にする
   // （案内が目的地で終わる形と揃える）。
-  const destPlace = kind === "walk" ? null : itineraryDestinationOf(item)?.place;
+  const destination = itineraryDestinationOf(item);
+  const destPlace = kind === "walk" ? null : destination?.place;
   const destName = destPlace ? placeShortLabel(destPlace).main : null;
   $("itinerary-title").textContent =
     `${item.originName} → ${kind === "walk" ? "行き先" : destName || item.arrStopName} の行き方`;
@@ -604,6 +609,11 @@ function showItinerary(kind, item, walk = null) {
     prevStep = step;
   }
   itineraryFareLegs = farePairs;
+  const homeHitokoto = $("itinerary-home-hitokoto");
+  if (homeHitokoto) {
+    homeHitokoto.hidden = !(destination?.privateHome === true && destination.place && routeOrigin?.geo
+      && shouldShowAlreadyHome(distanceMeters(routeOrigin.lat, routeOrigin.lon, destination.place), routeOrigin.accuracy));
+  }
   const section = $("itinerary");
   section.hidden = false;
   if (kind === "transfer" && transferRow) {

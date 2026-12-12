@@ -49,6 +49,7 @@
     font-size: 14px;
     line-height: 1.4;
   }
+  #itinerary-home-hitokoto { color: var(--ink); margin: 0 0 .5rem; }
   .norukuma-hitokoto[hidden] { display: none; }
   .norukuma-hitokoto img {
     flex: none;
@@ -1095,7 +1096,6 @@
   }
   #home-place-modal .family-box { border-radius: 1rem; padding: 1rem; }
   #home-place-modal .family-title { font-size: 1.55rem; }
-  #home-place-modal .home-place-label { display: block; font-size: .95rem; font-weight: 700; margin-bottom: .35rem; }
   #home-place-modal button { min-height: 44px; }
   #home-place-modal button:not(.home-place-save, .bar-go, .family-board-clear) { background: white; }
   /* 最寄りバス停の名前は砂嵐で隠し、さわった時だけ出す。 */
@@ -1110,8 +1110,10 @@
   #home-place-modal .home-place-delete-status:empty { margin: 0; }
   #home-place-modal .home-place-method { width: 100%; margin-top: .5rem; text-align: left; }
   #home-place-modal .home-place-method small { margin-left: auto; }
-  #home-place-modal .home-place-save { display: block; width: 100%; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); border-radius: .8rem; font-size: 1.05rem; font-weight: 800; padding: .85rem 1rem; margin-top: .9rem; }
-  #home-place-modal .home-place-save + button { margin-top: .5rem; }
+  #home-place-modal .home-place-actions { display: flex; gap: 10px; width: 100%; margin-top: .9rem; }
+  #home-place-modal .home-place-actions button { min-height: 52px; border-radius: .8rem; padding: .5rem; }
+  #home-place-modal .home-place-cancel { flex: 1; }
+  #home-place-modal .home-place-save { flex: 2; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); font-size: 1.05rem; font-weight: 800; }
   #home-place-modal .home-place-save:hover { background: var(--primary-dark); }
   #home-place-modal .home-place-save:disabled { background: #54524b; border-color: #54524b; }
   #home-place-modal .family-board-result-btn { border-radius: .7rem; min-height: max(44px, 2.75rem); }
