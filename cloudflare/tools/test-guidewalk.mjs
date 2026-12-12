@@ -102,6 +102,16 @@ assert.equal(steps.at(-1).head, "行き先 着");
 assert.equal(steps.at(-1).sub, "到着です");
 assert.equal(steps.at(-1).time, item.arr + 4 * 60, "到着時刻は降車＋徒歩分");
 
+const transferSteps = itineraryGuideSteps("transfer", {
+  ...item, dep1: item.dep, arrTransfer: item.dep + 600, dep2: item.dep + 900,
+  destArrival: item.arr, transferName: "乗り換え停留所", transferWalkMinutes: 3,
+  wait: 300, route1: 0, head1: 0, route2: 0, head2: 0,
+}, null, now);
+assert.deepEqual(transferSteps.filter(step => step.divider).map(step => [step.divider, step.head]), [
+  ["break", "乗り換え停留所で乗り換え"], ["walk", "行き先まで歩く"],
+]);
+assert.match(transferSteps.find(step => step.divider === "break").sub, /待ち約5分.*徒歩 約3分/);
+
 // 所要はバス区間（24分）に徒歩（4分）を含めた約28分になる。
 assert.equal(durationText((item.arr - item.dep) / 60 + item.walkDestMinutes), "約28分");
 
