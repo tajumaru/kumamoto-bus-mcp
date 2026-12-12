@@ -929,9 +929,13 @@
   .map-pin-stop.end { width: 19px; height: 19px; background: radial-gradient(circle, var(--accent) 0 32%, #26251f 38% 100%); }
   /* 乗車停留所：金地に黒の縁と黒の芯で一番目立たせる。 */
   .map-pin-stop.boarding { width: 23px; height: 23px; background: radial-gradient(circle, #26251f 0 30%, var(--accent) 38% 100%); border: 3px solid #26251f; }
-  /* 現在地：白地に黒の縁、金の芯と金のハロー。バス停ピンとは芯と地の
-     明暗が逆なので、重なっても判別できる。 */
-  .map-pin-me { width: 17px; height: 17px; background: radial-gradient(circle, var(--accent) 0 30%, #fbf9f3 38% 100%); border: 3px solid #26251f; box-shadow: 0 0 0 5px rgba(201, 162, 39, .35), 0 1px 4px rgba(38, 36, 31, .45); }
+  /* 現在地：青い丸＋レーダーの波紋（本人の希望 2026-12-12）。波紋は
+     ::after が広がりながら消える動きで出す。青はバス停ピンの黒・金と
+     色相が離れているので、重なっても判別できる。 */
+  .map-pin-me { position: relative; width: 17px; height: 17px; background: #1a73e8; border: 3px solid #fff; }
+  .map-pin-me::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid rgba(26, 115, 232, .7); animation: me-radar 2s ease-out infinite; pointer-events: none; }
+  @keyframes me-radar { 0% { transform: scale(1); opacity: .85; } 100% { transform: scale(3.2); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .map-pin-me::after { animation: none; opacity: 0; } }
   .map-pin-duty { width: 23px; height: 23px; background: linear-gradient(#c0392b, #c0392b) center / 5px 13px no-repeat, linear-gradient(#c0392b, #c0392b) center / 13px 5px no-repeat, white; border: 2.5px solid #c0392b; }
   .map-pin-shelter { width: 26px; height: 26px; background: #1d7a3a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3 L22 12 H19 V21 H14 V15 H10 V21 H5 V12 H2 Z' fill='%23ffffff'/%3E%3C/svg%3E") center / 15px 15px no-repeat; border: 2px solid white; }
   .duty-popup { min-width: 11rem; }
