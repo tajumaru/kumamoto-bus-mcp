@@ -155,6 +155,20 @@
   .major-stop-list li + li { border-top: 1px solid var(--line); }
   .major-stop-list a { display: flex; align-items: center; min-height: 44px; padding: .35rem .5rem; color: var(--primary); }
   .major-stop-list a:hover { background: var(--hover); }
+  #duty-entry:not([hidden]) {
+    display: flex; align-items: center; gap: .5rem; width: 100%; min-height: 44px;
+    margin-bottom: .5rem; padding: .35rem .5rem; text-align: left;
+    color: var(--primary); background: transparent; border: 0;
+    border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none;
+  }
+  #duty-entry:not([hidden]):hover { background: var(--hover); }
+  body.simple-mode #duty-entry { display: none; }
+  .duty-entry-cross {
+    flex: none; width: 18px; height: 18px; border: 2px solid #c0392b; border-radius: 50%;
+    background: linear-gradient(#c0392b, #c0392b) center / 3px 10px no-repeat,
+      linear-gradient(#c0392b, #c0392b) center / 10px 3px no-repeat, white;
+  }
+  .duty-entry-arrow { margin-left: auto; }
   aside { background: var(--warn); }
   #data-update { font-weight: 700; }
   #data-update button { margin-left: .5rem; padding: .3rem .6rem; }

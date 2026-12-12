@@ -923,6 +923,7 @@ const dutySources = [
 ];
 let dutyDataPromise = null;
 let dutySubjectFilter = "";
+let dutyEntryPaint = 0;
 
 function isDutyDay() {
   const now = Date.now() / 1000;
@@ -1102,6 +1103,41 @@ function dutyInShowWindow(dateKey) {
   return relation === "today" || relation === "tomorrow";
 }
 
+async function paintDutyEntry() {
+  const entry = $("duty-entry");
+  if (!entry) return;
+  const paint = ++dutyEntryPaint;
+  entry.hidden = true;
+  if (simpleMode) return;
+
+  let relation = "today";
+  if (!isDutyDay()) {
+    const duty = await loadDutyData().catch(() => null);
+    if (paint !== dutyEntryPaint || simpleMode || !dutyInShowWindow(duty?.date)) return;
+    relation = dutyDateRelation(duty.date);
+  }
+  $("duty-entry-label").textContent = relation === "today"
+    ? "今日あいてる病院（当番医）" : "明日あいてる病院（当番医）";
+  entry.hidden = false;
+}
+
+async function openDutyEntry() {
+  void searchPoiCategory("hospital");
+  const request = placeRequest;
+  const block = $("duty-block");
+  const deadline = performance.now() + 2000;
+  while (block?.hidden && performance.now() < deadline) {
+    if (simpleMode || request?.signal.aborted) return;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  if (simpleMode || request?.signal.aborted) return;
+  const target = block && !block.hidden ? block : $("place-status");
+  target?.scrollIntoView({ block: "center" });
+}
+
+$("duty-entry")?.addEventListener("click", openDutyEntry);
+document.addEventListener("DOMContentLoaded", paintDutyEntry);
+
 // 当番日に通常の病院一覧を止めるか。当番日で、かつ当番医ブロックが
 // 当日分を1件以上表示できた時だけ止める。取得の失敗（shown が null）・
 // 対象日が当日でない・当番医0件の時は止めず、従来どおり一覧を出す。
@@ -1146,6 +1182,11 @@ async function showDutyBlock(request) {
 function hideDutyBlock() {
   const block = $("duty-block");
   if (block) block.hidden = true;
+  const entry = $("duty-entry");
+  if (entry) {
+    ++dutyEntryPaint;
+    entry.hidden = true;
+  }
 }
 
 function paintDutyBlock(block, items, dateKey) {

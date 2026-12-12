@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="326">
+<meta name="busdoko-app-version" content="327">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -226,6 +226,11 @@ function splashIsDay(now) {
   </div>
 </header>
 <main>
+  <button type="button" id="duty-entry" hidden>
+    <span class="duty-entry-cross" aria-hidden="true"></span>
+    <span id="duty-entry-label"></span>
+    <span class="duty-entry-arrow" aria-hidden="true">→</span>
+  </button>
   <aside id="bousai-banner" aria-label="防災情報（気象庁の警報・注意報）" hidden></aside>
   <a id="weather-line" href="https://www.jma.go.jp/bosai/forecast/#area_code=430010" hidden><span></span><span>（気象庁）</span></a>
   <aside id="shelter-entry" aria-label="避難所" hidden></aside>
