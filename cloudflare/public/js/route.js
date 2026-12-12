@@ -477,9 +477,9 @@ function timelineDot(walk, tram = false) {
 // 点線にする（区間の種類は step.link が持つ）。
 function showItinerary(kind, item, walk = null) {
   const now = Date.now() / 1000;
-  currentItinerary = { kind, item, walk };
   closeWalkDiagram();
-  $("walk-diagram-open")?.remove();
+  currentItinerary?.homeWalkDiagramButton?.remove();
+  currentItinerary = { kind, item, walk };
   // 帰り検索の候補を開いた時は、その便を「今日の帰り」に残す
   // （検索時点の先頭便より、実際に選んだ便を優先する）。
   if (item?.returnKeep && !item.hasTram) {
@@ -518,6 +518,8 @@ function showItinerary(kind, item, walk = null) {
   const farePairs = [];
   let pendingFare = null;
   let destinationWalkRow = null;
+  let transferRow = null;
+  let firstRide = null;
   let lastRide = null;
   itineraryLive = null;
   itineraryLiveTripIndex = null;
@@ -553,9 +555,11 @@ function showItinerary(kind, item, walk = null) {
     }
     if (step.caution) main.append(element("span", step.caution, "guide-caution"));
     if (step.divider === "walk") destinationWalkRow = main;
+    if (step.divider === "break") transferRow = main;
     if (step.leg) {
       const bus = itineraryLegBus(step.leg);
       lastRide = { leg: step.leg, bus };
+      if (!firstRide) firstRide = lastRide;
       if (!legSeen && !step.leg.tram) {
         // 最初のバスの「今ここ」。開いた時点の表示で固定せず、span を
         // 常に置いて運行情報の更新に合わせて書き換える（A3）。根拠が
@@ -602,6 +606,9 @@ function showItinerary(kind, item, walk = null) {
   itineraryFareLegs = farePairs;
   const section = $("itinerary");
   section.hidden = false;
+  if (kind === "transfer" && transferRow) {
+    addTransferWalkDiagramButton(currentItinerary, transferRow, firstRide, lastRide);
+  }
   void addWalkDiagramButton(currentItinerary, destinationWalkRow, lastRide);
   updateItineraryFare();
   // 冠水の一言（雨系の警報時だけ。道順は変えない）。home.js 側が
@@ -1155,19 +1162,66 @@ function walkDiagramAlightPoint(name, { leg, bus } = {}) {
     ? first : null;
 }
 
+// 図の端点は選んだ便の停車位置からのみ取る。地図用の座標補完は使わない。
+function transferWalkStop({ leg, bus }, name, boarding) {
+  const calls = leg.tram ? leg.calls : bus && data.trips[bus.index];
+  if (!calls) return null;
+  const stops = leg.tram?.stops ?? data.stops;
+  const stopAt = position => stops[calls[position]?.[0]];
+  const board = leg.tram ? leg.from : bus.position;
+  if (!Number.isInteger(board) || board < 0) return null;
+  let position = boarding ? board : leg.tram ? leg.to : leg.alightPosition;
+  if (position == null && !boarding && !leg.tram) {
+    // 同じ便が同名の停留所に複数回停車する場合は、降車位置の指定が必要。
+    const matches = [];
+    for (let i = board + 1; i < calls.length; i++) {
+      if (stopAt(i)?.name === name) matches.push(i);
+    }
+    if (matches.length !== 1) return null;
+    [position] = matches;
+  }
+  if (!Number.isInteger(position) || (!boarding && position <= board)) return null;
+  const stop = stopAt(position);
+  return stop?.name === name ? walkDiagramPoint(stop.lat, stop.lon) : null;
+}
+
+function addTransferWalkDiagramButton(itinerary, row, firstRide, lastRide) {
+  const { item } = itinerary;
+  if (!firstRide || firstRide === lastRide || !walkDiagramVisible(itinerary)
+      || !Number.isFinite(item.transferWalkMinutes) || item.transferWalkMinutes <= 0) return;
+  const fromName = item.transferName;
+  const boardName = item.transferBoardName ?? fromName;
+  const platform = item.transferPfTo;
+  if (fromName === boardName) {
+    // ターミナル構内の経路は停車位置とのりば番号だけでは裏付けられない。
+    if (boardName.includes("バスターミナル") || !item.transferPfFrom
+        || !platform || item.transferPfFrom === platform) return;
+  }
+  const from = transferWalkStop(firstRide, fromName, false);
+  const to = transferWalkStop(lastRide, boardName, true);
+  if (!from || !to || (from[0] === to[0] && from[1] === to[1])) return;
+  const toName = platform ? `${boardName}（${platform}のりば）` : boardName;
+  const button = element("button", "乗り換えの徒歩の図を見る", "walk-diagram-open");
+  button.type = "button";
+  const segment = { fromName, toName, toDescription: "ここで乗り換えます", from, to };
+  addLazyWalkDiagramButton(itinerary, row, button, segment, true);
+}
+
+function walkDiagramVisible(itinerary) {
+  return currentItinerary === itinerary && !$("itinerary").hidden
+    && !document.body.classList.contains("simple-mode");
+}
+
 async function addWalkDiagramButton(itinerary, walkRow, lastRide) {
   const { kind, item } = itinerary;
-  const visible = () => currentItinerary === itinerary && !$("itinerary").hidden
-    && !document.body.classList.contains("simple-mode");
   if ((kind !== "direct" && kind !== "transfer")
-      || !Number.isFinite(item.walkDestMinutes) || item.walkDestMinutes <= 0 || !visible()) return;
+      || !Number.isFinite(item.walkDestMinutes) || item.walkDestMinutes <= 0 || !walkDiagramVisible(itinerary)) return;
   const destination = itineraryDestinationOf(item);
   const place = destination?.place;
   if (!place) return;
 
   const fromName = item.arrStopName;
   const button = element("button", "降りてからの図を見る", "walk-diagram-open");
-  button.id = "walk-diagram-open";
   button.type = "button";
   if (destination.privateHome === true) {
     const nearest = nearestHomeStop({ lat: place.lat, lon: place.lon });
@@ -1182,12 +1236,13 @@ async function addWalkDiagramButton(itinerary, walkRow, lastRide) {
       if (route?.road !== true) return;
       latlngs = route.latlngs;
     }
-    if (!visible()) return;
+    if (!walkDiagramVisible(itinerary)) return;
     const segment = {
       fromName, toName: nearest.name, toDescription: "自宅の最寄りのバス停",
       homeMinutes: Math.max(1, Math.ceil(nearest.distance / 80)),
     };
-    button.addEventListener("click", () => openWalkDiagram(itinerary, segment, latlngs));
+    button.addEventListener("click", () => openWalkDiagram(itinerary, segment, latlngs, button));
+    itinerary.homeWalkDiagramButton = button;
     $("itinerary-steps").after(button);
     return;
   }
@@ -1197,14 +1252,20 @@ async function addWalkDiagramButton(itinerary, walkRow, lastRide) {
   const from = walkDiagramAlightPoint(fromName, lastRide ?? undefined);
   const toName = placeLabelParts(place).main;
   if (!from || !to || !toName) return;
-  const segment = { fromName, toName, toDescription: "到着です", from, to };
+  addLazyWalkDiagramButton(itinerary, walkRow, button, { fromName, toName, toDescription: "到着です", from, to });
+}
+
+function addLazyWalkDiagramButton(itinerary, row, button, segment, cache = false) {
+  const { from, to } = segment;
+  // 入口は旅程の行とともに作り直す。同じ行では取得中の再押下をまとめる。
+  let latlngs;
   const samePoint = from[0] === to[0] && from[1] === to[1];
   const status = element("span", "", "guide-sub");
   status.setAttribute("role", "status");
   button.addEventListener("click", async () => {
-    if (button.disabled || !visible() || !$("walk-diagram-modal").hidden) return;
-    if (samePoint) {
-      openWalkDiagram(itinerary, segment, []);
+    if (button.disabled || !walkDiagramVisible(itinerary) || !$("walk-diagram-modal").hidden) return;
+    if (samePoint || latlngs) {
+      openWalkDiagram(itinerary, segment, latlngs ?? [], button);
       return;
     }
     button.disabled = true;
@@ -1213,16 +1274,19 @@ async function addWalkDiagramButton(itinerary, walkRow, lastRide) {
     if (currentItinerary !== itinerary) return;
     button.disabled = false;
     status.textContent = "";
-    if (!visible()) return;
+    if (!walkDiagramVisible(itinerary)) return;
     if (route?.road !== true || !route.latlngs.every(([lat, lon]) =>
       Number.isFinite(lat) && Number.isFinite(lon) && walkDiagramPoint(lat, lon))) {
       status.textContent = "道順を取得できませんでした。もう一度お試しください。";
       return;
     }
-    openWalkDiagram(itinerary, segment, route.latlngs);
+    if (cache) latlngs = route.latlngs;
+    openWalkDiagram(itinerary, segment, route.latlngs, button);
   });
-  walkRow.append(button, status);
+  row.append(button, status);
 }
+
+let walkDiagramOpener = null;
 
 function closeWalkDiagram() {
   closeWalkDirection();
@@ -1231,12 +1295,14 @@ function closeWalkDiagram() {
   modal.hidden = true;
   $("walk-diagram-content").replaceChildren();
   unlockBodyScroll();
-  $("walk-diagram-open")?.focus();
+  const opener = walkDiagramOpener;
+  walkDiagramOpener = null;
+  opener?.focus();
 }
 
 $("walk-diagram-close").addEventListener("click", closeWalkDiagram);
 
-function openWalkDiagram(itinerary, { fromName, toName, toDescription, homeMinutes }, latlngs) {
+function openWalkDiagram(itinerary, { fromName, toName, toDescription, homeMinutes }, latlngs, opener) {
   const modal = $("walk-diagram-modal");
   if (!modal.hidden || currentItinerary !== itinerary) return;
   const entries = latlngs.length ? walkDiagramEntries(latlngs) : [];
@@ -1278,6 +1344,7 @@ function openWalkDiagram(itinerary, { fromName, toName, toDescription, homeMinut
       content.append(direction);
     }
   }
+  walkDiagramOpener = opener;
   modal.hidden = false;
   lockBodyScroll();
   $("walk-diagram-close").focus();

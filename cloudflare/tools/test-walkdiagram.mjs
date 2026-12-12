@@ -76,7 +76,7 @@ function element(tag, text, className) {
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = children; },
     addEventListener(type, handler) { this[type] = handler; },
-    focus() {},
+    focus() { this.focused = true; },
     after(button) { this.button = button; },
     setAttribute() {},
     scrollIntoView() {},
@@ -97,10 +97,10 @@ async function renderDiagram({
   destinationPoint = c, road = true, stale = false, hidden = false, simple = false,
   destination = { place: home, privateHome: true }, kind = "direct",
   walkDestMinutes = 2, stops = [otherStop, publicStop], hasRide = true,
-  openTwice = false, retry = false,
+  openTwice = false, retry = false, transfer = null, switchPending = false,
 } = {}) {
   const urls = [];
-  const item = { arrStopName: alightName, walkDestMinutes, destination };
+  const item = { arrStopName: alightName, walkDestMinutes, destination, ...transfer?.item };
   const itinerary = { kind, item };
   const walkRow = element("span");
   const nodes = {
@@ -118,17 +118,17 @@ async function renderDiagram({
     document: { body: { classList: { contains: name => name === "simple-mode" && simple } } },
     currentItinerary: itinerary,
     routeDestination: publicDestination,
-    data: { trips: [[[0], [1]]], stops },
+    data: transfer?.data ?? { trips: [[[0], [1]]], stops },
     stopsByName: new Map([[alightName, stops.map((_, id) => id)]]),
     stopsById: new Map(stops.entries()),
     resetItineraryReturn() {},
-    itineraryGuideSteps: () => [
+    itineraryGuideSteps: () => transfer?.steps ?? [
       { stop: true, time: null, leg: { alightPosition: 1 } },
       { stop: true, time: null, alightName },
       { stop: false, time: null, divider: "walk" },
       { stop: true, time: null, head: "行き先 着" },
     ],
-    itineraryLegBus: () => hasRide ? { index: 0, position: 0 } : null,
+    itineraryLegBus: leg => hasRide && !leg.tram ? { index: leg.index ?? 0, position: 0 } : null,
     durationText: String,
     placeShortLabel: place => ({ main: place.name }),
     placeLabelParts: place => ({ main: place.name }),
@@ -158,36 +158,45 @@ async function renderDiagram({
       };
     },
     lockBodyScroll() {},
+    unlockBodyScroll() {},
     loadPoiData: async () => null,
   };
   const env = new Function(...Object.keys(deps), [
-    "let itineraryFareLegs, itineraryLive, itineraryLiveTripIndex;",
+    "let itineraryFareLegs, itineraryLive, itineraryLiveTripIndex, walkDiagramOpener;",
     readFunction(places, "distanceMeters"),
     ...["fetchWalkRouteLatLngs", "resolveWalkLatLngs", "walkDiagramEntries",
       "walkDiagramLandmark", "walkDiagramPoint", "walkDiagramAlightPoint",
       "itineraryDestinationOf", "openWalkDiagram", "closeWalkDiagram",
-      "addWalkDiagramButton", "showItinerary"].map(name => readFunction(route, name)),
-    "return { addWalkDiagramButton, showItinerary, switchItinerary: () => { currentItinerary = {}; } };",
+      "transferWalkStop", "addTransferWalkDiagramButton", "walkDiagramVisible",
+      "addLazyWalkDiagramButton", "addWalkDiagramButton", "showItinerary"].map(name => readFunction(route, name)),
+    "return { addWalkDiagramButton, showItinerary, closeWalkDiagram, switchItinerary: () => { currentItinerary = {}; } };",
   ].join("\n"))(...Object.values(deps));
   switchItinerary = env.switchItinerary;
   let row = walkRow;
-  if (destination?.privateHome) {
+  if (destination?.privateHome && !transfer) {
     await env.addWalkDiagramButton(itinerary, walkRow);
   } else {
     env.showItinerary(kind, item);
-    row = nodes["itinerary-steps"].children.at(-2).children.at(-1);
+    row = (transfer ? nodes["itinerary-steps"].children[2] : nodes["itinerary-steps"].children.at(-2)).children.at(-1);
     assert.deepEqual(urls, [], "公開施設ではボタンを押すまで通信しない");
   }
-  const button = row.children.find(node => node.id === "walk-diagram-open") ?? nodes["itinerary-steps"].button;
+  const button = row.children.find(node => node.className === "walk-diagram-open") ?? nodes["itinerary-steps"].button;
+  const transferButton = () => nodes["itinerary-steps"].children[2].children.at(-1).children
+    .find(node => node.text === "乗り換えの徒歩の図を見る");
   const pending = button?.click();
   if (openTwice) await button.click();
+  if (switchPending) env.showItinerary(kind, item);
   await pending;
   const status = button && row.children[row.children.indexOf(button) + 1];
   const firstStatus = status?.textContent;
   if (retry) await button.click();
   const content = nodes["walk-diagram-content"];
   return { urls, button, rows: content.children[0]?.children, firstStatus, status,
-    direction: content.children[1] };
+    direction: content.children[1], modal: nodes["walk-diagram-modal"], close: env.closeWalkDiagram,
+    finalButton: transfer && nodes["itinerary-steps"].children[5]?.children.at(-1).children
+      .find(node => node.text === "降りてからの図を見る"),
+    async switchAndOpen() { env.showItinerary(kind, item); await transferButton().click(); },
+  };
 }
 
 const expectedStart = ["降車バス停", "ここで降ります"];
@@ -277,4 +286,76 @@ for (const stops of [[publicStop], [publicStop, publicStop]]) {
   const result = await renderDiagram({ destination: publicDestination, stops, hasRide: false });
   assert.deepEqual(result.urls, [expectedPublicUrl]);
 }
+function transferFixture({ tram = false, minutes = 3, sameName = false, fromPlatform = "1",
+  toPoint = c, missingRide = false, ambiguous = false, terminal = false, finalWalk = false } = {}) {
+  const fromName = terminal ? "桜町バスターミナル" : alightName;
+  const boardName = sameName || terminal ? fromName : "乗車バス停";
+  const stop = (name, coords) => ({ name, lat: coords[0], lon: coords[1] });
+  const stops = [stop("出発", b), stop(fromName, a), stop(boardName, toPoint)];
+  const calls = [[2], [1]];
+  const second = tram ? { tram: { stops }, calls, from: 0, to: 1 } : { index: missingRide ? 2 : 1, alightPosition: 1 };
+  return {
+    item: { transferName: fromName, transferBoardName: boardName, transferWalkMinutes: minutes,
+      transferPfFrom: fromPlatform, transferPfTo: "2", hasTram: tram },
+    data: { stops, trips: [ambiguous ? [[0], [1], [1]] : [[0], [1]], calls] },
+    steps: [
+      { leg: { index: 0 }, stop: true, time: null },
+      { alightName: fromName, stop: true, time: null, link: "break" },
+      { divider: "break", stop: false, time: null },
+      { leg: second, stop: true, time: null },
+      { alightName, stop: true, time: null },
+      ...(finalWalk ? [{ divider: "walk", stop: false, time: null }] : []),
+    ],
+  };
+}
+
+const transferUrl =
+  `https://router.project-osrm.org/route/v1/foot/${a[1]},${a[0]};${c[1]},${c[0]}?overview=full&geometries=geojson`;
+const transferOptions = { kind: "transfer", walkDestMinutes: 0 };
+for (const fixture of [{ tram: true }, { sameName: true }, {}]) {
+  const result = await renderDiagram({ ...transferOptions, transfer: transferFixture(fixture), openTwice: true });
+  assert.deepEqual(result.urls, [transferUrl]);
+  assert.equal(result.button.text, "乗り換えの徒歩の図を見る");
+  assert.deepEqual(result.rows[0].children.map(node => node.text), expectedStart);
+  assert.deepEqual(result.rows.at(-1).children.map(node => node.text),
+    [`${fixture.sameName ? alightName : "乗車バス停"}（2のりば）`, "ここで乗り換えます"]);
+  assert.equal(result.direction, undefined);
+  result.close();
+  assert.equal(result.button.focused, true);
+  await result.button.click();
+  assert.equal(result.modal.hidden, false);
+  assert.deepEqual(result.urls, [transferUrl]);
+  await result.switchAndOpen();
+  assert.deepEqual(result.urls, [transferUrl, transferUrl]);
+}
+
+for (const fixture of [{ minutes: 0 }, { toPoint: a }, { toPoint: [null, c[1]] },
+  { sameName: true, fromPlatform: "" }, { sameName: true, missingRide: true }, { ambiguous: true }, { terminal: true }]) {
+  const result = await renderDiagram({ ...transferOptions, transfer: transferFixture(fixture) });
+  assert.equal(result.button, undefined);
+  assert.deepEqual(result.urls, []);
+}
+for (const options of [{ road: false }, { switchPending: true }]) {
+  const result = await renderDiagram({ ...transferOptions, transfer: transferFixture(), ...options });
+  assert.deepEqual(result.urls, [transferUrl]);
+  assert.equal(result.modal.hidden, true);
+  assert.equal(result.rows, undefined);
+}
+const transferRetry = await renderDiagram({ ...transferOptions, transfer: transferFixture(), road: false, retry: true });
+assert.deepEqual(transferRetry.urls, [transferUrl, transferUrl]);
+assert.ok(transferRetry.rows);
+
+const both = await renderDiagram({
+  ...transferOptions, destination: publicDestination, walkDestMinutes: 2,
+  transfer: transferFixture({ finalWalk: true }),
+});
+assert.ok(both.finalButton);
+both.close();
+assert.equal(both.button.focused, true);
+assert.equal(both.finalButton.focused, undefined);
+await both.finalButton.click();
+both.close();
+assert.equal(both.finalButton.focused, true);
+assert.deepEqual(both.urls, [transferUrl, expectedPublicUrl]);
+
 console.log("walk diagram steps, landmarks, OSRM coordinates, minutes and button guards passed");
