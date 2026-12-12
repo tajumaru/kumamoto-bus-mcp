@@ -100,6 +100,7 @@ async function renderDiagram({
   openTwice = false, retry = false, transfer = null, switchPending = false,
 } = {}) {
   const urls = [];
+  const directionCalls = [];
   const item = { arrStopName: alightName, walkDestMinutes, destination, ...transfer?.item };
   const itinerary = { kind, item };
   const walkRow = element("span");
@@ -138,6 +139,7 @@ async function renderDiagram({
     updateItineraryFare() {},
     ensureFares: async () => {},
     closeWalkDirection() {},
+    openWalkDirection(latlngs, names) { directionCalls.push({ latlngs, names }); },
     nearestHomeStop(position) {
       assert.deepEqual(position, { lat: home.lat, lon: home.lon });
       return nearest;
@@ -192,7 +194,7 @@ async function renderDiagram({
   if (retry) await button.click();
   const content = nodes["walk-diagram-content"];
   return { urls, button, rows: content.children[0]?.children, firstStatus, status,
-    direction: content.children[1], modal: nodes["walk-diagram-modal"], close: env.closeWalkDiagram,
+    direction: content.children[1], directionCalls, modal: nodes["walk-diagram-modal"], close: env.closeWalkDiagram,
     finalButton: transfer && nodes["itinerary-steps"].children[5]?.children.at(-1).children
       .find(node => node.text === "降りてからの図を見る"),
     async switchAndOpen() { env.showItinerary(kind, item); await transferButton().click(); },
@@ -208,11 +210,18 @@ for (const coordinate of [home.lat, home.lon, home.name, encodeURIComponent(home
   assert.ok(!diagram.urls[0].includes(String(coordinate)));
 }
 assert.deepEqual(diagram.rows[0].children.map(node => node.text), expectedStart);
-assert.ok(diagram.rows.some(row => row.className === "walk-diagram-card walk-diagram-turn"));
+assert.deepEqual(diagram.rows.slice(1, -2).map(row => row.children.at(-1)?.text ?? row.text),
+  ["約2分 歩く", "右に曲がる", "約1分 歩く"]);
 assert.deepEqual(diagram.rows.at(-2).children.map(node => node.text), ["最寄りバス停", "自宅の最寄りのバス停"]);
 assert.equal(diagram.rows.at(-1).text, "ここから自宅まで 約2分");
 assert.ok(!JSON.stringify(diagram.rows).includes(home.name));
 assert.equal(diagram.direction.text, "方向あってる？");
+diagram.direction.click();
+assert.equal(diagram.urls.length, 1);
+assert.deepEqual(diagram.directionCalls, [{
+  latlngs: [a, b, c, [home.lat, home.lon]],
+  names: { fromName: alightName, toName: "最寄りバス停" },
+}]);
 
 for (const [distance, minutes] of [[0, 1], [80, 1], [81, 2], [160, 2], [161, 3]]) {
   const same = await renderDiagram({ nearest: { name: "降車バス停", distance } });
@@ -221,6 +230,13 @@ for (const [distance, minutes] of [[0, 1], [80, 1], [81, 2], [160, 2], [161, 3]]
   assert.deepEqual(same.rows[0].children.map(node => node.text), expectedStart);
   assert.equal(same.rows[1].text, `ここから自宅まで 約${minutes}分`);
   assert.equal(same.rows[1].className, "walk-diagram-segment");
+  assert.equal(same.direction.text, "方向あってる？");
+  same.direction.click();
+  assert.deepEqual(same.directionCalls, [{
+    latlngs: [a, [home.lat, home.lon]],
+    names: { fromName: alightName, toName: alightName },
+  }]);
+  assert.deepEqual(same.urls, []);
 }
 
 const failed = await renderDiagram({ road: false });

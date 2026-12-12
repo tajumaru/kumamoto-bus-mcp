@@ -57,7 +57,7 @@ assert.doesNotMatch(direction, /fetch|XMLHttpRequest|localStorage|sessionStorage
 assert.match(index, /<input\b[^>]*type="file"[^>]*accept="image\/\*"[^>]*capture="environment"/);
 assert.match(index, /<script src="\/js\/route\.js"><\/script>\s*<script src="\/js\/walk-direction\.js"><\/script>/);
 assert.match(readFunction(route, "openWalkDiagram"),
-  /if \(latlngs\.length >= 2\) \{\s*const direction = element\("button", "方向あってる？"[^\n]*\n\s*direction\.type = "button";\s*direction\.addEventListener\("click", \(\) => openWalkDirection\(latlngs,/);
+  /if \(directionLatLngs\.length >= 2\) \{\s*const direction = element\("button", "方向あってる？"[^\n]*\n\s*direction\.type = "button";\s*direction\.addEventListener\("click", \(\) => openWalkDirection\(directionLatLngs,/);
 assert.match(readFunction(route, "closeWalkDiagram"), /closeWalkDirection\(\)/);
 
 function cameraEnvironment({ orientation = {}, mediaDevices } = {}) {
