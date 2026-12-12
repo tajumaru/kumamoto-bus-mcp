@@ -1,5 +1,5 @@
 // ヘッダー帯（.led）の追従のテスト。スクロール時に残るのは帯だけで、
-// 日付・ダイヤの注記行と設定ピルは流れて消えること。追従中は is-stuck で
+// 日付・ダイヤの注記行は流れて消えること。追従中は is-stuck で
 // 帯が細くなること（タイトルは残り、小見出しは隠れ、絵は小さくなる）。
 // 対象は public/index.html の構造、public/style.css の .led ルール、
 // public/js/startup.js の is-stuck 付け外し。
@@ -19,7 +19,7 @@ function ruleBody(source, selector) {
   return source.slice(open + 1, close);
 }
 
-// --- 帯はヘッダーの外（body 直下）にあり、注記とピルはヘッダー側に残る ---
+// --- 帯はヘッダーの外（body 直下）にあり、注記はヘッダー側に残る ---
 // sticky は親要素の範囲内でしか効かないため、帯がヘッダーの中にあると
 // ヘッダーの高さ分しか追従できない。帯を body 直下に出すのが前提。
 {
@@ -32,7 +32,7 @@ function ruleBody(source, selector) {
   const headerBody = html.slice(headerOpen, headerClose);
   assert.ok(!headerBody.includes('class="led"'), "ヘッダー内に .led が残っていない");
   assert.ok(headerBody.includes('id="service-type"'), "日付・ダイヤの注記はヘッダー側に残る");
-  assert.ok(headerBody.includes('class="themes"'), "設定ピルはヘッダー側に残る");
+  assert.ok(!headerBody.includes('class="themes"'), "設定ピルは帯から撤去されヘッダーに無い");
 }
 
 // --- 帯だけが sticky で上端に残る ---
