@@ -32,7 +32,7 @@ function projectWalkDirectionPoint(position, route) {
     const distance = distanceMeters(position.lat, position.lon, point);
     if (!nearest || distance < nearest.distance) {
       nearest = {
-        point, distance, along: total + length * fraction,
+        point, distance, along: total + length * fraction, next: route[i], fraction,
         bearing: walkDirectionBearing(from, route[i]),
       };
     }
@@ -94,6 +94,129 @@ const walkDirectionCopy = {
 let walkDirectionSession = null;
 let walkDirectionPhotoUrl = null;
 
+function walkDirectionArrow(routeBearing, heading) {
+  if (!Number.isFinite(routeBearing) || !Number.isFinite(heading)) {
+    return { angle: 0, result: "unknown" };
+  }
+  const angle = ((routeBearing - heading + 180) % 360 + 360) % 360 - 180;
+  const difference = Math.abs(angle);
+  const result = difference <= 30 ? "ok" : difference >= 150 ? "reverse" : "unknown";
+  return { angle, result };
+}
+
+function walkDirectionCameraBearing(route, position, now) {
+  if (!position || !isUsableWalkDirectionPosition(position) ||
+      position.at > now || now - position.at > 30000) return NaN;
+  const projection = projectWalkDirectionPoint(position, route);
+  if (!projection || projection.fraction === 1 || projection.distance > Math.max(30, position.accuracy)) return NaN;
+  // At a waypoint, GPS error can put the target on either side of the user.
+  if (distanceMeters(position.lat, position.lon, { lat: projection.next[0], lon: projection.next[1] })
+      <= Math.max(5, position.accuracy)) return NaN;
+  return walkDirectionBearing([position.lat, position.lon], projection.next);
+}
+
+function readWalkDirectionHeading(event) {
+  if (Number.isFinite(event.webkitCompassHeading) && event.webkitCompassHeading >= 0) {
+    return Number.isFinite(event.webkitCompassAccuracy) &&
+      event.webkitCompassAccuracy >= 0 && event.webkitCompassAccuracy <= 20
+      ? event.webkitCompassHeading : NaN;
+  }
+  return event.absolute && Number.isFinite(event.alpha) ? (360 - event.alpha) % 360 : NaN;
+}
+
+function stopWalkDirectionCamera(session, restoreFocus = false) {
+  const camera = session.camera;
+  if (!camera) return;
+  session.camera = null;
+  clearInterval(camera.refresh);
+  window.removeEventListener("deviceorientation", camera.onOrientation);
+  window.removeEventListener("deviceorientationabsolute", camera.onOrientation);
+  camera.stream?.getTracks().forEach(track => track.stop());
+  $("walk-direction-video").srcObject = null;
+  $("walk-direction-camera-view").hidden = true;
+  $("walk-direction-text").hidden = false;
+  $("walk-direction-camera").disabled = false;
+  if (restoreFocus) $("walk-direction-camera").focus();
+}
+
+async function startWalkDirectionCamera(session) {
+  const orientation = window.DeviceOrientationEvent;
+  const media = navigator.mediaDevices;
+  if (!session || session.camera || document.hidden || !orientation || !media?.getUserMedia) return;
+
+  const route = session.latlngs.filter(([lat, lon], i, points) =>
+    i === 0 || lat !== points[i - 1][0] || lon !== points[i - 1][1]);
+  const camera = { reading: null, heading: NaN, stream: null, ready: false };
+  session.camera = camera;
+  $("walk-direction-camera").disabled = true;
+
+  function refresh() {
+    const now = Date.now();
+    const view = $("walk-direction-camera-view");
+    if (!camera.reading && now >= camera.headingDeadline) {
+      stopWalkDirectionCamera(session, true);
+      return;
+    }
+    if (!camera.ready || !camera.reading) return;
+    const heading = now - camera.reading.at <= 1000 ? camera.heading : NaN;
+    const routeBearing = walkDirectionCameraBearing(route, session.positions.at(-1), now);
+    const { angle, result } = walkDirectionArrow(routeBearing, heading);
+    $("walk-direction-arrow").style.transform = `rotate(${angle}deg)`;
+    $("walk-direction-camera-guide").dataset.result = result;
+    const answer = $("walk-direction-camera-answer");
+    if (answer.textContent !== walkDirectionCopy[result][0]) answer.textContent = walkDirectionCopy[result][0];
+    if (view.hidden) {
+      $("walk-direction-text").hidden = true;
+      view.hidden = false;
+      $("walk-direction-camera-back").focus();
+    }
+  }
+
+  camera.onOrientation = event => {
+    const heading = readWalkDirectionHeading(event);
+    if (!Number.isFinite(heading)) return;
+    const now = Date.now();
+    const previous = camera.reading;
+    camera.heading = previous && now - previous.at <= 1000 &&
+      walkDirectionAngle(heading, previous.heading) <= 15 ? heading : NaN;
+    camera.reading = { heading, at: now };
+    refresh();
+  };
+
+  try {
+    // Call the iOS permission method before the first await, in the click handler.
+    if (typeof orientation.requestPermission === "function" &&
+        await orientation.requestPermission() !== "granted") {
+      if (session.camera === camera) stopWalkDirectionCamera(session, true);
+      return;
+    }
+    if (session.camera !== camera) return;
+    camera.headingDeadline = Date.now() + 3000;
+    window.addEventListener("deviceorientation", camera.onOrientation);
+    window.addEventListener("deviceorientationabsolute", camera.onOrientation);
+    camera.refresh = setInterval(refresh, 250);
+    const stream = await media.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+    if (session.camera !== camera) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    camera.stream = stream;
+    for (const track of stream.getVideoTracks()) {
+      track.addEventListener("ended", () => {
+        if (session.camera === camera) stopWalkDirectionCamera(session, true);
+      });
+    }
+    const video = $("walk-direction-video");
+    video.srcObject = stream;
+    await video.play();
+    if (session.camera !== camera) return;
+    camera.ready = true;
+    refresh();
+  } catch {
+    if (session.camera === camera) stopWalkDirectionCamera(session, true);
+  }
+}
+
 function showWalkDirection(result, status = "") {
   const [answer, next] = walkDirectionCopy[result];
   if ($("walk-direction-answer").textContent !== answer) {
@@ -147,7 +270,7 @@ function startWalkDirectionWatch(session) {
 
 function openWalkDirection(latlngs, { fromName, toName }) {
   if (walkDirectionSession) return;
-  walkDirectionSession = { latlngs, fromName, toName, positions: [], watch: null, trigger: document.activeElement };
+  walkDirectionSession = { latlngs, fromName, toName, positions: [], watch: null, camera: null, trigger: document.activeElement };
   $("walk-diagram-modal").inert = true;
   $("walk-direction-modal").hidden = false;
   showWalkDirection("unknown", "位置を探しています…");
@@ -167,6 +290,7 @@ function showWalkDirectionPhoto(file) {
 function closeWalkDirection() {
   const session = walkDirectionSession;
   if (!session) return;
+  stopWalkDirectionCamera(session);
   stopWalkDirectionWatch(session);
   walkDirectionSession = null;
   $("walk-direction-photo").value = "";
@@ -177,6 +301,11 @@ function closeWalkDirection() {
 }
 
 $("walk-direction-close").addEventListener("click", closeWalkDirection);
+$("walk-direction-camera").addEventListener("click", () => void startWalkDirectionCamera(walkDirectionSession));
+$("walk-direction-camera-back").addEventListener("click", () => {
+  if (walkDirectionSession) stopWalkDirectionCamera(walkDirectionSession, true);
+});
+$("walk-direction-camera-close").addEventListener("click", closeWalkDirection);
 $("walk-direction-back").addEventListener("click", closeWalkDirection);
 $("walk-direction-map").addEventListener("click", () => {
   const { latlngs, fromName, toName } = walkDirectionSession;
@@ -189,6 +318,10 @@ $("walk-direction-photo").addEventListener("change", event => {
 });
 document.addEventListener("visibilitychange", () => {
   if (!walkDirectionSession) return;
-  if (document.hidden) stopWalkDirectionWatch(walkDirectionSession);
-  else startWalkDirectionWatch(walkDirectionSession);
+  if (document.hidden) {
+    stopWalkDirectionCamera(walkDirectionSession, true);
+    stopWalkDirectionWatch(walkDirectionSession);
+  } else {
+    startWalkDirectionWatch(walkDirectionSession);
+  }
 });

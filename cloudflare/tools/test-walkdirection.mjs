@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
 
 const [places, direction, route, index] = await Promise.all(
   ["js/places.js", "js/walk-direction.js", "js/route.js", "index.html"]
@@ -59,4 +60,136 @@ assert.match(readFunction(route, "openWalkDiagram"),
   /if \(latlngs\.length >= 2\) \{\s*const direction = element\("button", "方向あってる？"[^\n]*\n\s*direction\.type = "button";\s*direction\.addEventListener\("click", \(\) => openWalkDirection\(latlngs,/);
 assert.match(readFunction(route, "closeWalkDiagram"), /closeWalkDirection\(\)/);
 
-console.log(`test-walkdirection: OK（判定 ${cases.length} ケース、ソース検証 8 件）`);
+function cameraEnvironment({ orientation = {}, mediaDevices } = {}) {
+  const elements = new Map();
+  const listeners = new Map();
+  let refresh;
+  let time = now;
+  function $(id) {
+    if (!elements.has(id)) {
+      elements.set(id, {
+        hidden: id === "walk-direction-camera-view",
+        disabled: false,
+        srcObject: null,
+        addEventListener() {},
+        removeAttribute() {},
+        focus() {},
+        play: async () => {},
+        style: {},
+        dataset: {},
+      });
+    }
+    return elements.get(id);
+  }
+
+  const context = {
+    $,
+    window: {
+      DeviceOrientationEvent: orientation,
+      addEventListener: (type, callback) => listeners.set(type, callback),
+      removeEventListener: type => listeners.delete(type),
+    },
+    document: { hidden: false, addEventListener() {} },
+    navigator: { mediaDevices },
+    Date: { now: () => time },
+    setInterval: callback => { refresh = callback; },
+    clearInterval: () => { refresh = undefined; },
+  };
+  runInNewContext(readFunction(places, "distanceMeters") + "\n" + direction, context);
+  const session = { latlngs: straight, positions: positions([40]), camera: null };
+  return { $, listeners, context, session, advance(ms) { time += ms; refresh?.(); } };
+}
+
+const { context: { walkDirectionArrow, walkDirectionCameraBearing } } = cameraEnvironment();
+for (const [bearing, heading, angle, result] of [
+  [5, 355, 10, "ok"], [330, 0, -30, "ok"], [31, 0, 31, "unknown"],
+  [90, 0, 90, "unknown"], [150, 0, 150, "reverse"], [0, 180, -180, "reverse"],
+  [0, NaN, 0, "unknown"], [NaN, 0, 0, "unknown"],
+]) {
+  const arrow = walkDirectionArrow(bearing, heading);
+  assert.equal(arrow.angle, angle);
+  assert.equal(arrow.result, result);
+}
+assert.equal(walkDirectionCameraBearing(straight, positions([40])[0], now), 0);
+assert.ok(Number.isNaN(walkDirectionCameraBearing(straight, positions([210])[0], now)));
+assert.ok(Number.isNaN(walkDirectionCameraBearing(straight, positions([40], { age: 31000 })[0], now)));
+
+function assertTextView({ $, listeners, session }) {
+  assert.equal(session.camera, null);
+  assert.equal($("walk-direction-text").hidden, false);
+  assert.equal($("walk-direction-camera-view").hidden, true);
+  assert.equal($("walk-direction-camera").disabled, false);
+  assert.equal($("walk-direction-video").srcObject, null);
+  assert.equal(listeners.size, 0);
+}
+
+let cameraCalls = 0;
+const rejectedMedia = { getUserMedia: async () => { cameraCalls++; throw Error("denied"); } };
+for (const options of [
+  {},
+  { orientation: null, mediaDevices: rejectedMedia },
+  { orientation: { requestPermission: async () => "denied" }, mediaDevices: rejectedMedia },
+  { orientation: { requestPermission() { throw Error("denied"); } }, mediaDevices: rejectedMedia },
+]) {
+  const env = cameraEnvironment(options);
+  await env.context.startWalkDirectionCamera(env.session);
+  assertTextView(env);
+}
+assert.equal(cameraCalls, 0);
+const cameraDenied = cameraEnvironment({ mediaDevices: rejectedMedia });
+await cameraDenied.context.startWalkDirectionCamera(cameraDenied.session);
+assert.equal(cameraCalls, 1);
+assertTextView(cameraDenied);
+
+let stops = 0;
+const track = { stop() { stops++; }, addEventListener() {} };
+const stream = { getTracks: () => [track], getVideoTracks: () => [track] };
+let orientationRequests = 0;
+const env = cameraEnvironment({
+  orientation: { requestPermission: async () => { orientationRequests++; return "granted"; } },
+  mediaDevices: { getUserMedia: async constraints => {
+    assert.equal(constraints.video.facingMode.ideal, "environment");
+    assert.equal(constraints.audio, false);
+    return stream;
+  } },
+});
+const starting = env.context.startWalkDirectionCamera(env.session);
+assert.equal(orientationRequests, 1, "方位の許可はタップと同じ呼び出し内");
+await starting;
+assert.equal(env.$("walk-direction-camera-view").hidden, true);
+const heading = env.listeners.get("deviceorientationabsolute");
+heading({ absolute: true, alpha: 0 });
+assert.equal(env.$("walk-direction-camera-view").hidden, false);
+assert.equal(env.$("walk-direction-camera-answer").textContent, "わからない");
+heading({ absolute: true, alpha: 355 });
+assert.equal(env.$("walk-direction-arrow").style.transform, "rotate(-5deg)");
+assert.equal(env.$("walk-direction-camera-answer").textContent, "合ってるよ、そのまま");
+heading({ absolute: true, alpha: 180 });
+assert.equal(env.$("walk-direction-camera-answer").textContent, "わからない");
+heading({ absolute: true, alpha: 180 });
+assert.equal(env.$("walk-direction-camera-answer").textContent, "逆だよ、振り向いて");
+env.advance(1001);
+assert.equal(env.$("walk-direction-camera-answer").textContent, "わからない");
+runInNewContext("walkDirectionSession = session;", Object.assign(env.context, { session: env.session }));
+env.context.closeWalkDirection();
+assertTextView(env);
+assert.equal(stops, 1);
+
+await env.context.startWalkDirectionCamera(env.session);
+env.listeners.get("deviceorientation")({ absolute: false, alpha: 0 });
+env.advance(3000);
+assertTextView(env);
+assert.equal(stops, 2);
+
+let deliverStream;
+const pending = cameraEnvironment({
+  mediaDevices: { getUserMedia: () => new Promise(resolve => { deliverStream = resolve; }) },
+});
+const opening = pending.context.startWalkDirectionCamera(pending.session);
+pending.context.stopWalkDirectionCamera(pending.session);
+deliverStream(stream);
+await opening;
+assertTextView(pending);
+assert.equal(stops, 3);
+
+console.log(`test-walkdirection: OK（GPS 判定 ${cases.length} ケース、ソース検証 8 件、カメラ表示・フォールバック・停止）`);
