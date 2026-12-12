@@ -108,8 +108,29 @@ for (const [index, { slug, name, yomi, lat, lon }] of stops.entries()) {
 const [indexPage, boardScript, sitemap] = original.slice(-3);
 assert.ok(indexPage.includes(`<link rel="canonical" href="${site}/stop/">`));
 assert.ok(indexPage.includes('<a class="cta" href="/">トップページ</a>'));
-assert.deepEqual([...indexPage.matchAll(/<a href="\/stop\/([^/]+)\/">([^<]+)<\/a>/g)]
-  .map(([, slug, name]) => ({ slug, name })), stops.map(({ slug, name }) => ({ slug, name })));
+const indexLinks = html => [...html.matchAll(/<a href="\/stop\/([^/]+)\/">([^<]+)<\/a>/g)]
+  .map(([, slug, name]) => ({ slug, name }));
+const sections = [...indexPage.matchAll(/<section class="card">\s*<h2>([^<]+)<\/h2>\s*<ul>([\s\S]*?)<\/ul>\s*<\/section>/g)];
+const expectedRows = [
+  ["あ行", /^[ぁ-お]/], ["か行", /^[か-こゕゖ]/], ["さ行", /^[さ-そ]/],
+  ["た行", /^[た-と]/], ["な行", /^[な-の]/], ["は行", /^[は-ほ]/],
+  ["ま行", /^[ま-も]/], ["や行", /^[ゃ-よ]/], ["ら行", /^[ら-ろ]/],
+];
+assert.deepEqual(sections.map(([, label]) => label), expectedRows.map(([label]) => label));
+assert.ok(!indexPage.includes("<h2>わ行</h2>"));
+const readings = stops.map(({ slug, name, yomi }) => ({
+  slug, name, reading: yomi.normalize("NFKC").split("(")[0],
+}));
+const expectedLinks = expectedRows.flatMap(([label, initial], index) => {
+  const links = readings.filter(({ reading }) => initial.test(reading.normalize("NFD")))
+    .sort((a, b) => a.reading.localeCompare(b.reading, "ja"))
+    .map(({ slug, name }) => ({ slug, name }));
+  assert.ok(links.length, label);
+  assert.deepEqual(indexLinks(sections[index][2]), links, label);
+  return links;
+});
+assert.deepEqual(indexLinks(indexPage), expectedLinks);
+assert.deepEqual(expectedLinks.map(({ slug }) => slug).sort(), stops.map(({ slug }) => slug).sort());
 assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url), [
   `${site}/`, `${site}/stop/`, ...stops.map(({ slug }) => `${site}/stop/${slug}/`),
 ]);

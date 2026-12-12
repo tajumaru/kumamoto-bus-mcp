@@ -411,6 +411,37 @@ ${weekday.heads.slice(0, 5).map(([head, count]) => `<div class="row"><span>${esc
 }
 
 function stopIndex() {
+  const groups = [
+    ["あ行", "あいうえおぁぃぅぇぉ", []],
+    ["か行", "かきくけこゕゖ", []],
+    ["さ行", "さしすせそ", []],
+    ["た行", "たちつてとっ", []],
+    ["な行", "なにぬねの", []],
+    ["は行", "はひふへほ", []],
+    ["ま行", "まみむめも", []],
+    ["や行", "やゆよゃゅょ", []],
+    ["ら行", "らりるれろ", []],
+    ["わ行", "わゐゑをんゎ", []],
+  ];
+  const byReading = new Intl.Collator("ja");
+  for (const { name, slug, yomi } of targets) {
+    const reading = baseReading(yomi);
+    const initial = reading.normalize("NFD")[0];
+    const group = initial && groups.find(([, initials]) => initials.includes(initial));
+    if (!group) throw new Error(`五十音の行を判定できません: ${name} (${yomi})`);
+    group[2].push({ name, slug, reading });
+  }
+  const sections = groups.filter(([, , stops]) => stops.length).map(([label, , stops]) => {
+    const rows = stops.sort((a, b) => byReading.compare(a.reading, b.reading))
+      .map(({ name, slug, reading }) =>
+        `<li class="row"><div><a href="/stop/${slug}/">${escapeHtml(name)}</a><br><span class="cnt">${escapeHtml(reading)}</span></div></li>`);
+    return `<section class="card">
+<h2>${label}</h2>
+<ul>
+${rows.join("\n")}
+</ul>
+</section>`;
+  });
   return `<!doctype html>
 <html lang="ja">
 <head>
@@ -428,10 +459,7 @@ ${stopStyles}
 <h1 class="stopname">停留所一覧</h1>
 </header>
 <a class="cta" href="/">トップページ</a>
-<ul class="card">
-${targets.map(({ name, slug, yomi }) =>
-    `<li class="row"><div><a href="/stop/${slug}/">${escapeHtml(name)}</a><br><span class="cnt">${escapeHtml(baseReading(yomi))}</span></div></li>`).join("\n")}
-</ul>
+${sections.join("\n")}
 </main>
 </body>
 </html>
