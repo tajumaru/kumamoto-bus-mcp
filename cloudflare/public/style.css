@@ -1053,6 +1053,26 @@
   #walk-direction-modal button { min-height: 44px; }
   #walk-direction-modal input { display: block; max-width: 100%; }
   #walk-direction-modal img { width: 100%; max-height: 35vh; object-fit: contain; }
+  #walk-direction-camera-view { position: absolute; inset: 0; overflow: hidden; background: #161616; color: #fff; }
+  #walk-direction-video { width: 100%; height: 100%; object-fit: cover; }
+  .walk-direction-camera-controls {
+    position: absolute; top: 0; inset-inline: 0; display: flex; justify-content: space-between; gap: .5rem;
+    padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 0 max(1rem, env(safe-area-inset-left));
+  }
+  .walk-direction-camera-guide {
+    position: absolute; bottom: max(12%, env(safe-area-inset-bottom)); inset-inline: 0;
+    display: grid; justify-items: center; gap: .5rem; text-align: center; pointer-events: none;
+    color: #d2d2d2;
+  }
+  .walk-direction-camera-guide[data-result="ok"] { color: #a4ffc4; }
+  .walk-direction-camera-guide[data-result="reverse"] { color: #ffb7a9; }
+  #walk-direction-arrow {
+    display: grid; place-items: center; width: 6rem; height: 6rem; border-radius: 50%;
+    background: #181818; font-size: 4rem; line-height: 1;
+  }
+  #walk-direction-camera-answer {
+    margin: 0; padding: .4rem .85rem; border-radius: .6rem; background: #181818; font-size: 1.35rem; font-weight: 800;
+  }
   #home-place-modal .family-box { border-radius: 1rem; padding: 1rem; }
   #home-place-modal .family-title { font-size: 1.55rem; }
   #home-place-modal .home-place-label { display: block; font-size: .95rem; font-weight: 700; margin-bottom: .35rem; }

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="316">
+<meta name="busdoko-app-version" content="317">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -692,7 +692,7 @@ function splashIsDay(now) {
   </div>
 </div>
 <div id="walk-direction-modal" class="family-modal" role="dialog" aria-modal="true" aria-labelledby="walk-direction-title" hidden>
-  <div class="family-box">
+  <div class="family-box" id="walk-direction-text">
     <div class="family-head">
       <p id="walk-direction-title" class="family-title">方向あってる？</p>
       <button type="button" id="walk-direction-close">閉じる</button>
@@ -702,12 +702,24 @@ function splashIsDay(now) {
       <p id="walk-direction-next">もう少し歩くと分かることがあります。図と地図でも確かめてください。</p>
     </div>
     <p class="family-note"><small id="walk-direction-status" role="status"></small></p>
+    <button type="button" id="walk-direction-camera">カメラで見る</button>
     <label for="walk-direction-photo">写真を撮る</label>
     <input id="walk-direction-photo" type="file" accept="image/*" capture="environment">
     <img id="walk-direction-photo-preview" alt="撮影した写真" hidden>
     <p class="family-note"><small>写真は今は表示だけです。判定は位置で行います。</small></p>
     <button type="button" id="walk-direction-back">図に戻る</button>
     <button type="button" id="walk-direction-map">地図で見る</button>
+  </div>
+  <div id="walk-direction-camera-view" hidden>
+    <video id="walk-direction-video" muted playsinline aria-hidden="true"></video>
+    <div class="walk-direction-camera-controls">
+      <button type="button" id="walk-direction-camera-back">文字表示に戻る</button>
+      <button type="button" id="walk-direction-camera-close">閉じる</button>
+    </div>
+    <div class="walk-direction-camera-guide" id="walk-direction-camera-guide" data-result="unknown">
+      <span id="walk-direction-arrow" aria-hidden="true">⬆︎</span>
+      <p id="walk-direction-camera-answer" role="status">わからない</p>
+    </div>
   </div>
 </div>
 <div id="nightbus-modal" class="family-modal" role="dialog" aria-modal="true" aria-labelledby="nightbus-title" hidden>
