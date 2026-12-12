@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
+const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 const sw = await readFile(new URL("../public/sw.js", import.meta.url), "utf8");
 
 // --- 構文チェック ---
@@ -28,9 +29,6 @@ assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッ�
 assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を先読みキャッシュする");
 assert.ok(sw.includes('new Request("/", { cache: "reload" })'), "install 時にトップページ HTML を画面側キャッシュへ先読みする（監査ラウンド7・A1）");
 assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キャッシュへ先読みする");
-for (const path of ["/js/core.js", "/js/qr.js", "/js/simple.js", "/js/home.js", "/js/push.js", "/js/stops.js", "/js/departures.js", "/js/detail.js", "/js/map.js", "/js/places.js", "/js/route.js", "/js/walk-direction.js", "/js/poi.js", "/js/realtime.js", "/js/data.js", "/js/startup.js"]) {
-  assert.ok(sw.includes(`"${path}"`), `install 時に ${path} を画面側キャッシュへ先読みする`);
-}
 
 // クエリ付きのアクセスで既存のトップページを更新し、オフラインで通常の URL に返す。
 {
@@ -103,6 +101,7 @@ for (const path of ["/js/core.js", "/js/qr.js", "/js/simple.js", "/js/home.js", 
     const handlers = new Map();
     const stores = new Map();
     const deleted = [];
+    const appScripts = [];
     let skipped = false;
     const cachesMock = {
       open: async name => {
@@ -111,6 +110,9 @@ for (const path of ["/js/core.js", "/js/qr.js", "/js/simple.js", "/js/home.js", 
         return {
           add: async request => {
             if (failPath && request.url.endsWith(failPath)) throw new Error("network error");
+            if (name === "busdoko-v327" && request.url.startsWith(`${origin}/js/`)) {
+              appScripts.push(request.url.slice(origin.length));
+            }
             entries.set(request.url, "ok");
           },
         };
@@ -123,7 +125,7 @@ for (const path of ["/js/core.js", "/js/qr.js", "/js/simple.js", "/js/home.js", 
       addEventListener: (name, handle) => handlers.set(name, handle),
       skipWaiting: () => { skipped = true; },
     }, cachesMock, async () => new Response("x"), FakeRequest);
-    return { handlers, stores, deleted, wasSkipped: () => skipped };
+    return { handlers, stores, deleted, appScripts, wasSkipped: () => skipped };
   };
 
   const okEnv = makeEnv(null);
@@ -137,8 +139,12 @@ for (const path of ["/js/core.js", "/js/qr.js", "/js/simple.js", "/js/home.js", 
   assert.ok(!okEnv.wasSkipped(), "関係ない message では有効化しない");
   okEnv.handlers.get("message")({ data: { type: "SKIP_WAITING" } });
   assert.ok(okEnv.wasSkipped(), "SKIP_WAITING の message で有効化する");
-  assert.ok(okEnv.stores.get("busdoko-v327")?.size >= 17,
-    "HTML と style.css と JS 15本が画面側キャッシュに先読みされる");
+  const pageScripts = [...html.matchAll(/<script\b[^>]*?\s+src\s*=\s*(["'])(\/js\/[^"']+)\1/gi)]
+    .map(([, , path]) => path);
+  assert.ok(pageScripts.length > 0, "index.html に /js/ の読み込みがある");
+  assert.deepEqual(okEnv.appScripts, pageScripts, "index.html と SW の JS 一覧が順序も含めて一致する");
+  assert.ok(okEnv.stores.get("busdoko-v327")?.has(`${origin}/style.css`),
+    "style.css が画面側キャッシュに先読みされる");
   // 監査ラウンド7・A1：更新直後のオフライン起動に必要な HTML が
   // 新キャッシュに入っていること（入っていないと起動できない）。
   assert.ok(okEnv.stores.get("busdoko-v327")?.has(`${origin}/`),
@@ -162,7 +168,6 @@ for (const path of ["/js/core.js", "/js/qr.js", "/js/simple.js", "/js/home.js", 
 // 印（meta）と JS の APP_VERSION を照合して読み直すので、三者が常に
 // 同じ番号であることをここで守る。
 {
-  const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const core = await readFile(new URL("../public/js/core.js", import.meta.url), "utf8");
   const swVersion = Number(sw.match(/const CACHE_NAME = "busdoko-v(\d+)";/)?.[1]);
   const pageVersion = Number(html.match(/<meta name="busdoko-app-version" content="(\d+)">/)?.[1]);

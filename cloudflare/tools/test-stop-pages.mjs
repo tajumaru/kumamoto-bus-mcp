@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readFile, readdir } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { runInNewContext } from "node:vm";
 
 const run = promisify(execFile);
 const publicDir = new URL("../public/", import.meta.url);
-const generator = fileURLToPath(new URL("./build-stop-pages.mjs", import.meta.url));
 const site = "https://norukuma.com";
 const stops = JSON.parse(await readFile(new URL("stop-pages.json", import.meta.url), "utf8"));
 assert.equal(stops.length, 100);
@@ -19,8 +20,33 @@ const read = path => readFile(new URL(path, publicDir), "utf8");
 const files = stops.map(({ slug }) => `stop/${slug}/index.html`);
 files.push("stop/index.html", "stop/stop-board.js", "sitemap.xml");
 
-await run(process.execPath, [generator]);
-const original = await Promise.all(files.map(read));
+const tempDir = await mkdtemp(join(tmpdir(), "busdoko-stop-pages-"));
+const tempRoot = pathToFileURL(tempDir + sep);
+const original = [];
+try {
+  await mkdir(new URL("tools/", tempRoot));
+  await mkdir(new URL("public/", tempRoot));
+  const inputs = [
+    "tools/build-stop-pages.mjs",
+    "tools/stop-pages.json",
+    "public/data.json",
+    "public/poi.json",
+    "public/trip-map.json",
+  ];
+  await Promise.all(inputs.map(path => copyFile(
+    new URL(`../${path}`, import.meta.url),
+    new URL(path, tempRoot),
+  )));
+  await run(process.execPath, [fileURLToPath(new URL("tools/build-stop-pages.mjs", tempRoot))]);
+  for (const path of files) {
+    const committed = await readFile(new URL(path, publicDir));
+    const generated = await readFile(new URL(`public/${path}`, tempRoot));
+    assert.ok(committed.equals(generated), `public/${path} が再生成結果と一致しません`);
+    original.push(committed.toString("utf8"));
+  }
+} finally {
+  await rm(tempDir, { recursive: true, force: true });
+}
 assert.deepEqual((await readdir(new URL("stop/", publicDir))).sort(), [...stops.map(({ slug }) => slug), "index.html", "stop-board.js"].sort());
 const source = JSON.parse(await read("data.json"));
 const tripMap = JSON.parse(await read("trip-map.json"));
@@ -87,8 +113,6 @@ assert.deepEqual([...indexPage.matchAll(/<a href="\/stop\/([^/]+)\/">([^<]+)<\/a
 assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url), [
   `${site}/`, `${site}/stop/`, ...stops.map(({ slug }) => `${site}/stop/${slug}/`),
 ]);
-await run(process.execPath, [generator]);
-assert.deepEqual(await Promise.all(files.map(read)), original);
 
 // 平日の運休と臨時便、日付をまたぐ便、遅れの取得失敗をブラウザーの代わりに再現する。
 const today = Date.parse("2026-12-10T00:00:00+09:00");
