@@ -23,7 +23,7 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-assert.match(sw, /const CACHE_NAME = "busdoko-v327";/, "キャッシュ名は busdoko-v327");
+assert.match(sw, /const CACHE_NAME = "busdoko-v328";/, "キャッシュ名は busdoko-v328");
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
 assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を先読みキャッシュする");
@@ -63,9 +63,9 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
   }
   assert.equal(await visit("/?stop=1"), "old");
   assert.deepEqual([...entries], [[`${origin}/`, "new"]]);
-  assert.equal(cacheName, "busdoko-v327");
+  assert.equal(cacheName, "busdoko-v328");
   assert.equal(await visit("/style.css"), "new");
-  assert.equal(cacheName, "busdoko-v327", "style.css は画面側キャッシュに入る");
+  assert.equal(cacheName, "busdoko-v328", "style.css は画面側キャッシュに入る");
   for (const path of ["/times-chunks/times-0.json", "/trips-chunks/trips-31.json"]) {
     assert.equal(await visit(path), "new");
     assert.equal(cacheName, "busdoko-data");
@@ -110,7 +110,7 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
         return {
           add: async request => {
             if (failPath && request.url.endsWith(failPath)) throw new Error("network error");
-            if (name === "busdoko-v327" && request.url.startsWith(`${origin}/js/`)) {
+            if (name === "busdoko-v328" && request.url.startsWith(`${origin}/js/`)) {
               appScripts.push(request.url.slice(origin.length));
             }
             entries.set(request.url, "ok");
@@ -143,14 +143,14 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
     .map(([, , path]) => path);
   assert.ok(pageScripts.length > 0, "index.html に /js/ の読み込みがある");
   assert.deepEqual(okEnv.appScripts, pageScripts, "index.html と SW の JS 一覧が順序も含めて一致する");
-  assert.ok(okEnv.stores.get("busdoko-v327")?.has(`${origin}/style.css`),
+  assert.ok(okEnv.stores.get("busdoko-v328")?.has(`${origin}/style.css`),
     "style.css が画面側キャッシュに先読みされる");
   // 監査ラウンド7・A1：更新直後のオフライン起動に必要な HTML が
   // 新キャッシュに入っていること（入っていないと起動できない）。
-  assert.ok(okEnv.stores.get("busdoko-v327")?.has(`${origin}/`),
+  assert.ok(okEnv.stores.get("busdoko-v328")?.has(`${origin}/`),
     "トップページ HTML が新キャッシュに先読みされる（A1）");
 
-  assert.ok(okEnv.stores.get("busdoko-v327")?.has(`${origin}/js/walk-direction.js`),
+  assert.ok(okEnv.stores.get("busdoko-v328")?.has(`${origin}/js/walk-direction.js`),
     "徒歩方向判定の JS が画面側キャッシュに先読みされる");
 
   const ngEnv = makeEnv("/js/stops.js");
@@ -158,8 +158,8 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
   ngEnv.handlers.get("install")({ waitUntil: promise => { ngDone = promise; } });
   await assert.rejects(ngDone, "先読みが途中で失敗したら install が失敗する");
   assert.ok(!ngEnv.wasSkipped(), "失敗時は新しい SW を有効にしない");
-  assert.ok(ngEnv.deleted.includes("busdoko-v327"), "半端な新キャッシュを消す");
-  assert.ok(!ngEnv.stores.has("busdoko-v327"), "新キャッシュは残らない（旧版が動き続ける）");
+  assert.ok(ngEnv.deleted.includes("busdoko-v328"), "半端な新キャッシュを消す");
+  assert.ok(!ngEnv.stores.has("busdoko-v328"), "新キャッシュは残らない（旧版が動き続ける）");
 }
 
 // --- 版番号の三者一致（画面・JS・SW） ---

@@ -2119,6 +2119,7 @@ function norukumaHitokoto(nowMs, events) {
 let norukumaRefreshTimer;
 
 function paintNorukumaHitokoto() {
+  void paintTempLine();
   const box = $("norukuma-hitokoto");
   if (!box) return;
   clearTimeout(norukumaRefreshTimer);
@@ -2148,6 +2149,70 @@ function paintNorukumaHitokoto() {
   const nextBoundary = [5, 10, 24].map(hour => hour * 3600000)
     .find(time => time > elapsedToday);
   norukumaRefreshTimer = setTimeout(paintNorukumaHitokoto, nextBoundary - elapsedToday);
+}
+
+function tempLineLocation(position) {
+  const { lat, lon } = position ?? { lat: 32.8032, lon: 130.7058 };
+  return {
+    latitude: lat.toFixed(1),
+    longitude: lon.toFixed(1),
+    label: position ? "現在地付近" : "熊本市",
+  };
+}
+
+function tempLineText(data, label) {
+  const current = data?.current?.temperature_2m;
+  if (!Number.isFinite(current)) return "";
+
+  // Open-Meteo の時刻はリクエストで指定した日本時間。
+  const date = data.current.time?.slice(0, 10);
+  const times = data.hourly?.time;
+  const temperatures = data.hourly?.temperature_2m;
+  const parts = [`いま ${Math.round(current)}℃`];
+  for (const [name, hour] of [["朝", "07:00"], ["夜", "19:00"]]) {
+    const index = times?.indexOf(`${date}T${hour}`);
+    const temperature = temperatures?.[index];
+    if (Number.isFinite(temperature)) parts.push(`${name} ${Math.round(temperature)}℃`);
+  }
+  parts.push(`（${label}）`);
+  return parts.join("　");
+}
+
+let tempLineRequest;
+
+async function loadTempLine(position) {
+  try {
+    const { latitude, longitude, label } = tempLineLocation(position);
+    const params = new URLSearchParams({
+      latitude, longitude,
+      hourly: "temperature_2m",
+      current: "temperature_2m",
+      timezone: "Asia/Tokyo",
+      forecast_days: "2",
+    });
+    const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`, {
+      referrerPolicy: "no-referrer",
+    });
+    if (response.ok) return tempLineText(await response.json(), label);
+  } catch {
+    // オフラインや応答の読み取り失敗時は行を隠したままにする。
+  }
+  return "";
+}
+
+async function paintTempLine() {
+  const box = $("temp-line");
+  if (!box) return;
+  if (simpleMode) {
+    box.hidden = true;
+    return;
+  }
+  if (!tempLineRequest) {
+    tempLineRequest = loadTempLine(typeof lastPosition !== "undefined" ? lastPosition : null);
+  }
+  const line = await tempLineRequest;
+  box.textContent = line;
+  box.hidden = simpleMode || !line;
 }
 
 // ===== 期間限定のイベントポップ =====
