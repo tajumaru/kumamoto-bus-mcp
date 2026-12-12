@@ -115,8 +115,9 @@ export function sample(records, data, tripMap, snapshot, sampledAt, keepDays = K
   }
 
   // 5分間隔の採取が途切れたら、定刻からの観測をやり直す。
-  const coveredFrom = coverage?.coveredFrom != null && sampledAt >= coverage.sampledAt &&
-    sampledAt - coverage.sampledAt <= MAX_SAMPLE_GAP ? coverage.coveredFrom : sampledAt;
+  const continuous = coverage?.coveredFrom != null && sampledAt >= coverage.sampledAt &&
+    sampledAt - coverage.sampledAt <= MAX_SAMPLE_GAP;
+  const coveredFrom = continuous ? coverage.coveredFrom : sampledAt;
   history.push({ kind: "coverage", date: today, sampledAt, coveredFrom });
   const targets = new Set(data.stops.filter(({ name }) => TARGET_NAMES.has(name)).map(({ id }) => id));
   const scheduled = departures(data, tripMap, targets, sampledAt);
@@ -230,7 +231,8 @@ export function sample(records, data, tripMap, snapshot, sampledAt, keepDays = K
     const { serviceDate, tripId, tripIndex, scheduleId, stopId, dep, absentAt } = row;
     const ids = scheduled.get(key)?.ids ?? [tripId];
     if (ids.some(id => live.has(tripKey(serviceDate, id))) || absentAt !== undefined) continue;
-    if (Number.isFinite(dep) && dep < sampledAt) {
+    // 欠測の間に消えた便は、消失だけから通過と時刻を推定できない。
+    if (continuous && Number.isFinite(dep) && dep < sampledAt) {
       finalize(key, { serviceDate, tripId, tripIndex, scheduleId, stopId }, dep, "feed");
     } else {
       pending.set(key, { ...row, absentAt: sampledAt });
@@ -249,6 +251,21 @@ export function sample(records, data, tripMap, snapshot, sampledAt, keepDays = K
   return history.filter((row) => row.kind !== "pending" && (
     row.kind !== "obs" || !finals.has(recordKey(row))
   )).concat([...pending.values()]).filter(({ date }) => date >= oldest && date <= today);
+}
+
+// 旧 JSONL は coverage の直後に、その採取で作られた確定行を追記していた。
+export function rejudgeArchive(records) {
+  let coverage;
+  return records.flatMap(row => {
+    if (row.kind === "coverage") coverage = row;
+    if (row.kind === "final" && row.evidence === "feed" &&
+        coverage?.sampledAt === coverage?.coveredFrom && coverage?.sampledAt != null) {
+      return [];
+    }
+    // v1 は連続採取の証拠がなくても未出現と記録していた。
+    if (row.kind === "missed" && row.reportDate == null) return [{ ...row, kind: "uncovered" }];
+    return [row];
+  });
 }
 
 export function report(records, now) {

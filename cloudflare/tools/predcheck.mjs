@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { jstDate, midnight, reportForDate, sample } from "../src/predcheck.mjs";
+import { jstDate, midnight, rejudgeArchive, reportForDate, sample } from "../src/predcheck.mjs";
 export { report, sample } from "../src/predcheck.mjs";
 
 function readRecords(path) {
@@ -34,7 +34,7 @@ async function main(mode, date) {
     }
     if (mode === "report") {
       const records = readRecords(path);
-      process.stdout.write(reportForDate(records, date));
+      process.stdout.write(reportForDate(rejudgeArchive(records), date));
       const coverage = records.filter(row => row.kind === "coverage");
       for (const { sampledAt, coveredFrom } of coverage) {
         console.error(new Date(sampledAt * 1000).toISOString(),

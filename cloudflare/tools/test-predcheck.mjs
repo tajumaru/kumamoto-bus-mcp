@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { PredcheckStore } from "../src/predcheck-store.mjs";
-import { targetTimetable } from "../src/predcheck.mjs";
+import { rejudgeArchive, targetTimetable } from "../src/predcheck.mjs";
 import worker from "../src/worker.js";
 import { report, sample } from "./predcheck.mjs";
 
@@ -160,6 +160,24 @@ take(scheduledDep - 10, {});
 take(scheduledDep + 3601, {});
 assert.equal(byKind("missed").length, 0);
 assert.ok(byKind("uncovered").length);
+
+// A trip disappearing over a gap cannot turn its own last forecast into a zero error.
+records = [];
+take(actual - 60, { "bus:normal": trip(actual, actual - 60) });
+take(actual + 600, {});
+take(actual + 900, {});
+assert.equal(byKind("final").length, 0);
+const firstCoverage = { kind: "coverage", sampledAt: actual - 60, coveredFrom: actual - 60 };
+const afterGap = { kind: "coverage", sampledAt: actual + 600, coveredFrom: actual + 600 };
+const archivedFinal = { kind: "final", evidence: "feed", bandErrors: [{ band: 0, errSec: 0 }] };
+const vehicleFinal = { ...archivedFinal, evidence: "vehicle" };
+const uninterrupted = { kind: "coverage", sampledAt: actual + 900, coveredFrom: actual + 600 };
+const legacyMissed = { kind: "missed", date };
+assert.deepEqual(rejudgeArchive([
+  firstCoverage, afterGap, archivedFinal, vehicleFinal, uninterrupted, archivedFinal, legacyMissed,
+]), [
+  firstCoverage, afterGap, vehicleFinal, uninterrupted, archivedFinal, { ...legacyMissed, kind: "uncovered" },
+]);
 
 // Neither a stale response nor an old vehicle can confirm passage.
 records = [];
