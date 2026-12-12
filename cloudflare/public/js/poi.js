@@ -1182,11 +1182,6 @@ async function showDutyBlock(request) {
 function hideDutyBlock() {
   const block = $("duty-block");
   if (block) block.hidden = true;
-  const entry = $("duty-entry");
-  if (entry) {
-    ++dutyEntryPaint;
-    entry.hidden = true;
-  }
 }
 
 function paintDutyBlock(block, items, dateKey) {
