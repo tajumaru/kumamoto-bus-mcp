@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="328">
+<meta name="busdoko-app-version" content="329">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -409,6 +409,7 @@ function splashIsDay(now) {
       <button type="button" id="route-reset" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3v5h5"/><path d="M5 8a8 8 0 1 1 0 8"/></svg>入力を消す</button>
     </div>
     <div class="row place-favs" id="place-favs" hidden></div>
+    <p id="bottom-favorites-status" class="muted" role="status" hidden></p>
     <p class="route-step"><span class="route-step-num">1</span>行きたい場所を入れる</p>
     <!-- ①は「行き先と時間を決める」ひとまとまり：入力→行き先カード→
          時間指定までを1つの枠に収め、間に区切り線は引かない
@@ -823,6 +824,38 @@ function splashIsDay(now) {
     <p id="simple-code-status" class="simple-code-status" role="status"></p>
   </div>
 </div>
+<nav id="bottom-bar" aria-label="画面下のメニュー">
+  <button type="button" id="bottom-home" aria-current="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 9-8 9 8M5 10v10h14V10"/></svg>
+    <span>ホーム</span>
+  </button>
+  <button type="button" id="bottom-favorites">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.8 6.4.9-4.6 4.5 1 6.4-5.6-3-5.6 3 1-6.4-4.6-4.5 6.4-.9Z"/></svg>
+    <span>お気に入り</span>
+  </button>
+  <button type="button" id="bottom-create" class="bottom-bar-create" aria-haspopup="dialog">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    <span>行き先を作る</span>
+  </button>
+  <button type="button" id="bottom-return">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 9-8 9 8M5 10v10h14V10m-4 4H9m2.5-2.5L9 14l2.5 2.5"/></svg>
+    <span>自宅に帰る</span>
+  </button>
+  <button type="button" id="bottom-settings-button" aria-haspopup="dialog" aria-controls="bottom-settings" aria-expanded="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 3-.6 2.4-1.7 1-2.4-.7-2 3.4 1.8 1.7v2.1L3.3 15l2 3.4 2.4-.7 1.7 1 .6 2.3h4l.6-2.3 1.7-1 2.4.7 2-3.4-1.8-2.1v-2.1l1.8-1.7-2-3.4-2.4.7-1.7-1L14 3Z"/><circle cx="12" cy="12" r="2.8"/></svg>
+    <span>設定</span>
+  </button>
+</nav>
+<dialog id="bottom-settings" aria-labelledby="bottom-settings-title">
+  <h2 id="bottom-settings-title">設定</h2>
+  <div class="row">
+    <button type="button" data-font-toggle aria-pressed="false">文字：標準</button>
+    <button type="button" data-romaji-toggle aria-pressed="false">ローマ字：オフ</button>
+  </div>
+  <form method="dialog" class="row">
+    <button type="submit">閉じる</button>
+  </form>
+</dialog>
 <script src="/js/core.js"></script>
 <script src="/js/qr.js"></script>
 <script src="/js/simple.js"></script>

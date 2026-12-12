@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 328;
+const APP_VERSION = 329;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -920,34 +920,34 @@ function listItem(parent, ...contents) {
 
 // 配色は熊本城ブラック固定（:root の変数がその配色）。切り替えは持たない。
 const fontKey = "kumamoto-bus-font";
-const fontToggle = document.querySelector("[data-font-toggle]");
+const fontToggles = document.querySelectorAll("[data-font-toggle]");
 function applyFont(size) {
   document.documentElement.dataset.font = size;
-  if (fontToggle) {
+  for (const fontToggle of fontToggles) {
     const large = size === "large";
     fontToggle.setAttribute("aria-pressed", String(large));
     fontToggle.textContent = large ? "文字：大" : "文字：標準";
   }
   try { localStorage.setItem(fontKey, size); } catch { /* 保存できない環境では切り替えだけ行う */ }
 }
-if (fontToggle) {
+for (const fontToggle of fontToggles) {
   fontToggle.addEventListener("click", () => applyFont(document.documentElement.dataset.font === "large" ? "normal" : "large"));
 }
 applyFont(document.documentElement.dataset.font || "normal");
 
 const romajiKey = "kumamoto-bus-romaji";
-const romajiToggle = document.querySelector("[data-romaji-toggle]");
+const romajiToggles = document.querySelectorAll("[data-romaji-toggle]");
 let romajiOn = false;
 function applyRomaji(on) {
   romajiOn = on;
   document.documentElement.dataset.romaji = on ? "on" : "off";
-  if (romajiToggle) {
+  for (const romajiToggle of romajiToggles) {
     romajiToggle.setAttribute("aria-pressed", String(on));
     romajiToggle.textContent = on ? "ローマ字：オン" : "ローマ字：オフ";
   }
   try { localStorage.setItem(romajiKey, on ? "on" : "off"); } catch { /* 保存できない環境では切り替えだけ行う */ }
 }
-if (romajiToggle) {
+for (const romajiToggle of romajiToggles) {
   romajiToggle.addEventListener("click", () => {
     applyRomaji(!romajiOn);
     // 表示中の各欄を描き直して、その場でローマ字の有無を切り替える。
@@ -959,3 +959,47 @@ if (romajiToggle) {
 }
 applyRomaji(document.documentElement.dataset.romaji === "on");
 
+function selectBottomTab(tab) {
+  for (const current of $("bottom-bar").querySelectorAll("[aria-current]")) {
+    current.removeAttribute("aria-current");
+  }
+  tab.setAttribute("aria-current", "true");
+}
+
+$("bottom-home")?.addEventListener("click", (event) => {
+  selectBottomTab(event.currentTarget);
+  const itinerary = $("itinerary");
+  const detail = $("itin-detail");
+  if ((itinerary && !itinerary.hidden) || (detail && !detail.hidden)) {
+    $("itinerary-back")?.click();
+  } else {
+    window.scrollTo({ top: 0 });
+  }
+});
+
+$("bottom-favorites")?.addEventListener("click", (event) => {
+  const favorites = $("place-favs");
+  const status = $("bottom-favorites-status");
+  if (!favorites || !status) return;
+  selectBottomTab(event.currentTarget);
+  status.hidden = !favorites.hidden;
+  status.textContent = favorites.hidden ? "お気に入りの場所はまだありません。" : "";
+  (favorites.hidden ? status : favorites).scrollIntoView({ block: "start" });
+});
+
+$("bottom-create")?.addEventListener("click", () => $("family-dest-open")?.click());
+$("bottom-return")?.addEventListener("click", (event) => {
+  selectBottomTab(event.currentTarget);
+  $("home-return")?.click();
+});
+
+const bottomSettings = $("bottom-settings");
+const bottomSettingsButton = $("bottom-settings-button");
+bottomSettingsButton?.addEventListener("click", () => {
+  if (!bottomSettings?.showModal) return;
+  bottomSettings.showModal();
+  bottomSettingsButton.setAttribute("aria-expanded", "true");
+});
+bottomSettings?.addEventListener("close", () => {
+  if (!bottomSettings.open) bottomSettingsButton?.setAttribute("aria-expanded", "false");
+});
