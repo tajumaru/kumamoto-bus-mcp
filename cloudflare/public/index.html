@@ -390,8 +390,9 @@ function splashIsDay(now) {
       <h2>行き先から探す</h2>
       <button type="button" id="route-reset" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3v5h5"/><path d="M5 8a8 8 0 1 1 0 8"/></svg>入力を消す</button>
     </div>
-    <div class="row place-favs" id="place-favs" hidden></div>
-    <p id="bottom-favorites-status" class="muted" role="status" hidden></p>
+    <div id="home-place-favs">
+      <div class="row place-favs" id="place-favs" hidden></div>
+    </div>
     <p class="route-step"><span class="route-step-num">1</span>行きたい場所を入れる</p>
     <!-- ①は「行き先と時間を決める」ひとまとまり：入力→行き先カード→
          時間指定までを1つの枠に収め、間に区切り線は引かない
@@ -612,6 +613,10 @@ function splashIsDay(now) {
     <button type="button" id="settings-home-edit" aria-haspopup="dialog" disabled>自宅を登録する</button>
   </section>
 </main>
+<main id="favorites-view" aria-labelledby="favorites-title" hidden>
+  <h2 id="favorites-title" tabindex="-1">お気に入り</h2>
+  <p id="bottom-favorites-status" class="muted" role="status">お気に入りの場所はまだありません。</p>
+</main>
 <footer>
   <div class="footer-full">
   <span id="data-period"></span>
@@ -824,7 +829,7 @@ function splashIsDay(now) {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 9-8 9 8M5 10v10h14V10"/></svg>
     <span>ホーム</span>
   </button>
-  <button type="button" id="bottom-favorites">
+  <button type="button" id="bottom-favorites" aria-controls="favorites-view">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.8 6.4.9-4.6 4.5 1 6.4-5.6-3-5.6 3 1-6.4-4.6-4.5 6.4-.9Z"/></svg>
     <span>お気に入り</span>
   </button>
