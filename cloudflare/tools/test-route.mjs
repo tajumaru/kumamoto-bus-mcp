@@ -268,7 +268,7 @@ const originIds = new Set(["o"]);
   const geo = makeGeoEnv({ stops }, { geolocation: {
     getCurrentPosition: (onSuccess, onFailure) => { success = onSuccess; failure = onFailure; },
   } }, nodes);
-  const position = { coords: { latitude: stops[0].lat, longitude: stops[0].lon } };
+  const position = { coords: { latitude: stops[0].lat, longitude: stops[0].lon, accuracy: 99 } };
   geo.start();
   const manual = { name: "手動で選んだバス停" };
   geo.setRouteOrigin(manual);
@@ -283,6 +283,19 @@ const originIds = new Set(["o"]);
   geo.start();
   success(position);
   assert.equal(geo.origin().name, stops[0].name, "現在の測位結果は反映する");
+  assert.equal(geo.origin().accuracy, 99, "検索に使った測位結果の精度を保持する");
+}
+
+// --- 自宅にいるときの一言は、距離と測位精度の両方で判定する ---
+{
+  const shouldShowAlreadyHome = new Function(
+    sliceFunction("shouldShowAlreadyHome") + "return shouldShowAlreadyHome;",
+  )();
+  assert.equal(shouldShowAlreadyHome(100, 99), true);
+  assert.equal(shouldShowAlreadyHome(100.01, 99), false);
+  assert.equal(shouldShowAlreadyHome(100, 100), false);
+  assert.equal(shouldShowAlreadyHome(0, null), false);
+  assert.equal(shouldShowAlreadyHome(0, undefined), false);
 }
 
 // --- departStartAt（指摘 #4：出発する時間の解釈） ---

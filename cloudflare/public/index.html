@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="325">
+<meta name="busdoko-app-version" content="326">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -539,6 +539,10 @@ function splashIsDay(now) {
     <ol id="route-list" class="route-list"></ol>
   </section>
   <section id="itinerary" hidden>
+    <p id="itinerary-home-hitokoto" class="norukuma-hitokoto" hidden>
+      <img src="./norukuma-face-villain.png" alt="" loading="lazy">
+      <span>もうおるやないかい！</span>
+    </p>
     <div class="stop-head">
       <h2 id="itinerary-title" tabindex="-1">選んだ行き方</h2>
       <div class="stop-head-icons" id="itinerary-icons">
@@ -680,7 +684,6 @@ function splashIsDay(now) {
       <p id="home-place-title" class="family-title">自宅</p>
       <button type="button" id="home-place-close">閉じる</button>
     </div>
-    <p id="home-place-note" class="family-note" hidden>この端末の「自宅に帰る」で使います。</p>
     <div id="home-place-content"></div>
   </div>
 </div>

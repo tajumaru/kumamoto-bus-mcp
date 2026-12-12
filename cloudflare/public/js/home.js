@@ -982,19 +982,15 @@ $("home-place-close").addEventListener("click", closeHomePlaceModal);
 async function renderHomePlace() {
   const box = $("home-place-content");
   if (!box) return;
-  const note = $("home-place-note");
   const gen = homePlaceGuard.next();
-  note.hidden = true;
   box.replaceChildren(element("p", "読み込んでいます…", "muted"));
   const home = await loadHomePlace();
   if (!homePlaceGuard.isCurrent(gen)) return;
   box.replaceChildren();
   if (!home) {
-    note.hidden = false;
     showHomePlaceEditor(box);
     return;
   }
-  note.hidden = true;
   const panel = element("div", undefined, "route-group");
   // 見出しはモーダルの題（自宅）と重なるので置かない。
   const nearest = data?.stops ? nearestHomeStop(home) : null;
@@ -1032,10 +1028,7 @@ async function renderHomePlace() {
       remove.disabled = false;
     }
   });
-  const change = button("変更", () => {
-    note.hidden = false;
-    showHomePlaceEditor(box, home);
-  });
+  const change = button("変更", () => showHomePlaceEditor(box, home));
   change.className = "row home-place-method";
   remove.className = "family-board-clear";
   panel.append(change);
@@ -1059,13 +1052,11 @@ function showHomePlaceEditor(box, home = null) {
     status.textContent = "場所を選びました。保存してください。";
     save.disabled = false;
   };
-  const locationLabel = element("label", "場所を決める", "home-place-label");
   const form = element("form");
   const bar = element("div", undefined, "bar");
   bar.innerHTML = '<svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
   const query = element("input");
   query.id = "home-place-query";
-  locationLabel.htmlFor = query.id;
   query.type = "search";
   query.placeholder = "地名・施設名";
   query.setAttribute("aria-label", "自宅を探す地名・施設名");
@@ -1128,9 +1119,12 @@ function showHomePlaceEditor(box, home = null) {
   save.className = "home-place-save";
   save.disabled = !position;
   const cancel = button("変更をやめる", () => { void renderHomePlace(); });
-  panel.append(locationLabel, form, results, map, gps, status);
-  box.replaceChildren(panel, save);
-  if (home) box.append(cancel);
+  cancel.className = "home-place-cancel";
+  const actions = element("div", undefined, "home-place-actions");
+  if (home) actions.append(cancel);
+  actions.append(save);
+  panel.append(form, results, map, gps, status);
+  box.replaceChildren(panel, actions);
 }
 
 function renderUsual() {
