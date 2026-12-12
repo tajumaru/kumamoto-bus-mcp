@@ -749,10 +749,112 @@ const {
     "経度が欠けていれば地図に出ない");
 }
 
+// --- 通常ホームの当番医入口 ---
+{
+  const ids = [
+    "duty-entry", "duty-entry-label", "duty-block", "place-status", "places",
+    "nearby", "nearby-heading", "place-actions", "route-panel",
+  ];
+  const elements = Object.fromEntries(ids.map(id => [id, {
+    hidden: true,
+    replaceChildren() {},
+    addEventListener(type, handler) { this[type] = handler; },
+    scrollIntoView() { scrolled.push(id); },
+  }]));
+  const scrolled = [];
+  const categories = [];
+  let fetched = 0;
+  let date = "2026-12-06";
+  let now = 0;
+  const factory = new Function(
+    "$", "isDutyDay", "dutyInShowWindow", "dutyDateRelation", "dutySuppressesHospitalList",
+    "loadDutyData", "dutyItems", "poiCategories", "paintDutyBlock", "performance", "setTimeout",
+    `let simpleMode = false, dutyEntryPaint = 0, placeRequest, routeDestination, routeOrigin;
+    const data = {};
+    const clearStatusError = () => {};
+    const showStatusError = () => {};
+    const poiCategoryCenter = async () => null;
+    const beginPlaceSearch = () => {
+      placeRequest?.abort();
+      return placeRequest = new AbortController();
+    };
+    ${sliceBetween(poiSource, "async function searchPoiCategory", "\n}\n")}
+    ${sliceBetween(poiSource, "async function paintDutyEntry", "addEventListener(\"click\", openDutyEntry);")}
+    ${sliceBetween(poiSource, "async function showDutyBlock", "\n}\n")}
+    ${sliceBetween(poiSource, "function hideDutyBlock", "\n}\n")}
+    return { paintDutyEntry, hideDutyBlock, enableSimpleMode: () => { simpleMode = true; } };`,
+  );
+  let items = [{}];
+  const { paintDutyEntry, hideDutyBlock, enableSimpleMode } = factory(
+    id => elements[id], isDutyDay, dutyInShowWindow, dutyDateRelation, dutySuppressesHospitalList,
+    async () => {
+      fetched++;
+      if (!date) throw new Error("取得失敗");
+      return { date };
+    },
+    async () => items,
+    new Proxy({ hospital: { label: "病院" } }, {
+      get(target, key) {
+        categories.push(key);
+        return target[key];
+      },
+    }),
+    block => { block.painted = true; },
+    { now: () => now },
+    resolve => { now += 50; queueMicrotask(resolve); },
+  );
+  const entry = elements["duty-entry"];
+  const block = elements["duty-block"];
+  const label = elements["duty-entry-label"];
+  const realNow = Date.now;
+  try {
+    Date.now = () => Date.UTC(2026, 11, 5, 15); // 日曜 00:00 JST
+    const sameDayPaint = paintDutyEntry();
+    assert.equal(entry.hidden, false, "当番日は取得を待たずに出す");
+    assert.equal(label.textContent, "今日あいてる病院（当番医）");
+    assert.equal(fetched, 0);
+    await sameDayPaint;
+    await entry.click();
+    assert.deepEqual(categories, ["hospital"]);
+    assert.equal(entry.hidden, true, "カテゴリ切り替えで入口を隠す");
+    assert.equal(block.hidden, false, "病院カテゴリで当番医ブロックを出す");
+    assert.equal(block.painted, true);
+    assert.deepEqual(scrolled, ["duty-block"]);
+
+    Date.now = () => Date.UTC(2026, 11, 5, 12); // 土曜 21:00 JST
+    await paintDutyEntry();
+    assert.equal(entry.hidden, false, "前夜は対象日を取得してから出す");
+    assert.equal(label.textContent, "明日あいてる病院（当番医）");
+    items = [];
+    await entry.click();
+    assert.equal(block.hidden, true);
+    assert.equal(scrolled.at(-1), "place-status", "表示されない時は検索の状態文へ移動する");
+
+    const pendingPaint = paintDutyEntry();
+    hideDutyBlock();
+    await pendingPaint;
+    assert.equal(entry.hidden, true, "閉じた後に取得が終わっても入口は戻さない");
+
+    Date.now = () => Date.UTC(2026, 11, 4, 12); // 金曜 21:00 JST
+    await paintDutyEntry();
+    assert.equal(entry.hidden, true, "対象外の日には出さない");
+    date = null;
+    await paintDutyEntry();
+    assert.equal(entry.hidden, true, "取得に失敗したら出さない");
+
+    Date.now = () => Date.UTC(2026, 11, 5, 15);
+    enableSimpleMode();
+    await paintDutyEntry();
+    assert.equal(entry.hidden, true, "かんたんモードには出さない");
+  } finally {
+    Date.now = realNow;
+  }
+}
+
 // --- 配線（index.html / worker の経路） ---
 const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 for (const id of [
-  "duty-block", "simple-duty", "simple-duty-open", "simple-duty-view",
+  "duty-entry", "duty-entry-label", "duty-block", "simple-duty", "simple-duty-open", "simple-duty-view",
   "simple-duty-back", "simple-duty-title", "simple-duty-message", "simple-duty-list",
 ]) {
   assert.ok(pageHtml.includes(`id="${id}"`), `index.html に #${id} が無い`);
