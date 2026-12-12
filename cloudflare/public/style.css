@@ -1409,3 +1409,65 @@
   #sw-update-bar span { flex: 1; }
   #sw-update-button { flex: none; min-height: 44px; background: var(--accent); color: var(--primary-dark); border: 0; border-radius: .6rem; padding: .5rem 1rem; font-weight: 800; }
   #sw-update-close { flex: none; min-height: 44px; background: transparent; color: var(--primary-ink); border: 1px solid var(--line); border-radius: .6rem; padding: .5rem .8rem; font-weight: 700; }
+
+  body:not(.simple-mode) {
+    --bottom-bar-space: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+    padding-bottom: var(--bottom-bar-space);
+  }
+  body:not(.simple-mode) #to-top { bottom: var(--bottom-bar-space); }
+  #bottom-bar {
+    position: fixed;
+    inset-inline: max(.625rem, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+    bottom: calc(.75rem + env(safe-area-inset-bottom, 0px));
+    z-index: 900;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: .125rem;
+    max-width: 30rem;
+    margin-inline: auto;
+    padding: .375rem;
+    border: 1px solid #8a6d1f;
+    border-radius: 16px;
+    background: #0d0b08;
+    box-shadow: 0 5px 16px #0005;
+  }
+  body.simple-mode #bottom-bar { display: none; }
+  #bottom-bar button {
+    min-height: 3.625rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .25rem;
+    padding: .125rem 0;
+    border: 0;
+    border-radius: 11px;
+    background: transparent;
+    color: #f8efd7;
+    box-shadow: none;
+    font-size: clamp(.625rem, 3.2vw, .875rem);
+    font-weight: 700;
+    line-height: 1.15;
+  }
+  #bottom-bar:not(:has(button[aria-expanded="true"])) button[aria-current="true"],
+  #bottom-bar button[aria-expanded="true"],
+  #bottom-bar .bottom-bar-create svg { background: #d4af37; color: #0d0b08; }
+  #bottom-bar button:focus-visible { outline: 2px solid #f8efd7; outline-offset: -3px; }
+  #bottom-bar svg { width: 1.125rem; height: 1.125rem; flex: none; }
+  #bottom-bar .bottom-bar-create { font-size: clamp(.5625rem, 2.8vw, .75rem); }
+  #bottom-bar .bottom-bar-create svg {
+    width: 2rem;
+    height: 2rem;
+    padding: .35rem;
+    border-radius: 50%;
+  }
+  #place-favs, #bottom-favorites-status { scroll-margin-top: calc(4.5rem + env(safe-area-inset-top, 0px)); }
+  #bottom-settings {
+    max-width: calc(100% - 1.5rem);
+    padding: 1rem;
+    border: 1px solid #8a6d1f;
+    border-radius: 16px;
+    color: var(--ink);
+    background: var(--surface);
+  }
+  #bottom-settings::backdrop { background: #26241f8c; }

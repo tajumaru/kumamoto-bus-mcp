@@ -104,6 +104,8 @@ function renderPlaceFavorites() {
   box.replaceChildren();
   box.hidden = !placeFavorites.length;
   if (!placeFavorites.length) return;
+  const emptyStatus = $("bottom-favorites-status");
+  if (emptyStatus) emptyStatus.hidden = true;
   box.append(element("span", "お気に入りの場所", "place-favs-label"));
   for (const entry of placeFavorites) {
     const chip = button(entry.name, () => {
