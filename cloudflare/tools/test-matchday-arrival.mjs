@@ -21,7 +21,8 @@ const consts = [
   sliceBetween(coreSource, "const clock", ";"),
   sliceBetween(coreSource, "const timeText", ";"),
 ].join("\n");
-const presetSource = sliceBetween(homeSource, "function matchdayArrivalPreset", FEND);
+const presetSource = ["function matchdayKickoff", "function matchdayArrivalPreset"]
+  .map(name => sliceBetween(homeSource, name, FEND)).join("\n");
 
 const preset = new Function(`${consts}\n${presetSource}\nreturn matchdayArrivalPreset;`)();
 

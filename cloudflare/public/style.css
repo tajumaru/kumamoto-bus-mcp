@@ -39,6 +39,26 @@
   .usage-week strong { color: #f3ead2; opacity: .68; font-size: .95rem; font-weight: 800; }
   .led.is-stuck .usage-week { display: none; }
   body.simple-mode .usage-week { display: none; }
+  .norukuma-hitokoto {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 10px 12px 2px;
+    padding: 8px 12px;
+    background: #fffdf4;
+    border: 1.5px solid #e8dcc0;
+    border-radius: 14px;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  .norukuma-hitokoto[hidden] { display: none; }
+  .norukuma-hitokoto img {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
   /* 絵は少し小さくして下端に座らせ、上端（端末の状態表示の領域）に
      城の屋根やバスが届かないようにする。 */
   .led-art { position: absolute; right: max(.4rem, calc((100% - 52rem) / 2)); bottom: 0; z-index: 0; width: 172px; display: flex; align-items: flex-end; justify-content: flex-end; gap: 3px; transition: width .18s ease; }

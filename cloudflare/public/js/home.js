@@ -2082,6 +2082,80 @@ function paintItineraryKansuiNote() {
 }
 
 
+// のるくまの一言は、熊本の暦日と時刻で選ぶ。
+const norukumaMorningLines = [
+  "おはよう。今日も気をつけて行ってきなっせ",
+  "おはよう。バスはあったかよ",
+];
+const norukumaWeekdayLines = [
+  "月曜たい。ぼちぼちでよかよ",
+  "火曜たい。今日もぼちぼち",
+  "水曜たい。週の真ん中だけん",
+  "木曜たい。あと少しで週末",
+  "金曜たい。あとひとがんばり",
+  "土曜たい。お出かけはバスで行きなっせ",
+  "日曜たい。ゆっくりしなっせ",
+];
+
+function norukumaHitokoto(nowMs, events) {
+  const now = nowMs / 1000;
+  const today = serviceDay(now);
+  const isMatchday = events.some(event => {
+    if (event?.style !== "matchday") return false;
+    const kickoff = matchdayKickoff(event);
+    return kickoff !== null && serviceDay(kickoff).key === today.key;
+  });
+  if (isMatchday) return { face: "villain", line: "今日はロアッソの試合たい！勝つばい" };
+
+  const day = Number(today.key.slice(6, 8));
+  const hour = Math.floor(((now + jst) % daySeconds) / 3600);
+  if (hour >= 5 && hour < 10) {
+    return { face: "round", line: norukumaMorningLines[day % norukumaMorningLines.length] };
+  }
+
+  const month = Number(today.key.slice(4, 6));
+  let line = norukumaWeekdayLines[today.weekday];
+  if (day % 2 === 0) {
+    if (month === 12 || month <= 2) line = "寒かね。バスん中は暖かよ";
+    if (month >= 6 && month <= 8) line = "暑かね。水分ば忘れんごと";
+  }
+  return { face: "dots", line };
+}
+
+let norukumaRefreshTimer;
+
+function paintNorukumaHitokoto() {
+  const box = $("norukuma-hitokoto");
+  if (!box) return;
+  clearTimeout(norukumaRefreshTimer);
+  if (simpleMode) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+
+  // 初回はイベント定義を確認してから、その時点で使う顔だけ読み込む。
+  if (!eventsData && (eventsLoading || lastEventFetchAt === -Infinity)) return;
+  const events = Array.isArray(eventsData?.events) ? eventsData.events : [];
+  const nowMs = Date.now();
+  const { face, line } = norukumaHitokoto(nowMs, events);
+  const src = `./norukuma-face-${face}.png`;
+  if (!box.firstElementChild) {
+    const image = element("img");
+    image.alt = "";
+    box.append(image, element("span"));
+  }
+  const image = box.firstElementChild;
+  if (image.getAttribute("src") !== src) image.src = src;
+  if (box.lastElementChild.textContent !== line) box.lastElementChild.textContent = line;
+  box.hidden = false;
+
+  const elapsedToday = (nowMs + jst * 1000) % (daySeconds * 1000);
+  const nextBoundary = [5, 10, 24].map(hour => hour * 3600000)
+    .find(time => time > elapsedToday);
+  norukumaRefreshTimer = setTimeout(paintNorukumaHitokoto, nextBoundary - elapsedToday);
+}
+
 // ===== 期間限定のイベントポップ =====
 // 期間・曜日・時間帯の条件を満たす時だけ、ホームに小さく出す
 // お知らせ。条件を外れたら自動で消える。イベントの定義は同梱の
@@ -2202,6 +2276,7 @@ async function loadEventPop() {
     return;
   } finally {
     eventsLoading = false;
+    paintNorukumaHitokoto();
   }
   paintEventPops();
 }
@@ -2508,12 +2583,7 @@ function eventDirectionsButton(destination) {
   return action;
 }
 
-// 試合カードから行き方を開く時は、キックオフの1時間前を「着きたい
-// 時間」の既定にする（2026-12-12 本人の希望）。締切が今日か明日で、
-// まだ過ぎていない時だけ入れる。それ以外（3日以上先・締切を過ぎた後）
-// は null を返し、今までどおり「いまから探す」にする。キックオフは
-// kickoffAt を優先し、読めなければ定義の1行目から読む。
-function matchdayArrivalPreset(event, now = Date.now() / 1000) {
+function matchdayKickoff(event) {
   let kickoff = typeof event?.kickoffAt === "string" ? Date.parse(event.kickoffAt) / 1000 : NaN;
   if (!Number.isFinite(kickoff)) {
     const text = event?.lines?.[0]?.text ?? "";
@@ -2523,6 +2593,17 @@ function matchdayArrivalPreset(event, now = Date.now() / 1000) {
     kickoff = Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3])) / 1000
       + Number(time[1]) * 3600 + Number(time[2]) * 60 - jst;
   }
+  return kickoff;
+}
+
+// 試合カードから行き方を開く時は、キックオフの1時間前を「着きたい
+// 時間」の既定にする（2026-12-12 本人の希望）。締切が今日か明日で、
+// まだ過ぎていない時だけ入れる。それ以外（3日以上先・締切を過ぎた後）
+// は null を返し、今までどおり「いまから探す」にする。キックオフは
+// kickoffAt を優先し、読めなければ定義の1行目から読む。
+function matchdayArrivalPreset(event, now = Date.now() / 1000) {
+  const kickoff = matchdayKickoff(event);
+  if (kickoff === null) return null;
   const deadline = kickoff - 3600;
   if (deadline <= now) return null;
   const dayOf = value => Math.floor((value + jst) / daySeconds);
@@ -2646,6 +2727,7 @@ function paintEventPops() {
 
 function refreshEventPops() {
   if (document.hidden) return;
+  paintNorukumaHitokoto();
   // 取得を待たず、手元の定義で現在の時間帯の表示に揃える。
   paintEventPops();
   void loadEventPop();
