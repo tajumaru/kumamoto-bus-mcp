@@ -7,7 +7,8 @@ const NO_STORE = { "Cache-Control": "no-store" };
 export class PredcheckStore {
   constructor(state, env) {
     this.env = env;
-    this.sql = state.storage.sql;
+    this.storage = state.storage;
+    this.sql = this.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS history (date TEXT PRIMARY KEY, records TEXT NOT NULL)");
     this.timetable = null;
     this.sampling = null;
@@ -46,13 +47,19 @@ export class PredcheckStore {
     const next = sample(rows, data, tripMap, {
       ...snapshot, stale: response.headers.has("X-RT-Stale"),
     }, at, ACTIVE_DAYS);
-    for (const [date, records] of Object.entries(Object.groupBy(next, row => row.date))) {
-      const text = JSON.stringify(records);
-      if (text !== existing.find(row => row.date === date)?.records) {
-        this.sql.exec("INSERT OR REPLACE INTO history VALUES (?, ?)", date, text);
+    const byDate = Object.groupBy(next, row => row.date);
+    this.storage.transactionSync(() => {
+      for (const [date, records] of Object.entries(byDate)) {
+        const text = JSON.stringify(records);
+        if (text !== existing.find(row => row.date === date)?.records) {
+          this.sql.exec("INSERT OR REPLACE INTO history VALUES (?, ?)", date, text);
+        }
       }
-    }
-    this.sql.exec("DELETE FROM history WHERE date < ?", jstDate(at - (KEEP_DAYS - 1) * DAY));
+      for (const { date } of existing) {
+        if (!Object.hasOwn(byDate, date)) this.sql.exec("DELETE FROM history WHERE date = ?", date);
+      }
+      this.sql.exec("DELETE FROM history WHERE date < ?", jstDate(at - (KEEP_DAYS - 1) * DAY));
+    });
   }
 
   async fetch(request) {

@@ -35,4 +35,6 @@ jobs:
           REPORT_DATE: "${{ inputs.date }}"
         run: |
           test -s "$BUSDOKO_PREDCHECK_PATH"
-          node cloudflare/tools/predcheck.mjs report "$REPORT_DATE" >> "$GITHUB_STEP_SUMMARY"
+          node cloudflare/tools/predcheck.mjs report "$REPORT_DATE" > "$RUNNER_TEMP/replay.md"
+          cat "$RUNNER_TEMP/replay.md"
+          cat "$RUNNER_TEMP/replay.md" >> "$GITHUB_STEP_SUMMARY"

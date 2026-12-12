@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { PredcheckStore } from "../src/predcheck-store.mjs";
+import { targetTimetable } from "../src/predcheck.mjs";
+import worker from "../src/worker.js";
 import { report, sample } from "./predcheck.mjs";
 
 const date = "20261210";
@@ -200,5 +204,84 @@ assert.equal(byKind("final")[0].date, date);
 assert.doesNotMatch(report(records, late), /通過の証拠/);
 assert.match(report(records, late + 86400), /使える予測がなかった便と停留所 1件/);
 assert.doesNotMatch(report(records, late + 2 * 86400), /通過の証拠/);
+
+// Replay the same service with a single delayed run and with the Worker cron.
+const version = "fixture";
+const timetable = targetTimetable({ ...data, version });
+assert.deepEqual(timetable.stops.map(stop => stop.id), [stopId, otherStopId]);
+let at;
+let trips;
+let pushTicks = 0;
+let db = new DatabaseSync(":memory:");
+const storage = {
+  sql: { exec(query, ...args) { const rows = db.prepare(query).all(...args); return { toArray: () => rows }; } },
+  transactionSync(fn) {
+    db.exec("BEGIN");
+    try {
+      fn();
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  },
+};
+const binding = fetch => ({ idFromName: name => name, get: () => ({ fetch }) });
+const env = {
+  ASSETS: { fetch: async request => Response.json(
+    new URL(request.url).pathname === "/predcheck-timetable.json" ? timetable : { ...tripMap, version },
+  ) },
+  RT_STORE: binding(async () => Response.json({ feedAt: at, trips })),
+  PUSH_STORE: binding(async () => {
+    pushTicks++;
+    return new Response(null, { status: 204 });
+  }),
+};
+function restartStore() {
+  const store = new PredcheckStore({ storage }, env);
+  env.PREDCHECK_STORE = binding(request => store.fetch(request));
+}
+const reportUrl = new URL(`https://norukuma.com/api/predcheck?date=${date}`);
+const getReport = async () => (await worker.fetch(new Request(reportUrl), env, {})).text();
+async function tick(time, snapshotTrips = {}) {
+  at = time;
+  trips = snapshotTrips;
+  const tasks = [];
+  await worker.scheduled({ scheduledTime: at * 1000 }, env, { waitUntil: promise => tasks.push(promise) });
+  await Promise.all(tasks);
+}
+
+const realNow = Date.now;
+Date.now = () => at * 1000;
+try {
+  restartStore();
+  await tick(scheduledDep + 7200);
+  const sparse = await getReport();
+  assert.match(sparse, /判定できなかった便と停留所 6件/);
+  assert.match(sparse, /配信に現れなかった便と停留所 0件/);
+
+  db.close();
+  db = new DatabaseSync(":memory:");
+  restartStore();
+  // A non-sampling minute still runs Push, and cannot alter coverage.
+  await tick(scheduledDep - 360);
+  assert.equal(pushTicks, 2);
+  assert.equal(await getReport(), "記録なし\n");
+  for (let time = scheduledDep - 300; time <= scheduledDep + 3900; time += 300) {
+    const live = time <= scheduledDep + 300 ? {
+      "bus:normal": trip(actual, time, time === scheduledDep + 300 ? 3 : 2),
+    } : {};
+    await tick(time, live);
+    if (time === scheduledDep) restartStore(); // The observations and coverage survive eviction.
+  }
+  const collected = await getReport();
+  assert.match(collected, /判定できなかった便と停留所 0件/);
+  assert.match(collected, /配信に現れなかった便と停留所 5件/);
+  assert.match(collected, /\| 5分未満（直前） \| 0\.0分 \| 0\.0% \| 1 \|/);
+  assert.equal((await worker.fetch(new Request(reportUrl, { method: "POST" }), env, {})).status, 405);
+} finally {
+  Date.now = realNow;
+  db.close();
+}
 
 console.log("prediction self-check tests passed");
