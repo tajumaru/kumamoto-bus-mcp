@@ -14,6 +14,9 @@ routes = [
   { pattern = "norukuma.com", custom_domain = true },
 ]
 
+[build]
+command = "node tools/build-predcheck.mjs"
+
 [assets]
 directory = "./public"
 binding = "ASSETS"
@@ -24,6 +27,7 @@ run_worker_first = true
 bindings = [
   { name = "RT_STORE", class_name = "RtStore" },
   { name = "PUSH_STORE", class_name = "PushStore" },
+  { name = "PREDCHECK_STORE", class_name = "PredcheckStore" },
   { name = "HANDOFF_STORE", class_name = "HandoffStore" },
 ]
 
@@ -39,6 +43,11 @@ new_sqlite_classes = ["PushStore"]
 tag = "v3"
 new_sqlite_classes = ["HandoffStore"]
 
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["PredcheckStore"]
+
+# 予測の答え合わせは5分ごとに採取する。
 # Web Push の定期送信: 毎分、発車10分前に入った購読へ通知を送る。
 [triggers]
 crons = ["* * * * *"]

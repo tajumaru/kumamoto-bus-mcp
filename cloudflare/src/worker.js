@@ -1,3 +1,6 @@
+import { PredcheckStore } from "./predcheck-store.mjs";
+export { PredcheckStore };
+
 const decoder = new TextDecoder();
 export const operators = ["kumabus", "toshibus", "sankobus", "dentetsu"];
 export const feeds = { trips: "trip_update", vehicles: "vpos_update", alerts: "alrt_update" };
@@ -2732,6 +2735,11 @@ export default {
       const stub = env.HANDOFF_STORE.get(env.HANDOFF_STORE.idFromName("global"));
       return stub.fetch(request);
     }
+    if (requestUrl.pathname === "/api/predcheck") {
+      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      const store = env.PREDCHECK_STORE.get(env.PREDCHECK_STORE.idFromName("global"));
+      return store.fetch(request);
+    }
     if (requestUrl.pathname !== "/api/rt" && requestUrl.pathname !== "/api/diag"
       && requestUrl.pathname !== "/api/visits") return env.ASSETS.fetch(request);
     if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
@@ -2741,7 +2749,13 @@ export default {
 
   // 毎分の Cron: PushStore に未送信の購読を走査させ、発車10分前に
   // 入った対象へ通知を送る。判定と送信は PushStore 側にある。
-  async scheduled(event, env) {
+  async scheduled(event, env, ctx) {
+    if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 0) {
+      const store = env.PREDCHECK_STORE.get(env.PREDCHECK_STORE.idFromName("global"));
+      ctx.waitUntil(store.fetch(new Request("https://predcheck.internal/sample", { method: "POST" })).then(response => {
+        if (!response.ok) throw new Error(`predcheck: HTTP ${response.status}`);
+      }));
+    }
     const stub = env.PUSH_STORE.get(env.PUSH_STORE.idFromName("global"));
     await stub.fetch(new Request("https://push.internal/api/push/run", { method: "POST" }));
   },

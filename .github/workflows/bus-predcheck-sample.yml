@@ -1,19 +1,21 @@
 name: bus-predcheck-sample
 
+# 定期採取は Worker の Cron で行う。このワークフローは旧キャッシュの再集計専用。
 on:
-  schedule:
-    - cron: "*/5 20-23,0-15 * * *" # JST 5:00〜翌日0:55
   workflow_dispatch:
+    inputs:
+      date:
+        description: "集計日（JST、YYYYMMDD）"
+        required: true
+      cache_key:
+        description: "旧採取キャッシュのキー（bus-predcheck-v1-… または bus-predcheck-v2-…）"
+        required: true
 
 permissions:
   contents: read
 
-concurrency:
-  group: bus-predcheck
-  cancel-in-progress: false
-
 jobs:
-  sample:
+  replay:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -23,10 +25,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: "${{ env.BUSDOKO_PREDCHECK_PATH }}"
-          key: "bus-predcheck-v2-${{ github.run_id }}-${{ github.run_attempt }}"
-          restore-keys: "bus-predcheck-v2-"
-      - name: 本番の発車予測を記録する
-        run: node cloudflare/tools/predcheck.mjs sample
+          key: "${{ inputs.cache_key }}"
+          fail-on-cache-miss: true
+      - name: 保存済みの採取履歴から再集計する
+        env:
+          REPORT_DATE: "${{ inputs.date }}"
+        run: |
+          test -s "$BUSDOKO_PREDCHECK_PATH"
+          node cloudflare/tools/predcheck.mjs report "$REPORT_DATE" > "$RUNNER_TEMP/replay.md"
+          cat "$RUNNER_TEMP/replay.md"
+          cat "$RUNNER_TEMP/replay.md" >> "$GITHUB_STEP_SUMMARY"
