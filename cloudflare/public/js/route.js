@@ -517,6 +517,8 @@ function showItinerary(kind, item, walk = null) {
   let lineStartPending = false;
   const farePairs = [];
   let pendingFare = null;
+  let destinationWalkRow = null;
+  let lastRide = null;
   itineraryLive = null;
   itineraryLiveTripIndex = null;
   // 日付の印は日が変わる行にだけ付ける（毎行は付けない）。
@@ -550,8 +552,10 @@ function showItinerary(kind, item, walk = null) {
       main.append(subEl);
     }
     if (step.caution) main.append(element("span", step.caution, "guide-caution"));
+    if (step.divider === "walk") destinationWalkRow = main;
     if (step.leg) {
       const bus = itineraryLegBus(step.leg);
+      lastRide = { leg: step.leg, bus };
       if (!legSeen && !step.leg.tram) {
         // 最初のバスの「今ここ」。開いた時点の表示で固定せず、span を
         // 常に置いて運行情報の更新に合わせて書き換える（A3）。根拠が
@@ -598,11 +602,7 @@ function showItinerary(kind, item, walk = null) {
   itineraryFareLegs = farePairs;
   const section = $("itinerary");
   section.hidden = false;
-  const destination = itineraryDestinationOf(item);
-  if (destination?.privateHome === true && (kind === "direct" || kind === "transfer")
-      && item.walkDestMinutes && !document.body.classList.contains("simple-mode")) {
-    void addWalkDiagramButton(currentItinerary, destination.place);
-  }
+  void addWalkDiagramButton(currentItinerary, destinationWalkRow, lastRide);
   updateItineraryFare();
   // 冠水の一言（雨系の警報時だけ。道順は変えない）。home.js 側が
   // 条件とデータを持ち、ここでは開いた行き方で描き直すだけ。
@@ -1125,28 +1125,103 @@ function walkDiagramLandmark(poiData, lat, lon) {
   return nearest;
 }
 
-async function addWalkDiagramButton(itinerary, place) {
-  const nearest = nearestHomeStop({ lat: place.lat, lon: place.lon });
-  if (!nearest) return;
-  const to = itineraryStopPoint(nearest.name);
-  if (!to) return;
-  const sameStop = itinerary.item.arrStopName === nearest.name;
-  let latlngs = [];
-  if (!sameStop) {
-    const from = itineraryStopPoint(itinerary.item.arrStopName);
-    if (!from) return;
-    const route = await resolveWalkLatLngs({ from, to }).catch(() => null);
-    if (route?.road !== true) return;
-    latlngs = route.latlngs;
+function walkDiagramPoint(lat, lon) {
+  const isCoordinate = value => typeof value === "number"
+    || (typeof value === "string" && value.trim() !== "");
+  if (!isCoordinate(lat) || !isCoordinate(lon)) return null;
+  const point = [Number(lat), Number(lon)];
+  return Math.abs(point[0]) <= 90 && Math.abs(point[1]) <= 180 ? point : null;
+}
+
+function walkDiagramAlightPoint(name, { leg, bus } = {}) {
+  if (leg?.tram) {
+    const stop = leg.tram.stops[leg.calls[leg.to]?.[0]];
+    return stop?.name === name ? walkDiagramPoint(stop.lat, stop.lon) : null;
   }
-  if (currentItinerary === itinerary && !$("itinerary").hidden
-      && !document.body.classList.contains("simple-mode")) {
-    const button = element("button", "降りてからの図を見る", "walk-diagram-open");
-    button.id = "walk-diagram-open";
-    button.type = "button";
-    button.addEventListener("click", () => openWalkDiagram(itinerary, nearest, latlngs));
+  if (bus) {
+    const calls = data.trips[bus.index] ?? [];
+    const position = leg.alightPosition ?? calls.findIndex(([index], i) =>
+      i > bus.position && data.stops[index]?.name === name);
+    const stop = data.stops[calls[position]?.[0]];
+    if (stop?.name === name) return walkDiagramPoint(stop.lat, stop.lon);
+  }
+  // 便から特定できない時は、同名の停留所がすべて同じ座標の場合に限る。
+  const points = (stopsByName.get(name) ?? []).map(id => {
+    const stop = stopsById.get(id);
+    return walkDiagramPoint(stop?.lat, stop?.lon);
+  });
+  const first = points[0];
+  return first && points.every(point => point?.[0] === first[0] && point[1] === first[1])
+    ? first : null;
+}
+
+async function addWalkDiagramButton(itinerary, walkRow, lastRide) {
+  const { kind, item } = itinerary;
+  const visible = () => currentItinerary === itinerary && !$("itinerary").hidden
+    && !document.body.classList.contains("simple-mode");
+  if ((kind !== "direct" && kind !== "transfer")
+      || !Number.isFinite(item.walkDestMinutes) || item.walkDestMinutes <= 0 || !visible()) return;
+  const destination = itineraryDestinationOf(item);
+  const place = destination?.place;
+  if (!place) return;
+
+  const fromName = item.arrStopName;
+  const button = element("button", "降りてからの図を見る", "walk-diagram-open");
+  button.id = "walk-diagram-open";
+  button.type = "button";
+  if (destination.privateHome === true) {
+    const nearest = nearestHomeStop({ lat: place.lat, lon: place.lon });
+    if (!nearest) return;
+    const to = itineraryStopPoint(nearest.name);
+    if (!to) return;
+    let latlngs = [];
+    if (fromName !== nearest.name) {
+      const from = itineraryStopPoint(fromName);
+      if (!from) return;
+      const route = await resolveWalkLatLngs({ from, to }).catch(() => null);
+      if (route?.road !== true) return;
+      latlngs = route.latlngs;
+    }
+    if (!visible()) return;
+    const segment = {
+      fromName, toName: nearest.name, toDescription: "自宅の最寄りのバス停",
+      homeMinutes: Math.max(1, Math.ceil(nearest.distance / 80)),
+    };
+    button.addEventListener("click", () => openWalkDiagram(itinerary, segment, latlngs));
     $("itinerary-steps").after(button);
+    return;
   }
+
+  if (destination.publicFacility !== true || !walkRow) return;
+  const to = walkDiagramPoint(place.lat, place.lon);
+  const from = walkDiagramAlightPoint(fromName, lastRide ?? undefined);
+  const toName = placeLabelParts(place).main;
+  if (!from || !to || !toName) return;
+  const segment = { fromName, toName, toDescription: "到着です", from, to };
+  const samePoint = from[0] === to[0] && from[1] === to[1];
+  const status = element("span", "", "guide-sub");
+  status.setAttribute("role", "status");
+  button.addEventListener("click", async () => {
+    if (button.disabled || !visible() || !$("walk-diagram-modal").hidden) return;
+    if (samePoint) {
+      openWalkDiagram(itinerary, segment, []);
+      return;
+    }
+    button.disabled = true;
+    status.textContent = "道順を読み込み中…";
+    const route = await resolveWalkLatLngs(segment);
+    if (currentItinerary !== itinerary) return;
+    button.disabled = false;
+    status.textContent = "";
+    if (!visible()) return;
+    if (route?.road !== true || !route.latlngs.every(([lat, lon]) =>
+      Number.isFinite(lat) && Number.isFinite(lon) && walkDiagramPoint(lat, lon))) {
+      status.textContent = "道順を取得できませんでした。もう一度お試しください。";
+      return;
+    }
+    openWalkDiagram(itinerary, segment, route.latlngs);
+  });
+  walkRow.append(button, status);
 }
 
 function closeWalkDiagram() {
@@ -1161,7 +1236,7 @@ function closeWalkDiagram() {
 
 $("walk-diagram-close").addEventListener("click", closeWalkDiagram);
 
-function openWalkDiagram(itinerary, nearest, latlngs) {
+function openWalkDiagram(itinerary, { fromName, toName, toDescription, homeMinutes }, latlngs) {
   const modal = $("walk-diagram-modal");
   if (!modal.hidden || currentItinerary !== itinerary) return;
   const entries = latlngs.length ? walkDiagramEntries(latlngs) : [];
@@ -1172,7 +1247,7 @@ function openWalkDiagram(itinerary, nearest, latlngs) {
     row.append(element("strong", name), element("div", description, "guide-sub"));
     return row;
   };
-  list.append(endpoint(itinerary.item.arrStopName, "ここで降ります"));
+  list.append(endpoint(fromName, "ここで降ります"));
   const landmarks = [];
   for (const { step, point } of entries.slice(1)) {
     const minutes = Math.max(1, Math.ceil(step.metersFromPrev / 80));
@@ -1189,18 +1264,19 @@ function openWalkDiagram(itinerary, nearest, latlngs) {
       list.append(turn);
     }
   }
-  if (entries.length) list.append(endpoint(nearest.name, "自宅の最寄りのバス停"));
-  const homeMinutes = Math.max(1, Math.ceil(nearest.distance / 80));
-  list.append(element("li", `ここから自宅まで 約${homeMinutes}分`, "walk-diagram-segment"));
+  if (entries.length || homeMinutes === undefined) list.append(endpoint(toName, toDescription));
+  if (homeMinutes !== undefined) {
+    list.append(element("li", `ここから自宅まで 約${homeMinutes}分`, "walk-diagram-segment"));
+  }
   const content = $("walk-diagram-content");
   content.replaceChildren(list);
-  if (latlngs.length >= 2) {
-    const direction = element("button", "方向あってる？", "walk-diagram-open");
-    direction.type = "button";
-    direction.addEventListener("click", () => openWalkDirection(latlngs, {
-      fromName: itinerary.item.arrStopName, toName: nearest.name,
-    }));
-    content.append(direction);
+  if (homeMinutes !== undefined) {
+    if (latlngs.length >= 2) {
+      const direction = element("button", "方向あってる？", "walk-diagram-open");
+      direction.type = "button";
+      direction.addEventListener("click", () => openWalkDirection(latlngs, { fromName, toName }));
+      content.append(direction);
+    }
   }
   modal.hidden = false;
   lockBodyScroll();
@@ -2718,7 +2794,8 @@ $("place-form").addEventListener("submit", async event => {
       // 分けることで、チップが1行に収まる。
       const parts = placeLabelParts(place);
       const item = button(parts.main, () => {
-        showNearby(place);
+        if (place.publicFacility === true) showNearby(place, { publicFacility: true });
+        else showNearby(place);
         markSelectedPlace(item);
       });
       item.classList.add("place-candidate");
@@ -2767,7 +2844,7 @@ $("place-form").addEventListener("submit", async event => {
           }
           status.textContent = `${categoryAppendix.centerNote}の近くの${word}です。行き先を選んでください。`;
           appendPoiCategoryItems(places, rest, (poi, item) => {
-            showNearby(poi);
+            showNearby(poi, { publicFacility: true });
             markSelectedPlace(item);
           });
         } else if (!display.length) {
@@ -2957,7 +3034,7 @@ async function startVoiceRoute(query) {
   if (request.signal.aborted) return;
   const pick = voiceRoutePick(results);
   if (pick) {
-    showNearby(pick);
+    showNearby(pick, { publicFacility: pick.publicFacility === true });
     return;
   }
   $("place-form").dispatchEvent(new Event("submit", { cancelable: true }));

@@ -153,7 +153,7 @@ $("place-fav-toggle")?.addEventListener("click", () => {
   if (place && !routeDestination.privateHome) togglePlaceFavorite(place);
 });
 
-function showNearby(place, { fromMapPick = false, privateHome = false } = {}) {
+function showNearby(place, { fromMapPick = false, privateHome = false, publicFacility = false } = {}) {
   if (privateHome) place = { ...place, name: place.label };
   // 行き先が確定した時点で、待機中の検索（声で行き方など）は打ち切る
   // （監査ラウンド7・A3。後から古い検索結果が行き先を上書きしない）。
@@ -227,6 +227,7 @@ function showNearby(place, { fromMapPick = false, privateHome = false } = {}) {
   routeDestination = {
     place,
     privateHome,
+    publicFacility,
     ids,
     wideIds,
     walkByName,
@@ -488,6 +489,7 @@ async function openMapPick(trigger, previous, onPick) {
     pick.place = confirm.disabled ? null
       : facility ? { name: facility.name, label: facility.label, lat, lon: lng }
         : { name: mapPickName, lat, lon: lng };
+    pick.publicFacility = !!facility;
     updateFacilities();
   };
   let mapChanged = false;
@@ -909,7 +911,7 @@ $("place-map-confirm")?.addEventListener("click", () => {
   if (!pick?.place) return;
   closePlaceMap();
   if (pick.onPick) pick.onPick(pick.place);
-  else showNearby(pick.place, { fromMapPick: true });
+  else showNearby(pick.place, { fromMapPick: true, publicFacility: pick.publicFacility });
 });
 $("place-map-open").addEventListener("click", openPlaceMap);
 $("place-map-close").addEventListener("click", closePlaceMap);

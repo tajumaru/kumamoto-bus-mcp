@@ -48,17 +48,25 @@ assert.ok(josaien, "poi.json に桜の馬場城彩苑が無い");
 const place = { name: josaien[0], lat: josaien[1], lon: josaien[2] };
 
 const factory = new Function(
-  "data", "stopsByName", "stopsById",
+  "data", "stopsByName", "stopsById", "routeDestination", "itineraryLegBus",
   `${sliceFunction("distanceMeters")}\n${sliceFunction("routeLineLabel")}\n` +
   `${sliceFunction("durationText")}\n${sliceFunction("destWalkMinutes")}\n${cautionParts()}${sliceFunction("itineraryGuideSteps")}\n` +
-  "return { destWalkMinutes, itineraryGuideSteps, durationText };",
+  `${sliceFunction("itineraryDestinationOf")}
+${sliceFunction("itineraryStopPoint")}
+` +
+  `${sliceFunction("placeShortLabel")}
+${sliceFunction("itineraryMapModel")}
+` +
+  "return { destWalkMinutes, itineraryGuideSteps, durationText, itineraryDestinationOf, itineraryMapModel };",
 );
 const data = {
   routes: ["H1-1/W1-1：県庁・桜町バスターミナル"],
   heads: ["長嶺団地"],
   stops,
 };
-const { destWalkMinutes, itineraryGuideSteps, durationText } = factory(data, stopsByName, stopsById);
+const overallDestination = { place: { name: "別の行き先", lat: 32.8, lon: 130.7 } };
+const { destWalkMinutes, itineraryGuideSteps, durationText, itineraryDestinationOf, itineraryMapModel } =
+  factory(data, stopsByName, stopsById, overallDestination, () => null);
 
 // 徒歩圏の名簿（walkByName）が空でも、座標から常時計算できることが
 // 根本修正の要。名簿は予備にすぎない。
@@ -77,9 +85,15 @@ const item = {
   originName: "上保田窪",
   dep: start + (19 * 60 + 57) * 60, arr: start + (20 * 60 + 21) * 60,
   route: 0, head: 0, index: 5, arrStopName: "桜町バスターミナル",
-  walkDestMinutes: walkMinutes,
+  walkDestMinutes: walkMinutes, destination,
 };
-const steps = itineraryGuideSteps("direct", item, null, start + 19 * 3600);
+const now = start + 19 * 3600;
+assert.equal(itineraryDestinationOf(item), destination);
+assert.equal(itineraryDestinationOf({}), overallDestination);
+const model = itineraryMapModel("direct", item, null, now);
+assert.deepEqual(model.walks.at(-1).to, [place.lat, place.lon]);
+assert.equal(model.pins.find(pin => pin.role === "dest").name, place.name);
+const steps = itineraryGuideSteps("direct", item, null, now);
 assert.equal(steps.at(-2).head, "行き先まで歩く");
 assert.equal(steps.at(-2).walk, true, "徒歩の行に歩く人のマークが付いていない");
 assert.equal(steps.at(-1).walk, undefined, "到着の行にマークが付いている");
