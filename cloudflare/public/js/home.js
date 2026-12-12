@@ -932,29 +932,36 @@ function appendLineCard(box, favorite, now, editing = false, move = null) {
   box.append(card);
 }
 
-const homeReturnGuard = makeGenerationGuard();
+const homeSettingsGuard = makeGenerationGuard();
 
-async function paintHomeReturn() {
-  const entry = $("home-return-entry");
-  if (!entry) return;
-  const gen = homeReturnGuard.next();
+async function paintHomeSettings() {
+  const edit = $("settings-home-edit");
+  if (!edit) return;
+  const gen = homeSettingsGuard.next();
   const registered = Boolean(await loadHomePlace());
-  if (!homeReturnGuard.isCurrent(gen)) return;
-  const button = $("home-return");
-  const change = $("home-return-change");
-  entry.hidden = false;
-  $("home-return-title").textContent = registered ? "自宅に帰る" : "自宅を登録する";
-  $("home-return-sub").textContent = registered ? "今いる場所から自宅への帰り方" : "タップして自宅の場所を登録";
-  change.hidden = !registered;
-  change.onclick = openHomePlaceModal;
-  button.disabled = registered && !data;
-  button.onclick = registered ? async () => {
-    const home = await effectiveHomePlace();
-    if (!home) return;
-    showNearby({ label: home.name, lat: home.lat, lon: home.lon }, { privateHome: true });
-    $("route-panel").scrollIntoView({ block: "start" });
-  } : openHomePlaceModal;
+  if (!homeSettingsGuard.isCurrent(gen)) return;
+  $("settings-home-status").textContent = registered ? "登録済み" : "未登録";
+  edit.textContent = registered ? "自宅を変更する" : "自宅を登録する";
+  edit.disabled = false;
 }
+
+async function returnHome(event) {
+  const tab = event.currentTarget;
+  selectBottomTab(tab);
+  const home = await loadHomePlace();
+  if (tab.getAttribute("aria-current") !== "true") return;
+  if (!home) {
+    openSettingsView("settings-home-title");
+    return;
+  }
+  showHomeView();
+  if (!data) return;
+  showNearby({ label: home.name, lat: home.lat, lon: home.lon }, { privateHome: true });
+  $("route-panel").scrollIntoView({ block: "start" });
+}
+
+$("bottom-return")?.addEventListener("click", returnHome);
+$("settings-home-edit")?.addEventListener("click", openHomePlaceModal);
 
 const homePlaceGuard = makeGenerationGuard();
 
@@ -974,7 +981,7 @@ function closeHomePlaceModal() {
   homePlaceGuard.invalidate();
   $("home-place-content").replaceChildren();
   unlockBodyScroll();
-  $("home-return").focus();
+  $("settings-home-edit").focus();
 }
 
 $("home-place-close").addEventListener("click", closeHomePlaceModal);
@@ -1037,7 +1044,7 @@ async function renderHomePlace() {
 
 function refreshHomeReturnButtons() {
   void paintSimpleHomeReturn();
-  void paintHomeReturn();
+  void paintHomeSettings();
 }
 
 function showHomePlaceEditor(box, home = null) {
@@ -1646,7 +1653,7 @@ let nearbyHomeAgain = false;
 // セクションごと出さない。renderUsual のたびに呼ばれ、
 // カードの時刻・あと○分もその流れで更新される。
 async function renderNearbyHome() {
-  void paintHomeReturn();
+  void paintHomeSettings();
   const section = $("nearby-home-section");
   if (!section) return;
   if (nearbyHomeBusy) {

@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 329;
+const APP_VERSION = 330;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -966,8 +966,31 @@ function selectBottomTab(tab) {
   tab.setAttribute("aria-current", "true");
 }
 
+let homeScrollTop = 0;
+
+function openSettingsView(focusId = "settings-title") {
+  if ($("settings-view").hidden) homeScrollTop = window.scrollY;
+  $("home-view").hidden = true;
+  $("settings-view").hidden = false;
+  selectBottomTab($("bottom-settings-button"));
+  window.scrollTo({ top: 0 });
+  $(focusId).focus();
+  void paintHomeSettings();
+}
+
+function showHomeView() {
+  if ($("settings-view").hidden) return false;
+  $("settings-view").hidden = true;
+  $("home-view").hidden = false;
+  return true;
+}
+
 $("bottom-home")?.addEventListener("click", (event) => {
   selectBottomTab(event.currentTarget);
+  if (showHomeView()) {
+    window.scrollTo({ top: homeScrollTop });
+    return;
+  }
   const itinerary = $("itinerary");
   const detail = $("itin-detail");
   if ((itinerary && !itinerary.hidden) || (detail && !detail.hidden)) {
@@ -982,24 +1005,10 @@ $("bottom-favorites")?.addEventListener("click", (event) => {
   const status = $("bottom-favorites-status");
   if (!favorites || !status) return;
   selectBottomTab(event.currentTarget);
+  showHomeView();
   status.hidden = !favorites.hidden;
   status.textContent = favorites.hidden ? "お気に入りの場所はまだありません。" : "";
   (favorites.hidden ? status : favorites).scrollIntoView({ block: "start" });
 });
 
-$("bottom-create")?.addEventListener("click", () => $("family-dest-open")?.click());
-$("bottom-return")?.addEventListener("click", (event) => {
-  selectBottomTab(event.currentTarget);
-  $("home-return")?.click();
-});
-
-const bottomSettings = $("bottom-settings");
-const bottomSettingsButton = $("bottom-settings-button");
-bottomSettingsButton?.addEventListener("click", () => {
-  if (!bottomSettings?.showModal) return;
-  bottomSettings.showModal();
-  bottomSettingsButton.setAttribute("aria-expanded", "true");
-});
-bottomSettings?.addEventListener("close", () => {
-  if (!bottomSettings.open) bottomSettingsButton?.setAttribute("aria-expanded", "false");
-});
+$("bottom-settings-button")?.addEventListener("click", () => openSettingsView());

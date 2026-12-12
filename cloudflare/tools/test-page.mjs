@@ -13,6 +13,8 @@ const html = await readFile(new URL("../public/index.html", import.meta.url), "u
 // --- 主要 id の存在（JS が getElementById 相当で掴む要素） ---
 const requiredIds = [
   "status", "alerts", "service-type",
+  "home-view", "settings-view", "settings-title", "settings-display-title",
+  "settings-home-title", "settings-home-status", "settings-home-edit",
   "data-update", "data-update-text", "data-update-close",
   "install-guide", "install-ios", "install-android", "install-guide-close",
   "guide-card", "guide-close", "guide-open",
