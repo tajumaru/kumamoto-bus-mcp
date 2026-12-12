@@ -43,7 +43,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    margin: .55rem 1rem 0;
+    margin: .3rem 1rem 0;
     padding: 0;
     color: #f3ead2;
     font-size: 14px;
@@ -52,10 +52,8 @@
   .norukuma-hitokoto[hidden] { display: none; }
   .norukuma-hitokoto img {
     flex: none;
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    object-fit: cover;
+    width: auto;
+    height: 30px;
   }
   /* 絵は少し小さくして下端に座らせ、上端（端末の状態表示の領域）に
      城の屋根やバスが届かないようにする。 */
