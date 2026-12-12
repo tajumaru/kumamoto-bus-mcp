@@ -159,7 +159,8 @@ async function startWalkDirectionCamera(session) {
     }
     if (!camera.ready || !camera.reading) return;
     const heading = now - camera.reading.at <= 1000 ? camera.heading : NaN;
-    const routeBearing = walkDirectionCameraBearing(route, session.positions.at(-1), now);
+    const { positions } = session;
+    const routeBearing = walkDirectionCameraBearing(route, positions[positions.length - 1], now);
     const { angle, result } = walkDirectionArrow(routeBearing, heading);
     $("walk-direction-arrow").style.transform = `rotate(${angle}deg)`;
     $("walk-direction-camera-guide").dataset.result = result;
