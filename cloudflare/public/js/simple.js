@@ -25,6 +25,8 @@ function applySimpleMode(on, save = true) {
   simpleMode = on;
   document.documentElement.dataset.simple = on ? "on" : "off";
   document.body.classList.toggle("simple-mode", on);
+  // 初期化で simple.js が先に動く時は、home.js が読み込まれてから描画する。
+  if (typeof paintNorukumaHitokoto === "function") paintNorukumaHitokoto();
   if (save) {
     try { localStorage.setItem(simpleKey, on ? "on" : "off"); } catch { /* 保存できない環境では切り替えだけ行う */ }
   }

@@ -91,7 +91,7 @@ const FEND = NL + "}" + NL;
   };
   const run = new Function(
     "document", "window", "getJson", "setInterval", "Date", "simpleMode",
-    "paintEventPop", "paintSimpleEventPop",
+    "paintEventPop", "paintSimpleEventPop", "paintNorukumaHitokoto",
     [
       ...["let eventsData", "let eventsLoading", "let lastEventFetchAt", "const eventFetchCooldownMs"]
         .map(name => sliceBetween(homeSource, name, ";")),
@@ -103,7 +103,7 @@ const FEND = NL + "}" + NL;
   const currentData = run(document, window, getJson, (fn, ms) => {
     assert.equal(ms, 5 * 60 * 1000);
     tick = fn;
-  }, { now: () => now }, true, () => paints++, () => simplePaints++);
+  }, { now: () => now }, true, () => paints++, () => simplePaints++, () => {});
 
   listeners.get("DOMContentLoaded")();
   await Promise.resolve();
