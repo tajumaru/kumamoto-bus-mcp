@@ -2043,7 +2043,7 @@ function openFamilyModal() {
   $("family-step2").hidden = true;
 }
 
-$("family-dest-open")?.addEventListener("click", openFamilyModal);
+$("bottom-create")?.addEventListener("click", openFamilyModal);
 $("family-close").addEventListener("click", () => {
   $("family-modal").hidden = true;
   unlockBodyScroll();

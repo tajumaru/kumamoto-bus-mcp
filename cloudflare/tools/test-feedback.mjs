@@ -85,8 +85,8 @@ assert.ok(simpleJs.includes('speakSimpleText("聞き取れなかったよ。も�
   "声の失敗を読み上げていない");
 
 // --- ⑤ 狭幅の受け入れ（CSS の形） ---
-assert.ok(styleCss.includes(".themes { display: flex; gap: .4rem; flex-wrap: wrap;"),
-  "ヘッダーの表示切替が折り返さなくなっている");
+assert.match(styleCss, /#settings-view button \{[^}]*width: 100%/,
+  "表示切替は設定画面で全幅の行に並ぶ");
 assert.ok(styleCss.includes("#simple-form { display: flex;"), "かんたん検索行の並びが変わっている");
 
 console.log("test-feedback: OK（名前・入口・失敗の帯と読み上げ・狭幅）");

@@ -66,7 +66,8 @@ assert.equal(await effectiveHomePlace(async () => null, () => null)(), null);
 console.log("home place encryption and fallback passed");
 
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
-assert.match(html, /<section id="home-return-entry">/);
+assert.doesNotMatch(html, /id="home-return(?:-entry|-change)?"/);
+assert.match(html, /<main id="settings-view"[^>]*>[\s\S]*?id="settings-home-edit"[\s\S]*?<\/main>/);
 assert.match(html, /<p id="home-place-title" class="family-title">自宅<\/p>/);
 assert.doesNotMatch(html, /id="home-place-note"/);
 const family = html.slice(html.indexOf('<div id="family-modal"'), html.indexOf('<script src="/js/core.js">'));
@@ -90,56 +91,50 @@ function node(textContent = "", tagName, className = "") {
   };
 }
 
-const ids = ["home-return-entry", "home-return", "home-return-title", "home-return-sub",
-  "home-return-change", "route-panel",
+const ids = ["settings-home-status", "settings-home-edit",
   "home-place-modal", "home-place-close", "home-place-content"];
 const nodes = Object.fromEntries(ids.map(id => [id, node()]));
 nodes["home-place-modal"].hidden = true;
 const stored = new Map();
-const nearbyCalls = [];
 let scrollLocks = 0;
 const homeSource = await readFile(new URL("../public/js/home.js", import.meta.url), "utf8");
 const placesSource = await readFile(new URL("../public/js/places.js", import.meta.url), "utf8");
 const homePlaceSection = homeSource.slice(homeSource.indexOf("const homePlaceGuard"),
   homeSource.indexOf("function renderUsual()"));
 const run = new Function("$", "element", "button", "crypto", "homePlaceKey", "localStorage", "data",
-  "loadSimpleHomeStop", "currentPosition", "showNearby", "lockBodyScroll", "unlockBodyScroll", [
+  "loadSimpleHomeStop", "currentPosition", "lockBodyScroll", "unlockBodyScroll", [
     'const paintSimpleHomeReturn = () => {};',
     source.match(/^const homePlaceStorageKey = .*;$/m)[0],
     'let homePlaceMutation = Promise.resolve();',
     ...["makeGenerationGuard", "validateSimpleHomeStop", "validateHomePlace", "encryptHomePlace",
       "decryptHomePlace", "loadHomePlace", "saveHomePlace", "clearHomePlace", "effectiveHomePlace"].map(coreFunction),
-    "const homeReturnGuard = makeGenerationGuard();",
-    readFunction(homeSource, "paintHomeReturn"),
+    "const homeSettingsGuard = makeGenerationGuard();",
+    readFunction(homeSource, "paintHomeSettings"),
+    homeSource.match(/^\$\("settings-home-edit"\).*$/m)[0],
     readFunction(homeSource, "nearestHomeStop"),
     readFunction(placesSource, "distanceMeters"),
     homePlaceSection,
-    "return { paintHomeReturn, loadHomePlace, renderHomePlace };",
+    "return { paintHomeSettings, loadHomePlace, renderHomePlace };",
   ].join("\n"));
 const data = {};
-const { paintHomeReturn, loadHomePlace, renderHomePlace } = run(id => nodes[id],
+const { paintHomeSettings, loadHomePlace, renderHomePlace } = run(id => nodes[id],
   (tag, label, className) => node(label, tag, className),
   (label, onclick) => Object.assign(node(label), { onclick }), webcrypto, async () => key,
   { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value),
     removeItem: key => stored.delete(key) }, data,
   () => homeStop, async () => ({ lat: home.lat, lon: home.lon }),
-  (...args) => nearbyCalls.push(args), () => ++scrollLocks, () => --scrollLocks);
+  () => ++scrollLocks, () => --scrollLocks);
 
-const entry = nodes["home-return-entry"];
-const homeButton = nodes["home-return"];
-const title = nodes["home-return-title"];
-const sub = nodes["home-return-sub"];
-const change = nodes["home-return-change"];
+const statusLabel = nodes["settings-home-status"];
+const editButton = nodes["settings-home-edit"];
 const modal = nodes["home-place-modal"];
-await paintHomeReturn();
-assert.equal(entry.hidden, false);
-assert.equal(title.textContent, "自宅を登録する");
-assert.equal(sub.textContent, "タップして自宅の場所を登録");
-assert.equal(change.hidden, true);
-homeButton.onclick();
+await paintHomeSettings();
+assert.equal(statusLabel.textContent, "未登録");
+assert.equal(editButton.textContent, "自宅を登録する");
+assert.equal(editButton.disabled, false);
+editButton.click();
 assert.equal(modal.hidden, false);
 assert.equal(scrollLocks, 1);
-assert.deepEqual(nearbyCalls, []);
 await new Promise(resolve => setImmediate(resolve));
 
 const [panel, actions] = nodes["home-place-content"].children;
@@ -181,18 +176,12 @@ assert.deepEqual(await loadHomePlace(), home);
 stored.set("kumamoto-bus-home-place", JSON.stringify(legacyPayload));
 assert.deepEqual(await loadHomePlace(), home);
 
-await paintHomeReturn();
-assert.equal(entry.hidden, false);
-assert.equal(title.textContent, "自宅に帰る");
-assert.equal(sub.textContent, "今いる場所から自宅への帰り方");
-assert.equal(change.hidden, false);
-await homeButton.onclick();
-assert.deepEqual(nearbyCalls, [
-  [{ label: home.name, ...position }, { privateHome: true }],
-]);
+await paintHomeSettings();
+assert.equal(statusLabel.textContent, "登録済み");
+assert.equal(editButton.textContent, "自宅を変更する");
 assert.equal(modal.hidden, true);
 
-change.onclick();
+editButton.click();
 assert.equal(modal.hidden, false);
 await renderHomePlace();
 const [unloadedPanel] = nodes["home-place-content"].children;
@@ -236,10 +225,9 @@ await renderHomePlace();
 const [, currentRemove] = nodes["home-place-content"].children;
 await currentRemove.onclick();
 await renderHomePlace();
-await paintHomeReturn();
-assert.equal(title.textContent, "自宅を登録する");
-assert.equal(sub.textContent, "タップして自宅の場所を登録");
-assert.equal(change.hidden, true);
+await paintHomeSettings();
+assert.equal(statusLabel.textContent, "未登録");
+assert.equal(editButton.textContent, "自宅を登録する");
 assert.equal(await loadHomePlace(), null);
 console.log("home entry, registration modal and family markup passed");
 
