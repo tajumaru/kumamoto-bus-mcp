@@ -2,14 +2,17 @@ name: bus-predcheck-report
 
 on:
   schedule:
-    - cron: "0 16 * * *" # 翌日 01:00 JST。前日 23:50 締めの集計
+    - cron: "13 16 * * *" # 翌日 01:13 JST。前日 23:50 締めの集計
   workflow_dispatch:
+    inputs:
+      date:
+        description: "集計日（JST、YYYYMMDD。空欄なら直近の締め）"
 
 permissions:
   contents: read
   issues: write
 
-# 手動実行と定期実行が同時に履歴を更新したり Issue を作成したりしないようにする。
+# 手動実行と定期実行による Issue 作成を直列化する。
 concurrency:
   group: bus-predcheck
   cancel-in-progress: false
@@ -17,23 +20,16 @@ concurrency:
 jobs:
   report:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ fromJSON('10') }}
-    env:
-      BUSDOKO_PREDCHECK_PATH: ".bus-predcheck/samples.jsonl"
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - uses: actions/cache@v4
-        with:
-          path: "${{ env.BUSDOKO_PREDCHECK_PATH }}"
-          key: "bus-predcheck-v2-${{ github.run_id }}-${{ github.run_attempt }}"
-          restore-keys: "bus-predcheck-v2-"
-      - name: 集計前に本番の発車予測を記録する
-        run: node cloudflare/tools/predcheck.mjs sample
-      - name: 記録から予測の答え合わせを作る
-        run: node cloudflare/tools/predcheck.mjs report > "$RUNNER_TEMP/predcheck.md"
+      - name: 採取済みの履歴から予測の答え合わせを取得する
+        env:
+          REPORT_DATE: "${{ inputs.date }}"
+        run: node cloudflare/tools/predcheck.mjs nightly "$REPORT_DATE" > "$RUNNER_TEMP/predcheck.md"
       - name: 常設 Issue にレポートを追記する
         shell: bash
         env:

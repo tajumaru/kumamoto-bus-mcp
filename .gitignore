@@ -10,3 +10,5 @@ app/
 node_modules/
 .wrangler/
 BRIEF.md
+
+/cloudflare/public/predcheck-timetable.json
