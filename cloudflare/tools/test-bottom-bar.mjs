@@ -17,14 +17,7 @@ assert.deepEqual(items.map(([, id, , label]) => [id, label]), [
 ]);
 assert.match(css, /#bottom-bar\s*\{[^}]*position: fixed/);
 assert.match(css, /#bottom-bar\s*\{[^}]*--bottom-bar-gap: calc\(\.75rem \+ env\(safe-area-inset-bottom, 0px\)\);[^}]*bottom: var\(--bottom-bar-gap\);/);
-// バーの擬似要素なので、バーを非表示にするとすき間を埋める帯も消える。
-const gap = css.match(/#bottom-bar::after\s*\{([^}]*)\}/)?.[1];
-assert.ok(gap);
-for (const declaration of ['content: "";', "position: absolute;", "inset-inline: -1px;",
-  "top: calc(100% + 1px);", "height: var(--bottom-bar-gap);", "background: #0d0b08;",
-  "pointer-events: none;"]) {
-  assert.ok(gap.includes(declaration), declaration);
-}
+assert.ok(!/#bottom-bar::after/.test(css), "バーの下の帯は置かない（浮いたバーの形に戻す）");
 assert.match(css, /body\.simple-mode #bottom-bar\s*\{ display: none; \}/);
 assert.match(css, /body:not\(\.simple-mode\)\s*\{[^}]*padding-bottom: var\(--bottom-bar-space\)/);
 

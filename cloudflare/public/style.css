@@ -1423,16 +1423,6 @@
     background: #0d0b08;
     box-shadow: 0 5px 16px #0005;
   }
-  #bottom-bar::after {
-    content: "";
-    position: absolute;
-    /* 擬似要素の基準は内側なので、枠線の幅を足して外側にそろえる。 */
-    inset-inline: -1px;
-    top: calc(100% + 1px);
-    height: var(--bottom-bar-gap);
-    background: #0d0b08;
-    pointer-events: none;
-  }
   body.simple-mode #bottom-bar { display: none; }
   #bottom-bar button {
     min-height: 3.625rem;
