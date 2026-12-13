@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="333">
+<meta name="busdoko-app-version" content="334">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -222,7 +222,7 @@ function splashIsDay(now) {
   <p id="temp-line" class="temp-line" hidden></p>
 </header>
 <main id="home-view">
-  <button type="button" id="duty-entry" hidden>
+  <button type="button" id="duty-entry" aria-controls="duty-view" hidden>
     <img class="duty-entry-icon" src="/norukuma-doctor.png" alt="">
     <span id="duty-entry-label"></span>
     <span class="duty-entry-arrow" aria-hidden="true">→</span>
@@ -461,7 +461,6 @@ function splashIsDay(now) {
     </div>
     </div>
     <p id="place-status" class="muted" role="status" hidden></p>
-    <div id="duty-block" hidden></div>
     <ul class="results" id="places"></ul>
     <p id="nearby-heading" class="route-heading" hidden>行き先の近くのバス停（近い順）</p>
     <ul class="results" id="nearby"></ul>
@@ -599,6 +598,10 @@ function splashIsDay(now) {
       <li><a href="/stop/">停留所の一覧を見る →</a></li>
     </ul>
   </section>
+</main>
+<main id="duty-view" aria-labelledby="duty-title" hidden>
+  <h2 id="duty-title" class="duty-heading" tabindex="-1"></h2>
+  <div id="duty-view-list"></div>
 </main>
 <main id="settings-view" aria-labelledby="settings-title" hidden>
   <h2 id="settings-title" tabindex="-1">設定</h2>

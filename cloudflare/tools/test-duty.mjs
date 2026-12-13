@@ -9,14 +9,7 @@
 //   当番日でない日は予定ページから次の当番日分を返すことを見る
 // - 詳細ページのリンクは経路で違う（本日ページ=detail.php、予定
 //   ページ=detail2.php）ので、両経路で電話が付くことも見る
-// - 画面側は isDutyDay（日曜・祝日判定は既存の祝日表と serviceDay を
-//   再利用）、当番日に通常の病院一覧を止めるかの判定
-//   （dutySuppressesHospitalList）、当番医を出す対象日のゲート
-//   （dutyInShowWindow：今日か明日だけ）、対象日と今日の関係（dutyDateRelation）と見出し
-//   （dutyHeading）、見出しの曜日の色分け（dutyDowColorClass、帯と
-//   同じ対応）、科目の絞り込み、施設名の照合（dutyPlaceFor）を
-//   切り出して検証し、index.html の配線（ブロックと かんたんモードの
-//   入口）も見る
+// - 通常モードの入口と専用画面、病院検索、かんたんモードの表示条件を検証する。
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
@@ -288,6 +281,14 @@ function mockSaturdayFetcher() {
   assert.equal(result.medical[0].lat, 32.79, "予定分でも住所から座標が付く");
   assert.ok(fetcher.requested.some(url => url.includes("schedule.php")),
     "本日ページが空の時は予定ページを取得する");
+}
+
+{
+  const mondayMs = Date.UTC(2026, 10, 30, 0);
+  const result = await fetchDutyDoctors(mockSaturdayFetcher(), mondayMs);
+  assert.equal(result.date, "2026-12-06", "月曜から6日先の当番医が取れる");
+  assert.equal(result.medical.length, 3);
+  assert.equal(result.dental.length, 2);
 }
 
 // --- 当日（本日ページ経由）は詳細リンクが detail.php になる ---
@@ -595,16 +596,14 @@ const clientFactory = new Function(
   `${sliceBetween(poiSource, "function dutyDateParts", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyDateLabel", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyDowColorClass", "\n}\n")}\n` +
-  `${sliceBetween(poiSource, "function dutyHeading", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyInShowWindow", "\n}\n")}\n` +
-  `${sliceBetween(poiSource, "function dutySuppressesHospitalList", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutySubjectMatches", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyMappable", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyPlaceFor", "\n}\n")}\n` +
-  "return { isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutyInShowWindow, dutySuppressesHospitalList, dutySubjectMatches, dutyMappable, dutyPlaceFor };",
+  "return { isDutyDay, dutyDateRelation, dutyDateParts, dutyDateLabel, dutyDowColorClass, dutyInShowWindow, dutySubjectMatches, dutyMappable, dutyPlaceFor };",
 );
 const {
-  isDutyDay, dutyDateRelation, dutyDateLabel, dutyDowColorClass, dutyHeading, dutyInShowWindow, dutySuppressesHospitalList, dutySubjectMatches, dutyMappable, dutyPlaceFor,
+  isDutyDay, dutyDateRelation, dutyDateParts, dutyDateLabel, dutyDowColorClass, dutyInShowWindow, dutySubjectMatches, dutyMappable, dutyPlaceFor,
 } = clientFactory(9 * 3600, 86400);
 
 {
@@ -634,12 +633,8 @@ const {
     assert.equal(dutyDateRelation("2026-12-04"), "past", "過去日は古いデータとして扱う");
     assert.equal(dutyDateRelation(undefined), "past");
     assert.equal(dutyDateLabel("2026-12-06"), "12月6日（日）");
-    assert.equal(dutyHeading("2026-12-06"), "12月6日（日）の当番医（熊本市）",
-      "当日でなければ日付を明示した見出しになる");
-    assert.equal(dutyHeading("2026-12-05"), "今日の当番医（熊本市）");
-    Date.now = () => Date.UTC(2026, 11, 6, 1, 0, 0); // JST 2026-12-06（日）10:00
+    Date.now = () => Date.UTC(2026, 11, 5, 15);
     assert.equal(dutyDateRelation("2026-12-06"), "today", "当日は当日");
-    assert.equal(dutyHeading("2026-12-06"), "今日の当番医（熊本市）");
   } finally {
     Date.now = realNow;
   }
@@ -663,33 +658,6 @@ const {
       "土曜から見た日曜（明日）は出す");
     Date.now = () => Date.UTC(2026, 11, 6, 1, 0, 0); // JST 2026-12-06（日）10:00
     assert.equal(dutyInShowWindow("2026-12-06"), true, "当日は出す");
-  } finally {
-    Date.now = realNow;
-  }
-}
-
-{
-  // 当番日に通常の病院一覧を止めるか（当日分が表示できた時だけ止める。
-  // 取得失敗・対象日ずれ・0件・当番日でない日は一覧を出す）。
-  const realNow = Date.now;
-  try {
-    Date.now = () => Date.UTC(2026, 11, 5, 15, 0, 0); // JST 2026-12-06（日）
-    assert.equal(dutySuppressesHospitalList(true, { dateKey: "2026-12-06", count: 13 }), true,
-      "当番日に当日分が表示できたら一覧を止める");
-    assert.equal(dutySuppressesHospitalList(true, { dateKey: "2026-12-06", count: 0 }), false,
-      "当番医0件なら一覧を出す");
-    assert.equal(dutySuppressesHospitalList(true, null), false,
-      "取得に失敗したら一覧を出す");
-    assert.equal(dutySuppressesHospitalList(true, { dateKey: "2026-12-13", count: 10 }), false,
-      "対象日が当日でなければ一覧を出す");
-    assert.equal(dutySuppressesHospitalList(false, { dateKey: "2026-12-06", count: 13 }), false,
-      "当番日でなければ一覧を出す");
-    Date.now = () => Date.UTC(2026, 11, 4, 15, 0, 0); // JST 2026-12-05（土）
-    assert.equal(dutySuppressesHospitalList(isDutyDay(), { dateKey: "2026-12-05", count: 5 }), false,
-      "土曜（前日表示の日）は一覧を出す");
-    Date.now = () => Date.UTC(2026, 11, 5, 15, 0, 0); // JST 2026-12-06（日）
-    assert.equal(dutySuppressesHospitalList(isDutyDay(), { dateKey: "2026-12-06", count: 13 }), true,
-      "日曜は isDutyDay と組み合わせても止める");
   } finally {
     Date.now = realNow;
   }
@@ -749,107 +717,168 @@ const {
     "経度が欠けていれば地図に出ない");
 }
 
-// --- 通常ホームの当番医入口 ---
+// --- 通常ホームの当番医入口と専用画面 ---
 {
+  function node() {
+    return {
+      hidden: false, children: [], attributes: {}, listeners: {},
+      classList: { add() {} },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      removeAttribute(name) { delete this.attributes[name]; },
+      addEventListener(type, handler) { this.listeners[type] = handler; },
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
+      get firstChild() { return this.children[0]; },
+      focus() { this.focused = true; },
+      scrollIntoView() { this.scrolled = true; },
+    };
+  }
   const ids = [
-    "duty-entry", "duty-entry-label", "duty-block", "place-status", "places",
+    "duty-entry", "duty-entry-label", "duty-view", "duty-title", "duty-view-list",
+    "home-view", "settings-view", "settings-title", "bottom-bar", "bottom-home",
+    "favorites-view", "favorites-title", "home-place-favs", "place-favs", "bottom-favorites",
+    "bottom-settings-button", "place-query", "place-status", "places",
     "nearby", "nearby-heading", "place-actions", "route-panel",
   ];
-  const elements = Object.fromEntries(ids.map(id => [id, {
-    hidden: true,
-    replaceChildren() {},
-    addEventListener(type, handler) { this[type] = handler; },
-    scrollIntoView() { scrolled.push(id); },
-  }]));
-  const scrolled = [];
-  const categories = [];
-  let fetched = 0;
-  let date = "2026-12-06";
-  let now = 0;
+  const nodes = Object.fromEntries(ids.map(id => [id, node()]));
+  const id = name => nodes[name];
+  id("bottom-bar").querySelectorAll = () =>
+    [id("bottom-home"), id("bottom-settings-button")].filter(tab => tab.attributes["aria-current"]);
+  id("duty-view").hidden = true;
+  id("settings-view").hidden = true;
+  id("favorites-view").hidden = true;
+  const window = { scrollY: 240, scrollTo({ top }) { this.scrollY = top; } };
+  const hospital = {
+    name: "A医院", subject: "内", address: "熊本市", hours: "9:00~17:00",
+    phone: "096-111-1111", lat: 32.8, lon: 130.7,
+  };
+  let payload = { date: "2026-12-06", medical: [hospital] };
+  let selected;
+  let finishPoiLoad;
   const factory = new Function(
-    "$", "isDutyDay", "dutyInShowWindow", "dutyDateRelation", "dutySuppressesHospitalList",
-    "loadDutyData", "dutyItems", "poiCategories", "paintDutyBlock", "performance", "setTimeout",
-    `let simpleMode = false, dutyEntryPaint = 0, placeRequest, routeDestination, routeOrigin;
-    const data = {};
+    "$", "window", "document", "element", "loadDutyData", "loadPoiData", "showNearby",
+    "isDutyDay", "dutyDateRelation", "dutyDateParts", "dutyDateLabel", "dutyDowColorClass",
+    "dutySubjectMatches", "dutyMappable",
+    `let simpleMode = false, dutyEntryPaint = 0, dutySubjectFilter = "", lastPosition = null;
+    let routeDestination, routeOrigin;
+    const data = {}, poiCategories = { hospital: { label: "病院" } };
+    const poiCategoryCenter = async () => ({ center: {}, centerNote: "現在地" });
+    const poiCategoryResults = async () => [{ name: "通常の病院" }];
+    const appendPoiCategoryItems = (list, items) => list.append(...items);
+    const beginPlaceSearch = () => new AbortController();
     const clearStatusError = () => {};
-    const showStatusError = () => {};
-    const poiCategoryCenter = async () => null;
-    const beginPlaceSearch = () => {
-      placeRequest?.abort();
-      return placeRequest = new AbortController();
-    };
+    const paintHomeSettings = () => {};
+    ${sliceBetween(coreSource, "function button(", "\n}\n")}
+    ${sliceBetween(coreSource, "function selectBottomTab", 'addEventListener("click", () => openSettingsView());')}
+    ${sliceBetween(poiSource, "const dutySources", "];")}
+    ${sliceBetween(poiSource, "const dutySubjectFilters", "];")}
+    ${sliceBetween(poiSource, "function dutyHeadingChildren", "\n}\n")}
+    ${sliceBetween(poiSource, "async function dutyItems", "\n}\n")}
+    ${sliceBetween(poiSource, "function dutySourceLine", "\n}\n")}
+    ${sliceBetween(poiSource, "let dutyEntryData", "function paintDutyList").slice(0, -"function paintDutyList".length)}
+    ${sliceBetween(poiSource, "function paintDutyList", "\n}\n")}
+    ${sliceBetween(poiSource, "function dutyEntryNode", "\n}\n")}
+    ${sliceBetween(poiSource, "async function hasDutyToday", "\n}\n")}
+    ${sliceBetween(poiSource, "function showDutySearchNotice", "\n}\n")}
+    ${sliceBetween(poiSource, "async function categoryWordPlaces", "\n}\n")}
     ${sliceBetween(poiSource, "async function searchPoiCategory", "\n}\n")}
-    ${sliceBetween(poiSource, "async function paintDutyEntry", "addEventListener(\"click\", openDutyEntry);")}
-    ${sliceBetween(poiSource, "async function showDutyBlock", "\n}\n")}
-    ${sliceBetween(poiSource, "function hideDutyBlock", "\n}\n")}
-    return { paintDutyEntry, hideDutyBlock, searchPoiCategory, enableSimpleMode: () => { simpleMode = true; } };`,
+    const dowChars = [..."月火水木金土日"];
+    return { paintDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode: () => { simpleMode = true; } };`,
   );
-  let items = [{}];
-  const { paintDutyEntry, hideDutyBlock, searchPoiCategory, enableSimpleMode } = factory(
-    id => elements[id], isDutyDay, dutyInShowWindow, dutyDateRelation, dutySuppressesHospitalList,
+  const { paintDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode } = factory(
+    id, window, { addEventListener() {} }, (tag, text, className) => Object.assign(node(), { tag, text, className }),
     async () => {
-      fetched++;
-      if (!date) throw new Error("取得失敗");
-      return { date };
+      if (!payload) throw new Error("取得失敗");
+      return payload;
     },
-    async () => items,
-    new Proxy({ hospital: { label: "病院" }, pharmacy: { label: "薬局" } }, {
-      get(target, key) {
-        categories.push(key);
-        return target[key];
-      },
-    }),
-    block => { block.painted = true; },
-    { now: () => now },
-    resolve => { now += 50; queueMicrotask(resolve); },
+    () => new Promise(resolve => { finishPoiLoad = () => resolve(null); }),
+    place => {
+      assert.equal(id("home-view").hidden, false, "行き先確定はホーム表示後");
+      selected = place;
+    },
+    isDutyDay, dutyDateRelation, dutyDateParts, dutyDateLabel, dutyDowColorClass,
+    dutySubjectMatches, dutyMappable,
   );
-  const entry = elements["duty-entry"];
-  const block = elements["duty-block"];
-  const label = elements["duty-entry-label"];
   const realNow = Date.now;
   try {
-    Date.now = () => Date.UTC(2026, 11, 5, 15); // 日曜 00:00 JST
-    const sameDayPaint = paintDutyEntry();
-    assert.equal(entry.hidden, false, "当番日は取得を待たずに出す");
-    assert.equal(label.textContent, "今日あいてる病院（当番医）");
-    assert.equal(fetched, 0);
-    await sameDayPaint;
-    await entry.click();
-    assert.deepEqual(categories, ["hospital"]);
-    assert.equal(entry.hidden, false, "入口を押して病院カテゴリを開いても入口は残る");
-    assert.equal(block.hidden, false, "病院カテゴリで当番医ブロックを出す");
-    assert.equal(block.painted, true);
-    assert.deepEqual(scrolled, ["duty-block"]);
-
-    await searchPoiCategory("pharmacy");
-    assert.equal(block.hidden, true, "別のカテゴリを検索すると当番医ブロックは隠れる");
-    assert.equal(entry.hidden, false, "別のカテゴリを検索しても入口は残る");
-
-    Date.now = () => Date.UTC(2026, 11, 5, 12); // 土曜 21:00 JST
+    Date.now = () => Date.UTC(2026, 10, 30, 0); // 月曜、日曜まで6日
     await paintDutyEntry();
-    assert.equal(entry.hidden, false, "前夜は対象日を取得してから出す");
-    assert.equal(label.textContent, "明日あいてる病院（当番医）");
-    items = [];
-    await entry.click();
-    assert.equal(block.hidden, true);
-    assert.equal(scrolled.at(-1), "place-status", "表示されない時は検索の状態文へ移動する");
+    assert.equal(id("duty-entry").hidden, false);
+    assert.equal(id("duty-entry-label").textContent, "12月6日（日）の当番医");
+    const originalResult = { name: "検索結果" };
+    id("place-query").value = "検索入力";
+    id("places").append(originalResult);
+    id("route-panel").hidden = false;
 
-    const pendingPaint = paintDutyEntry();
-    hideDutyBlock();
-    await pendingPaint;
-    assert.equal(entry.hidden, false, "ブロックを隠しても取得中だった入口は表示される");
+    const open = id("duty-entry").listeners.click();
+    assert.equal(id("home-view").hidden, true);
+    assert.equal(id("duty-view").hidden, false);
+    assert.equal(id("bottom-home").attributes["aria-current"], "true");
+    assert.equal(id("duty-title").focused, true);
+    assert.equal(window.scrollY, 0);
+    finishPoiLoad();
+    await open;
+    const list = id("duty-view-list").children.find(child => child.className === "duty-list");
+    const card = list.children[0];
+    assert.equal(list.children.length, 1);
+    assert.equal(card.children[0].children[0].children[0].text, hospital.name);
+    const home = () => id("bottom-home").listeners.click({ currentTarget: id("bottom-home") });
+    home();
+    assert.equal(id("duty-view").hidden, true);
+    assert.equal(window.scrollY, 240);
 
-    Date.now = () => Date.UTC(2026, 11, 4, 12); // 金曜 21:00 JST
+    const openForSettings = id("duty-entry").listeners.click();
+    finishPoiLoad();
+    await openForSettings;
+    id("bottom-settings-button").listeners.click();
+    assert.equal(id("duty-view").hidden, true);
+    assert.equal(id("settings-view").hidden, false);
+    home();
+    assert.equal(id("home-view").hidden, false);
+    assert.equal(window.scrollY, 240);
+    assert.equal(id("place-query").value, "検索入力");
+    assert.equal(id("places").firstChild, originalResult);
+    assert.equal(id("route-panel").hidden, false);
+
+    const reopen = id("duty-entry").listeners.click();
+    finishPoiLoad();
+    await reopen;
+    const currentList = id("duty-view-list").children.find(child => child.className === "duty-list");
+    currentList.firstChild.firstChild.firstChild.listeners.click();
+    assert.equal(id("duty-view").hidden, true);
+    assert.equal(selected.name, hospital.name);
+    assert.equal(id("route-panel").scrolled, true);
+
+    await searchPoiCategory("hospital");
+    assert.equal(id("places").firstChild.name, "通常の病院");
+    assert.equal((await categoryWordPlaces("hospital", new AbortController())).kind, "list");
+    assert.equal(id("duty-view").hidden, true);
+
+    Date.now = () => Date.UTC(2026, 11, 6, 0);
+    await searchPoiCategory("hospital");
+    assert.equal(id("places").children.length, 0, "当日分がある日は通常一覧を省く");
+    assert.equal((await categoryWordPlaces("hospital", new AbortController())).kind, "dutyOnly");
+    const noticeOpen = id("place-status").children[1].listeners.click();
+    assert.equal(id("duty-view").hidden, false);
+    home();
+    finishPoiLoad();
+    await noticeOpen;
+
+    payload = { date: "2026-12-07", medical: [] };
     await paintDutyEntry();
-    assert.equal(entry.hidden, true, "対象外の日には出さない");
-    date = null;
+    assert.equal(id("duty-entry").hidden, true, "空の一覧は案内しない");
+    payload = { date: "2026-12-05", medical: [hospital] };
     await paintDutyEntry();
-    assert.equal(entry.hidden, true, "取得に失敗したら出さない");
-
-    Date.now = () => Date.UTC(2026, 11, 5, 15);
+    assert.equal(id("duty-entry").hidden, true, "過去の一覧は案内しない");
+    payload = null;
+    await paintDutyEntry();
+    assert.equal(id("duty-entry").hidden, true, "取得に失敗したら表示しない");
+    payload = { date: "2026-12-07", medical: [hospital] };
+    await paintDutyEntry();
+    assert.equal(id("duty-entry-label").textContent, "12月7日（月）の当番医");
     enableSimpleMode();
     await paintDutyEntry();
-    assert.equal(entry.hidden, true, "かんたんモードには出さない");
+    assert.equal(id("duty-entry").hidden, true, "かんたんモードには通常モードの入口を出さない");
   } finally {
     Date.now = realNow;
   }
@@ -858,7 +887,7 @@ const {
 // --- 配線（index.html / worker の経路） ---
 const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 for (const id of [
-  "duty-entry", "duty-entry-label", "duty-block", "simple-duty", "simple-duty-open", "simple-duty-view",
+  "duty-entry", "duty-entry-label", "duty-view", "duty-title", "duty-view-list", "simple-duty", "simple-duty-open", "simple-duty-view",
   "simple-duty-back", "simple-duty-title", "simple-duty-message", "simple-duty-list",
 ]) {
   assert.ok(pageHtml.includes(`id="${id}"`), `index.html に #${id} が無い`);
@@ -873,19 +902,14 @@ assert.ok(poiSource.includes('getJson("/api/duty")'), "画面側が /api/duty �
 assert.ok(poiSource.includes("dutyHeadingChildren"), "見出しの組み立てが無い");
 assert.ok(poiSource.includes("dutyDowColorClass(dateKey)"),
   "見出しの曜日の字に色クラスが付いていない");
-assert.ok(poiSource.includes("dutySuppressesHospitalList(isDutyDay(), shown)"),
-  "病院カテゴリで当番日の一覧抑制が配線されていない");
-assert.ok(poiSource.includes("if (!dutyInShowWindow(duty?.date)) return null;"),
-  "当番医ブロックに対象日のゲート（今日か明日だけ）が配線されていない");
-assert.ok(poiSource.includes("return { dateKey, count: items.length };"),
-  "showDutyBlock が表示結果（対象日と件数）を返していない");
+assert.ok(!pageHtml.includes('id="duty-block"'), "検索結果から当番医ブロックを撤去する");
 const simpleSource = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
 assert.ok(simpleSource.includes("明日あいてる病院"),
   "かんたんモードに前日のボタン文言が無い");
 assert.ok(simpleSource.includes("paintSimpleDutyButton"),
   "かんたんモードの当番医ボタンの出し分けが無い");
 assert.ok(simpleSource.includes("dutyInShowWindow(duty?.date)"),
-  "かんたんモードの当番医表示が通常モードと同じゲートになっていない");
+  "かんたんモードの当番医表示で今日・明日のゲートを使う");
 
 // --- 地図バッチ（通常モードのカードごと） ---
 const placesSource = await readFile(new URL("../public/js/places.js", import.meta.url), "utf8");
@@ -905,6 +929,8 @@ assert.ok(placesSource.includes("function openDutyMap"),
   "places.js に当番医の地図を開く関数が無い");
 assert.ok(placesSource.includes("行き方を見る"),
   "地図のポップアップに「行き方を見る」ボタンが無い");
+assert.ok(placesSource.includes("selectDutyDestination({"),
+  "地図からもホームの行き方へ進む");
 assert.ok(placesSource.includes("当番医の地図"),
   "地図の見出しが当番医用になっていない");
 assert.ok(!simpleSource.includes("openDutyMap"),
@@ -1048,148 +1074,6 @@ try {
   globalThis.fetch = originalFetch;
   if (originalCaches === undefined) delete globalThis.caches;
   else globalThis.caches = originalCaches;
-}
-
-// --- リセットで当番医ブロックも消えること（2026-12-06 実機報告） ---
-// 当番医ブロックは候補一覧（#places）の外の別要素（#duty-block）に
-// あるため、「行き先から探す」のリセット（resetRouteSearch）が候補や
-// 状態文だけを消しても残ってしまった。リセットは通常の状態に戻す
-// 操作なので、病院カテゴリと一緒にしか出ないブロックも隠すことを、
-// 実物の resetRouteSearch と hideDutyBlock を切り出して固定する。
-{
-  const routeSource = await readFile(new URL("../public/js/route.js", import.meta.url), "utf8");
-  const fakeElement = () => ({
-    value: "", hidden: false, textContent: "", onclick: null,
-    children: [{}],
-    replaceChildren(...nodes) { this.children = nodes; },
-  });
-  const runReset = withDutyBlock => {
-    const ids = [
-      "place-query", "places", "nearby", "nearby-heading", "place-actions",
-      "place-status", "route-panel", "route-origin-form", "route-origin-query",
-      "route-origin-results", "route-origin-status", "route-origin-label",
-      "route-origin-selected", "arrive-by-time",
-    ];
-    if (withDutyBlock) ids.push("duty-block");
-    const elements = Object.fromEntries(ids.map(id => [id, fakeElement()]));
-    if (withDutyBlock) elements["duty-block"].hidden = false; // 表示中
-    elements["place-status"].hidden = false;
-    const factory = new Function(
-      "$", "placeRequest", "setTimeMode", "timeText", "updateRouteResetVisibility", "clearStatusError",
-      "let routeDestination = { place: {} };\n" +
-      "let routeOrigin = { stop: {} };\n" +
-      "let routeTimeChanged = true;\n" +
-      `${sliceBetween(poiSource, "function hideDutyBlock", "\n}\n")}\n` +
-      `${sliceBetween(routeSource, "function resetRouteSearch", "\n}\n")}\n` +
-      "resetRouteSearch();\n" +
-      "return { routeDestination, routeOrigin, routeTimeChanged };",
-    );
-    const state = factory(
-      id => elements[id],
-      { abort() {} },
-      () => {},
-      () => "06:10",
-      () => {},
-      () => {},
-    );
-    return { elements, state };
-  };
-
-  const { elements, state } = runReset(true);
-  assert.equal(elements["duty-block"].hidden, true,
-    "リセットで当番医ブロックが隠れる");
-  assert.equal(elements["places"].children.length, 0,
-    "リセットで候補一覧が空になる（従来どおり）");
-  assert.equal(elements["place-status"].hidden, true,
-    "リセットで状態文が隠れる（従来どおり）");
-  assert.equal(state.routeDestination, null, "リセットで行き先が外れる");
-  assert.equal(state.routeTimeChanged, false, "リセットで時刻変更が戻る");
-
-  // 古い画面との混在で #duty-block が無い時も、リセットが例外で
-  // 止まらないこと（hideDutyBlock の存在確認に依存する）。
-  const without = runReset(false);
-  assert.equal(without.elements["place-status"].hidden, true,
-    "当番医ブロックが無い画面でもリセットが最後まで動く");
-}
-
-// --- 行き先が決まったら当番医ブロックも消えること（2026-12-06 実機報告） ---
-// 病院カテゴリで当番医ブロックを出した後に「地図から選ぶ」で場所を
-// 選ぶと、見出しは「地図で選んだ場所 周辺のバス停」に変わるのに
-// 当番医ブロックだけが残って表示され続けた。地図ピッカーの確定は
-// カテゴリチップ・検索・リセットのどれでもなく、隠す処理
-// （hideDutyBlock）をどれも通らなかったため。行き先確定の共通処理
-// （showNearby）で隠すことを、実物の showNearby と hideDutyBlock を
-// 切り出して固定する。地図ピッカー確定と同じ呼び出し形
-// （{ name: "地図で選んだ場所", lat, lon }）で実行する。
-{
-  const fakeElement = () => ({
-    value: "", hidden: false, textContent: "", onclick: null,
-    children: [],
-    replaceChildren(...nodes) { this.children = nodes; },
-    querySelectorAll() { return []; },
-    prepend() {},
-  });
-  const runShowNearby = withDutyBlock => {
-    const ids = [
-      "places", "nearby", "place-status", "nearby-heading", "route-panel",
-      "route-origin-form", "route-origin-results", "route-origin-status",
-      "route-origin-selected", "route-origin-label", "route-results", "duty-entry",
-    ];
-    if (withDutyBlock) ids.push("duty-block");
-    const elements = Object.fromEntries(ids.map(id => [id, fakeElement()]));
-    if (withDutyBlock) elements["duty-block"].hidden = false; // 表示中
-    const stops = [
-      { id: "s1", name: "桜町バスターミナル", lat: 32.803, lon: 130.706 },
-      { id: "s2", name: "熊本城前", lat: 32.806, lon: 130.700 },
-    ];
-    const factory = new Function(
-      "$", "data", "stopsByName", "stopsById", "selection", "distanceMeters",
-      "placeLabelOf", "button", "element", "listItem", "placeRequest",
-      "setRouteOriginFromGeo", "updatePlaceFavoriteToggle", "clearStatusError",
-      "let routeDestination = null;\n" +
-      "let routeOrigin = null;\n" +
-      `${sliceBetween(poiSource, "function hideDutyBlock", "\n}\n")}\n` +
-      `${sliceBetween(placesSource, "function showNearby", "\n}\n")}\n` +
-      "showNearby({ name: \"地図で選んだ場所\", lat: 32.8, lon: 130.7 });\n" +
-      "return routeDestination;",
-    );
-    const destination = factory(
-      id => elements[id],
-      { stops },
-      new Map(stops.map(stop => [stop.name, [stop.id]])),
-      new Map(stops.map(stop => [stop.id, stop])),
-      null,
-      (lat, lon, stop) => Math.round(
-        Math.abs(stop.lat - lat) * 100000 + Math.abs(stop.lon - lon) * 90000),
-      place => place.name,
-      () => fakeElement(),
-      () => fakeElement(),
-      (list, item) => { list.children.push(item); },
-      { abort() {} },
-      () => {},
-      () => {},
-      () => {},
-    );
-    return { elements, destination };
-  };
-
-  const { elements, destination } = runShowNearby(true);
-  assert.equal(elements["duty-block"].hidden, true,
-    "地図で行き先を選んだら当番医ブロックが隠れる");
-  assert.equal(elements["duty-entry"].hidden, false,
-    "行き方を表示しても当番医の入口は残る");
-  assert.equal(elements["nearby"].children.length, 2,
-    "周辺のバス停は従来どおり並ぶ");
-  assert.ok(elements["place-status"].textContent.includes("直線距離からの目安"),
-    "状態文は周辺バス停一覧の注記になる（行き先の名前は行き先カードが担う）");
-  assert.ok(destination && destination.place.name === "地図で選んだ場所",
-    "行き先が確定する（従来どおり）");
-
-  // 古い画面との混在で #duty-block が無い時も、行き先の確定が例外で
-  // 止まらないこと（hideDutyBlock の存在確認に依存する）。
-  const without = runShowNearby(false);
-  assert.equal(without.elements["nearby"].children.length, 2,
-    "当番医ブロックが無い画面でも行き先の確定が最後まで動く");
 }
 
 console.log("test-duty: ok");

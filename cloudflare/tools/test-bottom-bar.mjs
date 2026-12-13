@@ -52,7 +52,7 @@ class Control extends EventTarget {
 
 const ids = [...items.map(([, id]) => id), "itinerary", "itin-detail", "itinerary-back",
   "route-results", "stop-query", "stop-results", "place-favs", "bottom-favorites-status",
-  "home-view", "home-place-favs", "favorites-view", "favorites-title", "place-query", "settings-view", "settings-title", "settings-home-title", "family-modal",
+  "home-view", "home-place-favs", "favorites-view", "favorites-title", "place-query", "settings-view", "settings-title", "settings-home-title", "duty-view", "duty-title", "family-modal",
   "family-step1", "family-step2", "home-place-modal", "route-panel", "bottom-bar"];
 const elements = new Map(ids.map(id => [id, new Control()]));
 const $ = id => elements.get(id);
