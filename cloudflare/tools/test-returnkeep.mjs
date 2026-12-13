@@ -126,12 +126,11 @@ const directItem = {
 // --- 配線：両モードのホーム、帰り検索、案内の保存 ---
 {
   assert.ok(pageHtml.includes('id="return-keep-section"'), "通常ホームに置き場所がある");
-  assert.ok(pageHtml.includes('id="simple-return-keep"'), "かんたんホームに置き場所がある");
+  assert.doesNotMatch(pageHtml, /id="simple-(return-keep|home-return)"/);
   assert.ok(pageHtml.includes('id="simple-return-view"'), "かんたん用の大きな帰り表示がある");
   assert.ok(sliceFunction(homeSource, "renderUsual").includes("renderReturnKeep();"),
     "通常ホームの描き直しでカードも描き直す");
-  assert.ok(sliceFunction(simpleSource, "renderSimpleHome").includes("renderSimpleReturnKeep();"),
-    "かんたんホームの描き直しでカードも描き直す");
+  assert.doesNotMatch(simpleSource, /renderSimpleReturnKeep|paintSimpleHomeReturn/);
   assert.ok(sliceFunction(simpleSource, "renderSimpleViews").includes('simpleView === "return"'),
     "かんたんの帰り表示が画面遷移に入っている");
   assert.ok(sliceFunction(routeSource, "searchItineraryReturn").includes("saveReturnKeepPlan("),

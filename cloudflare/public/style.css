@@ -858,16 +858,6 @@
     text-shadow: 0 1px 2px #55000b;
   }
   .event-directions { min-height: 44px; margin-top: .5rem; }
-  .simple-event-panel .event-directions { font-size: 1.15rem; }
-  #simple-event { margin-bottom: 1rem; }
-  #simple-event .simple-duty-btn::after { content: "＋"; margin-left: .3em; }
-  #simple-event .simple-duty-btn[aria-expanded="true"]::after { content: "−"; }
-  .simple-event-heading { margin: 0; font-size: 1.35rem; font-weight: 800; line-height: 1.4; }
-  .simple-event-panel { background: white; border: 2px solid var(--line); border-radius: 1rem; padding: .9rem; display: flex; flex-direction: column; gap: .6rem; margin-top: .6rem; }
-  .simple-event-row { display: block; width: 100%; text-align: left; font-size: 1.3rem; font-weight: 800; padding: 1rem 1.1rem; border-radius: 1rem; background: white; color: inherit; }
-  .simple-event-info { font-size: 1.15rem; font-weight: 400; line-height: 1.6; margin: 0; padding: 0 .2rem; }
-  .simple-event-note { font-size: 1.05rem; font-weight: 400; line-height: 1.55; margin: .2rem 0 0; }
-  .simple-event-dismiss { display: block; margin: .6rem 0 0 auto; font-size: 1.05rem; padding: .6rem .8rem; min-height: 44px; }
   .kansui-note { background: #fff8e1; border: 1px solid #8a6d00; border-radius: 10px; padding: .55rem .8rem; font-size: .92rem; font-weight: 700; line-height: 1.55; }
   .kansui-note-strong { background: #fdecea; border-color: #b3261e; }
   .kansui-map-caption { font-size: .9rem; font-weight: 700; line-height: 1.55; margin: .6rem 0 0; }
@@ -1354,18 +1344,6 @@
      大きさの、画面幅いっぱいの大きなボタン。行きと帰りで同じ
      場所に出し、押し間違えないようにする。 */
   .simple-return-btn { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .8rem 0; background: var(--warn); }
-  /* かんたんモードの「今日の帰り」：ホームでは濃い色の大きなカード、
-     詳細では大きなカウントダウン帯と発着だけのタイムライン。
-     予定は通常モードと共通で、文字はかんたん用の大きさを保つ。 */
-  .simple-return-card { background: var(--primary); color: var(--primary-ink); border-bottom: 5px solid var(--accent); border-radius: 1rem; padding: 1.1rem 1.2rem; margin: .6rem 0; cursor: pointer; }
-  .simple-return-label { display: block; color: var(--accent); font-weight: 900; font-size: 1.15rem; letter-spacing: .05em; }
-  .simple-return-from { display: block; font-size: 1.35rem; font-weight: 900; line-height: 1.4; margin-top: .45rem; }
-  .simple-return-timerow { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; margin-top: .5rem; }
-  .simple-return-time { font-size: 2.6rem; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
-  .simple-return-count { background: var(--accent); color: #2c2708; border-radius: 999px; padding: .35rem .9rem; font-size: 1.2rem; font-weight: 900; white-space: nowrap; }
-  .simple-return-to { display: block; font-size: 1.25rem; font-weight: 800; margin-top: .6rem; }
-  .simple-return-arr { display: block; font-size: 1.1rem; font-weight: 700; opacity: .85; margin-top: .2rem; }
-  .simple-return-clear { display: block; margin-top: .7rem; font-size: 1rem; font-weight: 800; padding: .45rem 1rem; }
   .simple-return-band { background: linear-gradient(180deg, #171713, #0b0b0d); color: var(--primary-ink); border-bottom: 5px solid var(--accent); border-radius: 1rem; text-align: center; padding: 1rem 1.2rem 1.1rem; }
   .simple-return-band-small { display: block; color: var(--accent); font-weight: 900; font-size: 1.1rem; letter-spacing: .1em; }
   .simple-return-band-big { display: block; font-size: 3rem; font-weight: 900; line-height: 1.15; }

@@ -444,7 +444,6 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
     function stopSpeech() {}
     function paintSimpleDutyButton() {}
     function paintSimpleHomeStop() {}
-    function paintSimpleHomeReturn() {}
     function renderSimpleDepartures() {}
     ` +
     [
@@ -672,17 +671,17 @@ function makeRenderHomeHarness(homeFns) {
   const $ = id => nodes[id];
   const factory = new Function(
     "$", "data", "element",
-    "renderSimpleReturnKeep", "paintSimpleDutyButton", "paintSimpleBousai",
-    "paintSimpleShelter", "paintSimpleKansui", "paintSimpleDests", "paintSimpleHomeStop", "paintSimpleHomeReturn",
+    "paintSimpleDutyButton", "paintSimpleBousai",
+    "paintSimpleShelter", "paintSimpleKansui", "paintSimpleDests", "paintSimpleHomeStop",
     "let simpleDeleteConfirm = null, simpleStopDeleteMode = false;\n" +
     sliceFunction("renderSimpleHome") +
     "\nreturn { renderSimpleHome };",
   );
   const api = factory(
     $, null, () => ({}),
-    homeFns.renderSimpleReturnKeep, record("paintSimpleDutyButton"),
+    record("paintSimpleDutyButton"),
     homeFns.paintSimpleBousai, homeFns.paintSimpleShelter, homeFns.paintSimpleKansui,
-    record("paintSimpleDests"), record("paintSimpleHomeStop"), () => {},
+    record("paintSimpleDests"), record("paintSimpleHomeStop"),
   );
   return { api, calls };
 }
@@ -698,14 +697,13 @@ function makeRenderHomeHarness(homeFns) {
   const record = (calls, name) => () => { calls.push(name); };
   const calls = [];
   const { api } = makeRenderHomeHarness({
-    renderSimpleReturnKeep: record(calls, "renderSimpleReturnKeep"),
     paintSimpleBousai: record(calls, "paintSimpleBousai"),
     paintSimpleShelter: record(calls, "paintSimpleShelter"),
     paintSimpleKansui: record(calls, "paintSimpleKansui"),
   });
   api.renderSimpleHome();
   assert.deepEqual(calls, [
-    "renderSimpleReturnKeep", "paintSimpleBousai", "paintSimpleShelter", "paintSimpleKansui",
+    "paintSimpleBousai", "paintSimpleShelter", "paintSimpleKansui",
   ], "home.js の描画が揃えば従来どおり呼ばれる");
 }
 // 圧縮リンクの取り込みは、初期描画より先に仕掛け、失敗を握りつぶす
@@ -718,7 +716,7 @@ function makeRenderHomeHarness(homeFns) {
   const tail = simpleJs.slice(pendingAt, applyAt);
   assert.ok(tail.includes("resolvePendingDestLink()"), "末尾で圧縮リンクの取り込みが配線されていない");
   assert.ok(tail.includes(".catch("), "取り込みの失敗を握りつぶしていない");
-  for (const name of ["renderSimpleReturnKeep", "paintSimpleBousai", "paintSimpleShelter", "paintSimpleKansui"]) {
+  for (const name of ["paintSimpleBousai", "paintSimpleShelter", "paintSimpleKansui"]) {
     assert.ok(simpleJs.includes(`typeof ${name} === "function"`), `${name} の未定義ガードがない`);
   }
 }
