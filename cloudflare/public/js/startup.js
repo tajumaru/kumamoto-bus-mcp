@@ -34,6 +34,48 @@ $("install-guide-close").addEventListener("click", () => {
 
 showInstallGuide();
 
+// 設定画面の「ホーム画面に追加する」ボタン。追加済み（アプリとして
+// 開いている）時は項目ごと出さない。Android の Chrome ではブラウザが
+// 用意する追加の確認（beforeinstallprompt）をそのまま出し、それ以外
+// では環境に合った手順をボタンの下に1行で出す。アプリ内ブラウザでは
+// 追加できないので、先に通常のブラウザで開くよう案内する。
+let deferredInstallPrompt = null;
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+});
+const installSection = $("settings-install-section");
+if (installSection && isStandalone()) installSection.hidden = true;
+window.addEventListener("appinstalled", () => {
+  if (installSection) installSection.hidden = true;
+});
+const installButton = $("settings-install");
+if (installButton) {
+  installButton.addEventListener("click", async () => {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+      if (choice && choice.outcome === "accepted" && installSection) installSection.hidden = true;
+      return;
+    }
+    const ua = navigator.userAgent ?? "";
+    let message;
+    if (/LINE|Instagram|FBAN|FBAV|Twitter/.test(ua)) {
+      message = "アプリの中のブラウザでは追加できません。Safari（iPhone）か Chrome（Android）で開いてから追加してください。";
+    } else if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) {
+      message = "下の共有ボタン（四角から上向き矢印が出たマーク）を押して、「ホーム画面に追加」を選んでください。";
+    } else {
+      message = "右上のメニュー（点が縦に3つのボタン）を開いて、「ホーム画面に追加」または「アプリをインストール」を選んでください。";
+    }
+    const note = $("settings-install-note");
+    if (note) {
+      note.textContent = message;
+      note.hidden = false;
+    }
+  });
+}
+
 // 使い方カード。初回だけホーム画面の上部（インストール案内の上）に出し、
 // 「わかった」で localStorage に記録して二度と出さない。フッターの
 // 「使い方」リンクからは、閉じた後でもいつでも再表示できる。

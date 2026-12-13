@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="344">
+<meta name="busdoko-app-version" content="345">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -615,6 +615,11 @@ function splashIsDay(now) {
     <h3 id="settings-home-title" tabindex="-1"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 9.5V20h11V9.5"/></svg>自宅</h3>
     <p id="settings-home-status" role="status">読み込んでいます…</p>
     <button type="button" id="settings-home-edit" aria-haspopup="dialog" disabled>自宅を登録する</button>
+  </section>
+  <section class="route-group" aria-labelledby="settings-install-title" id="settings-install-section">
+    <h3 id="settings-install-title">ホーム画面</h3>
+    <button type="button" id="settings-install">ホーム画面に追加する</button>
+    <p id="settings-install-note" class="muted" role="status" hidden></p>
   </section>
 </main>
 <main id="favorites-view" aria-labelledby="favorites-title" hidden>
