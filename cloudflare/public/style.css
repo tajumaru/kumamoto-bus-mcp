@@ -698,7 +698,10 @@
       radial-gradient(circle at 30% 82%, rgba(255, 255, 255, .5) 0 1.2px, transparent 2px),
       radial-gradient(circle at 55% 38%, rgba(255, 255, 255, .45) 0 1.1px, transparent 1.9px),
       linear-gradient(160deg, #1e5c3a, #123f27); }
-  .event-pop-card.event-christmas .event-notice-entry { color: #f7f1dc; }
+  .event-pop-card.event-christmas .event-notice-entry { color: #f7f1dc; background: transparent; }
+  /* 開いた案内枠はクリーム地なので、文字は通常色に戻す（カードの
+     白文字を継いで読めなくなった。本人の指摘 2026-12-14）。 */
+  .event-pop-card.event-christmas .event-notice-panel { color: var(--ink); }
   .event-pop-card.event-christmas .event-pop-close { background: transparent; color: #f7f1dc; border: 1px solid rgba(247, 241, 220, .65); border-radius: 999px; }
   /* 案内だけのイベント（城下まちナイトライン）の入り口と案内枠。
      案内枠は冠水の注意書きと同じ黄色地＋濃い枠で、タップで便に
