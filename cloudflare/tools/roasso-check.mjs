@@ -184,7 +184,7 @@ function makeCandidate(info, previous, details, shuttle, parking) {
   };
 }
 
-async function fetchHtml(url) {
+export async function fetchHtml(url) {
   const response = await fetch(url, {
     redirect: "error",
     signal: AbortSignal.timeout(15_000),

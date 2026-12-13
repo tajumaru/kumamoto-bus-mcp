@@ -2083,6 +2083,15 @@ function paintItineraryKansuiNote() {
 }
 
 
+function isRoassoWinDay(result, nowMs) {
+  if (result?.result !== "win" || typeof result.date !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(result.date) || !Number.isFinite(nowMs)) return false;
+  const matchDay = Date.parse(result.date);
+  if (!Number.isFinite(matchDay) || new Date(matchDay).toISOString().slice(0, 10) !== result.date) return false;
+  const elapsed = nowMs + jst * 1000 - matchDay;
+  return elapsed >= 0 && elapsed < 2 * daySeconds * 1000;
+}
+
 // のるくまの一言は、熊本の暦日と時刻で選ぶ。
 const norukumaMorningLines = [
   "おはよう。今日も気をつけて行ってきなっせ",
@@ -2124,6 +2133,7 @@ function norukumaHitokoto(nowMs, events) {
 }
 
 let norukumaRefreshTimer;
+let roassoResult = null;
 
 function paintNorukumaHitokoto() {
   void paintTempLine();
@@ -2131,6 +2141,7 @@ function paintNorukumaHitokoto() {
   if (!box) return;
   clearTimeout(norukumaRefreshTimer);
   if (simpleMode) {
+    document.body.classList.remove("roasso-win");
     box.hidden = true;
     box.replaceChildren();
     return;
@@ -2140,7 +2151,16 @@ function paintNorukumaHitokoto() {
   if (!eventsData && (eventsLoading || lastEventFetchAt === -Infinity)) return;
   const events = Array.isArray(eventsData?.events) ? eventsData.events : [];
   const nowMs = Date.now();
-  const { face, line } = norukumaHitokoto(nowMs, events);
+  const normal = norukumaHitokoto(nowMs, events);
+  const win = isRoassoWinDay(roassoResult, nowMs) &&
+    typeof roassoResult.opponent === "string" && !!roassoResult.opponent.trim() &&
+    Number.isSafeInteger(roassoResult.scoreFor) && Number.isSafeInteger(roassoResult.scoreAgainst) &&
+    roassoResult.scoreFor > roassoResult.scoreAgainst && roassoResult.scoreAgainst >= 0;
+  document.body.classList.toggle("roasso-win", win);
+  const { face } = normal;
+  const line = win
+    ? `ロアッソ、${roassoResult.opponent}に${roassoResult.scoreFor}-${roassoResult.scoreAgainst}で勝ったばい！`
+    : normal.line;
   const src = `./norukuma-face-${face}.png`;
   if (!box.firstElementChild) {
     const image = element("img");
@@ -2335,16 +2355,21 @@ async function loadEventPop() {
   if (eventsLoading || now - lastEventFetchAt < eventFetchCooldownMs) return;
   eventsLoading = true;
   lastEventFetchAt = now;
+  const resultRequest = simpleMode ? null : getJson("./roasso-result.json", { cache: "no-cache" }).catch(() => null);
+  let eventsFetched = false;
   try {
     eventsData = await getJson("./events.json");
+    eventsFetched = true;
   } catch {
     // 最後に取得できた定義を使い、次の更新機会に再試行する。
-    return;
+  }
+  try {
+    if (eventsFetched) paintEventPops();
   } finally {
+    if (resultRequest) roassoResult = await resultRequest;
     eventsLoading = false;
     paintNorukumaHitokoto();
   }
-  paintEventPops();
 }
 
 // イベントの行タップの世代（共通部品 core.js の世代管理）。

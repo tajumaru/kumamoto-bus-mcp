@@ -11,7 +11,7 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v341";
+const CACHE_NAME = "busdoko-v342";
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
@@ -152,6 +152,12 @@ self.addEventListener("fetch", event => {
   if (url.pathname.startsWith("/stop/")) return;
   // SW 自身の更新チェックを邪魔しない。
   if (url.pathname === "/sw.js") return;
+
+  // 勝利演出はその時点で取得できた結果だけを使う。
+  if (url.pathname === "/roasso-result.json") {
+    event.respondWith(fetch(request, { cache: "no-cache" }));
+    return;
+  }
 
   url.search = "";
   const key = url.href;

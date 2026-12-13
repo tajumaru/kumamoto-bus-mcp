@@ -1,0 +1,51 @@
+name: Bus Roasso result
+
+on:
+  schedule:
+    - cron: "0 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bus-roasso-result-main
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check official match results
+        run: node cloudflare/tools/roasso-result.mjs
+      - name: Test and publish the result
+        shell: bash
+        run: |
+          result=cloudflare/public/roasso-result.json
+          changes=$(git status --porcelain=v1 --untracked-files=all)
+          if [[ -z "$changes" ]]; then
+            exit 0
+          fi
+          if [[ "$changes" != " M $result" ]]; then
+            echo "Unexpected working tree changes"
+            exit 1
+          fi
+
+          node cloudflare/tools/test-roasso-result.mjs
+          node cloudflare/tools/test-roasso-check.mjs
+
+          if [[ "$(git status --porcelain=v1 --untracked-files=all)" != " M $result" ]]; then
+            echo "Unexpected changes after tests"
+            exit 1
+          fi
+          git add -- "$result"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit --only -m "Update Roasso home match result" -- "$result"
+          git push origin HEAD:main
