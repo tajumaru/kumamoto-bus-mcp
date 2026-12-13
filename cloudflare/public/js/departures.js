@@ -1798,7 +1798,13 @@ function renderFullday(fullday, last, first, now, generation, target) {
       busMatchesHeadFilter(bus) &&
       (platformFilter === null || (stopsById.get(bus.stopId)?.pf ?? "") === platformFilter))
     .sort((a, b) => a.scheduled - b.scheduled || a.predicted - b.predicted);
-  const nextBus = rows.find(bus => bus.predicted >= now);
+  // 遅れで発車順が変わるため、予測時刻が最も早い便を選ぶ。同時刻なら定刻順の先頭を残す。
+  let nextBus;
+  for (const bus of rows) {
+    if (bus.predicted >= now && (!nextBus || bus.predicted < nextBus.predicted)) {
+      nextBus = bus;
+    }
+  }
   const dirGroups = selection.distances ? [] : groupBusesByDirection(rows);
   const grouped = dirGroups.length >= 2;
   const displayRows = grouped ? dirGroups.flatMap(group => group.buses) : rows;
