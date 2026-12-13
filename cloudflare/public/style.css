@@ -1492,6 +1492,7 @@
     border-radius: 50%;
   }
   #favorites-view:not([hidden]) + footer { display: none; }
+  #favorites-view:not([hidden]) + footer + .road { display: none; }
   #settings-view button { display: block; width: 100%; min-height: 44px; }
   #settings-view button + button { margin-top: .5rem; }
   #settings-view button[aria-pressed="true"], #settings-home-edit {
