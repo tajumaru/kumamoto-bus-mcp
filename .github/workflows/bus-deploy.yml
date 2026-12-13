@@ -41,7 +41,8 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Cloudflare の Secrets（CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID）が未登録のため、本番デプロイをスキップしました。登録後に自動で動きます。"
+            echo "::error::本番公開に必要な CLOUDFLARE_API_TOKEN または CLOUDFLARE_ACCOUNT_ID が未登録です。"
+            exit 1
           fi
       - name: 本番 Worker へデプロイ
         if: steps.secrets-check.outputs.ready == 'true'

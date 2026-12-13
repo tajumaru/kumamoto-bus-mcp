@@ -6,7 +6,7 @@ name: bus-health
 # 最終成功時刻を Issue 本文に載せる（理由まで分かるように）。
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "17,47 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -27,12 +27,13 @@ jobs:
             const status = process.env.RT_STATUS;
             let running = 0;
             let fetchOk = status === '200';
-            let now = Math.floor(Date.now() / 1000);
+            let stale = false;
+            const now = Math.floor(Date.now() / 1000);
             if (fetchOk) {
               try {
                 const rt = JSON.parse(fs.readFileSync('rt.json', 'utf8'));
                 if (!rt.trips || typeof rt.generatedAt !== 'number') throw new Error('unexpected body');
-                now = rt.generatedAt;
+                stale = now - rt.generatedAt >= 30 * 60;
                 for (const t of Object.values(rt.trips)) {
                   const evs = Object.values(t.stops ?? {});
                   if (!evs.length) continue;
@@ -47,11 +48,11 @@ jobs:
             }
             const hour = Number(new Date((now + 32400) * 1000).toISOString().slice(11, 13));
             const inService = hour >= 6 && hour < 23;
-            // API 自体が落ちている（HTTP 200 でない／本文が壊れている）場合は
+            // API 自体が落ちている（HTTP 200 でない／本文が壊れている）場合や更新が30分以上止まった場合は
             // 時間帯によらず異常。便数の少なさは従来どおり運行時間内だけ異常。
-            const healthy = fetchOk && (!inService || running >= 30);
+            const healthy = fetchOk && !stale && (!inService || running >= 30);
             console.log('HTTP:', status, '走行中:', running, 'JST時:', hour, '健全:', healthy);
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'running=' + running + '\nhealthy=' + healthy + '\n');
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'running=' + running + '\nhealthy=' + healthy + '\nstale=' + stale + '\n');
           "
       - name: 異常時は /api/diag で理由を取得する
         id: diag
@@ -89,6 +90,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEALTHY: ${{ steps.count.outputs.healthy }}
+          STALE: ${{ steps.count.outputs.stale }}
           RUNNING: ${{ steps.count.outputs.running }}
           RT_STATUS: ${{ steps.count.outputs.rt_status }}
         run: |
@@ -98,6 +100,8 @@ jobs:
             {
               if [ "$RT_STATUS" != "200" ]; then
                 echo "本番API（/api/rt）が HTTP ${RT_STATUS} を返しています。リアルタイム配信が止まっている可能性があります。"
+              elif [ "$STALE" = "true" ]; then
+                echo "バスの位置情報が30分以上更新されていません。"
               else
                 echo "本番APIの走行中便数が ${RUNNING} 便まで減っています（通常は昼間200〜300便）。配信側の古いスナップショット再発か、フィード障害の可能性があります。"
               fi
