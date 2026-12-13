@@ -48,6 +48,7 @@ const factory = new Function(
   "const matchingBuses = () => ({ matches: [] });\n" +
   "const usualNames = () => [];\n" +
   "const lineFavorites = () => [];\n" +
+  "const myRouteRealtimeBuses = () => [];\n" +
   "const routeBadge = () => null;\n" +
   `${sliceLine("const UNCONFIRMED_DEPARTURE_WINDOW_SEC")}` +
   `${sliceFunction("unconfirmedDeparture")}\n` +

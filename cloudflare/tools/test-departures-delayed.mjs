@@ -36,7 +36,8 @@ const context = vm.createContext({
   data: timetable, tripMap, jst: 9 * 3600, daySeconds: 86400,
   selection: { stopId, ids: [stopId] }, stopsById, expressOnly: false, simpleMode: false,
   activeBus: null, itineraryLiveTripIndex: null, fullLoaded: true, fullLoadFailed: false,
-  usualNames: () => [], lineFavorites: () => [], ensureStopDeparturesFirst: () => false,
+  usualNames: () => [], lineFavorites: () => [], myRouteRealtimeBuses: () => [],
+  ensureStopDeparturesFirst: () => false,
   makeGenerationGuard: () => ({}), document: { hidden: false }, renderRealtime() {}, timeoutSignal() {},
   async fetch(path) {
     const url = new URL(path, "https://example.test");

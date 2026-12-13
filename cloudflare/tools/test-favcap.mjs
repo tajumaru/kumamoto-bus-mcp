@@ -32,6 +32,7 @@ const factory = new Function(
     sliceFunction("sameFavorite"),
     sliceFunction("favoriteOrderId"),
     sliceFunction("orderedFavoriteCards"),
+    sliceFunction("sortFavoriteCards"),
     minCountLine,
     sliceFunction("orderedUsualStops"),
     // 削除の記録は未保存＝空（何も消していない状態）を再現する。

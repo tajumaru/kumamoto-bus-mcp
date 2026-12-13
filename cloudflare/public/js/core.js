@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 348;
+const APP_VERSION = 349;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -1008,15 +1008,30 @@ $("bottom-home")?.addEventListener("click", (event) => {
   const itinerary = $("itinerary");
   const detail = $("itin-detail");
   if ((itinerary && !itinerary.hidden) || (detail && !detail.hidden)) {
-    $("itinerary-back")?.click();
+    if (currentItinerary?.item.fromMyRoute) {
+      if (itinerary) itinerary.hidden = true;
+      if (detail) detail.hidden = true;
+      window.scrollTo({ top: 0 });
+    } else {
+      $("itinerary-back")?.click();
+    }
   } else {
     window.scrollTo({ top: 0 });
   }
 });
 
-$("bottom-favorites")?.addEventListener("click", () => {
+function openFavoritesView() {
   $("favorites-view").append($("place-favs"));
   openBottomView("favorites-view", "bottom-favorites", "favorites-title");
-});
+  if ($("my-route-cards")) {
+    for (const [name, entry] of myRouteTimetables) {
+      if (entry.status === "failed") myRouteTimetables.delete(name);
+    }
+    renderFavoritesView();
+    void refreshRealtime();
+  }
+}
+
+$("bottom-favorites")?.addEventListener("click", openFavoritesView);
 
 $("bottom-settings-button")?.addEventListener("click", () => openSettingsView());

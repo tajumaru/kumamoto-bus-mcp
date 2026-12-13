@@ -87,7 +87,7 @@ const favoritesRender = places.slice(places.indexOf("function renderPlaceFavorit
 const placeCalls = [];
 const renderFavorites = new Function("$", "document", "window", "localStorage", "renderUsual", "paintHomeSettings",
   "resetFamilyForm", "lockBodyScroll", "loadHomePlace", "showNearby", "element", "button", `
-  const lastStopSearch = null, selection = null, activeBus = null, data = {};
+  const lastStopSearch = null, selection = null, activeBus = null, currentItinerary = null, data = {};
   ${core.slice(core.indexOf('const fontKey = "kumamoto-bus-font";'))}
   ${backHandler}
   ${familyWiring}
