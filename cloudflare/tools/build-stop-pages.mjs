@@ -334,7 +334,7 @@ function stopPage(target) {
   const summaries = byType.map(indices => summarize(indices.flatMap(index =>
     departures[index].map(([minute, head]) => [minute, headNames[head]]))));
   const weekday = summaries[0];
-  const weekdayDestinations = weekday.heads.slice(0, 3).map(([head]) => head).join("、");
+  const weekdayDestinations = weekday.heads.filter(([head]) => head !== name).slice(0, 3).map(([head]) => head).join("、");
   const description = `${name}のバスがあと何分で来るかを表示。主な行き先は${weekdayDestinations}。平日の始発は${weekday.first}、終バスは${weekday.last}です。`;
   const landmarks = [...new Set(Object.values(poi).flat()
     .map(([label, lat, lon]) => [label, distance(target, lat, lon)])
@@ -447,7 +447,8 @@ ${rows.join("\n")}
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>停留所一覧 | Kumamoto BusDoko</title>
+<title>熊本のバス停一覧 | くまもとバスどこ？</title>
+<meta name="description" content="熊本のバス停を読み方から探して、各停留所の時刻表やバスがあと何分で来るかを確認できます。">
 <link rel="canonical" href="${origin}/stop/">
 ${stopStyles}
 </head>
