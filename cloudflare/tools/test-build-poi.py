@@ -38,7 +38,8 @@ class SalonAddressTest(unittest.TestCase):
             "addr:street": "植木町", "addr:housenumber": "2F",
         }), "")
 
-    def test_osm_output_only_adds_salon_address(self):
+    @patch.object(poi, "in_prefecture", return_value=True)
+    def test_osm_output_only_adds_salon_address(self, _inside):
         places = {category: {} for category in poi.CATEGORIES}
         tags = {
             "name": "テスト店", "shop": "hairdresser", "amenity": "pharmacy",
@@ -64,6 +65,83 @@ class SalonAddressTest(unittest.TestCase):
             "脱毛サロン N_coco": "熊本市中央区水前寺3丁目35-20 グランパーク水前寺II 501号室",
             "ヘアーライフアン": "菊池郡大津町室587-1",
         })
+
+
+class GenerationTest(unittest.TestCase):
+    def test_boundary_failure(self):
+        with patch.object(poi.urllib.request, "urlopen", side_effect=OSError):
+            with self.assertRaises(RuntimeError):
+                poi.fetch_prefecture_rings()
+        with patch.object(poi, "PREFECTURE_RINGS", None):
+            with self.assertRaises(RuntimeError):
+                poi.in_prefecture(33.3, 130.5)
+
+    def run_generation(self, salons, remove_variety=False):
+        def populate(elements, places):
+            for category in places:
+                count = salons if category == "salon" else 1500
+                places[category].update({(str(i),): [str(i), 32.8, 130.7] for i in range(count)})
+
+        def remove_duplicates(result):
+            if remove_variety:
+                result["variety"].clear()
+            return 0
+
+        with (patch.object(poi, "PREFECTURE_RINGS", None),
+              patch.object(poi, "fetch_prefecture_rings", return_value=[[(32, 130)]]),
+              patch.object(poi, "fetch_elements", return_value=([], [])),
+              patch.object(poi, "classify", side_effect=populate),
+              patch.object(poi, "in_extra_places_area", return_value=True),
+              patch.object(poi, "dedupe", side_effect=lambda rows: rows),
+              patch.object(poi, "dedupe_by_name", side_effect=lambda rows: rows),
+              patch.object(poi, "dedupe_cross_category", side_effect=remove_duplicates),
+              patch.object(Path, "write_text") as write,
+              patch("builtins.print")):
+            expected = "重複除去後の variety" if remove_variety else "手動追加前の salon"
+            with self.assertRaisesRegex(RuntimeError, expected):
+                poi.main()
+            write.assert_not_called()
+
+    def test_before_manual_additions(self):
+        for count in (0, 10):
+            with self.subTest(count=count):
+                self.run_generation(count)
+
+    def test_after_cross_category_removal(self):
+        self.run_generation(86, remove_variety=True)
+
+    def test_salon_address_body(self):
+        base = "熊本市中央区水前寺3丁目"
+        for suffix in ("2F", "2階", "501号室", "第1-2ビル"):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(poi.salon_address({"addr:full": f"〒862-0950 {base} {suffix}"}), "")
+        self.assertEqual(poi.salon_address({"addr:full": base, "addr:building": "第1-2ビル"}), "")
+        for suffix in ("35-20", "35-20熊本ビル2階"):
+            self.assertEqual(poi.salon_address({"addr:full": base + suffix}), base + suffix)
+
+
+class DuplicateTest(unittest.TestCase):
+    def test_mall_and_tenant(self):
+        mall = poi.make_entry("イオンタウン熊本田崎店", 32.8, 130.7)
+        tenant = poi.make_entry("ダイソーイオンタウン熊本田崎店", 32.8, 130.7)
+        result = {"mall": [mall], "variety": [tenant]}
+        poi.dedupe_cross_category(result)
+        self.assertEqual(result, {"mall": [mall], "variety": [tenant]})
+
+    def test_different_branches(self):
+        east = poi.salon_entry(poi.make_entry("あいう", 32.8, 130.7, "東店"), "")
+        west = poi.salon_entry(poi.make_entry("あいう美容室", 32.8, 130.7, "西店"), "西町1-2")
+        self.assertEqual(poi.dedupe_by_name([east, west]), [east, west])
+        bridge = poi.make_entry("あいう美容", 32.8, 130.7)
+        self.assertEqual(len(poi.dedupe_by_name([east, bridge, west])), 2)
+
+    def test_same_shop_updates_reading(self):
+        with patch.object(poi, "to_yomi", side_effect={"あいう": "あいう", "東店": "ひがしてん",
+                                                       "あいう美容室": "あいうびようしつ"}.get):
+            short = poi.salon_entry(poi.make_entry("あいう", 32.8, 130.7), "")
+            long = poi.salon_entry(poi.make_entry("あいう美容室", 32.8, 130.7, "東店"), "東町1-2")
+            self.assertEqual(poi.dedupe_by_name([short, long]),
+                             [["あいう", 32.8, 130.7, "東店", "あいうひがしてん", "東町1-2"]])
 
 
 if __name__ == "__main__":
