@@ -15,17 +15,21 @@ function installGuideDismissed() {
 
 function showInstallGuide() {
   if (isStandalone() || installGuideDismissed()) return;
+  const guide = $("install-guide");
+  if (!guide) return;
   const ua = navigator.userAgent ?? "";
   const isIos = /iPhone|iPad|iPod/.test(ua)
     || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   const isAndroid = /Android/.test(ua);
   // 判定できた OS の手順だけを出す。どちらでもなければ両方出す。
-  $("install-ios").hidden = isAndroid && !isIos;
-  $("install-android").hidden = isIos && !isAndroid;
-  $("install-guide").hidden = false;
+  const ios = $("install-ios");
+  const android = $("install-android");
+  if (ios) ios.hidden = isAndroid && !isIos;
+  if (android) android.hidden = isIos && !isAndroid;
+  guide.hidden = false;
 }
 
-$("install-guide-close").addEventListener("click", () => {
+$("install-guide-close")?.addEventListener("click", () => {
   $("install-guide").hidden = true;
   try { localStorage.setItem(installGuideKey, "1"); } catch {}
   // カードを閉じた後は、通知ボタンの近くに小さな注記で理由を残す。
@@ -90,7 +94,7 @@ function guideSeen() {
   }
 }
 
-$("guide-close").addEventListener("click", () => {
+$("guide-close")?.addEventListener("click", () => {
   $("guide-card").hidden = true;
   try { localStorage.setItem(guideSeenKey, "1"); } catch {}
 });
@@ -98,18 +102,21 @@ $("guide-close").addEventListener("click", () => {
 // 使い方カードから かんたんモードへの分岐（利用者の声への改善
 // 2026-12-08）。大きな文字を望む人は、入口カードを探さず初回の
 // 案内から直接入れる。押したらカードは閉じ、初回扱いも終える。
-$("guide-simple").addEventListener("click", () => {
+$("guide-simple")?.addEventListener("click", () => {
   $("guide-card").hidden = true;
   try { localStorage.setItem(guideSeenKey, "1"); } catch {}
   applySimpleMode(true);
 });
 
-$("guide-open").addEventListener("click", () => {
+$("guide-open")?.addEventListener("click", () => {
   $("guide-card").hidden = false;
   $("guide-card").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
-if (!guideSeen()) $("guide-card").hidden = false;
+if (!guideSeen()) {
+  const card = $("guide-card");
+  if (card) card.hidden = false;
+}
 
 async function finishStartupSplash() {
   const splash = document.querySelector(".startup-splash");
