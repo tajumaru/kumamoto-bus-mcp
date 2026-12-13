@@ -113,8 +113,8 @@ for (const [code, expected] of [
 }
 
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
-assert.match(html, /<main id="home-view">\s*<button[^>]*id="duty-entry"[^>]*>[\s\S]*?<\/button>\s*<aside id="bousai-banner"[^>]*><\/aside>\s*<a id="weather-line"[^>]*\shidden>/);
-assert.ok(html.indexOf('id="weather-line"') < html.indexOf('id="nearby-home-section"'));
+assert.match(html, /<div class="temp-row">\s*<a id="weather-line"[^>]*\shidden>[\s\S]*?<\/a>\s*<p id="temp-line"[^>]*\shidden><\/p>\s*<\/div>/);
+assert.ok(html.indexOf('id="weather-line"') < html.indexOf('id="home-view"'));
 assert.match(home, /getJson\("\/api\/weather"/);
 const simple = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
 assert.doesNotMatch(simple, /weather-line/);

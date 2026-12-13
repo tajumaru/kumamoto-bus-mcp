@@ -21,8 +21,12 @@
      文字は従来どおり（2026-12-13、実機で当番医の文字が見えないと
      本人の指摘）。 */
   body.roasso-win:not(.simple-mode) #duty-entry { color: #f7f2df; border-bottom-color: rgba(247, 242, 223, .55); }
+  /* お気に入り・設定・当番医の画面で、赤い背景の上に直接乗る
+     見出しと説明文が読めない（本人の指摘 2026-12-14）。カードの
+     中の文字は従来どおり。 */
+  body.roasso-win:not(.simple-mode) :is(#favorites-title, #settings-title, #duty-title) { color: #f7f2df; }
+  body.roasso-win:not(.simple-mode) :is(.my-route-intro, .my-route-help, #my-route-status, #bottom-favorites-status, #status, #data-update) { color: #f3e9d2; }
   body.roasso-win:not(.simple-mode) #duty-entry:not([hidden]):hover { background: rgba(255, 255, 255, .14); }
-  body.roasso-win:not(.simple-mode) #weather-line:not([hidden]) { color: #f3e9d2; }
   /* display: flow-root で子要素の上マージンがヘッダーの外へ突き抜ける
      （マージンの相殺）のを防ぐ。帯（.led）をヘッダーの外へ出したため、
      注記の margin-top が帯との間にページ背景の白い帯を作っていた。 */
@@ -70,12 +74,14 @@
     width: auto;
     height: 30px;
   }
+  .temp-row { display: flex; align-items: baseline; gap: .7rem; margin: .2rem 1rem 0; }
   .temp-line {
-    margin: .2rem 1rem 0;
+    margin: 0;
     color: #cfc7ab;
     font-size: 12.5px;
     line-height: 1.4;
   }
+  #weather-line { color: #cfc7ab; font-size: 12.5px; text-decoration: none; white-space: nowrap; }
   body.simple-mode .temp-line { display: none; }
   /* 絵は少し小さくして下端に座らせ、上端（端末の状態表示の領域）に
      城の屋根やバスが届かないようにする。 */
@@ -608,7 +614,6 @@
   .bousai-meta { font-size: .85rem; font-weight: 700; }
   .bousai-portal { display: inline-block; margin-top: .45rem; font-size: .85rem; font-weight: 700; color: inherit; }
 
-  body:not(.simple-mode) #weather-line:not([hidden]) { display: block; padding: .2rem 1rem; color: var(--muted); font-size: .85rem; text-decoration: none; }
   #weather-line > span + span { margin-left: .25rem; font-size: .65rem; }
   body.simple-mode #weather-line { display: none; }
   /* かんたんモードの防災の帯：大きな文字で、行き先ボタン等より上。 */
@@ -670,7 +675,7 @@
      小さなカード。常設要素ではないので、帯や入口とは別の落ち
      着いた色にする。行は便ごとに1行で、タップで便の案内へ。 */
   /* イベントは1件ずつ独立したカードにする（共通の枠でつなげない）。 */
-  #event-pop { padding: 0; }
+  #event-pop { padding: 0; background: none; border-radius: 0; }
   .event-pop-card { display: flex; flex-direction: column; gap: .15rem; padding: .8rem 1rem; background: #eef2fa; border: 2px solid #33507e; border-radius: 18px; overflow: hidden; box-shadow: inset 6px 0 0 var(--event-accent, transparent); }
   .event-pop-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
   .event-pop-title { font-weight: 900; font-size: 1.15rem; margin: 0; color: var(--event-accent, inherit); }
@@ -683,6 +688,18 @@
   .event-pop-note { font-size: .9rem; font-weight: 700; line-height: 1.6; margin: .5rem 0 0; }
   /* イベントが複数並ぶ時は、カード同士の間に隙間をあける。 */
   .event-pop-card + .event-pop-card { margin-top: .7rem; }
+  /* クリスマスの告知カード（本人が選んだC案 2026-12-14）：
+     深緑＋金の枠＋雪の粒。style が christmas のイベントだけ。 */
+  .event-pop-card.event-christmas { color: #f7f1dc; border: 1.5px solid #c9a227; box-shadow: none;
+    background:
+      radial-gradient(circle at 12% 20%, rgba(255, 255, 255, .85) 0 1.6px, transparent 2.4px),
+      radial-gradient(circle at 78% 12%, rgba(255, 255, 255, .6) 0 1.3px, transparent 2.1px),
+      radial-gradient(circle at 88% 68%, rgba(255, 255, 255, .7) 0 1.5px, transparent 2.3px),
+      radial-gradient(circle at 30% 82%, rgba(255, 255, 255, .5) 0 1.2px, transparent 2px),
+      radial-gradient(circle at 55% 38%, rgba(255, 255, 255, .45) 0 1.1px, transparent 1.9px),
+      linear-gradient(160deg, #1e5c3a, #123f27); }
+  .event-pop-card.event-christmas .event-notice-entry { color: #f7f1dc; }
+  .event-pop-card.event-christmas .event-pop-close { background: transparent; color: #f7f1dc; border: 1px solid rgba(247, 241, 220, .65); border-radius: 999px; }
   /* 案内だけのイベント（城下まちナイトライン）の入り口と案内枠。
      案内枠は冠水の注意書きと同じ黄色地＋濃い枠で、タップで便に
      つながる白い行とは見た目で区別する。 */
@@ -1554,5 +1571,7 @@
      2026-12-14「赤部分はいらない」）。帰り方だけに絞る。
      行き先の入力（検索・地図・声・カテゴリ）も、行き先が自宅に
      決まっているので出さない（同日の追加の指摘）。 */
-  #home-view.gohome > :is(#stop-search-section, #duty-entry, #bousai-banner, #weather-line, #shelter-entry, #shelter-panel, #kansui-entry, #event-pop, #alerts, #simple-entry, #usual-section, #guide-card, #install-guide, #data-update) { display: none; }
-  #home-view.gohome :is(#place-form, #place-map-pick, #place-voice-status, .route-voice-row, #route-voice-status, .poi-cats-label, .poi-cats) { display: none; }
+  #home-view.gohome > :is(#stop-search-section, #duty-entry, #bousai-banner, .major-stops, #shelter-entry, #shelter-panel, #kansui-entry, #event-pop, #alerts, #simple-entry, #usual-section, #guide-card, #install-guide, #data-update) { display: none; }
+  /* 「入力を消す」も隠す：行き先（自宅）を消すと、入力欄が無い
+     この画面では何もできなくなる（本人の指摘 2026-12-14）。 */
+  #home-view.gohome :is(#route-reset, #place-form, #place-map-pick, #place-voice-status, .route-voice-row, #route-voice-status, .poi-cats-label, .poi-cats) { display: none; }

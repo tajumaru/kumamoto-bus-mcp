@@ -2815,6 +2815,7 @@ $("nightbus-close").addEventListener("click", closeNightBus);
 // ボタンを押すと黄色い案内枠が開く。時刻表の便にはつながない。
 function eventNoticeCard(event, parts) {
   const card = element("div", undefined, "event-pop-card");
+  if (event.style === "christmas") card.classList.add("event-christmas");
   applyEventAccent(card, event);
   const head = element("div", undefined, "event-pop-head");
   const entry = button(
