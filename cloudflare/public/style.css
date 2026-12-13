@@ -431,7 +431,8 @@
   footer { position: relative; overflow: hidden; background: linear-gradient(180deg, #8fd0f0 0, #8fd0f0 .55rem, #004b93 .55rem, #004b93 100%); color: #fff; border-top: 3px solid var(--accent); border-radius: .6rem .6rem 0 0; padding: 1rem 1.1rem calc(1rem + env(safe-area-inset-bottom)); font-size: .8rem; line-height: 1.75; margin-bottom: 0; }
   footer a { color: #fff; }
   .footer-wheel { position: absolute; bottom: -2.3rem; width: 7rem; height: 7rem; pointer-events: none; }
-  .footer-credit { margin: -.45rem 0 0; padding-right: .4rem; text-align: right; font-size: .95rem; letter-spacing: .06em; }
+  /* 右端は「トップへ戻る」ボタン（右 .85rem + 幅 2.5rem）の居場所を空ける。 */
+  .footer-credit { margin: -.45rem 0 0; padding-right: 3.6rem; text-align: right; font-size: .95rem; letter-spacing: .06em; }
   .footer-credit svg { vertical-align: -10px; margin-right: .5rem; }
   .footer-wheel-l { left: .3rem; }
   .footer-wheel-r { right: .3rem; }
