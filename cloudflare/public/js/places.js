@@ -71,7 +71,9 @@ function placeFavoriteEntry(place) {
   const lat = Number(place.lat);
   const lon = Number(place.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  return { name: placeLabelOf(place), lat, lon };
+  const entry = { name: placeLabelOf(place), lat, lon };
+  if (place.mapPick) entry.mapPick = true;
+  return entry;
 }
 
 // 同じ場所の判定：名前が同じで、座標が 100m 以内なら同一とみなす
@@ -113,7 +115,7 @@ function renderPlaceFavorites() {
       const fromFavoritesView = showHomeView();
       if (fromFavoritesView) selectBottomTab($("bottom-home"));
       $("place-query").value = entry.name;
-      showNearby({ name: entry.name, display_name: entry.name, lat: entry.lat, lon: entry.lon });
+      showNearby({ name: entry.name, display_name: entry.name, lat: entry.lat, lon: entry.lon, mapPick: entry.mapPick });
       if (fromFavoritesView) $("route-panel").scrollIntoView({ block: "start" });
     });
     chip.classList.add("chip", "place-fav-chip");
@@ -485,7 +487,7 @@ async function openMapPick(trigger, previous, onPick) {
     confirm.disabled = !onPick && !nearest;
     pick.place = confirm.disabled ? null
       : facility ? { name: facility.name, label: facility.label, lat, lon: lng }
-        : { name: mapPickName, lat, lon: lng };
+        : { name: mapPickName, lat, lon: lng, mapPick: true };
     pick.publicFacility = !!facility;
     updateFacilities();
   };
@@ -528,7 +530,7 @@ async function openPlaceMap() {
   const lat = Number(place.lat);
   const lon = Number(place.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
-  if (place.name === mapPickName) return openMapPick($("place-map-open"), place);
+  if (place.mapPick || place.name === mapPickName) return openMapPick($("place-map-open"), place);
   $("place-map-title").textContent = `${placeLabelOf(place)} の地図`;
   const status = $("place-map-status");
   status.hidden = true;
