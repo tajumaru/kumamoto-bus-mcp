@@ -38,7 +38,7 @@ assert.ok(manifest.icons.every(icon => icon.src.includes("-v4.png")), "アイコ
   assert.ok(simpleAt < closeAt, "分岐ボタンは「わかった」より前に置く");
   assert.ok(pageHtml.includes("大きな文字で見たい方はこちら"), "分岐ボタンの文言が違う");
 }
-assert.ok(startupJs.includes('$("guide-simple").addEventListener("click"'),
+assert.ok(startupJs.includes('$("guide-simple")?.addEventListener("click"'),
   "分岐ボタンの配線がない");
 assert.ok(startupJs.includes("applySimpleMode(true);"), "分岐から かんたんモードに入らない");
 assert.ok(pageHtml.includes('<span class="simple-entry-sub">文字が大きく、ボタンが少ない画面です</span>'),

@@ -115,7 +115,8 @@ function renderPlaceFavorites() {
       const fromFavoritesView = showHomeView();
       if (fromFavoritesView) selectBottomTab($("bottom-home"));
       $("place-query").value = entry.name;
-      showNearby({ name: entry.name, display_name: entry.name, lat: entry.lat, lon: entry.lon, mapPick: entry.mapPick });
+      showNearby({ name: entry.name, display_name: entry.name, lat: entry.lat, lon: entry.lon,
+        ...(entry.mapPick ? { mapPick: true } : {}) });
       if (fromFavoritesView) $("route-panel").scrollIntoView({ block: "start" });
     });
     chip.classList.add("chip", "place-fav-chip");
