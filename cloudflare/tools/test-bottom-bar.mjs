@@ -115,11 +115,17 @@ assert.deepEqual(scrolls, [0]);
 
 $("bottom-create").click();
 assert.equal($("create-view").hidden, false);
+assert.equal($("create-title").focused, true);
+assert.equal($("home-view").hidden, true);
 assert.equal($("family-step1").hidden, false);
 assert.equal($("family-step2").hidden, true);
 assert.equal(familyReset, 1);
 assert.equal(scrollLocks, 0);
 assert.equal($("bottom-create").attributes.get("aria-current"), "true");
+$("bottom-home").click();
+assert.equal($("create-view").hidden, true);
+assert.deepEqual(scrolls.splice(1), [0, 0]);
+assert.equal($("home-view").hidden, false);
 
 window.scrollY = 240;
 $("stop-query").value = "熊本駅前";
