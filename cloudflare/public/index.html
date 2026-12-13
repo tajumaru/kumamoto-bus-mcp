@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="356">
+<meta name="busdoko-app-version" content="357">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -221,7 +221,10 @@ function splashIsDay(now) {
 <header>
   <p class="header-note service-type" id="service-type" hidden></p>
 <p id="norukuma-hitokoto" class="norukuma-hitokoto" hidden></p>
-  <p id="temp-line" class="temp-line" hidden></p>
+  <div class="temp-row">
+    <a id="weather-line" href="https://www.jma.go.jp/bosai/forecast/#area_code=430010" hidden><span></span><span>（気象庁）</span></a>
+    <p id="temp-line" class="temp-line" hidden></p>
+  </div>
 </header>
 <main id="home-view">
   <button type="button" id="duty-entry" aria-controls="duty-view" hidden>
@@ -230,7 +233,6 @@ function splashIsDay(now) {
     <span class="duty-entry-arrow" aria-hidden="true">→</span>
   </button>
   <aside id="bousai-banner" aria-label="防災情報（気象庁の警報・注意報）" hidden></aside>
-  <a id="weather-line" href="https://www.jma.go.jp/bosai/forecast/#area_code=430010" hidden><span></span><span>（気象庁）</span></a>
   <aside id="shelter-entry" aria-label="避難所" hidden></aside>
   <section id="shelter-panel" aria-label="避難所の一覧" hidden></section>
   <aside id="kansui-entry" aria-label="冠水に注意の場所" hidden></aside>

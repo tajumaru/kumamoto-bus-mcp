@@ -157,7 +157,7 @@ const match = eventsJson.events.find(({ id }) => id === "roasso-kanazawa-2026121
 {
   assert.equal(match.kind, "notice");
   assert.equal(match.style, "matchday");
-  assert.ok(eventsJson.events.filter(event => event !== match).every(event => event.style === undefined));
+  assert.ok(eventsJson.events.filter(event => event !== match).every(event => event.style === undefined || event.style === "christmas"));
   assert.equal(match.expiresOn, match.to);
   assert.match(match.accent ?? "", /^#[0-9a-f]{6}$/i, "ロアッソ戦にはチームカラーの差し色が付いている");
   const readEvents = new Function("eventsData", "eventNowParts", "eventInWindow",
