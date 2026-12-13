@@ -86,15 +86,12 @@ function resetSimpleDeleteModes() {
 function renderSimpleHome() {
   const box = $("simple-usual");
   if (!box) return;
-  // home.js で定義される描画（今日の帰り・防災・避難所・冠水）は、
+  // home.js で定義される描画（防災・避難所・冠水）は、
   // simple.js の方が先に読み込まれるため、起動直後の描画ではまだ
   // 関数が無い。その場合は飛ばし、データ読み込み後の再描画
   // （startup.js の renderSimpleViews）で出す。ここで例外になると
   // simple.js の残りの初期化（圧縮リンクの取り込み等）まで止まって
   // しまうため、未定義の間は呼ばない。
-  // 「今日の帰り」のカードはいつものバス停より上に大きく出す
-  // （通常モードで探した帰りと共通の予定）。
-  if (typeof renderSimpleReturnKeep === "function") renderSimpleReturnKeep();
   // 当番医のボタンは当番日とその前日だけ出す（対象日で文言も変える）。
   paintSimpleDutyButton();
   // 防災の帯は行き先ボタン等より上に出す（home.js の paintSimpleBousai）。
@@ -104,15 +101,11 @@ function renderSimpleHome() {
   // 冠水の入口も帯の下に出す（雨系の警報時だけ。home.js の
   // paintSimpleKansui）。
   if (typeof paintSimpleKansui === "function") paintSimpleKansui();
-  // 期間限定のイベントポップの入口も帯の下に出す（条件を満たす
-  // 時だけ。home.js の paintSimpleEventPop）。
-  if (typeof paintSimpleEventPop === "function") paintSimpleEventPop();
   // 行きたい場所のボタンと、届いた直後のお知らせは、時刻表の
   // 読み込み前でも出す（押した時の行き方計算だけが data を要する）。
   paintSimpleDests();
   // 自宅のバス停ボタンも同じく、読み込み前から出す。
   paintSimpleHomeStop();
-  void paintSimpleHomeReturn();
   box.replaceChildren();
   const hint = $("simple-home")?.querySelector(".simple-hint");
   const deleteButton = $("simple-usual-delete");
@@ -296,23 +289,6 @@ function paintSimpleHomeStop() {
     simpleOpenStop(stop.name);
   });
   body.append(btn);
-}
-
-const simpleHomeReturnGuard = makeGenerationGuard();
-
-async function paintSimpleHomeReturn() {
-  const button = $("simple-home-return");
-  if (!button) return;
-  const gen = simpleHomeReturnGuard.next();
-  const home = await effectiveHomePlace();
-  if (!simpleHomeReturnGuard.isCurrent(gen) || !simpleMode || simpleView !== "home") return;
-  button.hidden = !home;
-  button.disabled = !data;
-  button.onclick = home ? () => {
-    stopSpeech();
-    void simpleVoiceShowPlace({ label: home.name, lat: home.lat, lon: home.lon }, ++simpleVoiceRequest);
-    $("simple-voice").scrollIntoView({ block: "start" });
-  } : null;
 }
 
 // バス停ボタンの押下：短いタップはバス停を開き、約500msの長押しは

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="360">
+<meta name="busdoko-app-version" content="361">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -290,18 +290,15 @@ function splashIsDay(now) {
     <div id="simple-shelter" hidden></div>
     <div id="simple-shelter-panel" hidden></div>
     <div id="simple-kansui" hidden></div>
-    <div id="simple-event" hidden></div>
     <div id="simple-dest-notice" class="simple-dest-notice" hidden>
       <p class="simple-dest-notice-mark" aria-hidden="true">✓</p>
       <p class="simple-dest-notice-title" id="simple-dest-notice-title">行き先が入りました</p>
       <p class="simple-dest-notice-names" id="simple-dest-notice-names"></p>
     </div>
-    <div id="simple-return-keep"></div>
     <div id="simple-home-stop" class="simple-card" hidden>
       <h2>自宅のバス停</h2>
       <div id="simple-home-stop-body"></div>
     </div>
-    <button type="button" id="simple-home-return" class="simple-stop-btn" hidden>おうちに帰る</button>
     <div id="simple-dests" class="simple-card" hidden>
       <h2>行きたい場所</h2>
       <button type="button" id="simple-dest-delete" class="simple-stop-btn simple-delete-toggle" aria-pressed="false" hidden>ボタンを消す</button>

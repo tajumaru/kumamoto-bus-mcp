@@ -135,7 +135,7 @@ const FEND = NL + "}" + NL;
   listeners.get("pageshow")();
   await Promise.resolve();
   assert.equal(currentData().events[0].id, "event-4", "復帰後に新しい定義に追随する");
-  assert.equal(simplePaints, paints, "かんたんモードでも同じタイミングで再描画する");
+  assert.equal(simplePaints, 0, "かんたんホームではイベントを描かない");
 }
 
 const clientFactory = new Function(
@@ -245,8 +245,6 @@ const nightline = eventsJson.events?.[1];
   assert.equal(nightline.showToMin, 1590, "最終便（2:20）の過ぎまで出すはず");
   assert.ok(!nightline.items?.length, "時刻表の便は持たないはず（案内のみ）");
   assert.ok(nightline.entryLabel.includes("ナイトライン"), "入り口の文言が無い");
-  assert.equal(nightline.simpleLead, nightline.entryLabel,
-    "かんたんモードの入口も同じ文言のはず");
   assert.ok(nightline.heading.includes("城下まちナイトライン"), "案内の見出しが無い");
   const texts = (nightline.lines ?? []).map(line => line.text);
   assert.ok(texts.some(t => t.includes("乗合タクシー") && t.includes("一律1,500円")),
@@ -334,7 +332,7 @@ const nightline = eventsJson.events?.[1];
   }
 }
 
-// --- 一覧を作り直す条件（通常・かんたん） ---
+// --- 一覧を作り直す条件（通常） ---
 {
   function element(tag, text) {
     return {
@@ -349,12 +347,11 @@ const nightline = eventsJson.events?.[1];
       replaceChildren() { this.children.length = 0; },
     };
   }
-  const boxes = { "event-pop": element("div"), "simple-event": element("div"),
+  const boxes = { "event-pop": element("div"),
     "nightbus-modal": element("div"), "nightbus-content": element("div"),
     "nightbus-title": element("p"), "nightbus-close": element("button") };
   boxes["nightbus-modal"].hidden = true;
   const normal = boxes["event-pop"];
-  const simple = boxes["simple-event"];
   const renderers = new Function("$", "element", "button", "readCurrents", "localStorage",
     "eventDirectionsButton", "openEventDirections", "lockBodyScroll", "unlockBodyScroll", "openEventTrip", [
     "let nightBusOpener = null;",
@@ -380,11 +377,7 @@ const nightline = eventsJson.events?.[1];
     sliceBetween(homeSource, "function eventMatchdayCard", FEND),
     sliceBetween(homeSource, "function eventNoticePanel", FEND),
     sliceBetween(homeSource, "function appendEventOfficialLink", FEND),
-    sliceBetween(homeSource, "function paintSimpleEventPop", FEND),
-    sliceBetween(homeSource, "function appendSimpleEvent", FEND),
-    sliceBetween(homeSource, "function simpleEventTripPanel", FEND),
-    sliceBetween(homeSource, "function simpleEventNoticePanel", FEND),
-    "return () => { paintEventPop(); paintSimpleEventPop(); };",
+    "return () => { paintEventPop(); };",
   ].join(NL));
   let definition = event;
   let now = Date.parse("2026-12-11T15:00:00+09:00");
@@ -424,40 +417,24 @@ const nightline = eventsJson.events?.[1];
   nightList.children[0].click();
   assert.equal(tripOpened, event.items[0], "行を押すと便につながる");
   assert.equal(nightModal.hidden, true, "行を押すとポップアップが閉じる");
-  simple.children[0].click();
-  assert.equal(simple.children.length, 3, "かんたん側で一覧が開く");
   const [card] = normal.children;
-  const [entry, panel] = simple.children;
-  const [row] = panel.children;
   now += 5 * 60 * 1000;
   definition = structuredClone(event);
   paint();
   assert.equal(normal.children[0], card, "通常側のカードを残す");
-  assert.equal(simple.children[0], entry, "かんたん側の入口を残す");
-  assert.equal(simple.children[1], panel, "かんたん側の一覧を残す");
-  assert.equal(simple.children[1].children[0], row, "かんたん側の行を残す");
 
   definition.items[0].head = "変更後";
   paint();
   assert.notEqual(normal.children[0], card, "通常側も定義の変更を反映する");
-  assert.notEqual(simple.children[1], panel, "かんたん側も定義の変更を反映する");
-  assert.ok(simple.children[1].children[0].text.includes("変更後"));
-  simple.children[0].click();
-  assert.equal(simple.children.length, 1, "入口を押すと一覧が閉じる");
-  simple.children[0].click();
-  simple.children[2].click();
-  for (const box of [normal, simple]) {
-    assert.equal(box.hidden, true, "今日は出さないを押すと両方で消える");
-    assert.equal(box.children.length, 0);
-  }
+  normal.children[0].children[1].click();
+  assert.equal(normal.hidden, true);
+  assert.equal(normal.children.length, 0);
   now = Date.parse("2026-12-12T15:00:00+09:00");
   paint();
   assert.equal(normal.hidden, false, "次の対象日には通常側が再表示される");
-  assert.equal(simple.hidden, false, "次の対象日にはかんたん側の入口が再表示される");
   now = Date.parse("2026-12-13T01:00:00+09:00");
   paint();
   assert.equal(normal.hidden, true, "終了時刻で通常側が消える");
-  assert.equal(simple.hidden, true, "終了時刻でかんたん側の入口が消える");
 
   definition = match;
   now = Date.parse("2026-12-13T13:00:00+09:00");
@@ -492,13 +469,6 @@ const nightline = eventsJson.events?.[1];
   assert.equal(detailsBox.children.at(-1).children[0].tag, "a");
   assert.equal(detailsBox.children.at(-1).children[0].href, match.officialUrl);
   assert.equal(openCard.children[2].children[0].text, "閉じる");
-  assert.equal(simple.children.length, 1, "かんたん側の詳細は閉じている");
-  simple.children[0].click();
-  assert.equal(normal.children[0], openCard, "かんたん側の開閉でカードを作り直さない");
-  const simplePanel = simple.children[1];
-  assert.ok(simplePanel.children.some(child => child.text?.includes("JR光の森駅 北口")));
-  assert.ok(simplePanel.children.some(child => child.text === match.destination.name));
-  assert.equal(simplePanel.children.at(-1).children[0].href, match.officialUrl);
 
   for (const [lines, expected] of [
     [undefined, []],
@@ -525,22 +495,17 @@ const nightline = eventsJson.events?.[1];
     .click({ stopPropagation() { stopped = true; } });
   assert.ok(stopped);
   assert.ok(normal.hidden);
-  assert.ok(simple.hidden);
   assert.equal(JSON.parse(stored.get("dismissed"))[match.id], "20261213");
   now = Date.parse("2026-12-14T15:00:00+09:00");
   definition = eventsJson.events.filter(e => e.style === "christmas");
   paint();
-  assert.equal(simple.children.length, 2);
-  assert.deepEqual(simple.children.map(child => child.text), definition.map(e => `🎄 ${e.title}`));
-  simple.children[0].click();
-  assert.equal(simple.children[1].children[0].text, definition[0].lines[0].text);
-  assert.equal(simple.children[1].children.at(-1).text, definition[0].destination.name);
+  assert.equal(normal.children.length, definition.length);
 }
 
 // --- 配線と文言 ---
 {
   assert.ok(indexSource.includes('id="event-pop"'), "通常モードの置き場が無い");
-  assert.ok(indexSource.includes('id="simple-event"'), "かんたんモードの置き場が無い");
+  assert.doesNotMatch(indexSource, /id="simple-event"/);
   assert.ok(indexSource.includes('id="nightbus-modal"'), "深夜バスのポップアップが無い");
   assert.ok(indexSource.includes('id="nightbus-content"'), "深夜バスのポップアップの中身の置き場が無い");
   for (const name of ["event-night", "event-night-band", "event-night-title",
@@ -557,12 +522,11 @@ const nightline = eventsJson.events?.[1];
   }
   assert.ok(homeSource.includes('getJson("./events.json")'), "events.json の読み込みが無い");
   assert.ok(homeSource.includes("function paintEventPop"), "通常モードの描画が無い");
-  assert.ok(homeSource.includes("function paintSimpleEventPop"), "かんたんモードの描画が無い");
+  assert.doesNotMatch(homeSource, /paintSimpleEventPop|simple-event/);
   assert.ok(homeSource.includes("function openEventTrip"), "便へのつなぎが無い");
   assert.ok(homeSource.includes("function currentEventPops"), "複数イベントの選出が無い");
   assert.ok(homeSource.includes('event.kind === "notice"'), "案内イベントの振り分けが無い");
   assert.ok(homeSource.includes("function eventNoticeCard"), "通常モードの案内カードが無い");
-  assert.ok(homeSource.includes("function simpleEventNoticePanel"), "かんたんモードの案内が無い");
   for (const name of ["event-matchday", "event-matchday-main", "event-matchday-content", "event-matchday-label",
     "event-matchday-heading", "event-matchday-kickoff", "event-matchday-venue",
     "event-matchday-detail", "event-matchday-chip", "event-matchday-close", "event-matchday-official",
@@ -573,9 +537,8 @@ const nightline = eventsJson.events?.[1];
   assert.ok(styleSource.includes(".event-notice-entry"), "案内の入り口のCSSが無い");
   assert.ok(homeSource.includes("今日は出さない"), "閉じる操作の文言が無い");
   assert.ok(homeSource.includes("kumamoto-bus-event-dismissed"), "閉じた日の記録先が無い");
-  assert.ok(simpleSource.includes("paintSimpleEventPop()"), "かんたんモードへの配線が無い");
+  assert.doesNotMatch(simpleSource, /paintSimpleEventPop|simple-event/);
   assert.ok(styleSource.includes(".event-pop-title"), "ポップのCSSが無い");
-  assert.ok(styleSource.includes(".simple-event-row"), "かんたんモード一覧のCSSが無い");
   assert.ok(swSource.includes('"/events.json"'), "SW のデータ一覧に events.json が無い");
 }
 

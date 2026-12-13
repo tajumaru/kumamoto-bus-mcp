@@ -103,7 +103,6 @@ const homePlaceSection = homeSource.slice(homeSource.indexOf("const homePlaceGua
   homeSource.indexOf("function renderUsual()"));
 const run = new Function("$", "element", "button", "crypto", "homePlaceKey", "localStorage", "data",
   "loadSimpleHomeStop", "currentPosition", "lockBodyScroll", "unlockBodyScroll", [
-    'const paintSimpleHomeReturn = () => {};',
     source.match(/^const homePlaceStorageKey = .*;$/m)[0],
     'let homePlaceMutation = Promise.resolve();',
     ...["makeGenerationGuard", "validateSimpleHomeStop", "validateHomePlace", "encryptHomePlace",

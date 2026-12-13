@@ -625,45 +625,6 @@ function renderReturnKeep() {
   box.append(card);
 }
 
-// かんたんモードのホームのカード。濃い色の大きなカードで、
-// バス停・時刻・あと何分だけを大きく出す（予定は通常モードと共通）。
-function renderSimpleReturnKeep() {
-  const box = $("simple-return-keep");
-  if (!box) return;
-  box.replaceChildren();
-  const plan = loadReturnKeepPlan();
-  if (!plan) return;
-  const now = Date.now() / 1000;
-  const card = element("div", undefined, "simple-return-card");
-  card.setAttribute("role", "button");
-  card.setAttribute("tabindex", "0");
-  card.setAttribute("aria-label",
-    `今日の帰り、${plan.fromName} ${timeText(plan.dep)}発、${plan.toName}行きを大きく見る`);
-  card.addEventListener("click", openReturnKeepPlan);
-  card.addEventListener("keydown", event => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      openReturnKeepPlan();
-    }
-  });
-  card.append(element("span", "今日の帰り", "simple-return-label"));
-  card.append(element("span", `${plan.fromName}から乗るよ`, "simple-return-from"));
-  const timerow = element("div", undefined, "simple-return-timerow");
-  timerow.append(
-    element("span", timeText(plan.dep), "simple-return-time"),
-    element("span", countdownText(plan.dep, now), "simple-return-count"));
-  card.append(timerow);
-  card.append(element("span", `${plan.toName}行き`, "simple-return-to"));
-  card.append(element("span", `${timeText(plan.arr)}に着きます`, "simple-return-arr"));
-  const clear = button("消す", event => {
-    event.stopPropagation();
-    clearReturnKeepPlan();
-  });
-  clear.classList.add("simple-return-clear");
-  clear.setAttribute("aria-label", "今日の帰りを消す");
-  card.append(clear);
-  box.append(card);
-}
 // --- 「今日の帰り」（一時置き）ここまで ---
 
 // 路線お気に入り（バス停×路線×行き先）。ホームにも次便を出すために、
@@ -1303,7 +1264,6 @@ async function renderHomePlace() {
 }
 
 function refreshHomeReturnButtons() {
-  void paintSimpleHomeReturn();
   void paintHomeSettings();
 }
 
@@ -2591,9 +2551,7 @@ function dismissEventToday(event, parts) {
   const dismissed = loadEventDismissed();
   try { localStorage.setItem(eventDismissKey, JSON.stringify(dismissed)); } catch {}
   setEventOpen(event, false);
-  delete eventOpenById[`simple:${event.id}`];
   paintEventPop();
-  paintSimpleEventPop();
 }
 
 // いま出すべきイベント（条件を満たし、閉じていないもの全部）と、
@@ -2994,89 +2952,8 @@ async function openEventDirections(destination, event) {
   showNearby(destination);
 }
 
-// かんたんモードの入口：大きな文字のボタンで開き、一覧も大きな
-// 文字で出す（防災の帯の前例に合わせ、画面を圧迫しない大きさに
-// 留める）。閉じていない時だけ出す。条件を満たすイベントは
-// 定義順に並べて出す。
-function paintSimpleEventPop() {
-  const box = $("simple-event");
-  if (!box) return;
-  const currents = currentEventPops();
-  // かんたん側は全イベントが開閉するので、開閉状態を全部署名に含める。
-  const openKey = currents.map(({ event }) => Boolean(eventOpenById[`simple:${event.id}`]));
-  if (!prepareEventPop(box, currents, openKey)) return;
-  if (!currents.length) {
-    box.hidden = true;
-    return;
-  }
-  for (const { event, parts } of currents) appendSimpleEvent(box, event, parts);
-  box.hidden = false;
-}
-
-function appendSimpleEvent(box, event, parts) {
-  const key = `simple:${event.id}`;
-  const expanded = Boolean(eventOpenById[key]);
-  const open = element("button", `${event.icon ?? "🌙"} ${event.title}`, "simple-duty-btn");
-  applyEventAccent(open, event);
-  open.type = "button";
-  open.setAttribute("aria-expanded", String(expanded));
-  open.addEventListener("click", () => {
-    eventOpenById[key] = !expanded;
-    paintSimpleEventPop();
-  });
-  box.append(open);
-  if (!expanded) return;
-  box.append(event.kind === "notice"
-    ? simpleEventNoticePanel(event)
-    : simpleEventTripPanel(event));
-  const dismiss = element("button", "今日は出さない", "simple-event-dismiss");
-  dismiss.type = "button";
-  dismiss.addEventListener("click", () => dismissEventToday(event, parts));
-  box.append(dismiss);
-}
-
-// かんたんモードの便の一覧（深夜バス）。
-function simpleEventTripPanel(event) {
-  const panel = element("div", undefined, "simple-event-panel");
-  for (const item of event.items ?? []) {
-    const main = `${item.dep} ${item.fromLabel}発 ${item.head}行き`;
-    if (item.infoOnly) {
-      const row = element("p", main, "simple-event-info");
-      panel.append(row);
-      if (item.note) panel.append(element("p", item.note, "simple-event-note"));
-      continue;
-    }
-    const row = element("button", main, "simple-event-row");
-    row.type = "button";
-    row.addEventListener("click", () => { void openEventTrip(item); });
-    panel.append(row);
-  }
-  for (const note of event.notes ?? []) {
-    panel.append(element("p", note, "simple-event-note"));
-  }
-  return panel;
-}
-
-// かんたんモードの案内。大きな文字で内容を出す。
-function simpleEventNoticePanel(event) {
-  const panel = element("div", undefined, "simple-event-panel");
-  if (event.heading) {
-    panel.append(element("h3", event.heading, "simple-event-heading"));
-  }
-  for (const line of event.lines ?? []) {
-    panel.append(element("p", line.text, "simple-event-info"));
-  }
-  for (const note of event.notes ?? []) {
-    panel.append(element("p", note, "simple-event-note"));
-  }
-  if (event.destination) panel.append(eventDirectionsButton(event.destination));
-  appendEventOfficialLink(panel, event.officialUrl, "simple-event-note");
-  return panel;
-}
-
 function paintEventPops() {
   paintEventPop();
-  if (simpleMode) paintSimpleEventPop();
 }
 
 function refreshEventPops() {
