@@ -1524,7 +1524,6 @@
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 11.5 12 4l8 7.5'/%3E%3Cpath d='M6.5 9.5V20h11V9.5'/%3E%3C/svg%3E") center / contain no-repeat;
   }
 
-  body:not(.simple-mode):has(#favorites-view:not([hidden])) > :is(.led, header) { display: none; }
   #favorites-view { padding: .8rem; }
   .my-route-heading { position: relative; padding-right: 5rem; }
   #my-route-edit { position: absolute; top: 0; right: 0; min-height: 44px; }

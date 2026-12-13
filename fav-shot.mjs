@@ -1,0 +1,11 @@
+import { chromium } from '/home/hatch/workspace/tools/n8n/node_modules/playwright-core/index.mjs';
+const browser = await chromium.launch({ executablePath: '/home/hatch/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome', args: ['--no-sandbox'] });
+const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+await page.goto('http://localhost:8932/', { waitUntil: 'load', timeout: 30000 });
+await page.waitForTimeout(6000);
+await page.screenshot({ path: '/home/hatch/workspace/apps/busdoko-header-check/home.png' });
+await page.locator('#bottom-favorites').click();
+await page.waitForTimeout(1200);
+await page.screenshot({ path: '/home/hatch/workspace/apps/busdoko-header-check/favorites.png' });
+await browser.close();
+console.log('done');
