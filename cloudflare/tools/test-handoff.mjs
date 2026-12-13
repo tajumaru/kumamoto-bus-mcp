@@ -296,7 +296,9 @@ for (const switchToNormal of [true, false]) {
 assert.ok(pageHtml.includes('id="family-make-code"'), "家族画面に「番号で渡す」ボタンが無い");
 assert.ok(pageHtml.includes('id="family-code-text"'), "家族画面に番号の表示が無い");
 assert.ok(pageHtml.includes("10分だけ有効"), "家族画面に期限（10分）の明記が無い");
-assert.ok(pageHtml.includes('id="simple-code-open"'), "かんたんホームに「番号を入れる」の入口ボタンが無い");
+assert.doesNotMatch(pageHtml, /id="simple-code(-open)?"/, "ホームに番号入力の枠かボタンが残っている");
+const qrView = pageHtml.match(/<section [^>]*id="simple-qr"[^>]*>([\s\S]*?)<\/section>/)?.[1] || "";
+assert.match(qrView, /<button type="button" id="simple-qr-code">番号で受け取る<\/button>/, "QR読み込みに番号で受け取るボタンが無い");
 assert.ok(pageHtml.includes('id="simple-code-modal"'), "番号のポップアップが無い");
 assert.ok(!pageHtml.includes('id="simple-code-title"'), "ポップアップに見出しが残っている（入口ボタンと重複するので置かない）");
 assert.ok(pageHtml.includes('aria-label="番号を入れる"'), "ポップアップの支援技術向けの名前が無い");
@@ -311,7 +313,7 @@ assert.ok(!pageHtml.includes("simple-code-note"), "説明文の段落が残っ�
 assert.ok(pageHtml.includes('id="simple-code-pad"'), "ポップアップに番号のボタン（キーパッド）が無い");
 assert.ok(pageHtml.includes('data-digit="1"') && pageHtml.includes('data-digit="0"'), "番号のボタンに数字キーが無い");
 assert.ok(pageHtml.includes('data-del="1"'), "番号のボタンに「消す」キーが無い");
-assert.ok(simpleJs.includes('$("simple-code-open").addEventListener("click"'), "入口ボタンの配線が無い");
+assert.match(simpleJs, /\$\("simple-qr-code"\)\.addEventListener\("click", [^}]*openSimpleCodeModal\(\)/, "QR読み込みから番号入力を開けない");
 assert.ok(simpleJs.includes('$("simple-code-close").addEventListener("click"'), "閉じるボタンの配線が無い");
 assert.ok(simpleJs.includes('$("simple-code-pad").addEventListener("click"'), "番号のボタンの配線が無い");
 assert.ok(simpleJs.includes('$("family-make-code").addEventListener("click"'), "「番号で渡す」の配線が無い");

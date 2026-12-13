@@ -2192,11 +2192,8 @@ $("simple-form").addEventListener("submit", event => {
   event.preventDefault();
   renderSimpleResults(true);
 });
-// 番号の受け取り（番号で渡す）のポップアップ。ホームには入口の
-// ボタンだけを置き、中は「閉じる・数字の表示・キーパッド・案内」
-// だけにする（見出しや入力欄は置かない：入口ボタンで言ったことを
-// 中で繰り返さない）。開くたびに数字と案内は空に戻す。入力は
-// 画面のキーパッドだけが担い、打った数字は表示エリアに大きく出す。
+// 「QR読み込み」から開く番号入力。開くたびに数字と案内を空に戻す。
+// 画面のキーパッドで入力した数字を大きく表示する。
 let simpleCodeDigits = "";
 // 番号画面の世代（共通部品の世代管理）。開くたびに控えた番号が
 // その開き直しのものか、受け取りの完了時に確かめる。閉じた後や
@@ -2346,7 +2343,6 @@ function closeSimpleCodeModal() {
   $("simple-code-modal").hidden = true;
   unlockBodyScroll();
 }
-$("simple-code-open").addEventListener("click", openSimpleCodeModal);
 $("simple-code-close").addEventListener("click", closeSimpleCodeModal);
 // 番号の受け取り本体。4桁そろった時点でキーパッド側から呼ばれる。
 // 成功したらリンク取り込みと同じ後処理（applyDestLink）で保存し、
