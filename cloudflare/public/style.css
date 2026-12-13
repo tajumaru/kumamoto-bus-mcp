@@ -413,6 +413,16 @@
   #places button.is-selected { background: var(--hover); border-color: var(--accent); color: var(--primary); font-weight: 700; }
   /* 地名候補の副文（町名レベル）と、近くのバス停候補の「最寄り」目印。 */
   .place-sub { color: var(--muted); font-size: .85em; margin-left: .3rem; white-space: nowrap; }
+  #places .place-salon-address {
+    display: block;
+    color: var(--muted);
+    font-size: .85em;
+    font-weight: normal;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #places button:has(.place-salon-address) { max-width: 100%; }
   /* 行き先候補のチップは名前も補足も折り返さず1行に収める。 */
   #places button.place-candidate { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   /* 畳んだ行き先候補と、それを開くボタン（破線のピル）。 */
