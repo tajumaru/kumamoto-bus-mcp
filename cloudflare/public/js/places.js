@@ -103,15 +103,18 @@ function renderPlaceFavorites() {
   if (!box) return;
   box.replaceChildren();
   box.hidden = !placeFavorites.length;
-  if (!placeFavorites.length) return;
   const emptyStatus = $("bottom-favorites-status");
-  if (emptyStatus) emptyStatus.hidden = true;
+  if (emptyStatus) emptyStatus.hidden = !box.hidden;
+  if (!placeFavorites.length) return;
   box.append(element("span", "お気に入りの場所", "place-favs-label"));
   for (const entry of placeFavorites) {
     const chip = button(entry.name, () => {
       if (!data) return;
+      const fromFavoritesView = showHomeView();
+      if (fromFavoritesView) selectBottomTab($("bottom-home"));
       $("place-query").value = entry.name;
       showNearby({ name: entry.name, display_name: entry.name, lat: entry.lat, lon: entry.lon });
+      if (fromFavoritesView) $("route-panel").scrollIntoView({ block: "start" });
     });
     chip.classList.add("chip", "place-fav-chip");
     box.append(chip);

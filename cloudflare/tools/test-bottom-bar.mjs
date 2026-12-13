@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const [html, css, core, route, simple, home] = await Promise.all(
-  ["index.html", "style.css", "js/core.js", "js/route.js", "js/simple.js", "js/home.js"]
+const [html, css, core, route, simple, home, places] = await Promise.all(
+  ["index.html", "style.css", "js/core.js", "js/route.js", "js/simple.js", "js/home.js", "js/places.js"]
     .map(file => readFile(new URL(`../public/${file}`, import.meta.url), "utf8")),
 );
 const bar = html.match(/<nav id="bottom-bar"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
@@ -19,11 +19,29 @@ assert.match(css, /#bottom-bar\s*\{[^}]*position: fixed/);
 assert.match(css, /body\.simple-mode #bottom-bar\s*\{ display: none; \}/);
 assert.match(css, /body:not\(\.simple-mode\)\s*\{[^}]*padding-bottom: var\(--bottom-bar-space\)/);
 
+const favoritesView = html.match(/<main id="favorites-view" aria-labelledby="favorites-title" hidden>([\s\S]*?)<\/main>/)?.[1];
+assert.ok(favoritesView);
+assert.match(favoritesView, /<h2 id="favorites-title" tabindex="-1">お気に入り<\/h2>/);
+const emptyMessage = favoritesView.match(/<p id="bottom-favorites-status"[^>]*>([^<]+)<\/p>/)?.[1];
+assert.equal(emptyMessage, "お気に入りの場所はまだありません。");
+assert.equal([...html.matchAll(/id="place-favs"/g)].length, 1);
+assert.match(css, /#bottom-bar button\[aria-current="true"\][^{]*\{[^}]*color:/);
+
 class Control extends EventTarget {
   attributes = new Map();
   scrolls = 0;
   focused = false;
   hidden = true;
+  children = [];
+  classList = { add() {} };
+  append(child) {
+    if (child.parentNode) {
+      child.parentNode.children = child.parentNode.children.filter(item => item !== child);
+    }
+    child.parentNode = this;
+    this.children.push(child);
+  }
+  replaceChildren() { this.children = []; }
   click() { this.dispatchEvent(new Event("click")); }
   focus() { this.focused = true; }
   getAttribute(name) { return this.attributes.get(name); }
@@ -34,11 +52,13 @@ class Control extends EventTarget {
 
 const ids = [...items.map(([, id]) => id), "itinerary", "itin-detail", "itinerary-back",
   "route-results", "stop-query", "stop-results", "place-favs", "bottom-favorites-status",
-  "home-view", "settings-view", "settings-title", "settings-home-title", "family-modal",
+  "home-view", "home-place-favs", "favorites-view", "favorites-title", "place-query", "settings-view", "settings-title", "settings-home-title", "family-modal",
   "family-step1", "family-step2", "home-place-modal", "route-panel", "bottom-bar"];
 const elements = new Map(ids.map(id => [id, new Control()]));
 const $ = id => elements.get(id);
 $("home-view").hidden = false;
+$("home-place-favs").append($("place-favs"));
+$("bottom-favorites-status").textContent = emptyMessage;
 for (const [, id, attrs] of items) {
   for (const [, name, value] of attrs.matchAll(/(aria-[a-z]+)="([^"]+)"/g)) $(id).setAttribute(name, value);
 }
@@ -61,15 +81,25 @@ const backHandler = route.match(/^\$\("itinerary-back"\)\?\.addEventListener\("c
 assert.ok(backHandler);
 const familyWiring = simple.slice(simple.indexOf("function openFamilyModal()"), simple.indexOf('$("family-close").addEventListener'));
 const returnWiring = home.slice(home.indexOf("async function returnHome("), home.indexOf('$("settings-home-edit")?.addEventListener'));
-new Function("$", "document", "window", "localStorage", "renderUsual", "paintHomeSettings",
-  "resetFamilyForm", "lockBodyScroll", "loadHomePlace", "showNearby", `
+const favoritesRender = places.slice(places.indexOf("function renderPlaceFavorites()"), places.indexOf("// 場所を選んだ時だけ"));
+const placeCalls = [];
+const renderFavorites = new Function("$", "document", "window", "localStorage", "renderUsual", "paintHomeSettings",
+  "resetFamilyForm", "lockBodyScroll", "loadHomePlace", "showNearby", "element", "button", `
   const lastStopSearch = null, selection = null, activeBus = null, data = {};
   ${core.slice(core.indexOf('const fontKey = "kumamoto-bus-font";'))}
   ${backHandler}
   ${familyWiring}
   ${returnWiring}
+  ${favoritesRender}
+  let placeFavorites;
+  return entries => { placeFavorites = entries; renderPlaceFavorites(); };
 `)($, document, window, localStorage, () => romajiPaints++, () => {},
-  () => familyReset++, () => scrollLocks++, async () => homePlace, (...args) => returnCalls.push(args));
+  () => familyReset++, () => scrollLocks++, async () => homePlace, (...args) => args.length === 2 ? returnCalls.push(args) : placeCalls.push(args[0]),
+  () => new Control(), (_label, onClick) => {
+    const chip = new Control();
+    chip.addEventListener("click", onClick);
+    return chip;
+  });
 
 const result = {};
 $("route-results").firstChild = result;
@@ -80,17 +110,6 @@ assert.equal($("route-results").scrolls, 1);
 assert.deepEqual(scrolls, []);
 $("bottom-home").click();
 assert.deepEqual(scrolls, [0]);
-
-$("itinerary").hidden = false;
-$("bottom-favorites").click();
-assert.equal($("bottom-favorites-status").hidden, false);
-assert.match($("bottom-favorites-status").textContent, /まだありません/);
-assert.equal($("bottom-favorites-status").scrolls, 1);
-$("place-favs").hidden = false;
-$("bottom-favorites").click();
-assert.equal($("bottom-favorites-status").hidden, true);
-assert.equal($("place-favs").scrolls, 1);
-assert.equal($("bottom-favorites").attributes.get("aria-current"), "true");
 
 $("bottom-create").click();
 assert.equal($("family-modal").hidden, false);
@@ -122,6 +141,57 @@ assert.equal($("route-results").firstChild, result);
 assert.equal($("route-results").scrolls, 1);
 assert.deepEqual(scrolls, [0, 0, 240]);
 
+window.scrollY = 365;
+renderFavorites([]);
+$("bottom-favorites").click();
+assert.equal($("favorites-view").hidden, false);
+assert.equal($("home-view").hidden, true);
+assert.equal($("settings-view").hidden, true);
+assert.equal($("favorites-title").focused, true);
+assert.equal($("bottom-favorites").attributes.get("aria-current"), "true");
+assert.equal($("bottom-home").attributes.has("aria-current"), false);
+const favorites = $("place-favs");
+assert.equal(favorites.parentNode, $("favorites-view"));
+assert.equal(favorites.hidden, true);
+assert.equal($("bottom-favorites-status").hidden, false);
+
+const place = { name: "熊本城", lat: 32.8, lon: 130.7 };
+renderFavorites([place]);
+assert.equal(favorites.hidden, false);
+assert.equal($("bottom-favorites-status").hidden, true);
+const chip = favorites.children[1];
+$("bottom-settings-button").click();
+assert.equal($("favorites-view").hidden, true);
+assert.equal($("settings-view").hidden, false);
+$("bottom-favorites").click();
+assert.equal($("favorites-view").hidden, false);
+assert.equal($("settings-view").hidden, true);
+$("bottom-home").click();
+assert.equal($("favorites-view").hidden, true);
+assert.equal($("home-view").hidden, false);
+assert.equal($("bottom-home").attributes.get("aria-current"), "true");
+assert.equal(window.scrollY, 365);
+assert.equal(favorites.parentNode, $("home-place-favs"));
+assert.equal(favorites.children[1], chip);
+assert.equal($("itin-detail").hidden, false);
+assert.equal($("itinerary").hidden, true);
+assert.equal($("stop-query").value, "熊本駅前");
+assert.equal($("stop-results").firstChild, result);
+assert.equal($("route-results").firstChild, result);
+
+$("bottom-favorites").click();
+chip.click();
+assert.equal($("favorites-view").hidden, true);
+assert.equal($("home-view").hidden, false);
+assert.equal($("bottom-home").attributes.get("aria-current"), "true");
+assert.equal($("place-query").value, place.name);
+assert.deepEqual(placeCalls, [{ ...place, display_name: place.name }]);
+assert.equal($("route-panel").scrolls, 1);
+renderFavorites([]);
+$("bottom-favorites").click();
+assert.equal($("bottom-favorites-status").hidden, false);
+$("bottom-home").click();
+
 $("itinerary").hidden = false;
 $("itin-detail").hidden = true;
 $("bottom-settings-button").click();
@@ -144,7 +214,7 @@ assert.equal($("settings-view").hidden, true);
 assert.equal($("home-view").hidden, false);
 assert.equal($("bottom-return").attributes.get("aria-current"), "true");
 assert.deepEqual(returnCalls, [[{ label: "自宅", lat: 32.8, lon: 130.7 }, { privateHome: true }]]);
-assert.equal($("route-panel").scrolls, 1);
+assert.equal($("route-panel").scrolls, 2);
 assert.equal(romajiPaints, 0);
 
 for (const [key, on, off, active, inactive] of [

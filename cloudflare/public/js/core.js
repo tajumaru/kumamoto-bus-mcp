@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 332;
+const APP_VERSION = 333;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -968,19 +968,27 @@ function selectBottomTab(tab) {
 
 let homeScrollTop = 0;
 
-function openSettingsView(focusId = "settings-title") {
-  if ($("settings-view").hidden) homeScrollTop = window.scrollY;
+function openBottomView(viewId, tabId, focusId) {
+  if (!$("home-view").hidden) homeScrollTop = window.scrollY;
   $("home-view").hidden = true;
-  $("settings-view").hidden = false;
-  selectBottomTab($("bottom-settings-button"));
+  $("settings-view").hidden = viewId !== "settings-view";
+  $("favorites-view").hidden = viewId !== "favorites-view";
+  selectBottomTab($(tabId));
   window.scrollTo({ top: 0 });
   $(focusId).focus();
+}
+
+function openSettingsView(focusId = "settings-title") {
+  openBottomView("settings-view", "bottom-settings-button", focusId);
   void paintHomeSettings();
 }
 
 function showHomeView() {
-  if ($("settings-view").hidden) return false;
+  if (!$("home-view").hidden) return false;
   $("settings-view").hidden = true;
+  $("favorites-view").hidden = true;
+  const favorites = $("place-favs");
+  if (favorites.parentNode === $("favorites-view")) $("home-place-favs").append(favorites);
   $("home-view").hidden = false;
   return true;
 }
@@ -1000,15 +1008,9 @@ $("bottom-home")?.addEventListener("click", (event) => {
   }
 });
 
-$("bottom-favorites")?.addEventListener("click", (event) => {
-  const favorites = $("place-favs");
-  const status = $("bottom-favorites-status");
-  if (!favorites || !status) return;
-  selectBottomTab(event.currentTarget);
-  showHomeView();
-  status.hidden = !favorites.hidden;
-  status.textContent = favorites.hidden ? "お気に入りの場所はまだありません。" : "";
-  (favorites.hidden ? status : favorites).scrollIntoView({ block: "start" });
+$("bottom-favorites")?.addEventListener("click", () => {
+  $("favorites-view").append($("place-favs"));
+  openBottomView("favorites-view", "bottom-favorites", "favorites-title");
 });
 
 $("bottom-settings-button")?.addEventListener("click", () => openSettingsView());
