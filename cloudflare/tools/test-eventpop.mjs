@@ -183,7 +183,10 @@ const match = eventsJson.events.find(({ id }) => id === "roasso-kanazawa-2026121
   }
   // オフライン時に取得される旧版の定義も翌運行日に再表示しない。
   loaded.events = structuredClone(eventsJson.events);
-  assert.deepEqual(current(Date.parse("2026-12-14T03:00:00+09:00")), []);
+  // 2026-12-14 03:00 では試合の告知は消え、その日から始まる
+  // クリスマスマーケット2件だけが出る。
+  assert.deepEqual(current(Date.parse("2026-12-14T03:00:00+09:00")).map(({ event }) => event.id),
+    ["xmas-market-hanabata-2026", "xmas-market-station-2026"]);
   assert.ok(!loaded.events.some(({ id }) => id === match.id));
 }
 
