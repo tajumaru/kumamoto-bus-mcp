@@ -192,8 +192,10 @@ export function sample(records, data, tripMap, snapshot, sampledAt, keepDays = K
       const key = recordKey(identity);
       const stop = trip.stops?.[stopId.slice(agency.length + 1)];
       const scheduledDep = departure?.scheduledDep;
-      const predictedDep = Number.isFinite(stop?.dep) ? stop.dep :
-        Number.isFinite(stop?.delay) && Number.isFinite(scheduledDep) ? scheduledDep + stop.delay : undefined;
+      const reported = stop?.dep ?? stop?.arr;
+      const delay = stop?.delay ?? trip.delay;
+      const predictedDep = Number.isFinite(reported) ? reported :
+        Number.isFinite(delay) && Number.isFinite(scheduledDep) ? scheduledDep + delay : undefined;
       if (Number.isFinite(predictedDep) && !seen.has(key)) {
         seen.add(key);
         history.push({ kind: "seen", date: serviceDate, ...identity });
@@ -203,7 +205,7 @@ export function sample(records, data, tripMap, snapshot, sampledAt, keepDays = K
       const seq = Number.isFinite(stop?.seq) ? stop.seq :
         previous?.tripId === tripId ? previous.seq : undefined;
       const dep = predictedDep ?? previous?.dep ?? null;
-      const vehicleAt = trip.feedAt ?? trip.lastSeen;
+      const vehicleAt = trip.vehicleAt ?? trip.feedAt ?? trip.lastSeen;
       if (Number.isFinite(seq) && Number.isFinite(trip.vehicle?.seq) && trip.vehicle.seq > seq &&
           vehicleAt > 0 && sampledAt - vehicleAt <= VEHICLE_TTL) {
         finalize(key, identity, dep, "vehicle");
