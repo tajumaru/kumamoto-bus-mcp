@@ -1127,6 +1127,10 @@ def salon_address(tags):
         address += f" {building}"
     if unit and (not full or not re.search(unit_suffix, full)):
         address += f" {unit}"
+    # 最後に、番地らしい並び（数字-数字、または数字+番）がある時だけ
+    # 採用する。「植木町2F」のような階数だけのものは住所として出さない。
+    if not re.search(r"[0-9０-９]+\s*[-－−]\s*[0-9０-９]+|[0-9０-９]+番", address):
+        return ""
     return address
 
 
