@@ -9,7 +9,7 @@ const simpleKey = "kumamoto-bus-simple";
 let simpleMode = false;
 let simpleView = "home"; // home | departures | details | voice | duty | return
 
-function applySimpleMode(on, save = true) {
+function applySimpleMode(on, save = true, view = "home") {
   // モードを切り替えたら、聞き取り中の音声認識は止める（監査ラウンド
   // 7・A2。認識だけが残って、止まったはずの発話が後から検索に使われ
   // るのを防ぐ）。
@@ -22,6 +22,7 @@ function applySimpleMode(on, save = true) {
   }
   if (simpleMode && simpleView === "voice") stopSpeech();
   resetSimpleDeleteModes();
+  if (simpleMode && !on) selectBottomTab($("bottom-home"));
   simpleMode = on;
   document.documentElement.dataset.simple = on ? "on" : "off";
   document.body.classList.toggle("simple-mode", on);
@@ -31,7 +32,7 @@ function applySimpleMode(on, save = true) {
     try { localStorage.setItem(simpleKey, on ? "on" : "off"); } catch { /* 保存できない環境では切り替えだけ行う */ }
   }
   if (on) {
-    simpleView = "home";
+    simpleView = view;
     renderSimpleViews();
     window.scrollTo({ top: 0 });
   } else {
@@ -50,6 +51,7 @@ function renderSimpleViews() {
     simpleDestNotice = null;
     simpleHomeNotice = null;
   }
+  selectBottomTab($(simpleView === "return" ? "bottom-return" : "bottom-home"));
   $("simple-exit").hidden = false;
   $("simple-home").hidden = simpleView !== "home";
   $("simple-departures").hidden = simpleView !== "departures";

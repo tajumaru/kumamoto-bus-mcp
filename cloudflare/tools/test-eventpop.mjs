@@ -399,7 +399,7 @@ const nightline = eventsJson.events?.[1];
   const paint = renderers(id => boxes[id], element, testButton, () => {
     const parts = eventNowParts(now);
     const dismissed = JSON.parse(stored.get("dismissed") ?? "{}");
-    return [definition]
+    return [definition].flat()
       .filter(candidate => eventInWindow(candidate, parts)
         && !eventDismissedOn(dismissed, candidate, parts.key))
       .map(candidate => ({ event: candidate, parts }));
@@ -443,8 +443,9 @@ const nightline = eventsJson.events?.[1];
   assert.notEqual(simple.children[1], panel, "かんたん側も定義の変更を反映する");
   assert.ok(simple.children[1].children[0].text.includes("変更後"));
   simple.children[0].click();
-  assert.equal(simple.children.length, 2, "入口を押すと一覧が閉じる");
-  simple.children[1].click();
+  assert.equal(simple.children.length, 1, "入口を押すと一覧が閉じる");
+  simple.children[0].click();
+  simple.children[2].click();
   for (const box of [normal, simple]) {
     assert.equal(box.hidden, true, "今日は出さないを押すと両方で消える");
     assert.equal(box.children.length, 0);
@@ -491,7 +492,7 @@ const nightline = eventsJson.events?.[1];
   assert.equal(detailsBox.children.at(-1).children[0].tag, "a");
   assert.equal(detailsBox.children.at(-1).children[0].href, match.officialUrl);
   assert.equal(openCard.children[2].children[0].text, "閉じる");
-  assert.equal(simple.children.length, 2, "かんたん側の詳細は閉じている");
+  assert.equal(simple.children.length, 1, "かんたん側の詳細は閉じている");
   simple.children[0].click();
   assert.equal(normal.children[0], openCard, "かんたん側の開閉でカードを作り直さない");
   const simplePanel = simple.children[1];
@@ -526,6 +527,14 @@ const nightline = eventsJson.events?.[1];
   assert.ok(normal.hidden);
   assert.ok(simple.hidden);
   assert.equal(JSON.parse(stored.get("dismissed"))[match.id], "20261213");
+  now = Date.parse("2026-12-14T15:00:00+09:00");
+  definition = eventsJson.events.filter(e => e.style === "christmas");
+  paint();
+  assert.equal(simple.children.length, 2);
+  assert.deepEqual(simple.children.map(child => child.text), definition.map(e => `🎄 ${e.title}`));
+  simple.children[0].click();
+  assert.equal(simple.children[1].children[0].text, definition[0].lines[0].text);
+  assert.equal(simple.children[1].children.at(-1).text, definition[0].destination.name);
 }
 
 // --- 配線と文言 ---

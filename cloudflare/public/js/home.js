@@ -1197,6 +1197,7 @@ async function paintHomeSettings() {
 }
 
 async function returnHome(event) {
+  if (simpleMode) return applySimpleMode(true, false, "return");
   const tab = event.currentTarget;
   selectBottomTab(tab);
   const home = await loadHomePlace();
@@ -2590,6 +2591,7 @@ function dismissEventToday(event, parts) {
   const dismissed = loadEventDismissed();
   try { localStorage.setItem(eventDismissKey, JSON.stringify(dismissed)); } catch {}
   setEventOpen(event, false);
+  delete eventOpenById[`simple:${event.id}`];
   paintEventPop();
   paintSimpleEventPop();
 }
@@ -3001,7 +3003,7 @@ function paintSimpleEventPop() {
   if (!box) return;
   const currents = currentEventPops();
   // かんたん側は全イベントが開閉するので、開閉状態を全部署名に含める。
-  const openKey = currents.map(({ event }) => eventIsOpen(event));
+  const openKey = currents.map(({ event }) => Boolean(eventOpenById[`simple:${event.id}`]));
   if (!prepareEventPop(box, currents, openKey)) return;
   if (!currents.length) {
     box.hidden = true;
@@ -3012,20 +3014,21 @@ function paintSimpleEventPop() {
 }
 
 function appendSimpleEvent(box, event, parts) {
-  const open = element("button", event.simpleLead ?? event.title, "simple-duty-btn");
+  const key = `simple:${event.id}`;
+  const expanded = Boolean(eventOpenById[key]);
+  const open = element("button", `${event.icon ?? "🌙"} ${event.title}`, "simple-duty-btn");
   applyEventAccent(open, event);
   open.type = "button";
-  open.setAttribute("aria-expanded", String(eventIsOpen(event)));
+  open.setAttribute("aria-expanded", String(expanded));
   open.addEventListener("click", () => {
-    setEventOpen(event, !eventIsOpen(event));
+    eventOpenById[key] = !expanded;
     paintSimpleEventPop();
   });
   box.append(open);
-  if (eventIsOpen(event)) {
-    box.append(event.kind === "notice"
-      ? simpleEventNoticePanel(event)
-      : simpleEventTripPanel(event));
-  }
+  if (!expanded) return;
+  box.append(event.kind === "notice"
+    ? simpleEventNoticePanel(event)
+    : simpleEventTripPanel(event));
   const dismiss = element("button", "今日は出さない", "simple-event-dismiss");
   dismiss.type = "button";
   dismiss.addEventListener("click", () => dismissEventToday(event, parts));
@@ -3058,8 +3061,7 @@ function simpleEventTripPanel(event) {
 function simpleEventNoticePanel(event) {
   const panel = element("div", undefined, "simple-event-panel");
   if (event.heading) {
-    panel.append(element("p",
-      `${event.icon ?? ""} ${event.heading}`.trim(), "simple-event-info"));
+    panel.append(element("h3", event.heading, "simple-event-heading"));
   }
   for (const line of event.lines ?? []) {
     panel.append(element("p", line.text, "simple-event-info"));

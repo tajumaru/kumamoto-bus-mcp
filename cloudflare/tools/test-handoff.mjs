@@ -190,6 +190,7 @@ function makeClient() {
   const factory = new Function(
     "localStorage", "document", "navigator", "fetch", "$",
     `
+    function selectBottomTab() {}
     const simpleKey = "kumamoto-bus-simple";
     let simpleMode = false, simpleView = "home";
     let simpleVoiceRequest = 0, simpleDutyRequest = 0;
