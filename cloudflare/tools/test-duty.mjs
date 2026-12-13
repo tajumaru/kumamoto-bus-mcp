@@ -597,13 +597,14 @@ const clientFactory = new Function(
   `${sliceBetween(poiSource, "function dutyDateLabel", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyDowColorClass", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyInShowWindow", "\n}\n")}\n` +
+  `${sliceBetween(poiSource, "function dutyReceptionEnded", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutySubjectMatches", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyMappable", "\n}\n")}\n` +
   `${sliceBetween(poiSource, "function dutyPlaceFor", "\n}\n")}\n` +
-  "return { isDutyDay, dutyDateRelation, dutyDateParts, dutyDateLabel, dutyDowColorClass, dutyInShowWindow, dutySubjectMatches, dutyMappable, dutyPlaceFor };",
+  "return { isDutyDay, dutyDateRelation, dutyDateParts, dutyDateLabel, dutyDowColorClass, dutyInShowWindow, dutyReceptionEnded, dutySubjectMatches, dutyMappable, dutyPlaceFor };",
 );
 const {
-  isDutyDay, dutyDateRelation, dutyDateParts, dutyDateLabel, dutyDowColorClass, dutyInShowWindow, dutySubjectMatches, dutyMappable, dutyPlaceFor,
+  isDutyDay, dutyDateRelation, dutyDateParts, dutyDateLabel, dutyDowColorClass, dutyInShowWindow, dutyReceptionEnded, dutySubjectMatches, dutyMappable, dutyPlaceFor,
 } = clientFactory(9 * 3600, 86400);
 
 {
@@ -658,6 +659,28 @@ const {
       "土曜から見た日曜（明日）は出す");
     Date.now = () => Date.UTC(2026, 11, 6, 1, 0, 0); // JST 2026-12-06（日）10:00
     assert.equal(dutyInShowWindow("2026-12-06"), true, "当日は出す");
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+{
+  // 当日の当番医は、全部の受付が終わったら入口を出さない。判定は
+  // 受付時間の後ろの時刻（終了時刻）で、その日いちばん遅い終了を使う。
+  const realNow = Date.now;
+  const jst = (h, m = 0) => Date.UTC(2026, 11, 5, 15, 0, 0) + (h * 60 + m) * 60000; // JST 2026-12-06（日）
+  try {
+    Date.now = () => jst(12);
+    const medicalOnly = { date: "2026-12-06", medical: [{ hours: "9:00~17:00" }], dental: [] };
+    assert.equal(dutyReceptionEnded(medicalOnly, jst(16, 59)), false, "終了前は出す");
+    assert.equal(dutyReceptionEnded(medicalOnly, jst(17, 0)), true, "終了時刻で隠す");
+    assert.equal(dutyReceptionEnded(medicalOnly, jst(21, 8)), true, "夜は隠す");
+    const withDental = { date: "2026-12-06", medical: [{ hours: "9:00~17:00" }], dental: [{ hours: "10:00~16:00" }, { hours: "18:00~23:00" }] };
+    assert.equal(dutyReceptionEnded(withDental, jst(21, 8)), false, "歯科の夜間が残っていれば出す");
+    assert.equal(dutyReceptionEnded(withDental, jst(23, 0)), true, "いちばん遅い終了を過ぎたら隠す");
+    assert.equal(dutyReceptionEnded({ date: "2026-12-07", medical: [{ hours: "9:00~17:00" }], dental: [] }, jst(21, 8)), false, "明日分は隠さない");
+    assert.equal(dutyReceptionEnded({ date: "2026-12-06", medical: [{ hours: "時間未定" }], dental: [] }, jst(21, 8)), false, "時刻が読めない施設があれば隠さない");
+    assert.equal(dutyReceptionEnded({ date: "2026-12-06", medical: [], dental: [] }, jst(21, 8)), false, "施設が無ければ隠さない");
   } finally {
     Date.now = realNow;
   }

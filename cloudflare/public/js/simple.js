@@ -1257,6 +1257,10 @@ function paintSimpleDutyButton() {
       dutyDateRelation(duty?.date) === "today" ? "今日あいてる病院" : "明日あいてる病院";
     dutyBox.hidden = false;
   }).catch(() => { dutyBox.hidden = true; });
+  // 当日分は、全部の受付が終わっていたら出さない（通常モードの入口と同じ）。
+  loadDutyData().then(duty => {
+    if (dutyReceptionEnded(duty)) dutyBox.hidden = true;
+  }).catch(() => {});
 }
 
 // かんたんモードの当番医一覧。大きなボタンの一覧だけを出し、座標が

@@ -1100,6 +1100,27 @@ function dutyInShowWindow(dateKey) {
 
 let dutyEntryData = null;
 
+// 当日の当番医が全部受付を終えたか。受付時間（hours）の後ろの時刻
+// （終了時刻）を見て、その日いちばん遅い終了を過ぎたら true。
+// 時刻が読めない施設が1件でもあれば、隠さない側に倒す。
+function dutyReceptionEnded(duty, nowMs = Date.now()) {
+  if (dutyDateRelation(duty?.date) !== "today") return false;
+  const entries = [...(duty?.medical ?? []), ...(duty?.dental ?? [])];
+  if (!entries.length) return false;
+  let latest = -1;
+  for (const entry of entries) {
+    const times = String(entry?.hours ?? "").match(/\d{1,2}:\d{2}/g);
+    if (!times?.length) return false;
+    const [sh, sm] = times[0].split(":").map(Number);
+    const [eh, em] = times[times.length - 1].split(":").map(Number);
+    let end = eh * 60 + em;
+    if (end <= sh * 60 + sm) end += 24 * 60;
+    if (end > latest) latest = end;
+  }
+  const nowMinutes = Math.floor(((nowMs / 1000 + jst) % daySeconds) / 60);
+  return nowMinutes >= latest;
+}
+
 async function paintDutyEntry() {
   const entry = $("duty-entry");
   if (!entry) return;
@@ -1111,6 +1132,7 @@ async function paintDutyEntry() {
   const duty = await loadDutyData().catch(() => null);
   if (paint !== dutyEntryPaint || simpleMode || dutyDateRelation(duty?.date) === "past") return;
   if (!duty.medical?.length && !duty.dental?.length) return;
+  if (dutyReceptionEnded(duty)) return;
 
   dutyEntryData = duty;
   $("duty-entry-label").textContent = `${dutyDateLabel(duty.date)}の当番医`;
