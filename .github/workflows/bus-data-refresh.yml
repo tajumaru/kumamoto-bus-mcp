@@ -27,7 +27,11 @@ jobs:
         with:
           python-version: "3.12"
       - name: pykakasi と osmium を入れる（読み付与・PBF抽出用）
-        run: pip install pykakasi osmium
+        run: pip install pykakasi osmium Pillow
+      - name: 日本語フォントを入れる（ロアッソ告知画像のテスト用）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
