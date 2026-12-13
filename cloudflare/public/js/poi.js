@@ -1043,7 +1043,7 @@ function dutyPlaceFor(entry, poiData) {
 // 無ければ Worker が住所から付けた座標（entry.lat/lon）を使う
 // （当番医の小さな診療所は同梱データにほぼ載っていないため）。
 async function dutyItems(duty = null) {
-  duty ??= await loadDutyData();
+  if (duty === null) duty = await loadDutyData();
   let poiData = null;
   try { poiData = await loadPoiData(); } catch { poiData = null; }
   const items = [
