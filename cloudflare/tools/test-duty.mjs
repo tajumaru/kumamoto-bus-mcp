@@ -736,6 +736,7 @@ const {
   const ids = [
     "duty-entry", "duty-entry-label", "duty-view", "duty-title", "duty-view-list",
     "home-view", "settings-view", "settings-title", "bottom-bar", "bottom-home",
+    "favorites-view", "favorites-title", "home-place-favs", "place-favs", "bottom-favorites",
     "bottom-settings-button", "place-query", "place-status", "places",
     "nearby", "nearby-heading", "place-actions", "route-panel",
   ];
@@ -745,6 +746,7 @@ const {
     [id("bottom-home"), id("bottom-settings-button")].filter(tab => tab.attributes["aria-current"]);
   id("duty-view").hidden = true;
   id("settings-view").hidden = true;
+  id("favorites-view").hidden = true;
   const window = { scrollY: 240, scrollTo({ top }) { this.scrollY = top; } };
   const hospital = {
     name: "A医院", subject: "内", address: "熊本市", hours: "9:00~17:00",

@@ -1457,7 +1457,7 @@
     color: var(--primary-ink);
   }
   #settings-home-title svg { vertical-align: -4px; margin-right: .5rem; }
-  #settings-title:focus, #settings-home-title:focus, #favorites-title:focus { outline: none; }
+  #settings-title:focus, #settings-home-title:focus, #favorites-title:focus, #duty-title:focus { outline: none; }
   #settings-home-edit::before {
     content: "";
     display: inline-block;
