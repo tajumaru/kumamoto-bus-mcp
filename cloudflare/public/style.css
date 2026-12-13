@@ -430,7 +430,9 @@
      文字は車体の上に白で載せる。車輪は .footer-wheel（両端下、下端で切れる）。 */
   footer { position: relative; overflow: hidden; background: linear-gradient(180deg, #8fd0f0 0, #8fd0f0 .55rem, #004b93 .55rem, #004b93 100%); color: #fff; border-top: 3px solid var(--accent); border-radius: .6rem .6rem 0 0; padding: 1rem 1.1rem calc(1rem + env(safe-area-inset-bottom)); font-size: .8rem; line-height: 1.75; margin-bottom: 0; }
   footer a { color: #fff; }
-  .footer-wheel { position: absolute; bottom: -2.5rem; width: 7rem; height: 7rem; pointer-events: none; }
+  .footer-wheel { position: absolute; bottom: -2.3rem; width: 7rem; height: 7rem; pointer-events: none; }
+  .footer-credit { margin: -.45rem 0 0; padding-right: .4rem; text-align: right; font-size: .95rem; letter-spacing: .06em; }
+  .footer-credit svg { vertical-align: -10px; margin-right: .5rem; }
   .footer-wheel-l { left: .3rem; }
   .footer-wheel-r { right: .3rem; }
   /* 車輪のハブ（ボルトごと）がゆっくり回り続ける（2026-12-07 本人の追加指示）。
