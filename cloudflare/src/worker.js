@@ -285,8 +285,11 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
         if (Number.isFinite(delayAt) && delayAt > 0) trip.delayAt = delayAt;
       } else if (Number.isFinite(entry.vehicle.lat) && Number.isFinite(entry.vehicle.lon)) {
         trip.vehicle = entry.vehicle;
-        // 車両だけが届く便は、車両フィードの時刻を予測の時刻とする。
-        if (Number.isFinite(ts) && ts > 0) trip.feedAt ??= ts;
+        if (Number.isFinite(ts) && ts > 0) {
+          trip.vehicleAt = ts;
+          // 車両だけが届く便は、車両フィードの時刻を予測の時刻とする。
+          trip.feedAt ??= ts;
+        }
       }
     }
   }
@@ -516,7 +519,7 @@ function isFeedStale(data) {
 }
 
 // 永続化の差分判定に使う便の「変わらない部分」の JSON。lastSeen・
-// feedAt・delayAt は取り込みのたびに進み、vehicle は走行中ほぼ毎回
+// feedAt・delayAt・vehicleAt は取り込みのたびに進み、vehicle は走行中ほぼ毎回
 // 動くため、これらだけが変わった便を毎回書き直すと書き込み行数の
 // 大半が中身の変わらない便で埋まる（2026-12-06 の実測では、5分間隔
 // の2スナップショット間で変化した便の約1/4が時刻と車両位置だけの
@@ -528,7 +531,7 @@ function isFeedStale(data) {
 // persist() の差分判定と load() の控え再構築で同じ形を使うこと。
 export function persistedTripForm(trip) {
   if (!trip || typeof trip !== "object") return JSON.stringify(trip);
-  const { lastSeen, feedAt, delayAt, vehicle, ...rest } = trip;
+  const { lastSeen, feedAt, delayAt, vehicleAt, vehicle, ...rest } = trip;
   return JSON.stringify(rest);
 }
 

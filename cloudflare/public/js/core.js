@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 352;
+const APP_VERSION = 353;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -217,7 +217,10 @@ function loadSimpleDests() {
 }
 
 function saveSimpleDests(dests) {
-  try { localStorage.setItem(simpleDestsKey, JSON.stringify(parseSimpleDests(dests))); } catch {}
+  try {
+    localStorage.setItem(simpleDestsKey, JSON.stringify(parseSimpleDests(dests)));
+    return true;
+  } catch { return false; }
 }
 
 // 「自宅のバス停」1件の検証と正規化（利用者の声への改善 2026-12-08）。
@@ -243,11 +246,12 @@ function loadSimpleHomeStop() {
 }
 
 function saveSimpleHomeStop(stop) {
-  const valid = validateSimpleHomeStop(stop);
   try {
+    const valid = validateSimpleHomeStop(stop);
     if (valid) localStorage.setItem(simpleHomeKey, JSON.stringify(valid));
     else localStorage.removeItem(simpleHomeKey);
-  } catch {}
+    return true;
+  } catch { return false; }
 }
 
 // 自宅の場所は端末内で暗号化する。家族に渡す自宅のバス停とは別に扱う。
@@ -555,12 +559,10 @@ function applyDestLink(dests, home, activateSimpleMode = true) {
   if (!dests && !home) return;
   // 行き先と自宅は別々に保存する（自宅だけのリンクで、前に届いた
   // 行き先を消したりはしない）。
-  if (dests) {
-    saveSimpleDests(dests);
+  if (dests && saveSimpleDests(dests)) {
     destImportNotice = dests.map(destShortName);
   }
-  if (home) {
-    saveSimpleHomeStop(home);
+  if (home && saveSimpleHomeStop(home)) {
     homeImportNotice = home.name;
   }
   // LINE の内ブラウザで開いた時は、標準ブラウザへの開き直しを

@@ -992,12 +992,15 @@ function dutyHeadingChildren(dateKey) {
 }
 
 function loadDutyData() {
-  if (!dutyDataPromise) {
-    // 初回だけ取得して使い回す。失敗したら次回また試せるよう戻す。
-    dutyDataPromise = getJson("/api/duty").catch(error => {
-      dutyDataPromise = null;
+  const today = dutyDayKeys().today;
+  if (!dutyDataPromise || loadDutyData.fetchedDay !== today) {
+    // 同じ日の取得結果だけ使い回す。失敗したら次回また試せるよう戻す。
+    const request = getJson("/api/duty").catch(error => {
+      if (dutyDataPromise === request) dutyDataPromise = null;
       throw error;
     });
+    dutyDataPromise = request;
+    loadDutyData.fetchedDay = today;
   }
   return dutyDataPromise;
 }

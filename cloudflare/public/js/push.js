@@ -376,8 +376,16 @@ async function togglePush(btn, stop) {
     // ワンショット購読の対象は「次のバス」。今の表示（路線・行き先の
     // 絞り込み込み）で一番近い便を選び、その発車予定と RT 照合キーを
     // 一緒に送る。対象の便が無ければ、許可を聞く前にここで止める。
-    if (!target || target !== selection || source !== data) return;
-    if (await ensureStopDepartures(targetStopIds(target) ?? []) === false || source !== data || target !== selection) return;
+    if (!target || target !== selection || source !== data) {
+      btn.disabled = false;
+      releasePanel();
+      return;
+    }
+    if (await ensureStopDepartures(targetStopIds(target) ?? []) === false || source !== data || target !== selection) {
+      btn.disabled = false;
+      releasePanel();
+      return;
+    }
     const nowSec = Date.now() / 1000;
     let candidates = matchingBuses(target, nowSec).matches
       .filter(bus => bus.predicted >= nowSec);
@@ -414,7 +422,11 @@ async function togglePush(btn, stop) {
       label: `${data.routes[next.route]} ${data.heads[next.head]}行き`,
       leadMinutes: leadSnapshot,
     };
-    if (source !== data) return;
+    if (source !== data) {
+      btn.disabled = false;
+      releasePanel();
+      return;
+    }
     const [rtId, rtSequences] = (tripMap[next.index] ?? [])[0] ?? [];
     if (rtId) {
       watch.rtTrip = rtId;

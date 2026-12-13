@@ -19,9 +19,15 @@
      （当番医の入口と天気の出典）だけ明るい色に変える。カードの中の
      文字は従来どおり（2026-12-13、実機で当番医の文字が見えないと
      本人の指摘）。 */
-  body.roasso-win:not(.simple-mode) #duty-entry { color: #f7f2df; border-bottom-color: rgba(247, 242, 223, .55); }
-  body.roasso-win:not(.simple-mode) #duty-entry:not([hidden]):hover { background: rgba(255, 255, 255, .14); }
-  body.roasso-win:not(.simple-mode) #weather-line:not([hidden]) { color: #f3e9d2; }
+  body.roasso-win:not(.simple-mode):has(#home-view:not([hidden])):not(:has(
+    :is(#departures, #details, #itinerary, #itin-detail):not([hidden])
+  )) #duty-entry { color: #f7f2df; border-bottom-color: rgba(247, 242, 223, .55); }
+  body.roasso-win:not(.simple-mode):has(#home-view:not([hidden])):not(:has(
+    :is(#departures, #details, #itinerary, #itin-detail):not([hidden])
+  )) #duty-entry:not([hidden]):hover { background: rgba(255, 255, 255, .14); }
+  body.roasso-win:not(.simple-mode):has(#home-view:not([hidden])):not(:has(
+    :is(#departures, #details, #itinerary, #itin-detail):not([hidden])
+  )) #weather-line:not([hidden]) { color: #f3e9d2; }
   /* display: flow-root で子要素の上マージンがヘッダーの外へ突き抜ける
      （マージンの相殺）のを防ぐ。帯（.led）をヘッダーの外へ出したため、
      注記の margin-top が帯との間にページ背景の白い帯を作っていた。 */

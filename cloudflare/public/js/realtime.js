@@ -166,7 +166,7 @@ async function refreshRealtime(routeTripIds = []) {
       rtRetryArmed = false;
       rtRetryTimer = setTimeout(() => {
         rtRetryTimer = null;
-        void refreshRealtime();
+        void refreshRealtime(routeTripIds);
       }, 5000);
     }
   } finally {

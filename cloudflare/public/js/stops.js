@@ -375,6 +375,10 @@ function locateNearbyStops(fresh, onSettled) {
     $("stop-title").scrollIntoView({ behavior: "smooth", block: "start" });
     onSettled?.();
   }, error => {
+    if (!locateNearbyGuard.isCurrent(gen) || selection !== target) {
+      onSettled?.();
+      return;
+    }
     // 「探しています…」の表示はここで必ず置き換える（残さない）。
     showStatusError(status, (error && error.code === error.TIMEOUT
       ? "現在地の取得に時間がかかりすぎました。"

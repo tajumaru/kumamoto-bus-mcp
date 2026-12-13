@@ -533,11 +533,13 @@ function renderAlightAlarm(live, at) {
   });
   row.hidden = false;
   if (alarm.arrived) {
-    banner.textContent = `まもなく降りるバス停です（「${targetName}」）`;
+    banner.textContent = `「${targetName}」に着きました`;
     banner.hidden = false;
     row.append(element("span", `「${targetName}」で降りる設定でした。`), cancelButton);
   } else if (alarm.fired) {
-    banner.textContent = `まもなく「${targetName}」です（あと${remaining}停留所）`;
+    banner.textContent = remaining === null
+      ? `まもなく「${targetName}」です`
+      : `まもなく「${targetName}」です（あと${remaining}停留所）`;
     banner.hidden = false;
     row.append(element("span", `「${targetName}」で降ります。`), cancelButton);
   } else {
