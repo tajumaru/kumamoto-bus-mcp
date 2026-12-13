@@ -1483,9 +1483,21 @@
     background: #0d0b08;
     box-shadow: 0 5px 16px #0005;
   }
-  body.simple-mode #bottom-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  body.simple-mode #bottom-bar :is(#bottom-favorites, #bottom-create, #bottom-settings-button) { display: none; }
-  body.simple-mode #bottom-bar button { font-size: 1rem; }
+  body:not(.simple-mode) #bottom-qr { display: none; }
+  :root[data-simple="on"][data-font="large"] { font-size: 150%; }
+  #simple-settings fieldset { border: 0; padding: 0; margin: 0 0 1.25rem; }
+  #simple-settings legend { font-weight: bold; }
+  :is(#simple-settings, #simple-qr) button {
+    display: block; width: 100%; margin-top: .65rem; padding: .85rem .25rem;
+    font-size: 1.1rem; font-weight: bold; border-radius: .8rem;
+  }
+  #simple-settings [aria-pressed="true"] { background: #0d0b08; color: #fff; }
+  #simple-settings [aria-pressed="true"]::before { content: "✓ "; color: #d4af37; }
+  #simple-camera { display: block; margin: auto; width: min(100%, 45vh); aspect-ratio: 1; object-fit: cover; background: black; border-radius: .8rem; }
+  body.simple-mode #bottom-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  body.simple-mode #bottom-bar :is(#bottom-favorites, #bottom-create) { display: none; }
+  body.simple-mode #bottom-bar button { font-size: min(1rem, 5.6vw); min-width: 0; }
+  body.simple-mode #bottom-bar span { text-wrap: balance; }
   #bottom-bar button {
     min-height: 3.625rem;
     display: flex;

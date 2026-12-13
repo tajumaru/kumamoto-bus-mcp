@@ -7,7 +7,7 @@
 // セクションは hidden のままで、既存画面には一切影響しない。
 const simpleKey = "kumamoto-bus-simple";
 let simpleMode = false;
-let simpleView = "home"; // home | departures | details | voice | duty | return
+let simpleView = "home"; // home | departures | details | voice | duty | return | settings | qr
 
 function applySimpleMode(on, save = true, view = "home") {
   // モードを切り替えたら、聞き取り中の音声認識は止める（監査ラウンド
@@ -23,7 +23,9 @@ function applySimpleMode(on, save = true, view = "home") {
   if (simpleMode && simpleView === "voice") stopSpeech();
   resetSimpleDeleteModes();
   if (simpleMode && !on) selectBottomTab($("bottom-home"));
+  if (!on && simpleView === "qr") stopSimpleCamera();
   simpleMode = on;
+  $("bottom-settings-button").setAttribute("aria-controls", on ? "simple-settings" : "settings-view");
   document.documentElement.dataset.simple = on ? "on" : "off";
   document.body.classList.toggle("simple-mode", on);
   // 初期化で simple.js が先に動く時は、home.js が読み込まれてから描画する。
@@ -36,7 +38,7 @@ function applySimpleMode(on, save = true, view = "home") {
     renderSimpleViews();
     window.scrollTo({ top: 0 });
   } else {
-    for (const id of ["simple-exit", "simple-home", "simple-departures", "simple-details", "simple-voice", "simple-duty-view", "simple-return-view"]) {
+    for (const id of ["simple-settings", "simple-qr", "simple-exit", "simple-home", "simple-departures", "simple-details", "simple-voice", "simple-duty-view", "simple-return-view"]) {
       $(id).hidden = true;
     }
     window.scrollTo({ top: 0 });
@@ -51,8 +53,13 @@ function renderSimpleViews() {
     simpleDestNotice = null;
     simpleHomeNotice = null;
   }
-  selectBottomTab($(simpleView === "return" ? "bottom-return" : "bottom-home"));
-  $("simple-exit").hidden = false;
+  const tabs = { return: "bottom-return", settings: "bottom-settings-button", qr: "bottom-qr" };
+  selectBottomTab($(tabs[simpleView] || "bottom-home"));
+  if (simpleView !== "qr" && $("simple-qr").hidden === false) stopSimpleCamera();
+  $("simple-qr").hidden = simpleView !== "qr";
+  $("simple-settings").hidden = simpleView !== "settings";
+  $("simple-exit").hidden = simpleView === "settings" || simpleView === "qr";
+  if (simpleView === "settings") paintSimpleFont();
   $("simple-home").hidden = simpleView !== "home";
   $("simple-departures").hidden = simpleView !== "departures";
   $("simple-details").hidden = simpleView !== "details";
@@ -1305,6 +1312,25 @@ $("simple-return-back")?.addEventListener("click", () => {
   renderSimpleViews();
   window.scrollTo({ top: 0 });
 });
+$("settings-simple").addEventListener("click", () => {
+  showHomeView();
+  applySimpleMode(true);
+});
+$("simple-normal").addEventListener("click", () => applySimpleMode(false));
+$("simple-home-edit").addEventListener("click", () => openHomePlaceModal());
+
+function paintSimpleFont() {
+  for (const option of document.querySelectorAll("[data-simple-font]")) {
+    option.setAttribute("aria-pressed", String(option.dataset.simpleFont === document.documentElement.dataset.font));
+  }
+}
+for (const option of document.querySelectorAll("[data-simple-font]")) {
+  option.addEventListener("click", () => {
+    applyFont(option.dataset.simpleFont);
+    paintSimpleFont();
+  });
+}
+
 $("simple-on").addEventListener("click", () => applySimpleMode(true));
 $("simple-off").addEventListener("click", () => applySimpleMode(false));
 $("simple-dep-back").addEventListener("click", () => {
@@ -2102,9 +2128,7 @@ $("family-prepare-handoff").addEventListener("click", async () => {
   clearFamilyInputs();
 });
 // QRを見せる：中身はリンクと同じ URL。生成は端末の中だけで行い
-// （qr.js）、サーバーには送らない。読み取りは相手のスマホの
-// カメラに任せ、開いた URL の取り込みは従来の #d= の仕組みが
-// そのまま担う。
+// （qr.js）、サーバーには送らない。読み取り側も従来の #d= を使う。
 $("family-show-qr").addEventListener("click", () => {
   const status = $("family-qr-status");
   const qr = familyQrUrl ? qrMatrixForText(familyQrUrl) : null;
@@ -2191,6 +2215,122 @@ function renderSimpleCodeDisplay() {
     ? `入れた番号は ${simpleCodeDigits.split("").join(" ")} です`
     : "まだ番号が入っていません");
 }
+// 家族のQRは端末内で読み、リンク先には移動しない。
+const cameraGuard = makeGenerationGuard();
+let scanTimer;
+let readerLoading;
+function loadQrReader() {
+  if (!readerLoading) {
+    readerLoading = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "/vendor/jsQR-1.4.0.min.js";
+      script.onload = () => resolve(window.jsQR);
+      script.onerror = reject;
+      document.head.append(script);
+    }).catch(error => {
+      readerLoading = null;
+      throw error;
+    });
+  }
+  return readerLoading;
+}
+
+function stopSimpleCamera() {
+  cameraGuard.invalidate();
+  clearTimeout(scanTimer);
+  const video = $("simple-camera");
+  video.srcObject?.getTracks().forEach(track => track.stop());
+  video.srcObject = null;
+  video.hidden = true;
+}
+
+async function readFamilyQr(value) {
+  let url;
+  try { url = new URL(value); } catch { return null; }
+  if (url.origin !== location.origin) return null;
+  const match = /^#d=([A-Za-z0-9_-]+)$/.exec(url.hash);
+  return match ? parseDestLinkDecoded(match[1]) : null;
+}
+
+async function startSimpleCamera() {
+  stopSimpleCamera();
+  const session = cameraGuard.next();
+  const current = () => cameraGuard.isCurrent(session);
+  const video = $("simple-camera");
+  const status = $("simple-qr-status");
+  const fail = () => {
+    if (!current()) return;
+    stopSimpleCamera();
+    status.textContent = "カメラで読み込めません。家族に4桁の番号を聞いて、入れてください。";
+  };
+  status.textContent = "カメラを準備しています…";
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" } }, audio: false,
+    });
+    if (!current()) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    video.srcObject = stream;
+    video.hidden = false;
+    stream.getVideoTracks()[0].onended = fail;
+    const [reader] = await Promise.all([loadQrReader(), video.play()]);
+    if (!current()) return;
+    status.textContent = "家族のQRコードを映してください。";
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    async function scan() {
+      if (!current()) return;
+      try {
+        const size = Math.min(video.videoWidth, video.videoHeight);
+        if (size) {
+          const side = Math.min(size, 800);
+          if (canvas.width !== side) canvas.width = canvas.height = side;
+          ctx.drawImage(video, (video.videoWidth - size) / 2, (video.videoHeight - size) / 2, size, size, 0, 0, side, side);
+          const result = reader(ctx.getImageData(0, 0, side, side).data, side, side, { inversionAttempts: "dontInvert" });
+          if (result) {
+            const decoded = await readFamilyQr(result.data);
+            if (!current()) return;
+            if (decoded?.dests) {
+              stopSimpleCamera();
+              destImportNotice = homeImportNotice = null;
+              applyDestLink(decoded.dests, decoded.home, false);
+              if (!destImportNotice) {
+                status.textContent = "行き先を保存できませんでした。";
+                return;
+              }
+              simpleDestNotice = destImportNotice;
+              simpleHomeNotice = homeImportNotice;
+              applySimpleMode(true, false);
+              return;
+            }
+            status.textContent = "行き先のQRコードを映してください。";
+          }
+        }
+        scanTimer = setTimeout(scan, 200);
+      } catch { fail(); }
+    }
+    void scan();
+  } catch { fail(); }
+}
+
+$("bottom-qr").addEventListener("click", () => {
+  applySimpleMode(true, false, "qr");
+  void startSimpleCamera();
+});
+$("simple-qr-code").addEventListener("click", () => {
+  applySimpleMode(true, false);
+  openSimpleCodeModal();
+});
+function leaveSimpleCamera() {
+  if (simpleMode && simpleView === "qr") applySimpleMode(true, false);
+}
+window.addEventListener("pagehide", leaveSimpleCamera);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) leaveSimpleCamera();
+});
+
 function openSimpleCodeModal() {
   simpleCodeSession = simpleCodeGuard.next();
   simpleCodeDigits = "";

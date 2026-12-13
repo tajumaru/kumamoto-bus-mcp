@@ -166,6 +166,27 @@ function extractTextFromQr(qr) {
   assert.ok(url && url.includes("#d="), "URLが作れない");
   const qr = qrMatrixForText(url);
   assert.ok(qr, "実物の URL が QR に入らない");
+  // 実際の読み取り用ライブラリにも、余白込みの白黒画像を渡す。
+  const source = await readFile(new URL("../public/vendor/jsQR-1.4.0.min.js", import.meta.url), "utf8");
+  const reader = new Function("self", source + "\nreturn self.jsQR;")({});
+  const side = (qr.size + 8) * 5;
+  const pixels = new Uint8ClampedArray(side * side * 4).fill(255);
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      if (qr.rows[Math.floor(y / 5) - 4]?.[Math.floor(x / 5) - 4] !== 1) continue;
+      const offset = (y * side + x) * 4;
+      pixels.fill(0, offset, offset + 3);
+    }
+  }
+  const readFamilyQr = new Function("location", "parseDestLinkDecoded",
+    sliceFunctionFrom(simpleJs, "readFamilyQr") + "return readFamilyQr;",
+  )(new URL(location.href), core.parseDestLinkDecoded);
+  const scanned = reader(pixels, side, side).data;
+  assert.deepEqual(await readFamilyQr(scanned), { dests, home });
+  assert.equal(await readFamilyQr(scanned.replace("norukuma.com", "example.org")), null);
+  assert.equal(await readFamilyQr("関係のないQR"), null);
+  assert.equal(await readFamilyQr(location.href + "#d=broken"), null);
+
   const extracted = extractTextFromQr(qr);
   assert.equal(extracted, url, "QR から読み戻した文字列が元の URL と一致しない");
   const encoded = extracted.slice(extracted.indexOf("#d=") + 3);

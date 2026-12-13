@@ -13,13 +13,14 @@ assert.deepEqual(items.map(([, id, , label]) => [id, label]), [
   ["bottom-favorites", "お気に入り"],
   ["bottom-create", "行き先を作る"],
   ["bottom-return", "自宅に帰る"],
+  ["bottom-qr", "QR読み込み"],
   ["bottom-settings-button", "設定"],
 ]);
 assert.match(css, /#bottom-bar\s*\{[^}]*position: fixed/);
 assert.match(css, /#bottom-bar\s*\{[^}]*--bottom-bar-gap: calc\(\.75rem \+ env\(safe-area-inset-bottom, 0px\)\);[^}]*bottom: var\(--bottom-bar-gap\);/);
 assert.ok(!/#bottom-bar::after/.test(css), "バーの下の帯は置かない（浮いたバーの形に戻す）");
-assert.ok(css.includes("body.simple-mode #bottom-bar { grid-template-columns: repeat(2,"));
-assert.ok(css.includes("#bottom-bar :is(#bottom-favorites, #bottom-create, #bottom-settings-button) { display: none; }"));
+assert.ok(css.includes("body.simple-mode #bottom-bar { grid-template-columns: repeat(4,"));
+assert.ok(css.includes("#bottom-bar :is(#bottom-favorites, #bottom-create) { display: none; }"));
 assert.ok(css.includes("padding-bottom: var(--bottom-bar-space)"));
 
 const favoritesView = html.match(/<main id="favorites-view" aria-labelledby="favorites-title" hidden>([\s\S]*?)<\/main>/)?.[1];

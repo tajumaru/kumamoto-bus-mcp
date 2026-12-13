@@ -184,7 +184,7 @@ function makeClient() {
   };
   const elements = new Map();
   const $ = id => {
-    if (!elements.has(id)) elements.set(id, {});
+    if (!elements.has(id)) elements.set(id, { setAttribute(name, value) { this[name] = value; } });
     return elements.get(id);
   };
   const factory = new Function(
