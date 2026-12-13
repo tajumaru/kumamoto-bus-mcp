@@ -432,7 +432,9 @@
   footer a { color: #fff; }
   .footer-wheel { position: absolute; bottom: -2.3rem; width: 7rem; height: 7rem; pointer-events: none; }
   /* 右端は「トップへ戻る」ボタン（右 .85rem + 幅 2.5rem）の居場所を空ける。 */
-  .footer-credit { margin: -.45rem 0 0; padding-right: 3.6rem; text-align: right; font-size: .95rem; letter-spacing: .06em; }
+  /* ロゴの山の頂上が上の行（経路 OSRM。使い方）に重ならないよう、
+     クレジット行は上の段落からきちんと離す。 */
+  .footer-credit { margin: .55rem 0 0; padding-right: 3.6rem; text-align: right; font-size: .95rem; letter-spacing: .06em; }
   .footer-credit svg { vertical-align: -10px; margin-right: .5rem; }
   .footer-wheel-l { left: .3rem; }
   .footer-wheel-r { right: .3rem; }
