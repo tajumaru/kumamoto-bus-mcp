@@ -96,7 +96,7 @@ function poiIndexFor(poiData) {
           if (!existing.looseKeys.includes(loose)) existing.looseKeys.push(loose);
         }
         if (!existing.branch && branch) existing.branch = branch;
-        if (salonAddress) existing.salonAddress ??= salonAddress;
+        if (salonAddress && !existing.salonAddress) existing.salonAddress = salonAddress;
       } else {
         byKey.set(key, { name, lat, lon, branch: branch || undefined, looseKeys, salonAddress });
       }
