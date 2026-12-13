@@ -77,7 +77,7 @@ function sliceFunction(name) {
 
 // --- 3. 手順番号（ステップ形式） ---
 {
-  const modal = pageHtml.slice(pageHtml.indexOf('id="family-modal"'), pageHtml.indexOf('id="family-modal"') + 4000);
+  const modal = pageHtml.slice(pageHtml.indexOf('id="create-view"'), pageHtml.indexOf('id="create-view"') + 4000);
   const steps = [
     "① 行き先をさがして、ボタンに入れる",
     "② 自宅のバス停（任意）",

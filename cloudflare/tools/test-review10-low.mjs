@@ -89,6 +89,7 @@ function element(tag, textContent, className) {
     const currentPosition = () => locations.shift().promise;
     const familyNearbyStops = position => position.stops;
     const lockBodyScroll = () => {}, unlockBodyScroll = () => {};
+    const openBottomView = () => {}, showHomeView = () => {};
     const renderFamilyResults = () => {}, renderFamilyPicked = () => {}, renderFamilyHome = () => {};
     const renderFamilyHomePlace = () => {};
     const buildDestLinkUrl = async () => "https://example.test/#d=test";

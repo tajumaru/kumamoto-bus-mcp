@@ -758,6 +758,7 @@ const {
   }
   const ids = [
     "duty-entry", "duty-entry-label", "duty-view", "duty-title", "duty-view-list",
+    "create-view", "create-title",
     "home-view", "settings-view", "settings-title", "bottom-bar", "bottom-home",
     "favorites-view", "favorites-title", "home-place-favs", "place-favs", "bottom-favorites",
     "bottom-settings-button", "place-query", "place-status", "places",
@@ -768,6 +769,7 @@ const {
   id("bottom-bar").querySelectorAll = () =>
     [id("bottom-home"), id("bottom-settings-button")].filter(tab => tab.attributes["aria-current"]);
   id("duty-view").hidden = true;
+  id("create-view").hidden = true;
   id("settings-view").hidden = true;
   id("favorites-view").hidden = true;
   const window = { scrollY: 240, scrollTo({ top }) { this.scrollY = top; } };
