@@ -15,6 +15,13 @@
     min-height: 100vh;
     background: #cd2129 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Crect width='72' height='72' fill='%23cd2129'/%3E%3Cpath d='M0 0 L36 0 L18 31 Z' fill='%23c11d24'/%3E%3Cpath d='M36 0 L72 0 L54 31 Z' fill='%23d82831'/%3E%3Cpath d='M18 31 L54 31 L36 62 Z' fill='%23c61f27'/%3E%3Cpath d='M0 0 L18 31 L0 62 Z' fill='%23d2262f'/%3E%3Cpath d='M72 0 L72 62 L54 31 Z' fill='%23bf1c23'/%3E%3Cpath d='M0 62 L36 62 L18 72 L0 72 Z' fill='%23d2262f'/%3E%3Cpath d='M36 62 L72 62 L72 72 L54 72 Z' fill='%23c11d24'/%3E%3C/svg%3E");
   }
+  /* ロアッソ勝利の日は背景が赤くなるため、背景の上に直接乗る文字
+     （当番医の入口と天気の出典）だけ明るい色に変える。カードの中の
+     文字は従来どおり（2026-12-13、実機で当番医の文字が見えないと
+     本人の指摘）。 */
+  body.roasso-win:not(.simple-mode) #duty-entry { color: #f7f2df; border-bottom-color: rgba(247, 242, 223, .55); }
+  body.roasso-win:not(.simple-mode) #duty-entry:not([hidden]):hover { background: rgba(255, 255, 255, .14); }
+  body.roasso-win:not(.simple-mode) #weather-line:not([hidden]) { color: #f3e9d2; }
   /* display: flow-root で子要素の上マージンがヘッダーの外へ突き抜ける
      （マージンの相殺）のを防ぐ。帯（.led）をヘッダーの外へ出したため、
      注記の margin-top が帯との間にページ背景の白い帯を作っていた。 */
