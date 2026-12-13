@@ -56,6 +56,9 @@ function currentRtKeys(routeTripIds = []) {
   // かんたんモードの発車一覧は高速・特急・空港の絞り込みを使わない。
   if (selection) collect(selection, 16, bus => !expressOnly || simpleMode || routeBadge(bus), true);
   const required = new Set([...pinned, ...delayedKeys]);
+  for (const bus of myRouteRealtimeBuses(now)) {
+    for (const [id] of tripMap[bus.index] ?? []) required.add(id);
+  }
   // トップの「いつものバス停」のカウントダウンにも実データを渡す。
   if (data) for (const name of usualNames()) collect({ stopName: name }, 4);
   if (data) for (const favorite of lineFavorites()) collect(favorite, 4);
@@ -251,6 +254,7 @@ function rtDetailOpen() {
   return Boolean(activeBus) && !$("details")?.hidden;
 }
 function desiredRtPollMs() {
+  if ($("favorites-view")?.hidden === false && $("my-route-cards")?.firstElementChild) return RT_POLL_IDLE_MS;
   if (rtQuietHours()) return 0;
   return rtDetailOpen() ? RT_POLL_DETAIL_MS : RT_POLL_IDLE_MS;
 }

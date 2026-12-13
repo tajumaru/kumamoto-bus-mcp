@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const [home, departures, places, realtime, simple] = await Promise.all(
+  ["home", "departures", "places", "realtime", "simple"]
+    .map(name => readFile(new URL(`../public/js/${name}.js`, import.meta.url), "utf8")),
+);
+function fn(source, name) {
+  const start = source.indexOf(`function ${name}(`);
+  assert.notEqual(start, -1, name);
+  return source.slice(start, source.indexOf("\n}\n", start) + 2);
+}
+
+class Node extends EventTarget {
+  constructor(text = "") {
+    super();
+    this.textContent = text;
+  }
+  children = [];
+  hidden = false;
+  classList = { add() {} };
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  setAttribute() {}
+  focus() {}
+  click() { this.dispatchEvent(new Event("click")); }
+}
+
+const ids = new Map();
+const $ = id => {
+  if (!ids.has(id)) ids.set(id, new Node());
+  return ids.get(id);
+};
+const element = (_tag, text) => new Node(text);
+const button = (text, action) => {
+  const node = new Node(text);
+  node.addEventListener("click", action);
+  return node;
+};
+const storage = new Map([["favorites", JSON.stringify(["A", { t: "line", sid: "a", rid: 0, hid: 0 }])]]);
+const localStorage = {
+  getItem: key => storage.get(key) ?? null,
+  setItem: (key, value) => storage.set(key, value),
+  removeItem: key => storage.delete(key),
+};
+
+const now = Date.parse("2026-12-13T11:08:00Z") / 1000;
+const FakeDate = class extends Date { static now() { return now * 1000; } };
+const stops = [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C" }];
+const data = {
+  stops,
+  groups: [{ start: "20261213", end: "20261213", mask: "1111111", add: [], rem: [] }],
+  trips: [
+    [[0, 1214], [1, 1234]],
+    [[0, 1219], [1, 1229]],
+    [[1, 1218], [0, 1228]],
+    [[0, 1211], [2, 1219]], // 別の行き先
+    [[0, 1207], [1, 1217]], // 定刻は過ぎたが遅れて来る
+    [[0, 1212], [1, 1222, 1]], // 降車できない
+  ],
+  times: {
+    a: { 0: [[1214, 0, 0, 0], [1219, 0, 0, 1], [1211, 0, 0, 3], [1207, 0, 0, 4], [1212, 0, 0, 5]] },
+    b: { 0: [[1218, 0, 0, 2]] },
+    c: {},
+  },
+};
+
+const openDetails = [];
+const create = new Function("$", "element", "button", "localStorage", "data", "Date", "openMyRouteDetails", `
+  const jst = 9 * 3600, daySeconds = 86400;
+  const fullLoaded = true, fullLoadFailed = false;
+  const stopsByName = new Map(data.stops.map(stop => [stop.name, [stop.id]]));
+  const stopsById = new Map(data.stops.map(stop => [stop.id, stop]));
+  const ensureStopDepartures = () => null;
+  const refreshRealtime = () => {};
+  const vehiclePassedStop = () => false;
+  const predictionsLive = () => true;
+  const timeText = seconds => new Date((seconds + jst) * 1000).toISOString().slice(11, 16);
+  const dayPrefixOf = () => "";
+  const listItem = (box, child) => box.append(child);
+  const appendStopCard = (box, name) => box.append(element("article", name));
+  const renderUsual = () => renderFavoritesView();
+  const stopSearch = data.stops.map(stop => ({ stop, search: stop.name, nameKey: stop.name, yomiKey: "" }));
+  const normalize = text => text.trim();
+  ${fn(simple, "familySearchBoardStops")}
+  const showHomeView = () => {};
+  const selectBottomTab = () => {};
+  const tripMap = [[["t0"]], [], [], [], [["t4"]]];
+  const realtime = { trips: {} };
+  let placeFavorites = [{ name: "熊本城", lat: 32.8, lon: 130.7 }];
+  ${home.slice(0, home.indexOf("function toggleFavorite("))}
+  ${home.slice(home.indexOf("const favOrderKey"), home.indexOf("function removeUsual("))}
+  ${fn(home, "countdownText")}
+  ${["serviceDay", "runsOn", "currentTrip", "eventPosition", "estimate",
+    "unconfirmedDeparture", "busesAtStop", "delayText"].map(name => fn(departures, name)).join("\n")}
+  ${departures.match(/^const UNCONFIRMED_DEPARTURE_WINDOW_SEC = .*;$/m)[0]}
+  ${realtime.match(/^const RT_PASSED_SETTLE_SEC = .*;$/m)[0]}
+  ${fn(realtime, "recentRtDeparture")}
+  ${fn(places, "renderPlaceFavorites")}
+  return {
+    renderFavoritesView, renderPlaceFavorites, loadFavorites, myRouteRealtimeBuses, realtime,
+    orderedFavoriteCards,
+  };
+`);
+const app = create($, element, button, localStorage, data, FakeDate, (...args) => openDetails.push(args));
+app.renderPlaceFavorites();
+app.renderFavoritesView();
+
+function register(from, to) {
+  $("my-route-add").click();
+  for (const name of [from, to]) {
+    $("my-route-query").value = name;
+    $("my-route-form").dispatchEvent(new Event("submit", { cancelable: true }));
+    $("my-route-search-results").children[0].click();
+  }
+}
+
+register("A", "B");
+assert.deepEqual(app.loadFavorites(), ["A", { t: "line", sid: "a", rid: 0, hid: 0 },
+  { t: "my-route", from: "A", to: "B" }]);
+const routeCards = () => $("my-route-cards").children;
+const card = routeCards()[0];
+const [title, times, actions] = card.children;
+assert.equal(title.textContent, "A → B");
+assert.deepEqual(times.children[0].children.map(node => node.textContent), ["あと 6 分", "20:14 発"]);
+assert.equal(times.children[1].textContent, "その次 20:19 発");
+assert.deepEqual(app.myRouteRealtimeBuses(now).map(bus => bus.index), [0, 1, 4]);
+
+app.realtime.trips.t0 = { date: "20261213", delay: 120 };
+app.realtime.trips.t4 = { date: "20261213", delay: 240 };
+app.renderFavoritesView();
+assert.deepEqual(times.children[0].children.map(node => node.textContent), ["あと 3 分", "20:11 発（4分遅れ）"]);
+assert.equal(times.children[1].textContent, "その次 20:16 発");
+actions.children[1].click();
+assert.equal(openDetails.at(-1)[2].bus.index, 4);
+assert.equal(openDetails.at(-1)[2].alightPosition, 1);
+
+actions.children[0].click();
+assert.equal(title.textContent, "B → A");
+assert.equal(times.children[0].children[1].textContent, "20:18 発");
+assert.equal(app.loadFavorites().at(-1).from, "A");
+actions.children[0].click();
+assert.equal(title.textContent, "A → B");
+
+register("B", "C");
+assert.equal(routeCards()[1].children[1].children[0].textContent, "本日の残りの便はありません。");
+$("my-route-edit").click();
+routeCards()[1].children[3].children[0].click();
+assert.equal(routeCards()[0].children[0].textContent, "B → C");
+routeCards()[0].children[3].children[2].click();
+assert.equal(routeCards().length, 1);
+assert.equal(app.loadFavorites().length, 3);
+assert.deepEqual(app.orderedFavoriteCards().map(card => card.kind), ["stop", "line"]);
+assert.equal($("favorites-stops").children[0].textContent, "A");
+assert.equal($("place-favs").children[1].textContent, "熊本城");
+console.log("test-myroute: ok");

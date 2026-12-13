@@ -59,6 +59,7 @@ function sliceFunction(name) {
     "const matchingBuses = () => ({ matches: stubBuses });\n" +
     "const usualNames = () => [];\n" +
     "const lineFavorites = () => [];\n" +
+    "const myRouteRealtimeBuses = () => [];\n" +
     "const routeBadge = bus => bus.index === 0 ? \"高速\" : null;\n" +
     `${html.match(/^const UNCONFIRMED_DEPARTURE_WINDOW_SEC = .*;$/m)[0]}\n` +
     `${sliceFunction("unconfirmedDeparture")}\n` +
