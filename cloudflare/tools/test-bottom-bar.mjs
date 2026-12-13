@@ -18,8 +18,9 @@ assert.deepEqual(items.map(([, id, , label]) => [id, label]), [
 assert.match(css, /#bottom-bar\s*\{[^}]*position: fixed/);
 assert.match(css, /#bottom-bar\s*\{[^}]*--bottom-bar-gap: calc\(\.75rem \+ env\(safe-area-inset-bottom, 0px\)\);[^}]*bottom: var\(--bottom-bar-gap\);/);
 assert.ok(!/#bottom-bar::after/.test(css), "バーの下の帯は置かない（浮いたバーの形に戻す）");
-assert.match(css, /body\.simple-mode #bottom-bar\s*\{ display: none; \}/);
-assert.match(css, /body:not\(\.simple-mode\)\s*\{[^}]*padding-bottom: var\(--bottom-bar-space\)/);
+assert.ok(css.includes("body.simple-mode #bottom-bar { grid-template-columns: repeat(2,"));
+assert.ok(css.includes("#bottom-bar :is(#bottom-favorites, #bottom-create, #bottom-settings-button) { display: none; }"));
+assert.ok(css.includes("padding-bottom: var(--bottom-bar-space)"));
 
 const favoritesView = html.match(/<main id="favorites-view" aria-labelledby="favorites-title" hidden>([\s\S]*?)<\/main>/)?.[1];
 assert.ok(favoritesView);
@@ -87,6 +88,9 @@ const favoritesRender = places.slice(places.indexOf("function renderPlaceFavorit
 const placeCalls = [];
 const renderFavorites = new Function("$", "document", "window", "localStorage", "renderUsual", "paintHomeSettings",
   "resetFamilyForm", "lockBodyScroll", "loadHomePlace", "showNearby", "element", "button", `
+  const simpleCalls = [];
+  const applySimpleMode = (...args) => simpleCalls.push(args);
+  let simpleMode = false;
   const lastStopSearch = null, selection = null, activeBus = null, currentItinerary = null, data = {};
   ${core.slice(core.indexOf('const fontKey = "kumamoto-bus-font";'))}
   ${backHandler}
@@ -94,7 +98,11 @@ const renderFavorites = new Function("$", "document", "window", "localStorage", 
   ${returnWiring}
   ${favoritesRender}
   let placeFavorites;
-  return entries => { placeFavorites = entries; renderPlaceFavorites(); };
+  return entries => {
+    if (entries === "simple") { simpleMode = true; return simpleCalls; }
+    placeFavorites = entries;
+    renderPlaceFavorites();
+  };
 `)($, document, window, localStorage, () => romajiPaints++, () => {},
   () => familyReset++, () => scrollLocks++, async () => homePlace, (...args) => args.length === 2 ? returnCalls.push(args) : placeCalls.push(args[0]),
   () => new Control(), (_label, onClick) => {
@@ -246,4 +254,8 @@ for (const [key, on, off, active, inactive] of [
   check(on, active, "true");
 }
 assert.equal(romajiPaints, 2);
+const simpleCalls = renderFavorites("simple");
+$("bottom-return").click();
+$("bottom-home").click();
+assert.deepEqual(simpleCalls, [[true, false, "return"], [true, false]]);
 console.log("下のメニュー・画面切り替え・モーダルと帰宅の接続・表示設定の同期 OK");

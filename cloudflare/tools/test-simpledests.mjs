@@ -435,6 +435,7 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
     "$", "element", "loadSimpleDests", "saveSimpleDests", "Date", "setTimeout", "simpleVoiceShowPlace",
     "usualNames", "removeUsual", "simpleOpenStop",
     `
+    function selectBottomTab() {}
     const data = {};
     let simpleMode = true, simpleView = "home";
     let simpleDeleteConfirm, simpleDestDeleteConfirm, simpleDestNotice, simpleHomeNotice;
