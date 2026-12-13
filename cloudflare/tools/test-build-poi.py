@@ -30,6 +30,14 @@ class SalonAddressTest(unittest.TestCase):
             with self.subTest(tags=tags):
                 self.assertEqual(poi.salon_address(tags), "")
 
+    def test_floor_only_number_is_not_an_address(self):
+        # 実データの回帰：階数（2F）が番地として合成され「熊本県熊本市
+        # 植木町2F」という住所になっていた（2026-12-13 の再生成で発見）。
+        self.assertEqual(poi.salon_address({
+            "addr:province": "熊本県", "addr:city": "熊本市",
+            "addr:street": "植木町", "addr:housenumber": "2F",
+        }), "")
+
     def test_osm_output_only_adds_salon_address(self):
         places = {category: {} for category in poi.CATEGORIES}
         tags = {
