@@ -457,9 +457,9 @@
   /* フッターはバスの車体の下半分（2026-12-07 本人承認の意匠）：金の上ラインの
      下に産交バスの境目の水色ストライプ、その下は濃青 #004b93 の車体。
      文字は車体の上に白で載せる。車輪は .footer-wheel（両端下、下端で切れる）。 */
-  footer { position: relative; overflow: hidden; background: linear-gradient(180deg, #8fd0f0 0, #8fd0f0 .55rem, #004b93 .55rem, #004b93 100%); color: #fff; border-top: 3px solid var(--accent); border-radius: .6rem .6rem 0 0; padding: 1rem 1.1rem calc(1rem + env(safe-area-inset-bottom)); font-size: .8rem; line-height: 1.75; margin-bottom: 0; }
+  footer { position: relative; overflow: hidden; background: linear-gradient(180deg, #8fd0f0 0, #8fd0f0 .55rem, #004b93 .55rem, #004b93 100%); color: #fff; border-top: 3px solid var(--accent); border-radius: .6rem .6rem 0 0; padding: .8rem 1.1rem calc(1rem + env(safe-area-inset-bottom)); font-size: .8rem; line-height: 1.6; margin-bottom: 0; }
   footer a { color: #fff; }
-  .footer-wheel { position: absolute; bottom: -2.3rem; width: 7rem; height: 7rem; pointer-events: none; }
+  .footer-wheel { position: absolute; bottom: -2rem; width: 6rem; height: 6rem; pointer-events: none; }
   /* 右端は「トップへ戻る」ボタン（右 .85rem + 幅 2.5rem）の居場所を空ける。 */
   /* ロゴの山の頂上が上の行（経路 OSRM。使い方）に重ならないよう、
      クレジット行は上の段落からきちんと離す。 */
@@ -1253,9 +1253,11 @@
   #to-top { position: fixed; right: .85rem; bottom: calc(.85rem + env(safe-area-inset-bottom, 0px)); z-index: 900; width: 2.5rem; height: 2.5rem; padding: 0; border-radius: 50%; border: 1.5px solid var(--accent); background: var(--primary); color: var(--primary-ink); font-size: 1.05rem; line-height: 1; display: grid; place-items: center; opacity: .92; box-shadow: 0 2px 8px rgba(38, 36, 31, .3); }
   /* ページ末尾は「トップへ戻る」ボタンの居場所ぶんだけ余白を空け、
      フッターの帰属リンクなどがボタンの裏に隠れたままにならないようにする。
-     車輪（下から 4.5rem まで顔を出す）の上にも文字が重ならないよう、
-     余白は車輪の高さより少し大きく取る。 */
-  footer { padding-bottom: 5.4rem; }
+     車輪（下から 4rem まで顔を出す）の上にも文字が重ならないよう、
+     余白は車輪の高さより少し大きく取る。
+     2026-12-14、本人の希望で青い部分を少し縦に縮めた（行間・上の余白・
+     車輪を小さくし、この余白も連動させた）。 */
+  footer { padding-bottom: 4.7rem; }
   #to-top:hover { background: var(--primary-dark); }
   /* かんたんモード（試作）：高齢者向けに情報量を絞り、文字とボタンを
      大きくした専用画面。通常モードのセクションは丸ごと隠し、
@@ -1553,3 +1555,6 @@
   #my-route-form { padding: .8rem; border: 1px solid var(--line); border-radius: .75rem; background: white; }
   #my-route-status:empty,
   #favorites-view:has(.my-route-card, #favorites-stops .bus) #bottom-favorites-status { display: none; }
+  /* 自宅に帰る画面では、ホームの入口類は出さない（本人の指摘
+     2026-12-14「赤部分はいらない」）。帰り方だけに絞る。 */
+  #home-view.gohome > :is(#duty-entry, #bousai-banner, #weather-line, #shelter-entry, #shelter-panel, #kansui-entry, #event-pop, #alerts, #simple-entry, #usual-section, #guide-card, #install-guide, #data-update) { display: none; }

@@ -35,7 +35,7 @@ class Control extends EventTarget {
   focused = false;
   hidden = true;
   children = [];
-  classList = { add() {} };
+  classList = { add() {}, remove() {} };
   append(child) {
     if (child.parentNode) {
       child.parentNode.children = child.parentNode.children.filter(item => item !== child);
