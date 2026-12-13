@@ -2041,16 +2041,14 @@ function resetFamilyForm() {
 
 function openFamilyModal() {
   resetFamilyForm();
-  $("family-modal").hidden = false;
-  lockBodyScroll();
+  openBottomView("create-view", "bottom-create", "create-title");
   $("family-step1").hidden = false;
   $("family-step2").hidden = true;
 }
 
 $("bottom-create")?.addEventListener("click", openFamilyModal);
 $("family-close").addEventListener("click", () => {
-  $("family-modal").hidden = true;
-  unlockBodyScroll();
+  showHomeView();
   resetFamilyForm();
 });
 $("family-form").addEventListener("submit", event => {

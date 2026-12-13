@@ -18,13 +18,13 @@ function sliceFunction(name) {
 }
 
 // --- 配線の固定（文字列） ---
-assert.ok(simpleJs.includes('$("family-close").addEventListener("click", () => {\n  $("family-modal").hidden = true;\n  unlockBodyScroll();\n  resetFamilyForm();\n});'),
-  "閉じるボタンでモーダルを閉じ、背景の固定を解き、入力をリセットしていない");
+assert.ok(simpleJs.includes('$("family-close").addEventListener("click", () => {\n  showHomeView();\n  resetFamilyForm();\n});'),
+  "閉じるボタンでホームへ戻り、入力をリセットしていない");
 {
   const open = sliceFunction("openFamilyModal");
   assert.ok(open.includes("resetFamilyForm();"), "開く時にリセットしていない");
-  assert.ok(open.indexOf("resetFamilyForm();") < open.indexOf('$("family-modal").hidden = false'),
-    "リセットはモーダル表示より前に行う");
+  assert.ok(open.indexOf("resetFamilyForm();") < open.indexOf('openBottomView("create-view"'),
+    "リセットは画面表示より前に行う");
 }
 {
   const makeLink = simpleJs.slice(simpleJs.indexOf('$("family-prepare-handoff")'));

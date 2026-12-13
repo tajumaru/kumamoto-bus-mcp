@@ -13,10 +13,12 @@ const placesJs = await readFile(new URL("../public/js/places.js", import.meta.ur
 // --- 配線の固定（文字列） ---
 {
   const open = simpleJs.slice(simpleJs.indexOf("function openFamilyModal"));
-  assert.ok(open.slice(0, open.indexOf("\n}\n")).includes("lockBodyScroll();"),
-    "家族モーダルを開く時に背景を固定していない");
+  assert.ok(open.slice(0, open.indexOf("\n}\n")).includes('openBottomView("create-view"'),
+    "行き先を作る画面がページ切り替えになっていない");
+  assert.ok(!open.slice(0, open.indexOf("\n}\n")).includes("lockBodyScroll();"),
+    "行き先を作る画面（ページ）で背景を固定している");
   assert.ok(simpleJs.includes("unlockBodyScroll();"),
-    "家族モーダルを閉じる時に背景の固定を解いていない");
+    "モーダルを閉じる時に背景の固定を解いていない");
   const openMap = placesJs.slice(placesJs.indexOf("function openPlaceMapModal"));
   assert.ok(openMap.slice(0, openMap.indexOf("\n}\n")).includes("lockBodyScroll();"),
     "地図モーダルを開く時に背景を固定していない");

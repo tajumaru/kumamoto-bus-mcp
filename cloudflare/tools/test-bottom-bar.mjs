@@ -54,7 +54,7 @@ class Control extends EventTarget {
 
 const ids = [...items.map(([, id]) => id), "itinerary", "itin-detail", "itinerary-back",
   "route-results", "stop-query", "stop-results", "place-favs", "bottom-favorites-status",
-  "home-view", "home-place-favs", "favorites-view", "favorites-title", "place-query", "settings-view", "settings-title", "settings-home-title", "duty-view", "duty-title", "family-modal",
+  "home-view", "home-place-favs", "favorites-view", "favorites-title", "place-query", "settings-view", "settings-title", "settings-home-title", "duty-view", "duty-title", "create-view", "create-title",
   "family-step1", "family-step2", "home-place-modal", "route-panel", "bottom-bar"];
 const elements = new Map(ids.map(id => [id, new Control()]));
 const $ = id => elements.get(id);
@@ -114,12 +114,12 @@ $("bottom-home").click();
 assert.deepEqual(scrolls, [0]);
 
 $("bottom-create").click();
-assert.equal($("family-modal").hidden, false);
+assert.equal($("create-view").hidden, false);
 assert.equal($("family-step1").hidden, false);
 assert.equal($("family-step2").hidden, true);
 assert.equal(familyReset, 1);
-assert.equal(scrollLocks, 1);
-assert.equal($("bottom-create").attributes.has("aria-current"), false);
+assert.equal(scrollLocks, 0);
+assert.equal($("bottom-create").attributes.get("aria-current"), "true");
 
 window.scrollY = 240;
 $("stop-query").value = "熊本駅前";

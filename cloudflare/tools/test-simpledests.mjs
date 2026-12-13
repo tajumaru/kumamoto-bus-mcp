@@ -578,7 +578,7 @@ assert.match(pageHtml, /<p id="simple-code-status" class="simple-code-status" ro
 for (const id of [
   "simple-dests", "simple-dest-list", "simple-dest-notice", "simple-dest-notice-names",
   "simple-dest-notice-title", "simple-home-stop", "simple-home-stop-body",
-  "bottom-create", "family-modal", "family-close", "family-step1", "family-step2",
+  "bottom-create", "create-view", "create-title", "family-close", "family-step1", "family-step2",
   "family-form", "family-query", "family-status", "family-results", "family-picked",
   "family-to-names", "family-names", "family-prepare-handoff", "family-handoff-options",
   "family-show-qr", "family-qr-box", "family-qr-canvas", "family-qr-status", "family-back",
