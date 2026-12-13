@@ -973,6 +973,7 @@ function openBottomView(viewId, tabId, focusId) {
   $("home-view").hidden = true;
   $("settings-view").hidden = viewId !== "settings-view";
   $("favorites-view").hidden = viewId !== "favorites-view";
+  $("duty-view").hidden = viewId !== "duty-view";
   selectBottomTab($(tabId));
   window.scrollTo({ top: 0 });
   $(focusId).focus();
@@ -983,8 +984,13 @@ function openSettingsView(focusId = "settings-title") {
   void paintHomeSettings();
 }
 
+function openDutyView() {
+  openBottomView("duty-view", "bottom-home", "duty-title");
+}
+
 function showHomeView() {
   if (!$("home-view").hidden) return false;
+  $("duty-view").hidden = true;
   $("settings-view").hidden = true;
   $("favorites-view").hidden = true;
   const favorites = $("place-favs");

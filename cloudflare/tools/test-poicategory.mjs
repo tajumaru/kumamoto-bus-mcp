@@ -135,7 +135,7 @@ assert.ok(html.includes("poiCategoryWordMatch(query)"),
 assert.ok(html.includes("categoryWordPlaces(categoryMatch.key, request)"),
   "行き先フォームがカテゴリ側の材料を用意する");
 assert.ok(html.includes('kind === "dutyOnly"') &&
-  html.includes("dutySuppressesHospitalList"),
+  html.includes("showDutySearchNotice(status)"),
   "病院の言葉検索も当番日の抑制（当番医だけの日）に従う");
 assert.ok(html.includes("appendPoiCategoryItems(places, rest,"),
   "行き先フォームがカテゴリ一覧をチップと同じ見せ方で足す");

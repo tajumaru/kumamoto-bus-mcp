@@ -2633,11 +2633,6 @@ function resetRouteSearch() {
   $("nearby").replaceChildren();
   $("nearby-heading").hidden = true;
   $("place-actions").hidden = true;
-  // 当番医ブロックは候補一覧（#places）の外の別要素（#duty-block）に
-  // あるため、候補や状態文を消すだけでは残ってしまう。リセットで
-  // 通常の状態に戻す以上、病院カテゴリと一緒にしか出ないこのブロック
-  // も隠す（2026-12-06 実機報告：リセットしても当番医が出たまま）。
-  hideDutyBlock();
   const status = $("place-status");
   status.hidden = true;
   status.textContent = "";
@@ -2745,7 +2740,6 @@ $("place-form").addEventListener("submit", async event => {
   clearStatusError(status);
   const places = $("places");
   places.replaceChildren();
-  hideDutyBlock();
   $("nearby").replaceChildren();
   $("nearby-heading").hidden = true;
   $("place-actions").hidden = true;
@@ -2911,9 +2905,7 @@ $("place-form").addEventListener("submit", async event => {
       } else if (kind === "failed") {
         showStatusError(status, "施設データを読み込めませんでした。ページを再読み込みしてください。", true);
       } else if (kind === "dutyOnly") {
-        // 当番医だけの日は、チップと同じ案内文にする（当番医
-        // ブロックは表示済み）。
-        status.textContent = "今日は日曜・祝日のため、通常の病院は休診のところがほとんどです。診療している当番医をご覧ください。";
+        showDutySearchNotice(status);
       } else if (kind === "list") {
         const rest = mergeCategoryWordResults(display, categoryAppendix.results)
           .slice(display.length);
