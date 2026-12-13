@@ -1207,6 +1207,10 @@ async function returnHome(event) {
   }
   showHomeView();
   if (!data) return;
+  // 帰るだけの画面に、前に探した施設の候補は残さない（本人の指摘
+  // 2026-12-13「自宅に帰りたいんだから」）。候補は #places に残った
+  // まま showNearby が上書きしないため、ここで消す。
+  $("places")?.replaceChildren();
   showNearby({ label: home.name, lat: home.lat, lon: home.lon }, { privateHome: true });
   $("route-panel").scrollIntoView({ block: "start" });
 }
