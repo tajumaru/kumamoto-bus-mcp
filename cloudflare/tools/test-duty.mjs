@@ -745,7 +745,7 @@ const {
   function node() {
     return {
       hidden: false, children: [], attributes: {}, listeners: {},
-      classList: { add() {} },
+      classList: { add() {}, remove() {} },
       setAttribute(name, value) { this.attributes[name] = value; },
       removeAttribute(name) { delete this.attributes[name]; },
       addEventListener(type, handler) { this.listeners[type] = handler; },

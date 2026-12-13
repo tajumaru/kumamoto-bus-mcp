@@ -1211,6 +1211,10 @@ async function returnHome(event) {
   // 2026-12-13「自宅に帰りたいんだから」）。候補は #places に残った
   // まま showNearby が上書きしないため、ここで消す。
   $("places")?.replaceChildren();
+  // 帰る画面ではホームの入口類（当番医・防災・運行情報・かんたん
+  // モード・いつものバス停）は出さない（本人の指摘 2026-12-14）。
+  // 隠す対象は style.css の #home-view.gohome ルール側で持つ。
+  $("home-view")?.classList.add("gohome");
   showNearby({ label: home.name, lat: home.lat, lon: home.lon }, { privateHome: true });
   $("route-panel").scrollIntoView({ block: "start" });
 }
