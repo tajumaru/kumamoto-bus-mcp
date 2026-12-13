@@ -359,6 +359,9 @@ function loadFullTimetable() {
       routeMap = [];
       tripMapPromise = null;
       routeMapPromise = null;
+      fares = {};
+      faresPromise = null;
+      faresState = "idle";
       // 本体は路線情報・緯度経度も全部持っている。
       routeInfoReady = true;
       geoReady = true;
@@ -648,7 +651,7 @@ function showDataPeriod() {
   }
 }
 
-// 時刻表データには版番号が無いので、サービス期間（groups の開始・終了）と
+// 時刻表の版（内容ハッシュ）とサービス期間（groups の開始・終了）、
 // 停留所数・便数の組み合わせを指紋として、データの差し替えを検知する。
 const dataFingerprintKey = "kumamoto-bus-data-fingerprint";
 function dataFingerprint() {
@@ -656,7 +659,7 @@ function dataFingerprint() {
     .map(group => `${group.start ?? 0}-${group.end ?? 0}`)
     .sort()
     .join(",");
-  return `${periods}|stops:${data.stops.length}|trips:${data.tripCount ?? data.trips?.length ?? 0}`;
+  return `${data.version ?? ""}|${periods}|stops:${data.stops.length}|trips:${data.tripCount ?? data.trips?.length ?? 0}`;
 }
 
 // 時刻表の版に紐づく大きなファイル（分割ファイル・本体・運賃・対応表）は、
