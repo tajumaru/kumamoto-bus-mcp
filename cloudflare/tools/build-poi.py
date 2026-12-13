@@ -109,8 +109,7 @@
   混ざる（実測で約3割）。生成時に熊本県の境界ポリゴン（Nominatim から
   取得）を引いて県外を落とす。境界の簡略化で県内の施設を誤って落と
   さないよう、境界から PREFECTURE_BUFFER_M 以内は県内側に倒す。境界を
-  取得できない時はフィルタなし（従来どおり BBOX のみ）で生成を続け、
-  週次再生成を止めない。
+  取得できない時は生成を停止する。
 - 汎用名の除外：名前が「体育館」「納骨堂」「Supermarket」のような汎用
   語だけの施設（固有名を欠き、OSM 側で建物の部分や種別だけが名前にな
   っているもの）は GENERIC_NAMES で生成時に落とす。完全一致だけを
@@ -135,7 +134,7 @@
   形と誤爆ガードは _containment_pair を参照）。
 - カテゴリ間の重複除け：後から足したカテゴリ（bank 以降の追加分）に
   ついては、既存カテゴリに同じ施設が既にあるものを入れない
-  （dedupe_cross_category。同名100m以内、または含み合い50m以内を
+  （dedupe_cross_category。同名100m以内を
   同一施設とみなし、CATEGORIES の先にある側に残す）。
 
 使い方:
@@ -235,11 +234,12 @@ CATEGORIES = ["hospital", "supermarket", "convenience", "pharmacy", "station", "
               "sports", "worship", "cemetery", "community", "postoffice", "market",
               "bank", "diy", "electronics", "books",
               "dentist", "drugstore", "clothes", "variety", "bakery"]
-# 0件＝取得失敗として生成を止めるカテゴリ（チップ分）。名前検索
-# 専用の追加分は、種類によっては正当に0件になりうるため止めない
-# （build-poi.py の main 側の扱いと、test-data.mjs の下限を揃える）。
-STRICT_CATEGORIES = ["hospital", "supermarket", "convenience", "pharmacy",
-                     "station", "school", "mall", "salon"]
+# 現行の収録数と手動追加数。通常の増減を許しつつ、約2割を超える減少を検出する。
+STRICT_CATEGORIES = {
+    "hospital": (240, 12), "supermarket": (144, 0), "convenience": (460, 0),
+    "pharmacy": (61, 0), "station": (101, 0), "school": (1321, 0),
+    "mall": (21, 1), "salon": (88, 2),
+}
 
 # 大きな公園だけを収録するための bbox 面積の下限（m2）。leisure=park は
 # 小さな児童公園まで含めると数千件になり、名前検索の候補を埋めて
@@ -748,12 +748,8 @@ def is_generic_name(name):
 # 境界からこの距離（m）以内なら県内側に倒す。Nominatim のポリゴンは
 # 簡略化されているため、境界近くの県内施設を誤って落とさないための余裕。
 PREFECTURE_BUFFER_M = 300
-# main が取得して入れる [(lat, lon), ...] のリング列。None はフィルタなし。
+# main が取得して入れる [(lat, lon), ...] のリング列。未取得なら生成しない。
 PREFECTURE_RINGS = None
-# 補完施設の県境取得失敗時の範囲。熊本県統計年鑑「県の位置」の
-# 南端（北緯32°05′41″）と西端（東経129°56′25″）を外側に丸め、
-# 人吉・水俣・牛深を含める。北端と東端は OSM 用 BBOX と同じ。
-EXTRA_PLACES_FALLBACK_BBOX = (32.08, 129.94, BBOX[2], BBOX[3])
 # 生成時に落とした件数の集計（main が表示する）。
 DROP_COUNTS = {"outside": 0, "generic": 0}
 
@@ -761,9 +757,7 @@ DROP_COUNTS = {"outside": 0, "generic": 0}
 def fetch_prefecture_rings():
     """熊本県の境界ポリゴン（外周リング列）を Nominatim から取得する。
 
-    取得できない・形が想定外の時は None を返し、県境フィルタなしで
-    生成を続ける（週次再生成を止めないため）。穴（内側の除外域）は
-    無視し、残す側に倒す。
+    取得失敗や不正な外周はエラーにする。
     """
     query = urllib.parse.urlencode({
         "q": "熊本県", "format": "jsonv2", "polygon_geojson": 1,
@@ -782,12 +776,12 @@ def fetch_prefecture_rings():
             polygons = geojson["coordinates"]
         else:
             raise ValueError(f"想定外の geojson 型: {geojson['type']}")
-        return [[(lat, lon) for lon, lat in polygon[0]]
-                for polygon in polygons]
-    except Exception as error:  # noqa: BLE001 - フィルタは任意なので続行
-        print(f"  警告: 熊本県の境界を取得できず、県境フィルタなしで"
-              f"生成します: {error}", file=sys.stderr)
-        return None
+        rings = [[(lat, lon) for lon, lat in polygon[0]] for polygon in polygons]
+        if not rings or any(len(ring) < 4 or ring[0] != ring[-1] for ring in rings):
+            raise ValueError("県境の外周が空または閉じていません")
+        return rings
+    except Exception as error:
+        raise RuntimeError("熊本県の境界を取得できませんでした") from error
 
 
 def _point_in_ring(lat, lon, ring):
@@ -824,12 +818,9 @@ def _distance_to_ring_m(lat, lon, ring):
 
 
 def in_prefecture(lat, lon):
-    """熊本県内（境界から PREFECTURE_BUFFER_M 以内を含む）なら True。
-
-    境界が未取得（PREFECTURE_RINGS が None）の時は常に True。
-    """
-    if PREFECTURE_RINGS is None:
-        return True
+    """熊本県内（境界から PREFECTURE_BUFFER_M 以内を含む）なら True。"""
+    if not PREFECTURE_RINGS:
+        raise RuntimeError("熊本県の境界が未取得です")
     for ring in PREFECTURE_RINGS:
         if _point_in_ring(lat, lon, ring):
             return True
@@ -838,11 +829,7 @@ def in_prefecture(lat, lon):
 
 
 def in_extra_places_area(lat, lon):
-    """補完施設は県境で判定し、県境が未取得の時は固定範囲を使う。"""
-    if PREFECTURE_RINGS is not None:
-        return in_prefecture(lat, lon)
-    south, west, north, east = EXTRA_PLACES_FALLBACK_BBOX
-    return south <= lat <= north and west <= lon <= east
+    return in_prefecture(lat, lon)
 
 
 USER_AGENT = "KumamotoBusDoko poi builder (https://github.com/tajumaru/kumamoto-bus-mcp)"
@@ -1107,14 +1094,6 @@ def salon_address(tags):
     # 部屋番号の単独表記と「号室」つきの表記を同じものとして扱う。
     unit_suffix = rf"(?:^|\s){re.escape(unit.removesuffix('号室'))}(?:号室)?$"
     if full:
-        # 郵便番号・丁目・部屋番号の数字だけでは番地とみなさない。
-        street_address = full.split(building, 1)[0] if building else full
-        if unit:
-            street_address = re.sub(unit_suffix, "", street_address)
-        street_address = re.sub(r"〒?\d{3}[-－−]\d{4}|\d+\s*(?:丁目|号室|階)",
-                                "", street_address)
-        if not number and not re.search(r"\d", street_address):
-            return ""
         address = full
     else:
         if not number:
@@ -1123,14 +1102,24 @@ def salon_address(tags):
         address = province + "".join(tags.get(f"addr:{key}", "").strip()
                                      for key in ("city", "quarter", "street", "block"))
         address += number
+    # 表示用の住所とは別に、番地の判定には住所本体だけを使う。
+    body = address.split(building, 1)[0] if building else address
+    body = re.sub(r"〒\s*\d{3}[-－−]?\d{4}|^\d{3}[-－−]\d{4}(?!\d)", "", body).strip()
+    if unit:
+        body = re.sub(unit_suffix, "", body)
+    body = re.sub(r"\d+\s*(?:号室|階|[FfＦｆ])", " ", body)
+    body = re.sub(r"\s+\S*(?:ビル|マンション|ハイツ|アパート)\S*", "", body)
+    # 丁目に続く場合は、建物名の途中の数字を拾わない。
+    house = r"\d+\s*(?:[-－−]\s*\d+|番)"
+    if "丁目" in body:
+        if not re.match(house, body.rsplit("丁目", 1)[1].lstrip()):
+            return ""
+    elif not re.search(house, body):
+        return ""
     if building and building not in address:
         address += f" {building}"
     if unit and (not full or not re.search(unit_suffix, full)):
         address += f" {unit}"
-    # 最後に、番地らしい並び（数字-数字、または数字+番）がある時だけ
-    # 採用する。「植木町2F」のような階数だけのものは住所として出さない。
-    if not re.search(r"[0-9０-９]+\s*[-－−]\s*[0-9０-９]+|[0-9０-９]+番", address):
-        return ""
     return address
 
 
@@ -1313,6 +1302,7 @@ def dedupe_by_name(entries):
     を保つ。
     """
     parent = list(range(len(entries)))
+    branches = [entry[3] if len(entry) > 3 else "" for entry in entries]
 
     def find(index):
         while parent[index] != index:
@@ -1328,7 +1318,11 @@ def dedupe_by_name(entries):
                 continue
             root_i, root_j = find(i), find(j)
             if root_i != root_j:
+                # 支店名のない施設を介して別支店がつながるのも防ぐ。
+                if branches[root_i] and branches[root_j] and branches[root_i] != branches[root_j]:
+                    continue
                 parent[root_j] = root_i
+                branches[root_i] = branches[root_i] or branches[root_j]
 
     groups = {}
     for i in range(len(entries)):
@@ -1346,22 +1340,13 @@ def dedupe_by_name(entries):
         head = max((i for i in members if entries[i][0].endswith(base_name)),
                    key=lambda i: (len(entries[i][0]), entries[i][0],
                                   entries[i][1], entries[i][2]))
-        entry = list(result[head])
-        head_branch = entry[3] if len(entry) > 3 else ""
-        if not head_branch:
-            for i in members:
-                if i == head:
-                    continue
-                branch = entries[i][3] if len(entries[i]) > 3 else ""
-                if branch:
-                    while len(entry) <= 3:
-                        entry.append("")
-                    entry[3] = branch
-                    break
-        if len(entry) == 5:
+        original = entries[head]
+        entry = make_entry(*original[:3], branches[find(head)])
+        address = original[5] if len(original) == 6 else ""
+        if not address:
             address = next((entries[i][5] for i in members if len(entries[i]) == 6), "")
-            if address:
-                entry = salon_entry(entry, address)
+        if address or len(original) >= 5:
+            entry = salon_entry(entry, address)
         result[head] = entry
         dropped.update(i for i in members if i != head)
     return [entry for i, entry in enumerate(result) if i not in dropped]
@@ -1381,8 +1366,7 @@ def dedupe_cross_category(result):
     """後から足したカテゴリから、既存カテゴリと同一施設のものを落とす。
 
     同一施設の判定は、同名で 100m 以内（dedupe と同じ物差し。店舗名が
-    両方にあって食い違うものは別店舗として残す）、または名前が
-    含み合うペア（_containment_pair）で 50m 以内。優先は CATEGORIES の
+    両方にあって食い違うものは別店舗として残す）。優先は CATEGORIES の
     並び順（先にあるカテゴリに残す）。落とした件数を返す。
     """
     dropped_total = 0
@@ -1405,10 +1389,6 @@ def dedupe_cross_category(result):
                     if other[0] == entry[0] and distance <= DEDUP_RADIUS_M:
                         duplicate = True
                         break
-                    if distance <= NAME_DEDUPE_RADIUS_M and \
-                            _containment_pair(other[0], entry[0]) is not None:
-                        duplicate = True
-                        break
                 if duplicate:
                     break
             if duplicate:
@@ -1419,16 +1399,30 @@ def dedupe_cross_category(result):
     return dropped_total
 
 
+def check_counts(places, *, final):
+    stage = "重複除去後" if final else "手動追加前"
+    for category in CATEGORIES:
+        minimum = 1 if final else 0
+        if category in STRICT_CATEGORIES:
+            total, extra = STRICT_CATEGORIES[category]
+            baseline = total if final else total - extra
+            minimum = max(1, baseline * 4 // 5)
+        count = len(places[category])
+        if count < minimum:
+            raise RuntimeError(f"{stage}の {category} が{count}件です（下限{minimum}件）")
+
+
 def main():
     global PREFECTURE_RINGS
     main_started = time.time()
     default_out = Path(__file__).resolve().parent.parent / "public" / "poi.json"
     out_path = Path(sys.argv[1]) if len(sys.argv) > 1 else default_out
     PREFECTURE_RINGS = fetch_prefecture_rings()
-    if PREFECTURE_RINGS is not None:
-        vertices = sum(len(ring) for ring in PREFECTURE_RINGS)
-        print(f"熊本県の境界を取得（リング {len(PREFECTURE_RINGS)} 本、"
-              f"頂点 {vertices} 点）", file=sys.stderr)
+    if not PREFECTURE_RINGS:
+        raise RuntimeError("熊本県の境界が未取得です")
+    vertices = sum(len(ring) for ring in PREFECTURE_RINGS)
+    print(f"熊本県の境界を取得（リング {len(PREFECTURE_RINGS)} 本、"
+          f"頂点 {vertices} 点）", file=sys.stderr)
     places = {category: {} for category in CATEGORIES}
     elements, park_elements = fetch_elements()
     classify(elements, places)
@@ -1438,6 +1432,7 @@ def main():
     # 自体は TAG_RULES に無いので park の二重計上にはならない。
     classify(park_elements, places)
     classify_parks(park_elements, places)
+    check_counts(places, final=False)
     add_extra_places(places)
     result = {}
     for category in CATEGORIES:
@@ -1446,19 +1441,13 @@ def main():
         if len(entries) < len(raw):
             print(f"  {category}: 重複除けで {len(raw) - len(entries)} 件寄せた",
                   file=sys.stderr)
-        if not entries and category in STRICT_CATEGORIES:
-            raise RuntimeError(f"{category} が0件でした（取得失敗の疑い）")
-        if not entries:
-            # 名前検索専用のカテゴリは、タグ付けの少ない種類が正当に
-            # 0件になりうる。生成全体は止めず、警告だけ出す（空のまま
-            # 混ざっていないかは test-data.mjs の下限チェックが見る）。
-            print(f"  警告: {category} が0件でした", file=sys.stderr)
         result[category] = entries
         print(f"  {category}: {len(entries)} 件", file=sys.stderr)
     cross_dropped = dedupe_cross_category(result)
     if cross_dropped:
         print(f"  カテゴリ間の重複除けで {cross_dropped} 件落とした",
               file=sys.stderr)
+    check_counts(result, final=True)
     out_path.write_text(
         json.dumps(result, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",
