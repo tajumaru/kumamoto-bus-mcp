@@ -72,8 +72,8 @@ let simpleStopDeleteMode = false;
 let simpleDestDeleteMode = false;
 
 function resetSimpleDeleteModes() {
-  if (simpleStopDeleteMode) simpleDeleteConfirm = null;
-  if (simpleDestDeleteMode) simpleDestDeleteConfirm = null;
+  simpleDeleteConfirm = null;
+  simpleDestDeleteConfirm = null;
   simpleStopDeleteMode = false;
   simpleDestDeleteMode = false;
 }
