@@ -1403,12 +1403,11 @@
   .simple-card { background: var(--bg); border: 1px solid var(--line); border-radius: 1rem; padding: 1rem 1.1rem; margin-bottom: 1rem; }
   .simple-card > :first-child { margin-top: 0; }
   .simple-card > :last-child { margin-bottom: 0; }
-  /* かんたんホームの「番号を入れる」：ホームには入口のボタン
-     だけを置き、押すとキーパッド付きのポップアップが開く。
+  /* 「QR読み込み」の「番号で受け取る」を押すと番号入力が開く。
      中は「閉じる・数字の表示・キーパッド・案内」だけ（見出し・
      入力欄・入れるボタンは置かない）。打った数字は4つの枠に
      大きく出し、空きの桁が一目で分かる形にする。 */
-  .simple-code-open-btn { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; }
+  #simple-qr #simple-qr-code { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; }
   .simple-code-modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; place-items: center; padding: .75rem; }
   .simple-code-box { background: var(--surface); border-radius: .8rem; padding: .9rem; width: min(100%, 30rem); max-height: 94vh; max-height: 94dvh; overflow: auto; box-shadow: 0 8px 32px rgba(38, 36, 31, .4); }
   .simple-code-head { display: flex; justify-content: flex-end; margin-bottom: .4rem; }

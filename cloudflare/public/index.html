@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="363">
+<meta name="busdoko-app-version" content="364">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -297,9 +297,9 @@ function splashIsDay(now) {
   </section>
   <section class="simple-view" id="simple-qr" hidden>
     <h2>QR読み込み</h2>
+    <button type="button" id="simple-qr-code">番号で受け取る</button>
     <p id="simple-qr-status" role="status"></p>
     <video id="simple-camera" muted playsinline hidden></video>
-    <button type="button" id="simple-qr-code">番号を入れる</button>
   </section>
   <section class="simple-view" id="simple-home" hidden>
     <div id="simple-bousai" hidden></div>
@@ -319,9 +319,6 @@ function splashIsDay(now) {
       <h2>行きたい場所</h2>
       <button type="button" id="simple-dest-delete" class="simple-stop-btn simple-delete-toggle" aria-pressed="false" hidden>ボタンを消す</button>
       <div id="simple-dest-list"></div>
-    </div>
-    <div id="simple-code" class="simple-card">
-      <button type="button" id="simple-code-open" class="simple-code-open-btn">番号を入れる</button>
     </div>
     <div class="simple-card">
       <h2>いつものバス停</h2>
