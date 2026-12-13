@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="362">
+<meta name="busdoko-app-version" content="363">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -284,6 +284,22 @@ function splashIsDay(now) {
   </section>
   <section class="simple-view" id="simple-exit" hidden>
     <button type="button" class="simple-exit-btn" id="simple-off">通常モードに戻る</button>
+  </section>
+  <section class="simple-view" id="simple-settings" hidden>
+    <h2>設定</h2>
+    <fieldset>
+      <legend>文字の大きさ</legend>
+      <button type="button" data-simple-font="normal">今の大きさ</button>
+      <button type="button" data-simple-font="large">もっと大きく</button>
+    </fieldset>
+    <button type="button" id="simple-home-edit" aria-haspopup="dialog">自宅の登録・変更</button>
+    <button type="button" id="simple-normal">通常モードに戻る</button>
+  </section>
+  <section class="simple-view" id="simple-qr" hidden>
+    <h2>QR読み込み</h2>
+    <p id="simple-qr-status" role="status"></p>
+    <video id="simple-camera" muted playsinline hidden></video>
+    <button type="button" id="simple-qr-code">番号を入れる</button>
   </section>
   <section class="simple-view" id="simple-home" hidden>
     <div id="simple-bousai" hidden></div>
@@ -610,6 +626,7 @@ function splashIsDay(now) {
   <section class="route-group" aria-labelledby="settings-display-title">
     <h3 id="settings-display-title">表示</h3>
     <button type="button" data-font-toggle aria-pressed="false">文字：標準</button>
+    <button type="button" id="settings-simple">かんたんモードで使う</button>
     <button type="button" data-romaji-toggle aria-pressed="false">ローマ字：オフ</button>
   </section>
   <section class="route-group" aria-labelledby="settings-home-title">
@@ -871,6 +888,10 @@ function splashIsDay(now) {
   <button type="button" id="bottom-return">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 9-8 9 8M5 10v10h14V10m-4 4H9m2.5-2.5L9 14l2.5 2.5"/></svg>
     <span>自宅に帰る</span>
+  </button>
+  <button type="button" id="bottom-qr" aria-controls="simple-qr">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 13v4h4v4m3-8v4m-8 4h2m5 0h2"/></svg>
+    <span>QR読み込み</span>
   </button>
   <button type="button" id="bottom-settings-button" aria-controls="settings-view">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 3-.6 2.4-1.7 1-2.4-.7-2 3.4 1.8 1.7v2.1L3.3 15l2 3.4 2.4-.7 1.7 1 .6 2.3h4l.6-2.3 1.7-1 2.4.7 2-3.4-1.8-2.1v-2.1l1.8-1.7-2-3.4-2.4.7-1.7-1L14 3Z"/><circle cx="12" cy="12" r="2.8"/></svg>
