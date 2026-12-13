@@ -2419,7 +2419,8 @@ async function renderRouteResults(refreshBusTimes = true) {
   const honestNote = deadline !== null
     ? "時刻表での計算です。バスが遅れると、着く時刻も遅れます。" : null;
   const hasWide = [...wideIds].some(id => !ids.has(id));
-  const originWalk = includeTram && routeOrigin.geo ? Math.ceil(routeOrigin.distance / 80) : 0;
+  // 路面電車を含めない場合も、現在地から最寄りのバス停まで歩いて間に合う便だけを探す。
+  const originWalk = routeOrigin.geo ? Math.ceil(routeOrigin.distance / 80) : 0;
   const primaryMarks = originWalk ? { walkOriginMinutes: originWalk } : {};
   const attempts = [{ originName, destinationIds: ids, marks: primaryMarks, note: null }];
   if (hasWide) {
