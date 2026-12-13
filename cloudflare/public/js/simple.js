@@ -59,7 +59,6 @@ function renderSimpleViews() {
   $("simple-qr").hidden = simpleView !== "qr";
   $("simple-settings").hidden = simpleView !== "settings";
   $("simple-exit").hidden = simpleView === "settings" || simpleView === "qr";
-  if (simpleView === "settings") paintSimpleFont();
   $("simple-home").hidden = simpleView !== "home";
   $("simple-departures").hidden = simpleView !== "departures";
   $("simple-details").hidden = simpleView !== "details";
@@ -1318,18 +1317,6 @@ $("settings-simple").addEventListener("click", () => {
 });
 $("simple-normal").addEventListener("click", () => applySimpleMode(false));
 $("simple-home-edit").addEventListener("click", () => openHomePlaceModal());
-
-function paintSimpleFont() {
-  for (const option of document.querySelectorAll("[data-simple-font]")) {
-    option.setAttribute("aria-pressed", String(option.dataset.simpleFont === document.documentElement.dataset.font));
-  }
-}
-for (const option of document.querySelectorAll("[data-simple-font]")) {
-  option.addEventListener("click", () => {
-    applyFont(option.dataset.simpleFont);
-    paintSimpleFont();
-  });
-}
 
 $("simple-on").addEventListener("click", () => applySimpleMode(true));
 $("simple-off").addEventListener("click", () => applySimpleMode(false));
