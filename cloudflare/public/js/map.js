@@ -313,6 +313,8 @@ $("map-toggle").addEventListener("click", async () => {
   const toggle = $("map-toggle");
   if (!mapEl.hidden) {
     routeRequest?.abort();
+    // 道路経路の取得を中断した場合は、同じバスでも次に開くときに再取得する。
+    if (!routeFollowsRoad) mapBusIndex = null;
     mapEl.hidden = true;
     // 雨雲レーダーも一緒に片付ける（重ねたまま閉じない）。
     clearDetailRainRadar();
