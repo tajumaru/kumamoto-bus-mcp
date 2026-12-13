@@ -464,7 +464,7 @@ export function classifyReferrerHost(host) {
   return "other";
 }
 
-// ホームに出す「直近7日の合計」の窓（今日を含む7暦日）。
+// 互換用の「直近7日の合計」の窓（今日を含む7暦日）。
 export const VISITS_WEEK_DAYS = 7;
 
 // 直近 VISITS_WEEK_DAYS 日の起動回数の合計。窓の中に記録が1日も
@@ -658,11 +658,11 @@ export class RtStore {
     return { days };
   }
 
-  // ホームの使われ具合（数字だけ表示）用。確定値と増分を合算して
-  // 直近7日の合計を返す。窓の中に記録が無ければ null（画面は出さない）。
-  visitsWeek() {
-    return visitsWeekTotal(
-      mergeVisitDays(this.visitsBase, this.visitsPending), this.visitTodayKey());
+  // /api/visits 用に、同じ日付キーと集計から当日分と互換用の週合計を返す。
+  visitsTotals() {
+    const todayKey = this.visitTodayKey();
+    const days = mergeVisitDays(this.visitsBase, this.visitsPending);
+    return { week: visitsWeekTotal(days, todayKey), today: days[todayKey]?.total ?? null };
   }
 
   noteError(error) {
@@ -1105,14 +1105,12 @@ export class RtStore {
       return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
     }
     if (url.pathname === "/api/visits") {
-      // ホームに出す直近7日の合計だけを返す軽い窓口（集計の元は
-      // /api/diag の visits と同じ）。DO が再起動された直後はメモリが
-      // 空でも、保存済みの確定値を load() で戻してから数える。
-      // 数えられなければ week は null（画面は出さない）。
+      // /api/diag の visits と同じ元データを使い、再起動後は load() で
+      // 保存済みの確定値を戻してから数える。
       try { await this.load(); } catch { /* 戻せなくてもメモリ分で答える */ }
-      let week = null;
-      try { week = this.visitsWeek(); } catch { /* week だけ落とす */ }
-      return Response.json({ week }, { headers: { "Cache-Control": "no-store" } });
+      let totals = { week: null, today: null };
+      try { totals = this.visitsTotals(); } catch { /* 集計できなければ null を返す */ }
+      return Response.json(totals, { headers: { "Cache-Control": "no-store" } });
     }
     if (url.pathname === "/api/diag") {
       // DO が再起動（evict）された直後はメモリが空でも、保存済みの

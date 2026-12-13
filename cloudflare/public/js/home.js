@@ -1381,36 +1381,36 @@ async function loadBousai() {
 // ヘッダー（看板の小見出しの下）に、数字だけをさりげなく出す
 // （本人の決め 2026-12-07：「数字だけいうたやん」「ヘッダーに
 // さりげなく」—「今週」「回」などの言葉は一切付けず、数字だけ
-// を置く）。数字は Worker の /api/visits（利用カウントの直近
-// 7日合計）。取れない時・記録が無い時は出さない（0や推定は
+// を置く）。数字は Worker の /api/visits（日本時間の
+// 今日の利用回数）。取れない時・記録が無い時は出さない（0や推定は
 // 出さない）。かんたんモードには出さない（JS 側のガード＋
 // CSS の body.simple-mode ルールで隠す）。
-let usageWeek = null;
+let usageToday = null;
 
-function paintUsageWeek() {
+function paintUsageToday() {
   const box = $("usage-week");
   if (!box) return;
-  if (simpleMode || !Number.isFinite(usageWeek)) {
+  if (simpleMode || !Number.isFinite(usageToday) || usageToday <= 0) {
     box.replaceChildren();
     box.hidden = true;
     return;
   }
   box.replaceChildren(
-    element("strong", usageWeek.toLocaleString("ja-JP")),
+    element("strong", usageToday.toLocaleString("ja-JP")),
   );
   box.hidden = false;
 }
 
-async function loadUsageWeek() {
+async function loadUsageToday() {
   if (simpleMode) return;
   try {
     const data = await getJson("/api/visits");
-    usageWeek = typeof data?.week === "number" ? data.week : null;
+    usageToday = data?.today ?? null;
   } catch {
     // 取れなければ出さない（前の値も残さない）。
-    usageWeek = null;
+    usageToday = null;
   }
-  paintUsageWeek();
+  paintUsageToday();
 }
 
 function weatherMarksFor(code) {
@@ -1461,7 +1461,7 @@ function loadBousaiAndWeather() {
 
 // 初回は全スクリプトが読み終わってから（getJson は data.js の定義）。
 document.addEventListener("DOMContentLoaded", loadBousaiAndWeather);
-document.addEventListener("DOMContentLoaded", () => { loadUsageWeek(); });
+document.addEventListener("DOMContentLoaded", () => { loadUsageToday(); });
 // 表示中は5分ごとに取り直す。隠れている間は通信しない（リアル
 // タイムの電池方針＝PR #248 と同じ）。
 setInterval(() => { if (!document.hidden) loadBousaiAndWeather(); }, 5 * 60 * 1000);

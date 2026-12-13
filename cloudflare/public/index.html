@@ -211,9 +211,10 @@ function splashIsDay(now) {
     <div class="led-sub">KUMAMOTO BUSDOKO</div>
     <!-- 使われ具合：看板の小見出しの下に、数字だけをさりげなく置く
          （本人の決め 2026-12-07：ヘッダーにさりげなく／言葉は一切
-         付けず数字だけ）。数字は /api/visits の直近7日合計。
+         付けず数字だけ）。2026-12-13 本人指示で「今日の利用回数」に変更。
+         数字は /api/visits の日本時間の当日分。
          取れない時は出さない。かんたんモードには出さない。 -->
-    <span id="usage-week" class="usage-week" aria-label="今週の利用回数" hidden></span>
+    <span id="usage-week" class="usage-week" aria-label="今日の利用回数" hidden></span>
   </div>
 </div>
 <header>
