@@ -1447,7 +1447,12 @@
     display: block; position: relative;
     height: var(--bottom-bar-space);
     max-width: 54rem; margin: 0 auto;
-    background: #3e3e40;
+    /* 車輪の中心は両端から .3rem + 6rem / 2。影の上半分は道路の外。 */
+    --tire-shadow: rgba(0, 0, 0, .95) 45%, rgba(0, 0, 0, 0);
+    background:
+      radial-gradient(ellipse 2.5rem .5rem at 3.3rem 0, var(--tire-shadow)),
+      radial-gradient(ellipse 2.5rem .5rem at calc(100% - 3.3rem) 0, var(--tire-shadow)),
+      #3e3e40;
   }
   body:not(.simple-mode) .road::before {
     content: ""; position: absolute; left: 0; right: 0;
@@ -1509,8 +1514,8 @@
     padding: .35rem;
     border-radius: 50%;
   }
-  #favorites-view:not([hidden]) + footer { display: none; }
-  #favorites-view:not([hidden]) + footer + .road { display: none; }
+  body:has(#favorites-view:not([hidden])) footer,
+  body:has(#favorites-view:not([hidden])) .road { display: none; }
   #settings-view button { display: block; width: 100%; min-height: 44px; }
   #settings-view button + button { margin-top: .5rem; }
   #settings-view button[aria-pressed="true"], #settings-home-edit {
