@@ -1357,8 +1357,9 @@
   .simple-duty-btn { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; background: var(--warn); box-shadow: inset 0 0 0 4px var(--event-accent, transparent); }
   .simple-duty-message { font-size: 1.35rem; font-weight: 800; line-height: 1.5; }
   .simple-duty-entry { display: flex; flex-direction: column; background: white; border-radius: 14px; padding: 1.1rem 1.2rem; box-shadow: 0 1px 3px rgba(60, 50, 20, .12); margin: .6rem 0; }
-  .simple-duty-entry button { min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none; color: inherit; }
-  .simple-duty-entry button:hover { background: transparent; }
+  .simple-duty-entry button { min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; padding: .8rem .9rem; background: #fffdf4; border: 2px solid var(--line); border-radius: .75rem; box-shadow: 0 2px 6px rgba(60, 50, 20, .10); color: inherit; }
+  .simple-duty-entry button:hover { background: #fff8e6; }
+  .simple-duty-open-btn::after { content: "行き方を見る ›"; font-size: 1.15rem; font-weight: 800; color: var(--primary); margin-top: .35rem; }
   .simple-duty-name { display: block; font-size: 1.4rem; font-weight: 800; }
   .simple-duty-sub { display: block; font-size: 1.15rem; font-weight: 700; color: var(--muted); margin-top: .25rem; line-height: 1.5; }
   /* 電話ボタンは「電話する」と番号を2段に分ける（大きい文字では
