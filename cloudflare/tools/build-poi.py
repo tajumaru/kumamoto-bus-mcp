@@ -276,7 +276,7 @@ EXTRA_PLACES = [
     # （2026-12-05 に確認。shop=barber 自体が県域で0件のため、
     # タグ収集だけでは拾えない）。住所・座標はホットペッパーや
     # 理容組合などの公開情報による。
-    ("salon", "ヘアーライフアン", 32.87827, 130.86050),
+    ("salon", "ヘアーライフアン", 32.87827, 130.86050, "菊池郡大津町室587-1"),
     # 日本政策金融公庫は OSM 未収録（2026-12-07 に確認）。住所は
     # 公式サイト（jfc.go.jp）の店舗案内、座標は国土地理院の住所検索。
     ("bank", "日本政策金融公庫 熊本支店", 32.80126, 130.71281),
@@ -411,7 +411,8 @@ EXTRA_PLACES = [
     # 小学校）との位置関係で確認した。カテゴリは美容系の既存
     # カテゴリ salon（美容室・理容店）に寄せる（医療機関ではない
     # ため、美容外科の前例の hospital には入れない）。
-    ("salon", "脱毛サロン N_coco", 32.80085, 130.73467),
+    ("salon", "脱毛サロン N_coco", 32.80085, 130.73467,
+     "熊本市中央区水前寺3丁目35-20 グランパーク水前寺II 501号室"),
     # 子どもリハビリセンターIllumination（重症心身障がい児・医療的
     # ケア児のための児童発達支援・放課後等デイサービス）は OSM に
     # 未収録のため、EXTRA_PLACES で補う。2事業所とも、名称と住所は
@@ -1097,6 +1098,58 @@ def _senior_welfare(tags, name):
     return any(word in name for word in ("老人", "福祉センター", "憩の家", "高齢者"))
 
 
+def salon_address(tags):
+    """番地が確認できる住所だけを返す。"""
+    full = tags.get("addr:full", "").strip()
+    number = tags.get("addr:housenumber", "").strip()
+    building = tags.get("addr:building", "").strip()
+    unit = tags.get("addr:unit", "").strip()
+    # 部屋番号の単独表記と「号室」つきの表記を同じものとして扱う。
+    unit_suffix = rf"(?:^|\s){re.escape(unit.removesuffix('号室'))}(?:号室)?$"
+    if full:
+        # 郵便番号・丁目・部屋番号の数字だけでは番地とみなさない。
+        street_address = full.split(building, 1)[0] if building else full
+        if unit:
+            street_address = re.sub(unit_suffix, "", street_address)
+        street_address = re.sub(r"〒?\d{3}[-－−]\d{4}|\d+\s*(?:丁目|号室|階)",
+                                "", street_address)
+        if not number and not re.search(r"\d", street_address):
+            return ""
+        address = full
+    else:
+        if not number:
+            return ""
+        province = tags.get("addr:province", "").strip() or tags.get("addr:state", "").strip()
+        address = province + "".join(tags.get(f"addr:{key}", "").strip()
+                                     for key in ("city", "quarter", "street", "block"))
+        address += number
+    if building and building not in address:
+        address += f" {building}"
+    if unit and (not full or not re.search(unit_suffix, full)):
+        address += f" {unit}"
+    return address
+
+
+def salon_entry(entry, address):
+    """店舗名・読みの空欄を埋め、住所の位置を6番目に揃える。"""
+    fields = list(entry) + [""] * (5 - len(entry))
+    if address:
+        fields.append(address)
+    return fields
+
+
+def add_extra_places(places):
+    for category, name, lat, lon, *address in EXTRA_PLACES:
+        if not in_extra_places_area(lat, lon):
+            print(f"  警告: EXTRA_PLACES の {name} は対象範囲の外のため除く",
+                  file=sys.stderr)
+            continue
+        entry = make_entry(name, lat, lon)
+        if category == "salon":
+            entry = salon_entry(entry, address[0] if address else "")
+        places[category][tuple(entry)] = entry
+
+
 def classify(elements, places):
     """要素をタグでカテゴリに振り分け、places[カテゴリ] に貯める。"""
     for element in elements:
@@ -1149,7 +1202,10 @@ def classify(elements, places):
             if (key, value) in skip_rules:
                 continue
             if tags.get(key) == value:
-                places[category][entry] = list(entry)
+                fields = list(entry)
+                if category == "salon":
+                    fields = salon_entry(entry, salon_address(tags))
+                places[category][tuple(fields)] = fields
 
 
 # 同名・近接の重複を寄せる距離（m）。同じ敷地内の建物と入口程度の
@@ -1186,6 +1242,10 @@ def dedupe(entries):
             if _distance_m(other, entry) <= DEDUP_RADIUS_M:
                 if branch and not other_branch:
                     kept[index] = entry
+                if len(kept[index]) == 5:
+                    addressed = entry if len(entry) == 6 else other
+                    if len(addressed) == 6:
+                        kept[index] = salon_entry(kept[index], addressed[5])
                 merged = True
                 break
         if not merged:
@@ -1294,6 +1354,10 @@ def dedupe_by_name(entries):
                         entry.append("")
                     entry[3] = branch
                     break
+        if len(entry) == 5:
+            address = next((entries[i][5] for i in members if len(entries[i]) == 6), "")
+            if address:
+                entry = salon_entry(entry, address)
         result[head] = entry
         dropped.update(i for i in members if i != head)
     return [entry for i, entry in enumerate(result) if i not in dropped]
@@ -1370,13 +1434,7 @@ def main():
     # 自体は TAG_RULES に無いので park の二重計上にはならない。
     classify(park_elements, places)
     classify_parks(park_elements, places)
-    for category, name, lat, lon in EXTRA_PLACES:
-        if not in_extra_places_area(lat, lon):
-            print(f"  警告: EXTRA_PLACES の {name} は対象範囲の外のため除く",
-                  file=sys.stderr)
-            continue
-        entry = tuple(make_entry(name, lat, lon))
-        places[category][entry] = list(entry)
+    add_extra_places(places)
     result = {}
     for category in CATEGORIES:
         raw = [places[category][key] for key in sorted(places[category])]

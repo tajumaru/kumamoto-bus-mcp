@@ -116,6 +116,36 @@ assert.ok(onsen.some(poi => poi.name.includes("温泉") || poi.name.includes("�
   poi.name.includes("サウナ") || poi.name.includes("湯")),
   "温浴の一覧に温泉系の施設が含まれる");
 
+// 住所つきと従来の5要素のデータを通常のカテゴリ一覧に表示する。
+const salonAddress = "熊本市中央区水前寺3丁目35-20";
+const [withAddress, withoutAddress] = await (async () => {
+  const original = poiData.salon;
+  poiData.salon = [
+    ["住所ありの店", center.lat, center.lon, "", "じゅうしょありのみせ", salonAddress],
+    ["従来の店", center.lat + 0.001, center.lon, "", "じゅうらいのみせ"],
+  ];
+  try {
+    return await poiCategoryResults("salon", center);
+  } finally {
+    poiData.salon = original;
+  }
+})();
+const { appendPoiCategoryItems } = new Function(
+  "button", "element", "listItem", "distanceLabel",
+  `${sliceFn("appendSalonAddress")}\n${sliceFn("appendPoiCategoryItems")}\nreturn { appendPoiCategoryItems };`,
+)(
+  label => ({ label, children: [], append(child) { this.children.push(child); } }),
+  (tag, text, className) => ({ tag, text, className }),
+  (list, item) => list.push(item),
+  distance => `${Math.round(distance)}m`,
+);
+const items = [];
+appendPoiCategoryItems(items, [withAddress, withoutAddress], () => {});
+assert.match(items[0].label, /^住所ありの店/);
+assert.deepEqual(items[0].children, [{ tag: "span", text: salonAddress, className: "place-salon-address" }]);
+assert.match(items[1].label, /^従来の店/);
+assert.deepEqual(items[1].children, []);
+
 // --- 完全一致とカテゴリ一覧の合成 ---
 const { mergeCategoryWordResults } = new Function("distanceMeters",
   `${sliceFn("mergeCategoryWordResults")}\nreturn { mergeCategoryWordResults };`,

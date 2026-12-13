@@ -2876,6 +2876,7 @@ $("place-form").addEventListener("submit", async event => {
       const supplement = supplements.get(place);
       if (supplement) item.append(element("span", `（${supplement}）`, "place-sub"));
       else if (sub) item.append(element("span", `（${sub}）`, "place-sub"));
+      appendSalonAddress(item, place);
       candidateItems.push(listItem(places, item));
     }
     // 候補が多い時は上位5件だけ出し、残りは「ほかの候補を見る」に

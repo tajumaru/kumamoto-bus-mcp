@@ -77,7 +77,8 @@ function poiIndexFor(poiData) {
   const byKey = new Map();
   for (const [category, entries] of Object.entries(poiData)) {
     if (!Array.isArray(entries)) continue;
-    for (const [name, lat, lon, branch, yomi] of entries) {
+    for (const [name, lat, lon, branch, yomi, address] of entries) {
+      const salonAddress = category === "salon" ? address : undefined;
       const key = `${name}:${lat}:${lon}`;
       const looseKeys = poiEntryKeys(category, name, branch, yomi).map(poiMatchKey);
       // 元のキーを残し、学校名の正式表記と略称を相互に引けるようにする。
@@ -95,8 +96,9 @@ function poiIndexFor(poiData) {
           if (!existing.looseKeys.includes(loose)) existing.looseKeys.push(loose);
         }
         if (!existing.branch && branch) existing.branch = branch;
+        if (salonAddress) existing.salonAddress ??= salonAddress;
       } else {
-        byKey.set(key, { name, lat, lon, branch: branch || undefined, looseKeys });
+        byKey.set(key, { name, lat, lon, branch: branch || undefined, looseKeys, salonAddress });
       }
     }
   }
@@ -178,6 +180,7 @@ async function searchPoiPlaces(query) {
       if (rank === null) continue;
       matches.push({
         name: entry.name, lat: entry.lat, lon: entry.lon, branch: entry.branch, rank,
+        ...(entry.salonAddress && { salonAddress: entry.salonAddress }),
       });
     }
     const exact = matches.some(match => match.rank === 0);
@@ -758,8 +761,10 @@ async function poiCategoryResults(key, center, signal) {
   const poiData = await loadPoiData();
   if (signal?.aborted) return [];
   const sorted = (poiData[key] ?? [])
-    .map(([name, lat, lon, branch]) => ({
-      name, lat, lon, branch, distance: distanceMeters(center.lat, center.lon, { lat, lon }),
+    .map(([name, lat, lon, branch, , address]) => ({
+      name, lat, lon, branch,
+      ...(key === "salon" && address && { salonAddress: address }),
+      distance: distanceMeters(center.lat, center.lon, { lat, lon }),
     }))
     .filter(poi => poi.distance <= 10000)
     .sort((a, b) => a.distance - b.distance);
@@ -776,6 +781,12 @@ async function poiCategoryResults(key, center, signal) {
     });
 }
 
+function appendSalonAddress(item, place) {
+  if (place.salonAddress) {
+    item.append(element("span", place.salonAddress, "place-salon-address"));
+  }
+}
+
 // カテゴリ候補のボタン列（チップ・業種ワード共通の見せ方）。
 // 表示名も距離表示も同じ別店舗が並ぶ時は、メートル表記を足して
 // 区別できるようにする（レビュー第5弾・低8）。
@@ -788,6 +799,7 @@ function appendPoiCategoryItems(places, results, onPick) {
       ? `${poi.display_name} — ${distanceLabel(poi.distance)}（${Math.round(poi.distance).toLocaleString("ja-JP")}m）`
       : `${poi.display_name} — ${distanceLabel(poi.distance)}`;
     const item = button(label, () => onPick(poi, item));
+    appendSalonAddress(item, poi);
     listItem(places, item);
   }
 }

@@ -223,12 +223,16 @@ for (const category of poiCategories) {
   assert.ok(Array.isArray(entries) && entries.length >= poiMinimums[category],
     `poi.${category} は${poiMinimums[category]}件以上（現在 ${entries?.length} 件）`);
   entries.forEach((entry, index) => {
-    assert.ok(Array.isArray(entry) && entry.length >= 3 && entry.length <= 5, `poi.${category}[${index}] は [名前, 緯度, 経度, 店舗名?, 読み?]`);
-    const [name, lat, lon, branch, yomi] = entry;
-    // 店舗名は、読み（5要素目）を付けるために空文字で埋める場合だけ空を許す。
+    const maxFields = category === "salon" ? 6 : 5;
+    assert.ok(Array.isArray(entry) && entry.length >= 3 && entry.length <= maxFields,
+      `poi.${category}[${index}] の要素数は3〜${maxFields}`);
+    const [name, lat, lon, branch, yomi, address] = entry;
     assert.ok(branch === undefined || typeof branch === "string", `poi.${category}[${index}] の店舗名は文字列`);
-    assert.ok(branch !== "" || entry.length === 5, `poi.${category}[${index}] の店舗名が空なら読みが付く`);
-    assert.ok(yomi === undefined || (typeof yomi === "string" && yomi.length > 0), `poi.${category}[${index}] の読みは空でない文字列`);
+    assert.ok(branch !== "" || entry.length >= 5, `poi.${category}[${index}] の店舗名が空なら読みの欄がある`);
+    assert.ok(yomi === undefined || (typeof yomi === "string" && (yomi.length > 0 || category === "salon")),
+      `poi.${category}[${index}] の読みの形式`);
+    assert.ok(entry.length < 6 || (typeof address === "string" && address.trim().length > 0),
+      `poi.${category}[${index}] の住所は空でない文字列`);
     assert.ok(typeof name === "string" && name.length > 0, `poi.${category}[${index}] の名前は空でない文字列`);
     // 範囲は build-poi.py の収録範囲に合わせる。OSM 取得分は BBOX
     // （32.35〜33.22 / 130.15〜131.38）内だが、公式補完（EXTRA_PLACES）は

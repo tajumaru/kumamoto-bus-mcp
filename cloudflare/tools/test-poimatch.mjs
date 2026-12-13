@@ -72,6 +72,17 @@ const makePoiSearch = new Function(
 );
 const { searchPoiPlaces } = makePoiSearch(async () => poiData, normalize, { stops });
 
+const salonAddress = "水前寺3丁目35-20";
+const { searchPoiPlaces: searchSalons } = makePoiSearch(async () => ({
+  salon: [
+    ["アン美容室", 32.8, 130.7, "", "あんびようしつ", salonAddress],
+    ["イチ美容室", 32.81, 130.7, "", "いちびようしつ"],
+  ],
+}), normalize, { stops });
+assert.equal((await searchSalons("あんびようしつ"))[0]?.salonAddress, salonAddress);
+assert.equal((await searchSalons("イチ美容室"))[0]?.salonAddress, undefined);
+assert.deepEqual(await searchSalons(salonAddress), [], "住所は検索対象にしない");
+
 for (const query of ["菊池高校", "菊池高等学校", "きくちこうこう", "きくちこうとうがっこう"]) {
   const results = await searchPoiPlaces(query);
   assert.equal(results[0]?.name, "県立菊池高等学校", `「${query}」の同梱施設候補の先頭`);
