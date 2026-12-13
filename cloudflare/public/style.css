@@ -1522,3 +1522,28 @@
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 11.5 12 4l8 7.5'/%3E%3Cpath d='M6.5 9.5V20h11V9.5'/%3E%3C/svg%3E") center / contain no-repeat;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 11.5 12 4l8 7.5'/%3E%3Cpath d='M6.5 9.5V20h11V9.5'/%3E%3C/svg%3E") center / contain no-repeat;
   }
+
+  body:not(.simple-mode):has(#favorites-view:not([hidden])) > :is(.led, header) { display: none; }
+  #favorites-view { padding: .8rem; }
+  .my-route-heading { position: relative; padding-right: 5rem; }
+  #my-route-edit { position: absolute; top: 0; right: 0; min-height: 44px; }
+  #favorites-title { margin: 0; }
+  .my-route-intro, .my-route-help { margin: .2rem 0 .75rem; color: #5d554a; font-size: .875rem; }
+  #my-route-cards { display: grid; gap: .7rem; }
+  .my-route-card { background: #fff; border: 1px solid #d7d0c0; border-radius: 1rem; padding: .8rem .875rem; }
+  .my-route-card h3 { margin: 0 0 .4rem; font-size: 1.125rem; }
+  .my-route-card p { margin: .1rem 0; color: #5d554a; }
+  .my-route-time { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .55rem; }
+  .my-route-time strong { color: #a94e18; font-size: 1.75rem; font-weight: 800; }
+  .my-route-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-top: .6rem; }
+  .my-route-actions button, #my-route-add {
+    min-height: 44px; border: 1px solid #15181a; border-radius: .75rem; font-weight: 750;
+  }
+  .my-route-actions .my-route-reverse, #my-route-add { background: #15181a; color: white; }
+  .my-route-actions .my-route-reverse { color: #ffd046; }
+  .my-route-card > .row { margin-top: .5rem; }
+  #my-route-add { width: 100%; min-height: 50px; margin-top: 1.1rem; }
+  #my-route-add:disabled, .my-route-actions button:disabled { opacity: .6; }
+  #my-route-form { padding: .8rem; border: 1px solid var(--line); border-radius: .75rem; background: white; }
+  #my-route-status:empty,
+  #favorites-view:has(.my-route-card, #favorites-stops .bus) #bottom-favorites-status { display: none; }

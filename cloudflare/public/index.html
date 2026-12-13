@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="346">
+<meta name="busdoko-app-version" content="347">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kumamoto BusDoko（くまもとバスどこ？）</title>
 <meta name="description" content="熊本のバスがあと何分で来るか、リアルタイムで分かる無料アプリ。熊本バス・熊本都市バス・九州産交バス・熊本電鉄バスの時刻表と遅れ・現在位置をまとめて検索できます。今日の当番医も見られます。">
@@ -623,7 +623,25 @@ function splashIsDay(now) {
   </section>
 </main>
 <main id="favorites-view" aria-labelledby="favorites-title" hidden>
-  <h2 id="favorites-title" tabindex="-1">お気に入り</h2>
+  <div class="my-route-heading">
+    <h2 id="favorites-title" tabindex="-1">お気に入り</h2>
+    <button type="button" id="my-route-edit" aria-pressed="false" hidden>編集</button>
+  </div>
+  <p class="my-route-intro">いつものバスがすぐ見られます</p>
+  <div id="my-route-cards"></div>
+  <button type="button" id="my-route-add" aria-controls="my-route-form" aria-expanded="false">＋ いつものバスを登録する</button>
+  <p class="my-route-help">登録は、乗るバス停と降りるバス停を選ぶだけ。</p>
+  <form id="my-route-form" hidden>
+    <label id="my-route-query-label" for="my-route-query">乗るバス停</label>
+    <div class="bar">
+      <input id="my-route-query" type="search" placeholder="例：熊本駅前" required>
+      <button class="bar-go">検索</button>
+    </div>
+    <ul id="my-route-search-results" class="results"></ul>
+    <button type="button" id="my-route-cancel">キャンセル</button>
+  </form>
+  <p id="my-route-status" role="status"></p>
+  <div id="favorites-stops"></div>
   <p id="bottom-favorites-status" class="muted" role="status">お気に入りの場所はまだありません。</p>
 </main>
 <footer>

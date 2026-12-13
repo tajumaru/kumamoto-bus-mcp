@@ -44,7 +44,11 @@ for (const pattern of ["AbortSignal.timeout(", "AbortSignal.any(", "Object.hasOw
 
 // --- 代替実装の挙動: AbortSignal.timeout / .any が無い環境を再現する ---
 class FakeAbortSignal {}
-const sandbox = { AbortSignal: FakeAbortSignal, AbortController, setTimeout, clearTimeout };
+// 検証完了後に、合成シグナル用の長いタイマーだけでプロセスを待たせない。
+const sandbox = {
+  AbortSignal: FakeAbortSignal, AbortController, clearTimeout,
+  setTimeout: (...args) => setTimeout(...args).unref(),
+};
 vm.runInNewContext(helperSources.join("\n"), sandbox);
 assert.equal(typeof sandbox.timeoutSignal, "function");
 assert.equal(typeof sandbox.anySignal, "function");

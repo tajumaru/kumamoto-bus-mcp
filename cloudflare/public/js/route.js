@@ -2660,6 +2660,29 @@ function resetRouteSearch() {
   updateRouteResetVisibility();
 }
 
+function openMyRouteDetails(from, to, ride) {
+  showHomeView();
+  selectBottomTab($("bottom-home"));
+  const ids = new Set(stopsByName.get(to));
+  const destination = { ids, wideIds: ids, walkByName: new Map([[to, 0]]) };
+  if (ride) {
+    const { bus, alightPosition } = ride;
+    showItinerary("direct", {
+      originName: from, arrStopName: to, dep: bus.predicted,
+      arr: estimate(bus, alightPosition).predicted,
+      route: bus.route, head: bus.head, index: bus.index, dayStart: bus.day.start,
+      ride1: ride, destination, fromMyRoute: true,
+    });
+    return;
+  }
+  resetRouteSearch();
+  routeDestination = destination;
+  $("place-query").value = to;
+  $("route-panel").hidden = false;
+  setRouteOrigin({ name: from });
+  $("route-panel").scrollIntoView({ block: "start" });
+}
+
 // 任意要素の配線はすべて存在確認とセットにする（監査ラウンド7・A9）。
 // 古い画面との混在で要素が無い時にここで例外が出ると、後ろにある
 // 行き先検索（place-form）の中核配線まで到達しなくなるため、まず
@@ -2669,7 +2692,8 @@ $("itinerary-back")?.addEventListener("click", () => {
   $("itinerary").hidden = true;
   const detailSection = $("itin-detail");
   if (detailSection) detailSection.hidden = true;
-  $("route-results").scrollIntoView({ block: "start" });
+  if (currentItinerary?.item.fromMyRoute) openFavoritesView();
+  else $("route-results").scrollIntoView({ block: "start" });
 });
 // 全体の時刻表から案内へ戻る。古い画面との混在でボタンが無い時は
 // 配線だけ休む（detail-back-itinerary と同じ扱い）。
