@@ -93,28 +93,45 @@ for (const home of [false, true]) {
 }
 
 // 家族の行き先と声の検索で共通の結果画面。便ごとに実際の降り場から案内する。
-test("直通と乗り換えの各降り場から施設までの図を開ける", () => {
+test("直通と乗り換えの各降り場から共有先が公開施設のときだけ図を開ける", async () => {
   const render = extract("renderSimpleVoice");
   const segments = [];
-  const result = { place: { lat: 32, lon: 130 }, placeLabel: "中央病院", direction: "out",
+  const result = { place: { name: "中央病院", lat: 32, lon: 130 }, placeLabel: "中央病院", direction: "out",
     directs: [{ arrStopName: "東口" }, { arrStopName: "西口" }], transfers: [] };
   const env = {
     simpleVoicePhase: "result", simpleVoiceResult: result, data: { heads: [] },
     $: () => ({ replaceChildren() {}, append() {} }),
     element: () => ({ append() {} }), dayPrefixOf() {}, timeText() {}, countdownText() {},
     paintSimpleVoiceActions() {}, transferCautionText() {},
+    loadPoiData: async () => ({ hospital: [["中央病院", 32, 130]] }),
     walkDiagramPoint: (lat, lon) => [lat, lon], walkDiagramAlightPoint: () => [32.01, 130],
     itineraryGuideSteps: () => [{ leg: {} }], itineraryLegBus: () => null,
     addLazyWalkDiagramButton: (_, row, button, segment) => segments.push(segment),
   };
   const draw = new Function(...Object.keys(env), render + "\nrenderSimpleVoice();");
-  draw(...Object.values(env));
+  async function renderCards() {
+    draw(...Object.values(env));
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const hospital = result.place;
+  for (const place of [
+    { name: "親戚の家", lat: 32.01, lon: 130.02 },
+    { ...hospital, name: "親戚の家" },
+    { ...hospital, lon: 130.00001, publicFacility: true },
+  ]) {
+    result.place = place;
+    await renderCards();
+    assert.equal(segments.length, 0);
+  }
+  result.place = hospital;
+  await renderCards();
+  assert.deepEqual(segments[0].to, [32, 130]);
   assert.deepEqual(segments.map(s => s.fromName), ["東口", "西口"]);
   result.directs = [];
   result.transfers = [{ arrStopName: "南口" }];
-  draw(...Object.values(env));
+  await renderCards();
   assert.equal(segments[2].fromName, "南口");
   result.goingHome = true;
-  draw(...Object.values(env));
+  await renderCards();
   assert.equal(segments.length, 3);
 });
