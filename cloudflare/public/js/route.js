@@ -1251,15 +1251,18 @@ async function addWalkDiagramButton(itinerary, walkRow, lastRide) {
       fromName, toName: nearest.name, toDescription: "自宅の最寄りのバス停",
       homeMinutes: Math.max(1, Math.ceil(nearest.distance / 80)),
     };
-    // 自宅の座標は方向判定にだけ使う。
-    const directionLatLngs = [...(latlngs.length ? latlngs : [to]), [place.lat, place.lon]];
-    button.addEventListener("click", () => openWalkDiagram(itinerary, segment, latlngs, button, directionLatLngs));
+    button.addEventListener("click", () => openWalkDiagram(itinerary, segment, latlngs, button));
     itinerary.homeWalkDiagramButton = button;
     $("itinerary-steps").after(button);
     return;
   }
 
-  if (destination.publicFacility !== true || !walkRow) return;
+  if (!walkRow) return;
+  if (destination.publicFacility !== true) {
+    if (place.mapPick || place.name === mapPickName) walkRow.append(element("span",
+      "地図で直接選んだ場所には、降りてからの図はありません。施設のピンを選ぶと図を見られます。", "guide-sub"));
+    return;
+  }
   const to = walkDiagramPoint(place.lat, place.lon);
   const from = walkDiagramAlightPoint(fromName, lastRide ?? undefined);
   const toName = placeLabelParts(place).main;
@@ -1314,7 +1317,7 @@ function closeWalkDiagram() {
 
 $("walk-diagram-close").addEventListener("click", closeWalkDiagram);
 
-function openWalkDiagram(itinerary, { fromName, toName, toDescription, homeMinutes }, latlngs, opener, directionLatLngs = []) {
+function openWalkDiagram(itinerary, { fromName, toName, toDescription, homeMinutes }, latlngs, opener) {
   const modal = $("walk-diagram-modal");
   if (!modal.hidden || currentItinerary !== itinerary) return;
   const entries = latlngs.length ? walkDiagramEntries(latlngs) : [];
@@ -1349,12 +1352,13 @@ function openWalkDiagram(itinerary, { fromName, toName, toDescription, homeMinut
   const content = $("walk-diagram-content");
   content.replaceChildren(list);
   if (homeMinutes !== undefined) {
-    if (directionLatLngs.length >= 2) {
+    if (latlngs.length >= 2) {
       const direction = element("button", "方向あってる？", "walk-diagram-open");
       direction.type = "button";
-      direction.addEventListener("click", () => openWalkDirection(directionLatLngs, { fromName, toName }));
+      direction.addEventListener("click", () => openWalkDirection(latlngs, { fromName, toName }));
       content.append(direction);
     }
+    content.append(element("p", "最寄りのバス停から自宅までは道順が分からないため、方向ははっきりしません。", "guide-sub"));
   }
   walkDiagramOpener = opener;
   modal.hidden = false;

@@ -115,6 +115,7 @@ async function renderDiagram({
   };
   let switchItinerary;
   const deps = {
+    mapPickName: "地図で選んだ場所",
     $: id => nodes[id],
     document: { body: { classList: { contains: name => name === "simple-mode" && simple } } },
     currentItinerary: itinerary,
@@ -193,7 +194,7 @@ async function renderDiagram({
   const firstStatus = status?.textContent;
   if (retry) await button.click();
   const content = nodes["walk-diagram-content"];
-  return { urls, button, rows: content.children[0]?.children, firstStatus, status,
+  return { urls, button, row, rows: content.children[0]?.children, firstStatus, status,
     direction: content.children[1], directionCalls, modal: nodes["walk-diagram-modal"], close: env.closeWalkDiagram,
     finalButton: transfer && nodes["itinerary-steps"].children[5]?.children.at(-1).children
       .find(node => node.text === "降りてからの図を見る"),
@@ -219,7 +220,7 @@ assert.equal(diagram.direction.text, "方向あってる？");
 diagram.direction.click();
 assert.equal(diagram.urls.length, 1);
 assert.deepEqual(diagram.directionCalls, [{
-  latlngs: [a, b, c, [home.lat, home.lon]],
+  latlngs: [a, b, c],
   names: { fromName: alightName, toName: "最寄りバス停" },
 }]);
 
@@ -230,12 +231,8 @@ for (const [distance, minutes] of [[0, 1], [80, 1], [81, 2], [160, 2], [161, 3]]
   assert.deepEqual(same.rows[0].children.map(node => node.text), expectedStart);
   assert.equal(same.rows[1].text, `ここから自宅まで 約${minutes}分`);
   assert.equal(same.rows[1].className, "walk-diagram-segment");
-  assert.equal(same.direction.text, "方向あってる？");
-  same.direction.click();
-  assert.deepEqual(same.directionCalls, [{
-    latlngs: [a, [home.lat, home.lon]],
-    names: { fromName: alightName, toName: alightName },
-  }]);
+  assert.match(same.direction.text, /方向ははっきりしません/);
+  assert.deepEqual(same.directionCalls, []);
   assert.deepEqual(same.urls, []);
 }
 
@@ -255,6 +252,11 @@ for (const guard of ["hidden", "simple"]) {
   assert.deepEqual(same.urls, []);
   assert.equal(same.button, undefined);
 }
+
+const dropped = await renderDiagram({ destination: { place: { ...facility, mapPick: true } } });
+assert.equal(dropped.button, undefined);
+assert.ok(dropped.row.children.some(node => node.text?.includes("地図で直接選んだ場所")));
+assert.deepEqual(dropped.urls, []);
 
 const expectedPublicUrl =
   `https://router.project-osrm.org/route/v1/foot/${a[1]},${a[0]};${d[1]},${d[0]}?overview=full&geometries=geojson`;

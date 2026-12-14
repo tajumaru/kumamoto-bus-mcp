@@ -515,7 +515,7 @@ function adoptGeo(results) {
 function ensureGeo() {
   if (geoReady) return null;
   if (!geoPromise) {
-    geoPromise = (async () => {
+    const pending = (async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
         const results = await getJson("./stops-geo.json", { timeoutMs: 12000 }).catch(() => null);
         if (adoptGeo(results)) return results;
@@ -523,6 +523,11 @@ function ensureGeo() {
       }
       return null;
     })();
+    geoPromise = pending;
+    const release = () => {
+      if (geoPromise === pending) geoPromise = null;
+    };
+    pending.then(release, release);
   }
   return geoPromise;
 }

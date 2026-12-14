@@ -320,8 +320,8 @@ async function openMapPick(trigger, previous, onPick) {
     $("home-place-modal").inert = true;
   }
   confirm.textContent = onPick ? "ここを自宅にする" : "ここを行き先にする";
-  status.hidden = true;
-  status.textContent = "";
+  status.hidden = !!onPick;
+  status.textContent = onPick ? "" : "降りてからの図は、施設のピンを選んで徒歩区間があるときに見られます。地図を直接タップした場所では出ません。";
   nearestLabel.textContent = "地図を読み込んでいます…";
   nearestLabel.title = nearestLabel.textContent;
   confirm.disabled = true;
@@ -466,10 +466,12 @@ async function openMapPick(trigger, previous, onPick) {
   void loadPoiData().then(poiData => {
     if (request !== placeMapRequest) return;
     facilityEntries = poiIndexFor(poiData);
-    updateFacilities();
+    if (!dragging) updateFacilities();
   }).catch(() => {});
 
+  let dragging = false;
   const updateNearest = () => {
+    if (dragging) return;
     const { lat, lng } = marker.getLatLng();
     const nearest = nearestMapPickStop(data?.stops ?? [], lat, lng);
     // 施設ピンで選んだ時は、ピンの位置がその施設と一致している間だけ
@@ -503,7 +505,16 @@ async function openMapPick(trigger, previous, onPick) {
     pickedFacility = null;
     marker.setLatLng(event.latlng);
   };
-  marker.on("dragstart", () => { closeClusterSheet(); markChanged(); pickedFacility = null; }).on("move", updateNearest);
+  marker.on("dragstart", () => {
+    dragging = true;
+    confirm.disabled = true;
+    closeClusterSheet();
+    markChanged();
+    pickedFacility = null;
+  }).on("move", updateNearest).on("dragend", () => {
+    dragging = false;
+    updateNearest();
+  });
   placeMap.on("click", movePin).on("movestart", markChanged);
   pick.cleanup = () => {
     placeMap.off("click", movePin).off("movestart", markChanged);
@@ -511,7 +522,7 @@ async function openMapPick(trigger, previous, onPick) {
   };
   updateNearest();
   // 起動時に読み込みが始まっている場合は、その座標が入った後に表示を更新する。
-  void geoPromise?.then(() => {
+  void ensureGeo()?.then(() => {
     if (request === placeMapRequest) updateNearest();
   });
   void currentPosition().then(position => {

@@ -164,7 +164,7 @@ const readOrigin = runInNewContext(originSource + placeLabelPartsSource + source
   loadPoiData: async () => poiEntries,
   poiIndexFor: entries => entries,
   data: { stops: [east, west] },
-  geoPromise: null,
+  ensureGeo: () => null,
   currentPosition: async () => null,
   placeRequest: null,
   hideDutyBlock() {},
@@ -220,6 +220,19 @@ await openPicker();
 map.fire("click", { latlng: tap, originalEvent: {} });
 assertBar("降りるバス停（候補）：西");
 assertPickerLayers(["施設"]);
+
+assert.match($("place-map-status").textContent, /施設のピン/);
+const dragged = map.layers[1].layers[0];
+dragged.fire("dragstart");
+for (let i = 0; i < 20; i++) dragged.setLatLng([32.8, 130.71]);
+assertBar("降りるバス停（候補）：西");
+assertPickerLayers(["施設"]);
+assert.equal($("place-map-confirm").disabled, true);
+dragged.fire("dragend");
+assertBar("降りるバス停（候補）：東");
+assertPickerLayers([]);
+assert.equal($("place-map-confirm").disabled, false);
+map.fire("click", { latlng: tap, originalEvent: {} });
 
 const facilityPin = map.layers[1].layers[1].layers[0];
 const originalEvent = {};
@@ -325,3 +338,45 @@ assertBar(`降りるバス停（候補）：${nearestC.stop.name}`);
 $("place-map-confirm").click();
 assert.equal($("place-actions-name").textContent, "店C 駅前店");
 console.log("test-mappick: OK（密集タップ：シート表示・行は名前と距離だけ・閉じる・行での選択・確定）");
+
+// 実データを全件走査して、距離・並び順・件数まで照合する。
+const readData = async file => JSON.parse(await readFile(new URL("../public/" + file, import.meta.url), "utf8"));
+const allStops = (await readData("stops-geo.json")).geo.map(pair => ({ lat: pair?.[0], lon: pair?.[1] }));
+const indexFor = new Function("normalize", poiSource.slice(poiSource.indexOf("function poiMatchKey"),
+  poiSource.indexOf("\n}", poiSource.indexOf("function poiIndexFor")) + 2) + "\nreturn poiIndexFor;")(String);
+const allFacilities = indexFor(await readData("poi.json"));
+const meters = new Function(source.slice(0, source.indexOf("function nearestMapPickStop")) + "return distanceMeters;")();
+for (const [lat, lon] of [[32.8, 130.705], [32.79, 130.69], [32.85, 130.81], [33, 131]]) {
+  const byDistance = list => list.map(entry => ({ entry, distance: meters(lat, lon, entry) }))
+    .filter(item => Number.isFinite(item.distance)).sort((a, b) => a.distance - b.distance);
+  const closest = byDistance(allStops)[0];
+  const actual = nearestMapPickStop(allStops, lat, lon);
+  assert.equal(actual.stop, closest.entry);
+  assert.equal(actual.distance, closest.distance);
+  const expected = byDistance(allFacilities).filter(item => item.distance <= 300).slice(0, 6);
+  const found = nearbyMapPickFacilities(allFacilities, lat, lon);
+  assert.equal(found.length, expected.length);
+  expected.forEach(({ entry, distance }, i) => {
+    assert.equal(found[i].entry, entry);
+    assert.equal(found[i].distance, distance);
+  });
+}
+console.log("全件照合", allStops.length, allFacilities.length);
+
+const dataSource = await readFile(new URL("../public/js/data.js", import.meta.url), "utf8");
+const startGeo = dataSource.indexOf("function ensureGeo()");
+let attempts = 0;
+const ensureGeo = runInNewContext(dataSource.slice(startGeo, dataSource.indexOf("\n}", startGeo) + 2)
+  + "\nensureGeo", {
+  geoReady: false, geoPromise: null, setTimeout: callback => callback(),
+  getJson: async () => {
+    if (++attempts <= 2) throw new Error("offline");
+    return "ready";
+  },
+  adoptGeo: value => value === "ready",
+});
+const firstLoad = ensureGeo();
+assert.equal(ensureGeo(), firstLoad);
+assert.equal(await firstLoad, null);
+assert.equal(await ensureGeo(), "ready");
+assert.equal(attempts, 3);
