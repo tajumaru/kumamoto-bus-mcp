@@ -2665,6 +2665,58 @@ function resetRouteSearch() {
   updateRouteResetVisibility();
 }
 
+// 帰る画面とホームは同じ検索欄を使う。候補はクリック処理ごと退避する。
+function saveRouteBeforeReturn() {
+  ++routeRenderGeneration;
+  const destination = routeDestination;
+  const origin = routeOrigin;
+  const query = $("place-query").value;
+  const originQuery = $("route-origin-query").value;
+  const time = $("arrive-by-time").value;
+  const changed = routeTimeChanged;
+  const arrive = arriveBySelected();
+  const tomorrow = tomorrowSelected();
+  const selected = $("route-origin-selected").onclick;
+  const saved = ["places", "nearby", "place-status", "route-origin-results",
+    "route-origin-label", "route-origin-status", "route-origin-selected"].map(id => {
+    const el = $(id);
+    return { el, children: [...el.childNodes], hidden: el.hidden, className: el.className };
+  });
+  const formHidden = $("route-origin-form").hidden;
+  const headingHidden = $("nearby-heading").hidden;
+  return () => {
+    // 検索し直した場合や「入力を消す」を押した場合は現在の状態を優先。
+    if (!routeDestination?.privateHome) return;
+    const currentQuery = $("place-query").value;
+    resetRouteSearch();
+    $("place-query").value = currentQuery;
+    if (currentQuery !== query) {
+      updateRouteResetVisibility();
+      return;
+    }
+    for (const { el, children, hidden, className } of saved) {
+      el.replaceChildren(...children);
+      el.hidden = hidden;
+      el.className = className;
+    }
+    $("nearby-heading").hidden = headingHidden;
+    $("route-origin-form").hidden = formHidden;
+    $("route-origin-query").value = originQuery;
+    $("route-origin-selected").onclick = selected;
+    if (changed || arrive || tomorrow || destination) $("arrive-by-time").value = time;
+    routeTimeChanged = changed;
+    if (tomorrow) setTimeDay(true);
+    routeDestination = destination;
+    routeOrigin = origin;
+    $("route-panel").hidden = !destination;
+    updatePlaceFavoriteToggle();
+    if (arrive) setTimeMode(true);
+    else if (destination) renderRouteResults();
+    if (destination && !origin && formHidden) setRouteOriginFromGeo();
+    updateRouteResetVisibility();
+  };
+}
+
 function openMyRouteDetails(from, to, ride) {
   showHomeView();
   selectBottomTab($("bottom-home"));

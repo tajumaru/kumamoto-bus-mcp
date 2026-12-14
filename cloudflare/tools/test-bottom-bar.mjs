@@ -45,7 +45,9 @@ class Control extends EventTarget {
     child.parentNode = this;
     this.children.push(child);
   }
-  replaceChildren() { this.children = []; }
+  value = "";
+  get childNodes() { return this.children; }
+  replaceChildren(...children) { this.children = children; }
   click() { this.dispatchEvent(new Event("click")); }
   focus() { this.focused = true; }
   getAttribute(name) { return this.attributes.get(name); }
@@ -58,6 +60,9 @@ const ids = [...items.map(([, id]) => id), "itinerary", "itin-detail", "itinerar
   "route-results", "stop-query", "stop-results", "place-favs", "bottom-favorites-status",
   "home-view", "home-place-favs", "favorites-view", "favorites-title", "place-query", "settings-view", "settings-title", "settings-home-title", "duty-view", "duty-title", "create-view", "create-title",
   "family-step1", "family-step2", "home-place-modal", "route-panel", "bottom-bar"];
+ids.push("places", "nearby", "nearby-heading", "place-status", "place-actions", "route-reset",
+  "route-origin-query", "route-origin-results", "route-origin-label", "route-origin-status",
+  "route-origin-selected", "route-origin-form", "arrive-by-time", "time-day-today", "time-day-tomorrow");
 const elements = new Map(ids.map(id => [id, new Control()]));
 const $ = id => elements.get(id);
 $("home-view").hidden = false;
@@ -88,7 +93,7 @@ const returnWiring = home.slice(home.indexOf("async function returnHome("), home
 const favoritesRender = places.slice(places.indexOf("function renderPlaceFavorites()"), places.indexOf("// 場所を選んだ時だけ"));
 const placeCalls = [];
 const renderFavorites = new Function("$", "document", "window", "localStorage", "renderUsual", "paintHomeSettings",
-  "resetFamilyForm", "lockBodyScroll", "loadHomePlace", "showNearby", "element", "button", `
+  "resetFamilyForm", "lockBodyScroll", "loadHomePlace", "recordNearby", "element", "button", `
   const simpleCalls = [];
   const applySimpleMode = (...args) => simpleCalls.push(args);
   let simpleMode = false;
@@ -96,10 +101,36 @@ const renderFavorites = new Function("$", "document", "window", "localStorage", 
   ${core.slice(core.indexOf('const fontKey = "kumamoto-bus-font";'))}
   ${backHandler}
   ${familyWiring}
+  let routeDestination = null, routeOrigin = null, routeRenderGeneration = 0;
+  const clearStatusError = () => {};
+  const placeRequest = null, timeText = () => "09:00";
+  let arriving = false;
+  const arriveBySelected = () => arriving;
+  const tomorrowSelected = () => $("time-day-tomorrow").getAttribute("aria-pressed") === "true";
+  const updatePlaceFavoriteToggle = () => $("place-actions").hidden = !routeDestination;
+  const renderRouteResults = () => $("route-results").replaceChildren(...(routeDestination ? [routeDestination.place.label] : []));
+  const setTimeMode = value => { arriving = value; renderRouteResults(); };
+  function showNearby(place, options = {}) {
+    recordNearby(...arguments);
+    routeDestination = { place, ...options };
+    routeOrigin = { name: "熊本駅" };
+    $("route-panel").hidden = false;
+    updatePlaceFavoriteToggle();
+    renderRouteResults();
+  }
+  ${route.slice(route.indexOf("let routeTimeChanged"), route.indexOf("function openMyRouteDetails"))}
   ${returnWiring}
   ${favoritesRender}
   let placeFavorites;
   return entries => {
+    if (entries === "arrival") {
+      $("arrive-by-time").value = "18:30";
+      routeTimeChanged = true;
+      setTimeMode(true);
+      return arriveBySelected;
+    }
+    if (entries === "clear") return resetRouteSearch();
+    if (entries === "manual" || entries === "new") return showNearby({ label: entries === "manual" ? "熊本城" : "熊本駅" });
     if (entries === "simple") { simpleMode = true; return simpleCalls; }
     placeFavorites = entries;
     renderPlaceFavorites();
@@ -224,6 +255,7 @@ assert.equal($("bottom-settings-button").attributes.get("aria-current"), "true")
 assert.equal($("home-place-modal").hidden, true);
 assert.deepEqual(returnCalls, []);
 
+renderFavorites("clear");
 homePlace = { name: "自宅", lat: 32.8, lon: 130.7 };
 $("bottom-return").click();
 await Promise.resolve();
@@ -233,6 +265,30 @@ assert.equal($("bottom-return").attributes.get("aria-current"), "true");
 assert.deepEqual(returnCalls, [[{ label: "自宅", lat: 32.8, lon: 130.7 }, { privateHome: true }]]);
 assert.equal($("route-panel").scrolls, 2);
 assert.equal(romajiPaints, 0);
+
+const isArrival = renderFavorites("arrival");
+assert.deepEqual($("route-results").children, ["自宅"]);
+$("bottom-home").click();
+assert.equal($("route-panel").hidden, true);
+assert.equal($("place-actions").hidden, true);
+assert.deepEqual($("route-results").children, []);
+assert.equal(isArrival(), false);
+assert.equal($("arrive-by-time").value, "09:00");
+
+// 帰る前の検索と、帰る画面で選び直した検索はどちらも残す。
+renderFavorites("manual");
+renderFavorites("arrival");
+$("bottom-return").click();
+await Promise.resolve();
+$("bottom-home").click();
+assert.deepEqual($("route-results").children, ["熊本城"]);
+assert.equal(isArrival(), true);
+assert.equal($("arrive-by-time").value, "18:30");
+$("bottom-return").click();
+await Promise.resolve();
+renderFavorites("new");
+$("bottom-home").click();
+assert.deepEqual($("route-results").children, ["熊本駅"]);
 
 for (const [key, on, off, active, inactive] of [
   ["font", "large", "normal", "文字：大", "文字：標準"],
