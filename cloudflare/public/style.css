@@ -1565,6 +1565,12 @@
   .my-route-card { background: #fff; border: 1px solid #d7d0c0; border-radius: 1rem; padding: .8rem .875rem; }
   .my-route-card h3 { margin: 0 0 .4rem; font-size: 1.125rem; }
   .my-route-card p { margin: .1rem 0; color: #5d554a; }
+  .my-route-number {
+    display: inline-block; white-space: nowrap; font-size: .8em; font-weight: 700;
+    padding: 0 .35em; border: 1px solid currentColor; border-radius: .3em;
+  }
+  .my-route-card p:not(.my-route-time) .my-route-number { margin-left: .55em; }
+  .my-route-actions button:only-child { grid-column: 1 / -1; }
   .my-route-time { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .55rem; }
   .my-route-time strong { color: #a94e18; font-size: 1.75rem; font-weight: 800; }
   .my-route-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-top: .6rem; }

@@ -477,6 +477,17 @@ function shouldShowAlreadyHome(distance, accuracy) {
   return distance <= 100 && Number.isFinite(accuracy) && accuracy >= 0 && accuracy < 100;
 }
 
+function myRouteGuideSub(text, route) {
+  const number = myRouteNumber(route);
+  const sub = element("span", text, "guide-sub");
+  // 読み上げ用の元の文には番号を残し、画面では枠内に一度だけ出す。
+  const prefix = number + " ／ ";
+  if (number && text.startsWith(prefix)) {
+    sub.replaceChildren(myRouteBadge(number), " " + text.slice(prefix.length));
+  }
+  return sub;
+}
+
 // 旅程カードを選んだ時に開く案内画面。選んだ旅程そのものを、詳細画面の
 // 経由タイムラインと同じ見た目（時刻・点・縦線）で示し、各バスの区間
 // からは既存の詳細画面へ進める。最初のバスは、今の運行状況（今ここ）が
@@ -558,7 +569,9 @@ function showItinerary(kind, item, walk = null) {
     main.append(element("span", `${prefix}${step.head}`, "tl-name"));
     let subEl = null;
     if (step.sub) {
-      subEl = element("span", step.sub, "guide-sub");
+      subEl = item.fromMyRoute && step.leg
+        ? myRouteGuideSub(step.sub, step.leg.route)
+        : element("span", step.sub, "guide-sub");
       main.append(subEl);
     }
     if (step.caution) main.append(element("span", step.caution, "guide-caution"));
