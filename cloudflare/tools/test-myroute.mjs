@@ -107,7 +107,7 @@ const create = new Function("$", "element", "button", "localStorage", "data", "D
   ${fn(places, "renderPlaceFavorites")}
   return {
     renderFavoritesView, renderPlaceFavorites, loadFavorites, myRouteRealtimeBuses, realtime,
-    orderedFavoriteCards,
+    orderedFavoriteCards, myRouteFavorites,
   };
 `);
 const app = create($, element, button, localStorage, data, FakeDate, (...args) => openDetails.push(args));
@@ -117,8 +117,15 @@ app.renderFavoritesView();
 function register(from, to, choose) {
   $("my-route-add").click();
   for (const name of [from, to]) {
-    $("my-route-query").value = name;
-    $("my-route-form").dispatchEvent(new Event("submit", { cancelable: true }));
+    const query = $("my-route-query");
+    for (const value of [name + "X", "", name]) {
+      query.value = value;
+      query.dispatchEvent(new Event("input"));
+      const results = $("my-route-search-results").children;
+      if (!value) assert.equal(results.length, 0);
+      else if (value === name) assert.equal(results[0].textContent, name);
+      else assert.equal(results[0], "該当するバス停が見つかりませんでした。");
+    }
     $("my-route-search-results").children[0].click();
   }
   if (choose) choose();
@@ -178,18 +185,34 @@ register("A", "B", () => {
   $("my-route-no-time").click();
   $("my-route-hours").children[1].click();
   $("my-route-minutes").children[0].click();
+  $("my-route-hours").children[1].click();
+  assert.match($("my-route-selection").textContent, /20:15/);
+  $("my-route-hours").children[0].click();
+  assert.match($("my-route-selection").textContent, /20:15/);
 });
 assert.deepEqual(app.loadFavorites().at(-1), {
   t: "my-route", from: "A", to: "B", minute: 1215, routeHint: "R",
 });
-const timed = routeCards()[1].children[1];
-assert.equal(timed.children[0].textContent, "いつもの便");
+const timed = () => routeCards()[1].children[1];
+assert.equal(timed().children[0].textContent, "いつもの便");
 // 日曜は定刻20:14が最寄り。実況では2分遅れ。
-assert.deepEqual(timed.children[1].children.map(node => node.textContent),
+assert.deepEqual(timed().children[1].children.map(node => node.textContent),
   ["あと 8 分", "20:14 発（2分遅れ）"]);
-assert.equal(timed.children[2].textContent, "次のバス 20:19 発");
+assert.equal(timed().children[2].textContent, "次のバス 20:19 発");
+const entry = app.myRouteFavorites().find(card => card.entry.minute === 1215).entry;
+for (const [nearest, direction] of [[1207, -1], [1219, 1]]) {
+  entry.minute = nearest + direction * 60;
+  app.renderFavoritesView();
+  assert.equal(timed().children[0].textContent, "いつもの便");
+  entry.minute = nearest + direction * 61;
+  app.renderFavoritesView();
+  assert.equal(timed().children[0].textContent, "今日はいつもの便はありません");
+  assert.equal(timed().children[1].children[1].textContent, "20:11 発（4分遅れ）");
+  assert.equal(timed().children[2].textContent, "その次 20:16 発");
+}
+entry.minute = 1215;
 now += 9 * 60;
 app.renderFavoritesView();
-assert.equal(timed.children[0].textContent, "今日のいつもの便は出ました");
-assert.equal(timed.children[1].textContent, "次のバス 20:19 発");
+assert.equal(timed().children[0].textContent, "今日のいつもの便は出ました");
+assert.equal(timed().children[1].textContent, "次のバス 20:19 発");
 console.log("test-myroute: ok");

@@ -853,16 +853,21 @@ function myRouteTimetable(from) {
   return entry.status;
 }
 
+function hasMyRouteTime(card) {
+  return Number.isInteger(card.entry.minute) && !myRouteReturns.has(card.id);
+}
+
 function myRouteUsual(card, now) {
   const { from, to, minute, routeHint } = card.entry;
-  if (!Number.isInteger(minute) || myRouteReturns.has(card.id)) return null;
+  if (!hasMyRouteTime(card)) return null;
   const start = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
   const target = start + minute * 60;
   // 同じ差なら時刻以降を優先し、同時刻の便だけ路線で選ぶ。
   const rank = ({ bus }) => Math.abs(bus.scheduled - target) * 4 +
     (bus.scheduled < target ? 2 : 0) + (data.routes[bus.route] === routeHint ? 0 : 1);
-  return myRouteBuses(from, to, now, start).reduce((best, ride) =>
-    !best || rank(ride) < rank(best) ? ride : best, null);
+  return myRouteBuses(from, to, now, start)
+    .filter(({ bus }) => Math.abs(bus.scheduled - target) <= 60 * 60)
+    .reduce((best, ride) => !best || rank(ride) < rank(best) ? ride : best, null);
 }
 
 function myRouteDeparted(ride, now) {
@@ -937,18 +942,19 @@ function appendMyRouteCard(box, cards, index) {
     const departure = usual ? `${timeText(usual.bus.scheduled)} 発` : next ? format(next) : "";
     const delay = next?.bus.live && next.bus.delay !== null && next.bus.delay >= 0 ? `（${delayText(next.bus.delay)}）` : "";
     const later = following ? `${usual ? "次のバス" : "その次"} ${format(following)}` : "";
-    const label = departed ? "今日のいつもの便は出ました" : usual ? "いつもの便" : "";
+    const label = departed ? "今日のいつもの便は出ました" : usual ? "いつもの便"
+      : status === "ready" && hasMyRouteTime(card) ? "今日はいつもの便はありません" : "";
     const signature = JSON.stringify([message, label, countdown, departure, delay, later]);
     if (signature === timingSignature) return;
     timingSignature = signature;
+    times.replaceChildren();
+    if (label) times.append(element("p", label));
     if (!next) {
-      times.replaceChildren(element("p", message, "muted"));
+      times.append(element("p", message, "muted"));
       return;
     }
     const row = element("p", undefined, "my-route-time");
     row.append(element("strong", countdown), element("span", departure + delay));
-    times.replaceChildren();
-    if (label) times.append(element("p", label));
     if (!departed) times.append(row);
     if (later) times.append(element("p", later, usual ? "my-route-next" : ""));
   }
@@ -1018,9 +1024,16 @@ $("my-route-edit")?.addEventListener("click", () => {
 });
 $("my-route-form")?.addEventListener("submit", event => {
   event.preventDefault();
+  showMyRouteStops();
+});
+$("my-route-query")?.addEventListener("input", showMyRouteStops);
+
+function showMyRouteStops() {
   const results = $("my-route-search-results");
   results.replaceChildren();
-  const matches = familySearchBoardStops($("my-route-query").value)
+  const query = $("my-route-query").value;
+  if (!query.trim()) return;
+  const matches = familySearchBoardStops(query)
     .filter(({ name }) => name !== myRouteFrom);
   if (!matches.length) listItem(results, "該当するバス停が見つかりませんでした。");
   for (const { name } of matches) {
@@ -1042,7 +1055,8 @@ $("my-route-form")?.addEventListener("submit", event => {
       showMyRouteChoices(Date.now() / 1000);
     }));
   }
-});
+  results.firstElementChild?.scrollIntoView({ block: "nearest" });
+}
 
 function myRouteClock(minute) {
   return `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, "0")}`;
@@ -1095,12 +1109,11 @@ function showMyRouteChoices(now) {
   const initial = available.reduce((a, b) => Math.abs(a - current) <= Math.abs(b - current) ? a : b);
   function chooseHour(hour) {
     minutes.replaceChildren();
-    selectMyRouteTime(null);
     available.forEach((value, index) => hours.children[index].setAttribute("aria-pressed", String(value === hour)));
     const group = choices.filter(choice => Math.floor(choice.minute / 60) === hour);
     count.textContent = `② ${hour}時台の便は、この${group.length}本です`;
     for (const choice of group) {
-      const node = button(myRouteClock(choice.minute), () => selectMyRouteTime(choice, node), false);
+      const node = button(myRouteClock(choice.minute), () => selectMyRouteTime(choice, node), choice === myRouteDraft.choice);
       minutes.append(node);
     }
   }
