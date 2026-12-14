@@ -1488,6 +1488,7 @@
     font-size: 1.1rem; font-weight: bold; border-radius: .8rem;
   }
   #simple-camera { display: block; margin: auto; width: min(100%, 45vh); aspect-ratio: 1; object-fit: cover; background: black; border-radius: .8rem; }
+  body.my-route-form-open #bottom-bar { display: none; }
   body.simple-mode #bottom-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   body.simple-mode #bottom-bar :is(#bottom-favorites, #bottom-create) { display: none; }
   body.simple-mode #bottom-bar button { font-size: min(1rem, 5.6vw); min-width: 0; }
@@ -1563,6 +1564,7 @@
   .my-route-intro, .my-route-help { margin: .2rem 0 .75rem; color: #5d554a; font-size: .875rem; }
   #my-route-cards { display: grid; gap: .7rem; }
   .my-route-card { background: #fff; border: 1px solid #d7d0c0; border-radius: 1rem; padding: .8rem .875rem; }
+  .my-route-card.is-clickable { cursor: pointer; }
   .my-route-card h3 { margin: 0 0 .4rem; font-size: 1.125rem; }
   .my-route-card p { margin: .1rem 0; color: #5d554a; }
   .my-route-number {

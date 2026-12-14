@@ -85,7 +85,7 @@ const toggles = new Map(["font", "romaji"].map(key => [
   `[data-${key}-toggle]`, [...html.matchAll(new RegExp(`<button[^>]+data-${key}-toggle\\b`, "g"))].map(() => new Control()),
 ]));
 const dataset = { font: "large", romaji: "on" };
-const document = { documentElement: { dataset }, querySelectorAll: selector => toggles.get(selector) };
+const document = { body: { classList: { contains: () => false } }, documentElement: { dataset }, querySelectorAll: selector => toggles.get(selector) };
 const saved = new Map();
 const localStorage = { setItem: (key, value) => saved.set(key, value) };
 const scrolls = [];
