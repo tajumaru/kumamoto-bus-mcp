@@ -317,7 +317,7 @@ const routeStopsByName = new Map([["目的地前", ["s:d1"]]]);
   const state = api.state();
   assert.equal(state.phase, "message");
   assert.ok(state.message.includes("出発するバス停が決まらなかったよ"), state.message);
-  assert.equal(state.result, null);
+  assert.equal(state.result.pendingPlace.label, "熊本城", "乗る場所が決まるまで行き先を残す");
 }
 // 現在地が取れない時は、いつものバス停を出発地にして結果まで進む。
 {

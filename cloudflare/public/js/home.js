@@ -1161,7 +1161,18 @@ async function paintHomeSettings() {
 }
 
 async function returnHome(event) {
-  if (simpleMode) return applySimpleMode(true, false, "return");
+  if (simpleMode) {
+    if (loadReturnKeepPlan()) return applySimpleMode(true, false, "return");
+    simpleVoicePhase = "searching";
+    simpleVoiceMessage = "自宅を確認しています…";
+    simpleVoiceResult = { goingHome: true };
+    applySimpleMode(true, false, "voice");
+    const request = simpleVoiceRequest;
+    const home = await loadHomePlace();
+    if (!simpleMode || request !== simpleVoiceRequest || simpleView !== "voice") return;
+    if (!home) return applySimpleMode(true, false, "return");
+    return simpleVoiceShowPlace({ label: "自宅", lat: home.lat, lon: home.lon }, request, null, true);
+  }
   const tab = event.currentTarget;
   selectBottomTab(tab);
   const home = await loadHomePlace();

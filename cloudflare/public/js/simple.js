@@ -54,7 +54,8 @@ function renderSimpleViews() {
     simpleHomeNotice = null;
   }
   const tabs = { return: "bottom-return", settings: "bottom-settings-button", qr: "bottom-qr" };
-  selectBottomTab($(tabs[simpleView] || "bottom-home"));
+  const homeRoute = simpleView === "voice" && simpleVoiceResult?.goingHome;
+  selectBottomTab($(homeRoute ? "bottom-return" : tabs[simpleView] || "bottom-home"));
   if (simpleView !== "qr" && $("simple-qr").hidden === false) stopSimpleCamera();
   $("simple-qr").hidden = simpleView !== "qr";
   $("simple-settings").hidden = simpleView !== "settings";
@@ -397,10 +398,13 @@ function simpleStopVoiceChoice(query) {
 // 0件で読み上げると煩いので、逐次表示では出さない（利用者の声への
 // 改善 2026-12-08：かんたんモードの失敗は読み上げでも伝える）。
 function renderSimpleResults(announceMiss = false) {
-  const box = $("simple-results");
+  renderSimpleStopChoices($("simple-results"), $("simple-query").value, name => simpleOpenStop(name), announceMiss);
+}
+
+function renderSimpleStopChoices(box, value, onSelect, announceMiss = false) {
   box.replaceChildren();
   if (!data) return;
-  const query = normalize($("simple-query").value);
+  const query = normalize(value);
   if (!query) return;
   const stops = simpleSearchStops(query).slice(0, 8);
   if (!stops.length) {
@@ -414,7 +418,7 @@ function renderSimpleResults(announceMiss = false) {
   for (const stop of stops) {
     const btn = element("button", stop.name, "simple-stop-btn");
     btn.type = "button";
-    btn.addEventListener("click", () => simpleOpenStop(stop.name));
+    btn.addEventListener("click", () => onSelect(stop.name));
     box.append(btn);
   }
 }
@@ -633,7 +637,7 @@ function renderSimpleDetails() {
 // をそのまま使い、認識の開始・停止の規律も共通部品
 // （claimVoiceSession / voiceStopGuard）に乗る。あいまいな時は
 // 黙って決めず、大きな候補ボタンで選んでもらう。
-let simpleVoicePhase = "idle"; // idle | searching | candidates | result | message
+let simpleVoicePhase = "idle"; // idle | searching | candidates | boarding | alighting | result | message
 let simpleVoiceMessage = "";
 let simpleVoiceCandidates = [];
 let simpleVoiceResult = null; // { placeLabel, originName, directs, transfers }
@@ -824,12 +828,12 @@ async function startSimpleVoiceRoute(query) {
 // を取らずにそこを出発地にする（行きたい場所ボタンで、家族が
 // 乗るバス停を決めてある場合）。バス停が見つからなければ従来の
 // 自動決定に倒す。
-async function simpleVoiceShowPlace(place, request, boardStopName = null) {
+async function simpleVoiceShowPlace(place, request, boardStopName = null, goingHome = false) {
   const placeLabel = placeLabelOf(place);
   const fromDuty = simpleView === "duty";
   simpleView = "voice";
   simpleVoicePhase = "searching";
-  simpleVoiceResult = null;
+  simpleVoiceResult = goingHome ? { goingHome } : null;
   simpleVoiceMessage = "バスを探しよるよ…";
   simpleVoiceCandidates = [];
   renderSimpleViews();
@@ -838,11 +842,14 @@ async function simpleVoiceShowPlace(place, request, boardStopName = null) {
   if (!originName) {
     const position = await currentPosition();
     if (request !== simpleVoiceRequest || !simpleMode) return;
-    originName = simpleVoiceOriginName(position);
+    originName = goingHome
+      ? position && nearestStopNameWide(position.lat, position.lon)
+      : simpleVoiceOriginName(position);
   }
   if (!originName) {
     simpleVoicePhase = "message";
-    simpleVoiceMessage = "出発するバス停が決まらなかったよ。いつものバス停を開いてから、もう一度試してね。";
+    simpleVoiceResult = { pendingPlace: place, goingHome };
+    simpleVoiceMessage = "出発するバス停が決まらなかったよ。乗るバス停を選んでね。";
     renderSimpleViews();
     speakSimpleText(simpleVoiceMessage);
     return;
@@ -868,7 +875,7 @@ async function simpleVoiceShowPlace(place, request, boardStopName = null) {
   // 分かればそれを、便が1本も無ければ行き先の最寄りのバス停を使う。
   const destStopName = directs[0]?.arrStopName ?? transfers[0]?.arrStopName
     ?? nearestStopNameWide(Number(place.lat), Number(place.lon));
-  simpleVoiceResult = { placeLabel, originName, directs, transfers, direction: "out", destStopName };
+  simpleVoiceResult = { placeLabel, originName, directs, transfers, direction: "out", destStopName, goingHome };
   simpleVoicePhase = "result";
   simpleVoiceMessage = "";
   renderSimpleViews();
@@ -907,10 +914,19 @@ function buildSimpleReturnSpeech(originName, directs, transfers) {
 // 行きで乗ったバス停へ戻る旅程を組み立て、同じ大きな表示で出す。
 // 行きの結果は outbound に控えておき、「行きを見る」でそのまま
 // 戻れるようにする。次のバスが無ければ、帰りの文言でその旨を出す。
-async function simpleVoiceShowReturn(request) {
+async function simpleVoiceShowReturn(request, selectedStop) {
   const out = simpleVoiceResult;
   if (!out || out.direction !== "out" || !out.destStopName) return;
-  const returnOriginName = out.destStopName;
+  const names = [...new Set([...out.directs, ...out.transfers].map(bus => bus.arrStopName).filter(Boolean))];
+  if (!selectedStop && names.length > 1) {
+    simpleVoicePhase = "alighting";
+    simpleVoiceMessage = "行きに降りたバス停を選んでね。";
+    simpleVoiceCandidates = names;
+    renderSimpleViews();
+    speakSimpleText(simpleVoiceMessage);
+    return;
+  }
+  const returnOriginName = selectedStop || out.destStopName;
   simpleVoicePhase = "searching";
   simpleVoiceMessage = "帰りのバスを探しよるよ…";
   renderSimpleViews();
@@ -970,7 +986,7 @@ function paintSimpleVoiceActions(actionsBox, result) {
     actionsBox.append(btn);
     return;
   }
-  if (!result.destStopName || (!result.directs.length && !result.transfers.length)) return;
+  if (result.goingHome || !result.destStopName || (!result.directs.length && !result.transfers.length)) return;
   const btn = element("button", "帰る", "simple-return-btn");
   btn.type = "button";
   btn.addEventListener("click", () => {
@@ -990,9 +1006,57 @@ function renderSimpleVoice() {
   const busesBox = $("simple-voice-buses");
   const actionsBox = $("simple-voice-actions");
   if (!title || !message || !candidatesBox || !busesBox) return;
+  // 時刻の更新で入力中の文字やキーボードを消さない。
+  if (simpleVoicePhase === "boarding" && candidatesBox.querySelector("input")) return;
   candidatesBox.replaceChildren();
   busesBox.replaceChildren();
   if (actionsBox) actionsBox.replaceChildren();
+  if (simpleVoicePhase === "alighting") {
+    title.textContent = "帰りのバス";
+    message.textContent = simpleVoiceMessage;
+    message.hidden = false;
+    for (const name of simpleVoiceCandidates) {
+      const btn = element("button", name, "simple-stop-btn");
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        stopSpeech();
+        void simpleVoiceShowReturn(++simpleVoiceRequest, name);
+      });
+      candidatesBox.append(btn);
+    }
+    return;
+  }
+  if (simpleVoiceResult?.pendingPlace) {
+    const { pendingPlace, goingHome } = simpleVoiceResult;
+    title.textContent = placeLabelOf(pendingPlace) + "へのバス";
+    message.hidden = false;
+    if (simpleVoicePhase !== "boarding") {
+      message.textContent = simpleVoiceMessage;
+      const choose = element("button", "乗るバス停を選ぶ", "simple-stop-btn");
+      choose.type = "button";
+      choose.addEventListener("click", () => {
+        stopSpeech();
+        simpleVoicePhase = "boarding";
+        renderSimpleVoice();
+      });
+      candidatesBox.append(choose);
+      return;
+    }
+    message.textContent = "乗るバス停の名前を入れてね。ひらがなでも探せるよ。";
+    const input = element("input");
+    input.type = "search";
+    input.placeholder = "乗るバス停";
+    input.setAttribute("aria-label", "乗るバス停");
+    const results = element("div");
+    input.addEventListener("input", () => {
+      renderSimpleStopChoices(results, input.value, name => {
+        void simpleVoiceShowPlace(pendingPlace, ++simpleVoiceRequest, name, goingHome);
+      });
+    });
+    candidatesBox.append(input, results);
+    input.focus();
+    return;
+  }
   if (simpleVoicePhase === "candidates") {
     title.textContent = "行きたい場所";
     message.textContent = simpleVoiceMessage;
@@ -1054,7 +1118,7 @@ function renderSimpleVoice() {
     paintSimpleVoiceActions(actionsBox, simpleVoiceResult);
     return;
   }
-  title.textContent = "声で行き方を聞く";
+  title.textContent = simpleVoiceResult?.goingHome ? "自宅へのバス" : "声で行き方を聞く";
   message.textContent = simpleVoiceMessage;
   message.hidden = !simpleVoiceMessage;
 }
