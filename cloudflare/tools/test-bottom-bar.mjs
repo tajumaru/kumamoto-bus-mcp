@@ -95,6 +95,7 @@ const placeCalls = [];
 const renderFavorites = new Function("$", "document", "window", "localStorage", "renderUsual", "paintHomeSettings",
   "resetFamilyForm", "lockBodyScroll", "loadHomePlace", "recordNearby", "element", "button", `
   const simpleCalls = [];
+  const loadReturnKeepPlan = () => ({});
   const applySimpleMode = (...args) => simpleCalls.push(args);
   let simpleMode = false;
   const lastStopSearch = null, selection = null, activeBus = null, currentItinerary = null, data = {};

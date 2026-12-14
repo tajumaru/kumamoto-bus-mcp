@@ -31,7 +31,7 @@ function sourceOf(name) {
     simple.match(/^\$\("simple-form"\).*?^\}\);/ms)[0],
     simple.match(/^\$\("simple-query"\).+$/m)[0],
   ];
-  runInNewContext([sourceOf("renderSimpleResults"), ...listeners].join("\n"), context);
+  runInNewContext([sourceOf("renderSimpleStopChoices"), sourceOf("renderSimpleResults"), ...listeners].join("\n"), context);
   handlers.get("simple-query")({ type: "input" });
   assert.equal(speech.length, 0);
   handlers.get("simple-form")({ preventDefault() {} });
