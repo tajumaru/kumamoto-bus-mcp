@@ -123,6 +123,31 @@ const directItem = {
   assert.ok(!env.storage.has("kumamoto-bus-return-keep-v1"), "取り消しで保存も消える");
 }
 
+// 昼の12:39に「自宅に帰る」を開く。保存した便の有無では終バスは分からない。
+for (const state of ["予定なし", "発車済み", "読み込み失敗"]) {
+  const env = makeEnv();
+  if (state === "発車済み") assert.ok(env.saveReturnKeepPlan("direct", directItem, null, at(600)));
+  if (state === "読み込み失敗") env.storage.getItem = () => { throw new Error("保存領域を読めない"); };
+  const nodes = [];
+  const box = { replaceChildren() { nodes.length = 0; }, append(...items) { nodes.push(...items); } };
+  let focused = false;
+  const query = { focus() { focused = true; } };
+  const render = new Function("$", "element", "button", "loadReturnKeepPlan", "show",
+    'let simpleView = "return"; const renderSimpleViews = () => show(simpleView);\n' +
+    sliceFunction(simpleSource, "renderSimpleReturnDetail") + "renderSimpleReturnDetail();");
+  let view;
+  render(id => ({ "simple-return-detail": box, "simple-query": query })[id],
+    (tag, text) => ({ tag, text }),
+    (text, click) => ({ text, click, classList: { add() {} } }),
+    () => env.loadReturnKeepPlan(at(12 * 60 + 39)), value => { view = value; });
+  const message = nodes.map(node => node.text).join("");
+  assert.doesNotMatch(message, /終わった|もうなか/, state);
+  assert.match(message, /帰りの予定/, state);
+  nodes.find(node => node.text === "乗るバス停を探す").click();
+  assert.equal(view, "home", state);
+  assert.ok(focused, state);
+}
+
 // --- 配線：両モードのホーム、帰り検索、案内の保存 ---
 {
   assert.ok(pageHtml.includes('id="return-keep-section"'), "通常ホームに置き場所がある");
