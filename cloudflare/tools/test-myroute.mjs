@@ -23,6 +23,10 @@ class Node extends EventTarget {
   replaceChildren(...children) { this.children = children; }
   setAttribute() {}
   focus() {}
+  querySelector(selector) {
+    assert.equal(selector, ".bar");
+    return { scrollIntoView: options => { this.scrollOptions = options; } };
+  }
   click() { this.dispatchEvent(new Event("click")); }
 }
 
@@ -116,6 +120,7 @@ function register(from, to) {
 }
 
 register("A", "B");
+assert.equal($("my-route-form").scrollOptions, undefined, "初回登録の表示は維持");
 assert.deepEqual(app.loadFavorites(), ["A", { t: "line", sid: "a", rid: 0, hid: 0 },
   { t: "my-route", from: "A", to: "B" }]);
 const routeCards = () => $("my-route-cards").children;
@@ -143,6 +148,7 @@ actions.children[0].click();
 assert.equal(title.textContent, "A → B");
 
 register("B", "C");
+assert.deepEqual($("my-route-form").scrollOptions, { block: "nearest" });
 assert.equal(routeCards()[1].children[1].children[0].textContent, "本日の残りの便はありません。");
 $("my-route-edit").click();
 routeCards()[1].children[3].children[0].click();

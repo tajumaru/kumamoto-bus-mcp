@@ -203,6 +203,13 @@
   footer .guide-link { background: none; border: 0; box-shadow: none; padding: 0; font-size: inherit; color: #fff; text-decoration: underline; }
   form, .row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
   input, button { font: inherit; }
+  /* ボタンの長押しで文字選択やメニューが出るのを防ぎ、2本指の拡大は残す。 */
+  button, [role="button"] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+  }
   input { min-width: 0; flex: 1 1 12rem; background: white; border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; }
   button { background: white; color: var(--primary); border: 1px solid var(--line); border-radius: 999px; padding: .5rem .95rem; cursor: pointer; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }
   button:hover { background: var(--hover); }
@@ -1548,6 +1555,9 @@
   }
 
   #favorites-view { padding: .8rem; }
+  /* 入力欄と検索ボタンを一緒に下バーの上までスクロールする。 */
+  #my-route-form .bar, #route-origin-form .bar { scroll-margin-bottom: var(--bottom-bar-space); }
+  #my-route-cards:not(:empty) ~ #my-route-form:not([hidden]) { margin-bottom: var(--bottom-bar-space); }
   .my-route-heading { position: relative; padding-right: 5rem; }
   #my-route-edit { position: absolute; top: 0; right: 0; min-height: 44px; }
   #favorites-title { margin: 0; }
