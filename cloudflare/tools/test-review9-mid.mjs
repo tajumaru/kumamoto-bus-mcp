@@ -193,7 +193,7 @@ function makeSimpleHarness(overrides = {}) {
     `
     const applyCalls = [];
     let destImportNotice = null; let homeImportNotice = null; let lineImportNotice = false;
-    const simpleMode = true;
+    const simpleMode = true; let simpleView = "qr";
     let simpleDestNotice = null; let simpleHomeNotice = null; let simpleLineNotice = false;
     const counts = { views: 0, unlocks: 0, locks: 0, names: 0 };
     function applyDestLink(d, h) { applyCalls.push([d, h]); destImportNotice = "入りました"; return true; }
@@ -231,8 +231,8 @@ function makeSimpleHarness(overrides = {}) {
       "familySamePlace", "familyBoardFor", "familySearchPlaces",
       "familyStopSearchForm", "renderFamilyBoard", "clearFamilyInputs",
       "resetFamilyCode", "expireFamilyCode", "showFamilyCode",
-      "invalidateFamilyHandoff", "resetFamilyForm", "renderSimpleCodeDisplay", "openSimpleCodeModal",
-      "closeSimpleCodeModal", "submitSimpleCode",
+      "invalidateFamilyHandoff", "resetFamilyForm", "renderSimpleCodeDisplay", "openSimpleCodePanel",
+      "closeSimpleCodePanel", "submitSimpleCode",
     ].map(n => sliceFunctionFrom(simpleJs, n)).join("") +
     sliceHandler(simpleJs, "family-prepare-handoff") +
     sliceHandler(simpleJs, "family-make-code") +
@@ -244,7 +244,7 @@ function makeSimpleHarness(overrides = {}) {
       setPicked(v) { familyPicked = v; },
       setSent(d, h) { familySentDests = d; familySentHome = h; familyQrUrl = "https://norukuma.com/#d=prep"; },
       resetFamilyForm, familySearchPlaces, renderFamilyBoard,
-      openSimpleCodeModal, closeSimpleCodeModal, submitSimpleCode,
+      openSimpleCodePanel, closeSimpleCodePanel, submitSimpleCode,
       setDigits(v) { simpleCodeDigits = v; renderSimpleCodeDisplay(); },
       newForm(opts) {
         const guard = makeGenerationGuard();
@@ -408,19 +408,19 @@ const destTwo = { name: "別の行き先", lat: 32.8, lon: 130.7, label: "買い
 }
 
 // ============================================================
-// 2. 受け取り中に閉じる：行き先は届き、解除は1回だけ
+// 2. 受け取り中に閉じる：行き先は届き、背景を固定しない
 // ============================================================
 {
   const d = deferred();
   const h = makeSimpleHarness({ claimHandoffCode: () => d.promise });
-  h.api.openSimpleCodeModal();
+  h.api.openSimpleCodePanel();
   h.api.setDigits("1234");
   const p = h.api.submitSimpleCode();
-  h.api.closeSimpleCodeModal(); // 通信の間に閉じた
+  h.api.closeSimpleCodePanel(); // 通信の間に閉じた
   d.resolve({ ok: true, dests: [destOne], home: null });
   await p;
   assert.equal(h.api.applyCalls.length, 1, "閉じた後の完了で行き先が届いていない");
-  assert.equal(h.api.counts.unlocks, 1, "背景の固定が余分に解除されている");
+  assert.equal(h.api.counts.unlocks, 0, "背景の固定が余分に解除されている");
   assert.equal(h.api.counts.views, 1, "ホームの描き直しが走っていない");
   assert.equal(h.api.state().simpleCodeDigits, "1234", "閉じた画面の数字を完了側が触っている");
 }
@@ -428,30 +428,30 @@ const destTwo = { name: "別の行き先", lat: 32.8, lon: 130.7, label: "買い
 {
   const d = deferred();
   const h = makeSimpleHarness({ claimHandoffCode: () => d.promise });
-  h.api.openSimpleCodeModal();
+  h.api.openSimpleCodePanel();
   h.api.setDigits("1111");
   const p = h.api.submitSimpleCode();
-  h.api.closeSimpleCodeModal();
-  h.api.openSimpleCodeModal(); // 開き直して途中まで入れた
+  h.api.closeSimpleCodePanel();
+  h.api.openSimpleCodePanel(); // 開き直して途中まで入れた
   h.api.setDigits("22");
   d.resolve({ ok: false, reason: "not_found" });
   await p;
   assert.equal(h.api.state().simpleCodeDigits, "22", "開き直した画面の数字が消えている");
   assert.equal(h.els.get("simple-code-status").textContent, "", "古い失敗の案内が出ている");
-  assert.equal(h.api.counts.unlocks, 1, "背景の固定が余分に解除されている");
+  assert.equal(h.api.counts.unlocks, 0, "背景の固定が余分に解除されている");
 }
 // 正常系：開いたままの成功は、数字を消して閉じる。
 {
   const h = makeSimpleHarness({
     claimHandoffCode: async () => ({ ok: true, dests: [destOne], home: null }),
   });
-  h.api.openSimpleCodeModal();
+  h.api.openSimpleCodePanel();
   h.api.setDigits("1234");
   await h.api.submitSimpleCode();
   assert.equal(h.api.applyCalls.length, 1);
   assert.equal(h.api.state().simpleCodeDigits, "");
-  assert.equal(h.els.get("simple-code-modal").hidden, true, "成功後に閉じていない");
-  assert.equal(h.api.counts.unlocks, 1);
+  assert.equal(h.els.get("simple-code-panel").hidden, true, "成功後に閉じていない");
+  assert.equal(h.api.counts.unlocks, 0);
 }
 
 // ============================================================

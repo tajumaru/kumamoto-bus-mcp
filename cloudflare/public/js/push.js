@@ -288,7 +288,13 @@ function renderPushAction(actions, timetableReady) {
     }
     kind.value = pushKindChoice;
     kind.disabled = !pushRegistration;
-    kind.addEventListener("change", () => { pushKindChoice = kind.value; });
+    const dailyNotice = element("p",
+      "「毎日」を選ぶと、登録時とアプリを開いて予約を更新するときに、通知先、バス停名、今後7日分の発車予定、通知のタイミング、便の情報をサーバーに送ります。発車予定は過ぎると消えます。登録情報は通知を解除するまで残ります。", "muted");
+    dailyNotice.hidden = kind.value !== "daily";
+    kind.addEventListener("change", () => {
+      pushKindChoice = kind.value;
+      dailyNotice.hidden = kind.value !== "daily";
+    });
     choices.append(kind);
     choices.append(element("span", "タイミング", "filter-label"));
     const select = element("select");
@@ -305,7 +311,7 @@ function renderPushAction(actions, timetableReady) {
       savePushLead();
     });
     choices.append(select);
-    panel.append(choices);
+    panel.append(choices, dailyNotice);
     const confirmRow = element("div", undefined, "row");
     const confirm = button("設定する", () => void togglePush(confirm, stop));
     if (!pushRegistration) {

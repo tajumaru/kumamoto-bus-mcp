@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="374">
+<meta name="busdoko-app-version" content="375">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -270,16 +270,6 @@ function splashIsDay(now) {
     <p id="install-android">Android の場合：右上のメニュー（点が縦に3つのボタン）を開いて、「ホーム画面に追加」または「アプリをインストール」を選んでください。</p>
     <button type="button" id="install-guide-close">閉じる</button>
   </aside>
-  <section id="simple-entry">
-    <button type="button" class="simple-entry-card" id="simple-on">
-      <span class="simple-entry-icon" aria-hidden="true">あ</span>
-      <span class="simple-entry-text">
-        <span class="simple-entry-title">かんたんモード</span>
-        <span class="simple-entry-sub">文字が大きく、ボタンが少ない画面です</span>
-      </span>
-      <span class="simple-entry-chev" aria-hidden="true">›</span>
-    </button>
-  </section>
   <section id="return-keep-section" hidden>
     <div id="return-keep"></div>
   </section>
@@ -296,6 +286,33 @@ function splashIsDay(now) {
     <button type="button" id="simple-qr-code">番号で受け取る</button>
     <p id="simple-qr-status" role="status"></p>
     <video id="simple-camera" muted playsinline hidden></video>
+    <div id="simple-code-panel" role="group" aria-label="番号を入れる" class="simple-code-box" hidden>
+      <div class="simple-code-head">
+        <button type="button" id="simple-code-close">やめる</button>
+      </div>
+      <div id="simple-code-display" class="simple-code-display" role="status" aria-label="まだ番号が入っていません">
+        <span class="simple-code-slot is-empty">－</span>
+        <span class="simple-code-slot is-empty">－</span>
+        <span class="simple-code-slot is-empty">－</span>
+        <span class="simple-code-slot is-empty">－</span>
+      </div>
+      <div class="simple-code-pad" id="simple-code-pad" role="group" aria-label="番号のボタン">
+        <button type="button" class="simple-code-key" data-digit="1">1</button>
+        <button type="button" class="simple-code-key" data-digit="2">2</button>
+        <button type="button" class="simple-code-key" data-digit="3">3</button>
+        <button type="button" class="simple-code-key" data-digit="4">4</button>
+        <button type="button" class="simple-code-key" data-digit="5">5</button>
+        <button type="button" class="simple-code-key" data-digit="6">6</button>
+        <button type="button" class="simple-code-key" data-digit="7">7</button>
+        <button type="button" class="simple-code-key" data-digit="8">8</button>
+        <button type="button" class="simple-code-key" data-digit="9">9</button>
+        <span class="simple-code-key-spacer" aria-hidden="true"></span>
+        <button type="button" class="simple-code-key" data-digit="0">0</button>
+        <button type="button" class="simple-code-key simple-code-key-del" data-del="1" aria-label="1つ消す">消す</button>
+      </div>
+      <p id="simple-code-status" class="simple-code-status" role="status"></p>
+      <button type="button" class="simple-code-key" id="simple-code-retry" hidden>もう一度保存する</button>
+    </div>
   </section>
   <section class="simple-view" id="simple-home" hidden>
     <div id="simple-bousai" hidden></div>
@@ -326,9 +343,9 @@ function splashIsDay(now) {
       <button type="button" class="simple-duty-btn" id="simple-duty-open">今日あいてる病院</button>
     </div>
     <div class="simple-card">
-      <h2>バス停を探す</h2>
+      <h2>バス停や行きたい場所を探す</h2>
       <form id="simple-form">
-        <input id="simple-query" type="search" aria-label="バス停名" placeholder="例：桜町バスターミナル">
+        <input id="simple-query" type="search" aria-label="バス停名や施設名" placeholder="例：桜町バスターミナル">
         <button type="submit" class="simple-search-btn">検索</button>
         <button type="button" id="simple-stop-voice-button" class="icon-btn" aria-label="声で探す" aria-pressed="false" disabled hidden><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
       </form>
@@ -379,7 +396,7 @@ function splashIsDay(now) {
     <div id="usual-stops"></div>
   </section>
   <section id="stop-search-section">
-    <h2>バス停を探す</h2>
+    <h2>バス停や行きたい場所を探す</h2>
     <form id="stop-form">
       <div class="bar">
         <svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
@@ -836,35 +853,6 @@ function splashIsDay(now) {
       <button type="button" id="nightbus-close">閉じる</button>
     </div>
     <div id="nightbus-content"></div>
-  </div>
-</div>
-<div id="simple-code-modal" class="simple-code-modal" role="dialog" aria-modal="true" aria-label="番号を入れる" hidden>
-  <div class="simple-code-box">
-    <div class="simple-code-head">
-      <button type="button" id="simple-code-close">閉じる</button>
-    </div>
-    <div id="simple-code-display" class="simple-code-display" role="status" aria-label="まだ番号が入っていません">
-      <span class="simple-code-slot is-empty">－</span>
-      <span class="simple-code-slot is-empty">－</span>
-      <span class="simple-code-slot is-empty">－</span>
-      <span class="simple-code-slot is-empty">－</span>
-    </div>
-    <div class="simple-code-pad" id="simple-code-pad" role="group" aria-label="番号のボタン">
-      <button type="button" class="simple-code-key" data-digit="1">1</button>
-      <button type="button" class="simple-code-key" data-digit="2">2</button>
-      <button type="button" class="simple-code-key" data-digit="3">3</button>
-      <button type="button" class="simple-code-key" data-digit="4">4</button>
-      <button type="button" class="simple-code-key" data-digit="5">5</button>
-      <button type="button" class="simple-code-key" data-digit="6">6</button>
-      <button type="button" class="simple-code-key" data-digit="7">7</button>
-      <button type="button" class="simple-code-key" data-digit="8">8</button>
-      <button type="button" class="simple-code-key" data-digit="9">9</button>
-      <span class="simple-code-key-spacer" aria-hidden="true"></span>
-      <button type="button" class="simple-code-key" data-digit="0">0</button>
-      <button type="button" class="simple-code-key simple-code-key-del" data-del="1" aria-label="1つ消す">消す</button>
-    </div>
-    <p id="simple-code-status" class="simple-code-status" role="status"></p>
-    <button type="button" class="simple-code-key" id="simple-code-retry" hidden>もう一度保存する</button>
   </div>
 </div>
 <nav id="bottom-bar" aria-label="画面下のメニュー">

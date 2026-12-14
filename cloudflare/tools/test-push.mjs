@@ -128,6 +128,32 @@ assert.deepEqual(json, { enabled: true, publicKey: env.VAPID_PUBLIC_KEY }, "鍵�
 {
   const { readFile } = await import("node:fs/promises");
   const pushSource = await readFile(new URL("../public/js/push.js", import.meta.url), "utf8");
+  const render = pushSource.slice(pushSource.indexOf("function renderPushAction"), pushSource.indexOf("async function togglePush"));
+  function element(tag, text) {
+    return {
+      tag, text, children: [], classList: { add() {} }, setAttribute() {},
+      append(...items) { this.children.push(...items); },
+      addEventListener(event, handler) { this[event] = handler; },
+    };
+  }
+  const actions = element("div");
+  const env = {
+    element, actions, button: text => element("button", text), pushPublicKey: true, pushRegistration: {},
+    pushStops: [], pushOptionsFor: {}, pushStopOf: () => ({ name: "駅前" }), samePushStop: () => true,
+    selection: {}, pruneExpiredPushStops() {}, pushKindChoice: "once", pushLeadOptions: [5], pushLeadMinutes: 5,
+  };
+  new Function(...Object.keys(env), "let pushNote; " + render + "renderPushAction(actions, true);")(...Object.values(env));
+  const [choices, notice, confirmRow] = actions.children[0].children;
+  const kind = choices.children[1];
+  assert.equal(notice.hidden, true);
+  kind.value = "daily";
+  kind.change();
+  assert.equal(notice.hidden, false);
+  assert.match(notice.text, /通知先.*バス停名.*発車予定.*便の情報.*解除/);
+  assert.equal(confirmRow.children[0].text, "設定する");
+  kind.value = "once";
+  kind.change();
+  assert.equal(notice.hidden, true);
   assert.ok(pushSource.includes("else if (optionsOpen) { pushOptionsFor = null; renderDepartures(); }"),
     "パネルが開いている時のベルの再タップで閉じる分岐がない");
   assert.ok(pushSource.includes('setAttribute("aria-expanded", String(optionsOpen))'),

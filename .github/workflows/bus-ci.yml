@@ -3,8 +3,6 @@ name: bus-ci
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - "cloudflare/**"
   push:
     branches: [main]
     paths:
@@ -21,6 +19,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: 公開ファイルに秘密鍵などが混ざっていないか点検する
+        run: node tools/check-public-secrets.mjs
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

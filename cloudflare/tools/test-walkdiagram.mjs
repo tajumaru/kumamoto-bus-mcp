@@ -97,7 +97,7 @@ async function renderDiagram({
   destinationPoint = c, road = true, stale = false, hidden = false, simple = false,
   destination = { place: home, privateHome: true }, kind = "direct",
   walkDestMinutes = 2, stops = [otherStop, publicStop], hasRide = true,
-  openTwice = false, retry = false, transfer = null, switchPending = false,
+  simpleResult = null, openTwice = false, retry = false, transfer = null, switchPending = false,
 } = {}) {
   const urls = [];
   const directionCalls = [];
@@ -119,6 +119,7 @@ async function renderDiagram({
     $: id => nodes[id],
     document: { body: { classList: { contains: name => name === "simple-mode" && simple } } },
     currentItinerary: itinerary,
+    simpleMode: simple, simpleVoiceResult: simpleResult, simpleVoicePhase: "result", simpleView: "voice",
     routeDestination: publicDestination,
     data: transfer?.data ?? { trips: [[[0], [1]]], stops },
     stopsByName: new Map([[alightName, stops.map((_, id) => id)]]),
@@ -172,11 +173,14 @@ async function renderDiagram({
       "itineraryDestinationOf", "openWalkDiagram", "closeWalkDiagram",
       "transferWalkStop", "addTransferWalkDiagramButton", "walkDiagramVisible",
       "addLazyWalkDiagramButton", "addWalkDiagramButton", "showItinerary"].map(name => readFunction(route, name)),
-    "return { addWalkDiagramButton, showItinerary, closeWalkDiagram, switchItinerary: () => { currentItinerary = {}; } };",
+    "return { addLazyWalkDiagramButton, addWalkDiagramButton, showItinerary, closeWalkDiagram, switchItinerary: () => { currentItinerary = {}; } };",
   ].join("\n"))(...Object.values(deps));
   switchItinerary = env.switchItinerary;
   let row = walkRow;
-  if (destination?.privateHome && !transfer) {
+  if (simpleResult) {
+    env.addLazyWalkDiagramButton({ simpleResult }, row, element("button", "降りてからの図を見る", "walk-diagram-open"),
+      { fromName: alightName, toName: "中央病院", from: a, to: c });
+  } else if (destination?.privateHome && !transfer) {
     await env.addWalkDiagramButton(itinerary, walkRow);
   } else {
     env.showItinerary(kind, item);
@@ -201,6 +205,13 @@ async function renderDiagram({
     async switchAndOpen() { env.showItinerary(kind, item); await transferButton().click(); },
   };
 }
+
+const simpleDiagram = await renderDiagram({ simple: true, simpleResult: {}, hidden: true });
+assert.equal(simpleDiagram.direction.text, "方向あってる？");
+simpleDiagram.direction.click();
+assert.deepEqual(simpleDiagram.directionCalls, [{
+  latlngs: [a, b, c], names: { fromName: alightName, toName: "中央病院" },
+}]);
 
 const expectedStart = ["降車バス停", "ここで降ります"];
 const diagram = await renderDiagram();
