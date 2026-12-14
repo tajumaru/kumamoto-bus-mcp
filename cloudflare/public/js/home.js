@@ -655,7 +655,11 @@ let favOrder = (() => {
 let favOrderEditing = false;
 
 function favoriteOrderId(entry) {
-  if (entry?.t === "my-route") return `my-route:${JSON.stringify([entry.from, entry.to])}`;
+  if (entry?.t === "my-route") {
+    const key = [entry.from, entry.to];
+    if (Number.isInteger(entry.minute)) key.push(entry.minute);
+    return `my-route:${JSON.stringify(key)}`;
+  }
   const favorite = favoriteSelection(entry);
   if (favorite.route !== undefined || favorite.head !== undefined) {
     return `line:${favorite.stopId ?? ""}:${favorite.route ?? ""}:${favorite.head ?? ""}`;
@@ -765,6 +769,7 @@ const myRouteReturns = new Set();
 const myRouteTimetables = new Map();
 let myRouteEditing = false;
 let myRouteFrom = null;
+let myRouteDraft = null;
 let myRouteListSignature = "";
 let myRoutePaints = [];
 
@@ -798,21 +803,24 @@ function storeMyRoutes(next) {
   }
 }
 
-function myRouteBuses(from, to, now) {
+// 時刻選択と定刻の照合では、すでに出た便も含む一日分を使う。
+function myRouteBuses(from, to, now, scheduleStart = null) {
   const originIds = stopsByName.get(from) ?? [];
   const destinations = new Set(stopsByName.get(to) ?? []);
   if (!originIds.length || !destinations.size) return [];
-  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const schedule = scheduleStart !== null;
+  const midnight = scheduleStart ?? (Math.floor((now + jst) / daySeconds) * daySeconds - jst);
   const days = [serviceDay(midnight - daySeconds), serviceDay(midnight)];
   const rides = new Map();
   for (const id of originIds) {
     for (const bus of busesAtStop(id, { destinations }, days)) {
       if (bus.scheduled >= midnight + daySeconds ||
-          (bus.predicted < now && !unconfirmedDeparture(bus, now) && !recentRtDeparture(bus, now))) continue;
+          (schedule ? bus.scheduled < midnight :
+            bus.predicted < now && !unconfirmedDeparture(bus, now) && !recentRtDeparture(bus, now))) continue;
       const alightPosition = data.trips[bus.index].findIndex(([index, , noDrop], position) =>
         position > bus.position && noDrop !== 1 && destinations.has(data.stops[index].id));
-      if (alightPosition < 0 || vehiclePassedStop(bus)) continue;
-      const key = `${bus.day.start}|${bus.index}`;
+      if (alightPosition < 0 || (!schedule && vehiclePassedStop(bus))) continue;
+      const key = `${bus.day.start}|${bus.index}` + (schedule ? `|${bus.scheduled}` : "");
       const existing = rides.get(key);
       if (!existing || (existing.bus.predicted < now && bus.predicted >= now) ||
           (bus.predicted >= now && bus.predicted < existing.bus.predicted)) {
@@ -845,6 +853,22 @@ function myRouteTimetable(from) {
   return entry.status;
 }
 
+function myRouteUsual(card, now) {
+  const { from, to, minute, routeHint } = card.entry;
+  if (!Number.isInteger(minute) || myRouteReturns.has(card.id)) return null;
+  const start = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const target = start + minute * 60;
+  // 同じ差なら時刻以降を優先し、同時刻の便だけ路線で選ぶ。
+  const rank = ({ bus }) => Math.abs(bus.scheduled - target) * 4 +
+    (bus.scheduled < target ? 2 : 0) + (data.routes[bus.route] === routeHint ? 0 : 1);
+  return myRouteBuses(from, to, now, start).reduce((best, ride) =>
+    !best || rank(ride) < rank(best) ? ride : best, null);
+}
+
+function myRouteDeparted(ride, now) {
+  return ride.bus.predicted < now || vehiclePassedStop(ride.bus);
+}
+
 function myRouteRealtimeBuses(now) {
   if (!$("my-route-cards") || $("favorites-view").hidden) return [];
   return myRouteFavorites().flatMap(card => {
@@ -854,7 +878,11 @@ function myRouteRealtimeBuses(now) {
     const rides = myRouteBuses(from, to, now);
     const upcoming = rides.filter(({ bus }) => bus.predicted >= now).slice(0, 4);
     const recent = rides.filter(({ bus }) => bus.predicted < now);
-    return [...upcoming, ...recent].map(({ bus }) => bus);
+    const tracked = [...upcoming, ...recent];
+    const usual = myRouteUsual(card, now);
+    if (usual && !myRouteDeparted(usual, now) && !tracked.some(({ bus }) =>
+      bus.day.start === usual.bus.day.start && bus.index === usual.bus.index)) tracked.push(usual);
+    return tracked.map(({ bus }) => bus);
   });
 }
 
@@ -876,8 +904,12 @@ function appendMyRouteCard(box, cards, index) {
   const detail = button("くわしく", () => {
     const { from, to } = myRouteDirection(card);
     const now = Date.now() / 1000;
-    const ride = myRouteTimetable(from) === "ready"
-      ? myRouteBuses(from, to, now).find(({ bus }) => bus.predicted >= now) : undefined;
+    let ride;
+    if (myRouteTimetable(from) === "ready") {
+      const usual = myRouteUsual(card, now);
+      ride = usual && !myRouteDeparted(usual, now) ? usual
+        : myRouteBuses(from, to, now).find(({ bus }) => bus.predicted >= now);
+    }
     openMyRouteDetails(from, to, ride);
   });
   actions.append(reverse, detail);
@@ -890,18 +922,23 @@ function appendMyRouteCard(box, cards, index) {
     title.textContent = `${from} → ${to}`;
     reverse.textContent = myRouteReturns.has(card.id) ? "⇅ 行きを見る" : "⇅ 帰りを見る";
     const status = myRouteTimetable(from);
-    const [next, following] = status === "ready"
+    const upcoming = status === "ready"
       ? myRouteBuses(from, to, now).filter(({ bus }) => bus.predicted >= now) : [];
+    const usual = status === "ready" ? myRouteUsual(card, now) : null;
+    const departed = usual && myRouteDeparted(usual, now);
+    const next = usual || upcoming[0];
+    const following = usual ? upcoming.find(({ bus }) => departed || bus.predicted > usual.bus.predicted) : upcoming[1];
     detail.disabled = !stopsByName?.has(from) || !stopsByName.has(to);
     const message = status === "failed" ? "発車時刻のデータを読み込めませんでした。"
       : status === "loading" ? "発車時刻のデータを読み込んでいます…"
       : "本日の残りの便はありません。";
     const countdown = next ? countdownText(next.bus.predicted, now).replace(/^あと(\d+)分$/, "あと $1 分") : "";
     const format = ({ bus }) => `${dayPrefixOf(bus.predicted, now)}${timeText(bus.predicted)} 発`;
-    const departure = next ? format(next) : "";
+    const departure = usual ? `${timeText(usual.bus.scheduled)} 発` : next ? format(next) : "";
     const delay = next?.bus.live && next.bus.delay !== null && next.bus.delay >= 0 ? `（${delayText(next.bus.delay)}）` : "";
-    const later = following ? `その次 ${format(following)}` : "";
-    const signature = JSON.stringify([message, countdown, departure, delay, later]);
+    const later = following ? `${usual ? "次のバス" : "その次"} ${format(following)}` : "";
+    const label = departed ? "今日のいつもの便は出ました" : usual ? "いつもの便" : "";
+    const signature = JSON.stringify([message, label, countdown, departure, delay, later]);
     if (signature === timingSignature) return;
     timingSignature = signature;
     if (!next) {
@@ -910,8 +947,10 @@ function appendMyRouteCard(box, cards, index) {
     }
     const row = element("p", undefined, "my-route-time");
     row.append(element("strong", countdown), element("span", departure + delay));
-    times.replaceChildren(row);
-    if (later) times.append(element("p", later));
+    times.replaceChildren();
+    if (label) times.append(element("p", label));
+    if (!departed) times.append(row);
+    if (later) times.append(element("p", later, usual ? "my-route-next" : ""));
   }
   return paint;
 }
@@ -935,6 +974,7 @@ function renderFavoritesView() {
     myRoutePaints = routes.map((_, index) => appendMyRouteCard(box, routes, index));
   }
   for (const paint of myRoutePaints) paint(now);
+  if (myRouteDraft && !myRouteDraft.ready) showMyRouteChoices(now);
   const legacy = $("favorites-stops");
   legacy.replaceChildren();
   stops.forEach((card, index) => {
@@ -951,6 +991,10 @@ function resetMyRouteForm(open = false) {
   const form = $("my-route-form");
   if (!form) return;
   myRouteFrom = null;
+  myRouteDraft = null;
+  $("my-route-search").hidden = false;
+  $("my-route-picker").hidden = true;
+  $("my-route-query").disabled = false;
   form.hidden = !open;
   $("my-route-add").setAttribute("aria-expanded", String(open));
   $("my-route-query").value = "";
@@ -989,19 +1033,96 @@ $("my-route-form")?.addEventListener("submit", event => {
         $("my-route-query").focus();
         return;
       }
-      const entry = { t: "my-route", from: myRouteFrom, to: name };
-      const id = favoriteOrderId(entry);
-      if (myRouteFavorites().some(card => card.id === id)) {
-        $("my-route-status").textContent = "この組み合わせは登録済みです。";
-        return;
-      }
-      if (!storeMyRoutes([...favorites, entry])) return;
-      resetMyRouteForm();
-      renderFavoritesView();
-      $("my-route-add").focus();
-      void refreshRealtime();
+      myRouteDraft = { from: myRouteFrom, to: name };
+      $("my-route-search").hidden = true;
+      $("my-route-query").disabled = true;
+      $("my-route-picker").hidden = false;
+      $("my-route-pair").textContent = `${myRouteFrom} → ${name}`;
+      $("my-route-pair").focus();
+      showMyRouteChoices(Date.now() / 1000);
     }));
   }
+});
+
+function myRouteClock(minute) {
+  return `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, "0")}`;
+}
+
+function selectMyRouteTime(choice, selected) {
+  myRouteDraft.choice = choice;
+  for (const node of $("my-route-minutes").children) node.setAttribute("aria-pressed", String(node === selected));
+  $("my-route-no-time").setAttribute("aria-pressed", String(!choice));
+  $("my-route-selection").textContent = choice ? `いつもの便：${myRouteClock(choice.minute)} 発を選んでいます` : "";
+  $("my-route-status").textContent = "";
+}
+
+function showMyRouteChoices(now) {
+  const { from, to } = myRouteDraft;
+  const hours = $("my-route-hours");
+  const minutes = $("my-route-minutes");
+  const count = $("my-route-count");
+  hours.replaceChildren();
+  minutes.replaceChildren();
+  selectMyRouteTime(null);
+  const status = myRouteTimetable(from);
+  if (status === "loading") {
+    count.textContent = "発車時刻を読み込んでいます…";
+    return;
+  }
+  myRouteDraft.ready = true;
+  if (status === "failed") {
+    count.textContent = "発車時刻を読み込めませんでした。";
+    return;
+  }
+  const today = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const byMinute = new Map();
+  for (let offset = 0; offset < 7 && !byMinute.size; offset++) {
+    const start = today + offset * daySeconds;
+    const day = serviceDay(start);
+    if (day.weekday >= 5 || jpHolidays.has(day.key)) continue;
+    for (const { bus } of myRouteBuses(from, to, now, start)) {
+      const minute = (bus.scheduled - start) / 60;
+      byMinute.set(minute, { minute, routeHint: data.routes[bus.route] });
+    }
+  }
+  if (!byMinute.size) {
+    count.textContent = "平日の便が見つかりませんでした。";
+    return;
+  }
+  const choices = [...byMinute.values()].sort((a, b) => a.minute - b.minute);
+  const available = [...new Set(choices.map(choice => Math.floor(choice.minute / 60)))];
+  const current = Math.floor((now - today) / 3600);
+  const initial = available.reduce((a, b) => Math.abs(a - current) <= Math.abs(b - current) ? a : b);
+  function chooseHour(hour) {
+    minutes.replaceChildren();
+    selectMyRouteTime(null);
+    available.forEach((value, index) => hours.children[index].setAttribute("aria-pressed", String(value === hour)));
+    const group = choices.filter(choice => Math.floor(choice.minute / 60) === hour);
+    count.textContent = `② ${hour}時台の便は、この${group.length}本です`;
+    for (const choice of group) {
+      const node = button(myRouteClock(choice.minute), () => selectMyRouteTime(choice, node), false);
+      minutes.append(node);
+    }
+  }
+  for (const hour of available) hours.append(button(`${hour}時台`, () => chooseHour(hour)));
+  chooseHour(initial);
+}
+
+$("my-route-no-time")?.addEventListener("click", () => selectMyRouteTime(null));
+$("my-route-save")?.addEventListener("click", () => {
+  if (!myRouteDraft) return;
+  const { from, to, choice } = myRouteDraft;
+  const entry = { t: "my-route", from, to, ...choice };
+  const id = favoriteOrderId(entry);
+  if (myRouteFavorites().some(card => card.id === id)) {
+    $("my-route-status").textContent = "この組み合わせは登録済みです。";
+    return;
+  }
+  if (!storeMyRoutes([...favorites, entry])) return;
+  resetMyRouteForm();
+  renderFavoritesView();
+  $("my-route-add").focus();
+  void refreshRealtime();
 });
 
 function removeUsual(name) {
