@@ -119,6 +119,7 @@ const simpleFactory = new Function(
 );
 const simpleEnv = simpleFactory();
 const mkBus = (trip, delay = null) => ({ index: 0, position: 2, trip, delay, predicted: nowSec() + 9 * 60 + 30 });
+assert.equal(simpleEnv.simplePositionText(mkBus(2, 45)), "今、乗るバス停におるよ・定刻通り");
 
 {
   const text = simpleEnv.simplePositionText(mkBus(2));

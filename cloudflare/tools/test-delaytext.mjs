@@ -25,18 +25,22 @@ const { delayText, speechDelayText } = factory();
 // 画面表示：境界値（59秒は定刻通り、60秒から分表示）
 assert.equal(delayText(0), "定刻通り");
 assert.equal(delayText(27), "定刻通り"); // 本人の実機スクショのケース
+assert.equal(delayText(45), "定刻通り");
 assert.equal(delayText(59), "定刻通り");
 assert.equal(delayText(60), "1分遅れ");
 assert.equal(delayText(61), "1分遅れ");
+assert.equal(delayText(180), "3分遅れ");
 assert.equal(delayText(300), "5分遅れ");
 // 早着側も対称
+assert.equal(delayText(-45), "定刻通り");
 assert.equal(delayText(-59), "定刻通り");
 assert.equal(delayText(-60), "1分早い");
 assert.equal(delayText(-61), "1分早い");
 assert.equal(delayText(-300), "5分早い");
-// 遅れなし・不明でも壊れない
-assert.equal(delayText(null), "定刻通り");
-assert.equal(delayText(undefined), "定刻通り");
+// 不明と遅れゼロを区別する
+assert.equal(delayText(null), "遅れ不明");
+assert.equal(delayText(undefined), "遅れ不明");
+assert.equal(delayText(NaN), "遅れ不明");
 
 // 読み上げ：同じ線引き（言い方だけ読み上げ専用）
 assert.equal(speechDelayText(59), "定刻通りだよ。");

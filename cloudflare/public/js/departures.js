@@ -1940,7 +1940,8 @@ function cardStopDiffers(bus) {
 // 見て誤差の範囲なので、秒を言い切らず「定刻通り」と出す（2026-12-08
 // 本人判断）。予測計算そのものは秒の遅れをそのまま使う。
 function delayText(seconds) {
-  const length = Math.abs(seconds || 0);
+  if (!Number.isFinite(seconds)) return "遅れ不明";
+  const length = Math.abs(seconds);
   if (length < 60) return "定刻通り";
   return `${Math.round(length / 60)}分${seconds > 0 ? "遅れ" : "早い"}`;
 }
