@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const [home, departures, places, realtime, simple] = await Promise.all(
-  ["home", "departures", "places", "realtime", "simple"]
+const [home, departures, places, realtime, simple, route] = await Promise.all(
+  ["home", "departures", "places", "realtime", "simple", "route"]
     .map(name => readFile(new URL(`../public/js/${name}.js`, import.meta.url), "utf8")),
 );
 function fn(source, name) {
@@ -105,8 +105,9 @@ const create = new Function("$", "element", "button", "localStorage", "data", "D
   ${realtime.match(/^const RT_PASSED_SETTLE_SEC = .*;$/m)[0]}
   ${fn(realtime, "recentRtDeparture")}
   ${fn(places, "renderPlaceFavorites")}
+  ${fn(route, "myRouteGuideSub")}
   return {
-    renderFavoritesView, renderPlaceFavorites, loadFavorites, myRouteRealtimeBuses, realtime,
+    myRouteGuideSub, renderFavoritesView, renderPlaceFavorites, loadFavorites, myRouteRealtimeBuses, realtime,
     orderedFavoriteCards, myRouteFavorites,
   };
 `);
@@ -193,12 +194,31 @@ register("A", "B", () => {
 assert.deepEqual(app.loadFavorites().at(-1), {
   t: "my-route", from: "A", to: "B", minute: 1215, routeHint: "R",
 });
+assert.deepEqual(actions.children.map(node => node.textContent), ["⇅ 帰りを見る", "くわしく"]);
+assert.deepEqual(routeCards()[1].children[2].children.map(node => node.textContent), ["くわしく"]);
 const timed = () => routeCards()[1].children[1];
 assert.equal(timed().children[0].textContent, "いつもの便");
 // 日曜は定刻20:14が最寄り。実況では2分遅れ。
 assert.deepEqual(timed().children[1].children.map(node => node.textContent),
   ["あと 8 分", "20:14 発（2分遅れ）"]);
 assert.equal(timed().children[2].textContent, "次のバス 20:19 発");
+assert.equal(timed().children[2].children.length, 0);
+data.routes[0] = "K4-3：桜町→県庁";
+data.routes.push("L6-3/T2-1：小島→県庁");
+const followingRow = data.times.a[0][1];
+followingRow[1] = 1;
+app.renderFavoritesView();
+assert.equal(timed().children[1].children.at(-1).textContent, "K4-3");
+assert.equal(timed().children[2].children[0].textContent, "L6-3/T2-1");
+const guide = app.myRouteGuideSub("L6-3/T2-1 ／ 県庁行き に乗ります", 1);
+assert.equal(guide.children[0].textContent, "L6-3/T2-1");
+assert.equal(guide.children[1], " 県庁行き に乗ります");
+data.routes[0] = "桜町K4-3：県庁";
+app.renderFavoritesView();
+assert.equal(timed().children[1].children.length, 2);
+followingRow[1] = 0;
+data.routes[0] = "R";
+data.routes.pop();
 const entry = app.myRouteFavorites().find(card => card.entry.minute === 1215).entry;
 for (const [nearest, direction] of [[1207, -1], [1219, 1]]) {
   entry.minute = nearest + direction * 60;

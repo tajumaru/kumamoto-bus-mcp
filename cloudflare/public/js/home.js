@@ -891,6 +891,14 @@ function myRouteRealtimeBuses(now) {
   });
 }
 
+function myRouteNumber(route) {
+  return data.routes[route]?.match(/^([A-Za-z]\d+(?:-\d+)*(?:\/[A-Za-z]\d+(?:-\d+)*)*)：/)?.[1] ?? "";
+}
+
+function myRouteBadge(number) {
+  return element("span", number, "my-route-number");
+}
+
 function appendMyRouteCard(box, cards, index) {
   const card = cards[index];
   const article = element("article", undefined, "my-route-card");
@@ -917,7 +925,8 @@ function appendMyRouteCard(box, cards, index) {
     }
     openMyRouteDetails(from, to, ride);
   });
-  actions.append(reverse, detail);
+  if (!hasMyRouteTime(card)) actions.append(reverse);
+  actions.append(detail);
   article.append(title, times, actions);
   if (myRouteEditing) article.append(favoriteEditControls(cards, index));
   box.append(article);
@@ -944,7 +953,9 @@ function appendMyRouteCard(box, cards, index) {
     const later = following ? `${usual ? "次のバス" : "その次"} ${format(following)}` : "";
     const label = departed ? "今日のいつもの便は出ました" : usual ? "いつもの便"
       : status === "ready" && hasMyRouteTime(card) ? "今日はいつもの便はありません" : "";
-    const signature = JSON.stringify([message, label, countdown, departure, delay, later]);
+    const number = next ? myRouteNumber(next.bus.route) : "";
+    const laterNumber = following ? myRouteNumber(following.bus.route) : "";
+    const signature = JSON.stringify([message, label, countdown, departure, delay, later, number, laterNumber]);
     if (signature === timingSignature) return;
     timingSignature = signature;
     times.replaceChildren();
@@ -955,8 +966,13 @@ function appendMyRouteCard(box, cards, index) {
     }
     const row = element("p", undefined, "my-route-time");
     row.append(element("strong", countdown), element("span", departure + delay));
+    if (number) row.append(myRouteBadge(number));
     if (!departed) times.append(row);
-    if (later) times.append(element("p", later, usual ? "my-route-next" : ""));
+    if (later) {
+      const laterRow = element("p", later, usual ? "my-route-next" : "");
+      if (laterNumber) laterRow.append(myRouteBadge(laterNumber));
+      times.append(laterRow);
+    }
   }
   return paint;
 }
