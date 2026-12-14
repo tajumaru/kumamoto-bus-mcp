@@ -67,7 +67,10 @@ $("route-geo-button").addEventListener("click", () => setRouteOriginFromGeo());
 $("route-origin-change").addEventListener("click", () => {
   const form = $("route-origin-form");
   form.hidden = !form.hidden;
-  if (!form.hidden) $("route-origin-query").focus();
+  if (!form.hidden) {
+    $("route-origin-query").focus();
+    form.querySelector(".bar").scrollIntoView({ block: "nearest" });
+  }
 });
 
 $("route-origin-form").addEventListener("submit", event => {

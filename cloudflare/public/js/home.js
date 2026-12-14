@@ -957,7 +957,10 @@ function resetMyRouteForm(open = false) {
   $("my-route-query-label").textContent = "乗るバス停";
   $("my-route-search-results").replaceChildren();
   $("my-route-status").textContent = "";
-  if (open) $("my-route-query").focus();
+  if (open) {
+    $("my-route-query").focus();
+    if (myRouteFavorites().length) form.querySelector(".bar").scrollIntoView({ block: "nearest" });
+  }
 }
 
 $("my-route-add")?.addEventListener("click", () => resetMyRouteForm(true));
