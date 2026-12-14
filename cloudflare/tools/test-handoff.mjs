@@ -190,6 +190,9 @@ function makeClient() {
   const factory = new Function(
     "localStorage", "document", "navigator", "fetch", "$",
     `
+    const confirm = () => true;
+    let pendingSimpleCode = null;
+    function speakSimpleText() {}
     function selectBottomTab() {}
     const simpleKey = "kumamoto-bus-simple";
     let simpleMode = false, simpleView = "home";
@@ -201,7 +204,7 @@ function makeClient() {
     function stopVoiceSession() {}
     function resetSimpleDeleteModes() {}
     function renderSimpleViews() {}
-    function closeSimpleCodeModal() {}
+    function closeSimpleCodeModal() { $("simple-code-modal").hidden = true; }
     ` +
     sliceConst("simpleDestsKey") +
     sliceConst("simpleHomeKey") +
@@ -228,7 +231,7 @@ function makeClient() {
     sliceFunction("submitSimpleCode") +
     "\nreturn { createHandoffCode, claimHandoffCode, applyDestLink, loadSimpleDests, loadSimpleHomeStop, applySimpleMode, receive(code) { simpleCodeDigits = code; return submitSimpleCode(); }, mode: () => simpleMode };",
   );
-  return { api: factory(localStorage, document, navigator, fetch, $), storage, localStorage, document, bodyClasses };
+  return { $, api: factory(localStorage, document, navigator, fetch, $), storage, localStorage, document, bodyClasses };
 }
 
 {
@@ -254,6 +257,24 @@ function makeClient() {
   assert.equal(none, null, "材料が空なら番号は作らない");
   const homeOnly = await api.createHandoffCode([], home);
   assert.equal(homeOnly, null, "自宅だけでは番号を作らない（行き先が前提）");
+}
+
+// 番号を消費した後に保存だけ失敗しても、同じ画面でやり直せる。
+{
+  const { api, localStorage, $ } = makeClient();
+  const dests = [{ label: "病院", name: "市民病院", lat: 32.79, lon: 130.72 }];
+  const { code } = await api.createHandoffCode(dests);
+  const write = localStorage.setItem;
+  localStorage.setItem = () => { throw new Error("容量不足"); };
+  await api.receive(code);
+  assert.equal((await api.claimHandoffCode(code)).reason, "used");
+  assert.notEqual($("simple-code-modal").hidden, true);
+  assert.match($("simple-code-status").textContent, /保存できません/);
+  assert.equal($("simple-code-retry").hidden, false);
+  localStorage.setItem = write;
+  await api.receive(code);
+  assert.deepEqual(api.loadSimpleDests(), dests);
+  assert.equal($("simple-code-modal").hidden, true);
 }
 
 // 番号受け取り中に通常モードへ切り替えても、保存は完了する。

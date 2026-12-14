@@ -1358,9 +1358,7 @@ let familyResultsOpen = false;
 // 同じく最初の5件まで。残りは「ほかの候補を見る」に畳む。
 const familyResultLimit = 5;
 let familyQrUrl = "";
-// 渡すための、作った直後の材料の控え。渡す準備で入力は消える
-// （clearFamilyInputs）ため、「番号で渡す」を押す時に使う材料は
-// こちらに残す。モーダルを閉じたら控えも消す。
+// QR と番号には同じ内容を使い、編集したら両方を作り直す。
 let familySentDests = null;
 let familySentHome = null;
 // 発行済みの番号の期限（Date.now() のミリ秒）と、期限切れで画面を
@@ -1785,6 +1783,7 @@ function renderFamilyBoard(dest, index) {
         : `乗るバス停：${board.name}`,
       "family-board-picked"));
     const onAction = () => {
+      invalidateFamilyHandoff();
       familyCollectLabels();
       if (board.fromHome) {
         // 既定（自宅のバス停）から探し直す。
@@ -1847,6 +1846,7 @@ function renderFamilyBoard(dest, index) {
         const pick = element("button", familyStopButtonLabel(stop), "family-board-result-btn");
         pick.type = "button";
         pick.addEventListener("click", () => {
+          invalidateFamilyHandoff();
           familyCollectLabels();
           if (familyHomeStop && familySamePlace(stop, familyHomeStop)) {
             // 自宅のバス停そのものを選んだら、既定の扱いに戻す
@@ -1893,6 +1893,18 @@ function defaultFamilyLabel(name) {
   return name.slice(0, 30 - suffix.length).replace(/[\uD800-\uDBFF]$/, "") + suffix;
 }
 
+// 編集前の内容を渡さないように、作成中のものも含めて表示を取り消す。
+function invalidateFamilyHandoff() {
+  familyFormGuard.invalidate();
+  familyQrUrl = "";
+  familySentDests = null;
+  familySentHome = null;
+  resetFamilyCode();
+  $("family-handoff-options").hidden = true;
+  $("family-qr-box").hidden = true;
+  $("family-qr-status").hidden = true;
+}
+
 // 名前決めの入力欄を描く。前回入力した名前（dest.label）があれば
 // それを初期値にし、無ければ「（場所名）へ行く」を提案する。
 // 各欄の下には乗るバス停の欄（任意）も付ける。自宅のバス停を決めて
@@ -1913,6 +1925,7 @@ function renderFamilyNames() {
     const input = document.createElement("input");
     input.type = "text";
     input.className = "family-name-input";
+    input.addEventListener("input", invalidateFamilyHandoff);
     input.maxLength = 30;
     input.value = dest.label || defaultFamilyLabel(dest.name);
     input.setAttribute("aria-label", `${dest.name}のボタンの名前`);
@@ -2016,22 +2029,14 @@ function showFamilyCode({ code, expiresAt }) {
 function resetFamilyForm() {
   // 開く・閉じるのたびに、前の画面で始めた渡す準備や番号の発行を
   // 無効にする（戻ってきた結果が新しい準備を上書きしないため）。
-  familyFormGuard.invalidate();
+  invalidateFamilyHandoff();
   clearFamilyInputs();
-  familyQrUrl = "";
-  familySentDests = null;
-  familySentHome = null;
-  resetFamilyCode();
   $("family-names").replaceChildren();
   const namesNote = $("family-names-note");
   if (namesNote) {
     namesNote.textContent = "この名前が、そのまま本人の画面のボタンに出ます。本人が読んで分かる名前に。";
   }
-  $("family-handoff-options").hidden = true;
-  $("family-qr-box").hidden = true;
-  const qrStatus = $("family-qr-status");
-  qrStatus.textContent = "";
-  qrStatus.hidden = true;
+  $("family-qr-status").textContent = "";
 }
 
 function openFamilyModal() {
@@ -2072,7 +2077,7 @@ $("family-back").addEventListener("click", () => {
   familyCollectLabels();
   // 選び直しに戻るので、進みかけの渡す準備は無効にする（戻って
   // きた結果が、選び直した入力を消さないため）。
-  familyFormGuard.invalidate();
+  invalidateFamilyHandoff();
   familyBoardNearbyGuard.invalidate();
   $("family-step2").hidden = true;
   $("family-step1").hidden = false;
@@ -2080,7 +2085,7 @@ $("family-back").addEventListener("click", () => {
 $("family-prepare-handoff").addEventListener("click", async () => {
   familyCollectLabels();
   // 行き先0件では渡す準備をしない（本人の決定 2026-12-08）。
-  // 準備の後にもう一度押した場合も、ここで止まる。
+  invalidateFamilyHandoff();
   if (!familyPicked.length) return;
   // 材料作りの世代。閉じる・もどる・選び直し・もう一度準備する、
   // のいずれかが待ちの間に挟まったら、戻ってきた結果は捨てる
@@ -2100,8 +2105,6 @@ $("family-prepare-handoff").addEventListener("click", async () => {
   const sentHome = familyHomeStop;
   const qrUrl = await buildDestLinkUrl(dests, sentHome);
   if (!familyFormGuard.isCurrent(gen)) return;
-  // 番号で渡す時に使う材料の控え（この後の clearFamilyInputs で
-  // 入力は消えるため、先に残しておく）。
   familySentDests = dests;
   familySentHome = sentHome;
   familyQrUrl = qrUrl;
@@ -2110,13 +2113,7 @@ $("family-prepare-handoff").addEventListener("click", async () => {
   $("family-handoff-options").hidden = false;
   $("family-qr-box").hidden = true;
   // 番号で渡すのは行き先がある時だけ（自宅だけの時は出さない）。
-  // 材料が新しくなるので、前に作った番号の表示とタイマーも戻す。
   $("family-code-area").hidden = !dests.length;
-  resetFamilyCode();
-  // 渡す準備ができたら、用意する側の入力は残さない（閉じた時と
-  // 同じ扱い）。材料の控え（familyQrUrl と familySentDests）は、
-  // 閉じるまで QR・番号に使うので残す。
-  clearFamilyInputs();
 });
 // QRを見せる：中身はリンクと同じ URL。生成は端末の中だけで行い
 // （qr.js）、サーバーには送らない。読み取り側も従来の #d= を使う。
@@ -2283,8 +2280,12 @@ async function startSimpleCamera() {
             if (decoded?.dests) {
               stopSimpleCamera();
               destImportNotice = homeImportNotice = null;
-              applyDestLink(decoded.dests, decoded.home, false);
-              if (!destImportNotice) {
+              const saved = applyDestLink(decoded.dests, decoded.home, false);
+              if (saved === null) {
+                status.textContent = "受け取りをやめました。";
+                return;
+              }
+              if (!saved) {
                 status.textContent = "行き先を保存できませんでした。";
                 return;
               }
@@ -2319,7 +2320,12 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) leaveSimpleCamera();
 });
 
+let pendingSimpleCode = null;
+$("simple-code-retry").addEventListener("click", () => void submitSimpleCode());
 function openSimpleCodeModal() {
+  pendingSimpleCode = null;
+  $("simple-code-retry").hidden = true;
+  $("simple-code-pad").hidden = false;
   simpleCodeSession = simpleCodeGuard.next();
   simpleCodeDigits = "";
   renderSimpleCodeDisplay();
@@ -2330,6 +2336,7 @@ function openSimpleCodeModal() {
 function closeSimpleCodeModal() {
   // 閉じた時点で、その開き直し向けの受け取り完了は無効にする
   // （完了側がもう一度閉じる処理を呼ばないことも含む）。
+  pendingSimpleCode = null;
   simpleCodeGuard.invalidate();
   $("simple-code-modal").hidden = true;
   unlockBodyScroll();
@@ -2356,14 +2363,27 @@ async function submitSimpleCode() {
   simpleCodeBusy = true;
   status.textContent = "";
   try {
-    const result = await claimHandoffCode(code);
+    const result = pendingSimpleCode || await claimHandoffCode(code);
     if (result.ok) {
       // 受け取りは一度きりで番号は消費済みのため、通信の間に
       // 閉じていても、届いた行き先は保存してホームに反映する
       // （届け損ねにしない）。ただし画面の操作は同じ開き直しの
       // 時だけ行う：閉じた後の完了で、もう一度閉じる処理を
       // 呼んだり、開き直した画面の数字を消したりしない。
-      applyDestLink(result.dests, result.home, simpleMode);
+      const saved = applyDestLink(result.dests, result.home, simpleMode);
+      if (!saved) {
+        if (!simpleCodeGuard.isCurrent(session)) return;
+        // 番号は使用済み。画面を閉じるまで中身だけで保存をやり直す。
+        pendingSimpleCode = result;
+        $("simple-code-pad").hidden = true;
+        const retry = $("simple-code-retry");
+        retry.hidden = false;
+        retry.textContent = saved === null ? "受け取る" : "もう一度保存する";
+        const message = saved === null ? "行き先は変更していません。" : "保存できませんでした。もう一度保存してください。";
+        say(message, message);
+        return;
+      }
+      pendingSimpleCode = null;
       simpleDestNotice = destImportNotice;
       simpleHomeNotice = homeImportNotice;
       simpleLineNotice = lineImportNotice;

@@ -1,8 +1,7 @@
 // 家族が用意する画面：閉じた後に用意する側の入力が残らないことの
 // 固定テスト（本人の実機指摘 2026-12-08「閉じた後に情報が残るのは
 // うざい」）。開く時・閉じる時に resetFamilyForm で全消しし、リンク
-// 作成後も clearFamilyInputs で入力だけを消す（材料の控えは閉じる
-// まで QR・番号に使う）。受け取り側の保存（localStorage の
+// 作成後も閉じるまでは編集できる。受け取り側の保存（localStorage の
 // 行き先ボタン・自宅のバス停）には触れないことも固定する。
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -30,7 +29,7 @@ assert.ok(simpleJs.includes('$("family-close").addEventListener("click", () => {
   const makeLink = simpleJs.slice(simpleJs.indexOf('$("family-prepare-handoff")'));
   const boxAt = makeLink.indexOf('$("family-handoff-options").hidden = false;');
   const clearAt = makeLink.indexOf("clearFamilyInputs();");
-  assert.ok(boxAt >= 0 && clearAt > boxAt, "リンク作成後に入力を消していない");
+  assert.ok(boxAt >= 0 && clearAt === -1, "リンク作成後に入力を消している");
 }
 // リセット側は受け取り側の保存に触れない。
 for (const name of ["clearFamilyInputs", "resetFamilyForm", "resetFamilyCode"]) {
@@ -80,6 +79,7 @@ function makeHarness() {
     "const familyBoardNearbyGuard = makeGenerationGuard();\n" +
     sliceFunction("clearFamilyInputs") +
     sliceFunction("resetFamilyCode") +
+    sliceFunction("invalidateFamilyHandoff") +
     sliceFunction("resetFamilyForm") +
     "return { clearFamilyInputs, resetFamilyForm, state: () => ({ familyPicked, familyResults, familyQrUrl, familyHomeStop, familyHomeResults, familyHomeSearched, familyBoardResults, familyBoardIndex, familyCodeExpiresAt }) };",
   );
@@ -120,17 +120,6 @@ function makeHarness() {
   assert.equal($("family-make-code").disabled, false, "「番号で渡す」ボタンが押せないままになっている");
   assert.ok(renders.includes("results") && renders.includes("picked") && renders.includes("home"),
     "ステップ1の欄を空で描き直していない");
-}
-
-{
-  // 渡す準備の後の clearFamilyInputs：入力は消えるが、材料は
-  // 閉じるまで QR・番号に使うので残る。
-  const { api } = makeHarness();
-  api.clearFamilyInputs();
-  const s = api.state();
-  assert.deepEqual(s.familyPicked, [], "リンク作成後も行き先が残っている");
-  assert.equal(s.familyHomeStop, null, "リンク作成後も自宅のバス停が残っている");
-  assert.equal(s.familyQrUrl, "https://norukuma.com/#d=old", "リンク作成直後にリンクまで消えている");
 }
 
 console.log("test-familyreset: OK（閉じた後に用意する側の入力が残らないことを確認）");
