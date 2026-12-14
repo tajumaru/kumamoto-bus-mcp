@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 369;
+const APP_VERSION = 370;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -983,7 +983,18 @@ function selectBottomTab(tab) {
 
 let homeScrollTop = 0;
 
+let restoreBeforeReturn = null;
+
+function leaveReturnView() {
+  $("home-view")?.classList.remove("gohome");
+  if (!restoreBeforeReturn) return;
+  const restore = restoreBeforeReturn;
+  restoreBeforeReturn = null;
+  restore();
+}
+
 function openBottomView(viewId, tabId, focusId) {
+  leaveReturnView();
   if (!$("home-view").hidden) homeScrollTop = window.scrollY;
   $("home-view").hidden = true;
   $("settings-view").hidden = viewId !== "settings-view";
@@ -1009,7 +1020,7 @@ function showHomeView() {
   // 通常のホーム表示に戻る時は「帰る画面」状態を落とす。早期 return の
   // 前に落とすのは、表示中のホームでホームボタンが押された時も通常表示に
   // 戻すため（returnHome はこの後に gohome を付け直す）。
-  $("home-view")?.classList.remove("gohome");
+  leaveReturnView();
   if (!$("home-view").hidden) return false;
   $("duty-view").hidden = true;
   $("settings-view").hidden = true;
