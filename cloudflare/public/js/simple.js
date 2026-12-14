@@ -1092,11 +1092,27 @@ function renderSimpleVoice() {
     }
     // 便ごとに最後の降り場を特定する。自宅の座標は経路検索に渡さない。
     const result = simpleVoiceResult;
-    function addDiagram(card, kind, item) {
+    // 共有リンクの座標を直接使わず、同梱施設の名前と座標が一致した時だけ
+    // 施設側の座標を使う。照合は各便で共用し、バスの表示は待たせない。
+    let diagramDestination;
+    async function publicDestination(place) {
+      try {
+        const poiData = await loadPoiData();
+        for (const entries of Object.values(poiData)) {
+          if (!Array.isArray(entries)) continue;
+          const match = entries.find(([name, lat, lon]) =>
+            name === place.name && lat === place.lat && lon === place.lon);
+          if (match) return walkDiagramPoint(match[1], match[2]);
+        }
+      } catch { /* 施設を確認できなければ図は出さない */ }
+      return null;
+    }
+    async function addDiagram(card, kind, item) {
       const place = result.place;
       if (returning || result.goingHome || !place || place.mapPick || place.lon == null) return;
-      const to = walkDiagramPoint(place.lat, place.lon);
-      if (!to) return;
+      if (!diagramDestination) diagramDestination = publicDestination(place);
+      const to = await diagramDestination;
+      if (!to || simpleVoiceResult !== result) return;
       const rides = itineraryGuideSteps(kind, item, null, now).filter(step => step.leg);
       const leg = rides[rides.length - 1]?.leg;
       if (!leg) return;
@@ -1116,7 +1132,7 @@ function renderSimpleVoice() {
         element("span", `${data.heads[bus.head]}行き`, "simple-bus-dest"),
         element("span", `${bus.arrStopName}に ${timeText(bus.arr)} 着`, "simple-bus-pos"),
       );
-      addDiagram(card, "direct", bus);
+      void addDiagram(card, "direct", bus);
       busesBox.append(card);
     }
     for (const t of transfers) {
@@ -1129,7 +1145,7 @@ function renderSimpleVoice() {
         element("span", `${data.heads[t.head2]}行き ${timeText(t.dep2)}発`, "simple-bus-pos"),
         element("span", `${t.arrStopName}に ${timeText(t.destArrival)} 着`, "simple-bus-pos"),
       );
-      addDiagram(card, "transfer", t);
+      void addDiagram(card, "transfer", t);
       // 実質の余裕（待ち − のりば間の徒歩）が3分以下なら、大きな
       // 文字で注意も出す（通常モードの「乗り換え注意」と同じ物差し）。
       const caution = transferCautionText(t.wait, t.transferWalkMinutes);
