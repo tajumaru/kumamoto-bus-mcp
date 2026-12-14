@@ -25,7 +25,7 @@
      見出しと説明文が読めない（本人の指摘 2026-12-14）。カードの
      中の文字は従来どおり。 */
   body.roasso-win:not(.simple-mode) :is(#favorites-title, #settings-title, #duty-title, #create-title) { color: #f7f2df; }
-  body.roasso-win:not(.simple-mode) :is(.my-route-intro, .my-route-help, #my-route-status, #bottom-favorites-status, #status, #data-update) { color: #f3e9d2; }
+  body.roasso-win:not(.simple-mode) :is(.my-route-intro, .my-route-help, #my-route-status, #bottom-favorites-status, #status) { color: #f3e9d2; }
   body.roasso-win:not(.simple-mode) #duty-entry:not([hidden]):hover { background: rgba(255, 255, 255, .14); }
   /* display: flow-root で子要素の上マージンがヘッダーの外へ突き抜ける
      （マージンの相殺）のを防ぐ。帯（.led）をヘッダーの外へ出したため、
@@ -201,6 +201,7 @@
   #guide-card .guide-num { flex: none; color: var(--accent); font-size: 1.25rem; font-weight: 800; }
   #guide-card button { margin-top: .5rem; padding: .3rem .6rem; }
   footer .guide-link { background: none; border: 0; box-shadow: none; padding: 0; font-size: inherit; color: #fff; text-decoration: underline; }
+  footer .guide-link:hover { background: transparent; }
   form, .row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
   input, button { font: inherit; }
   /* ボタンの長押しで文字選択やメニューが出るのを防ぎ、2本指の拡大は残す。 */
@@ -569,7 +570,7 @@
   .stop-head-icons { display: flex; gap: .1rem; flex: none; }
   .icon-btn { border: 0; background: transparent; box-shadow: none; color: var(--muted); min-width: 44px; min-height: 44px; padding: .35rem; display: inline-flex; align-items: center; justify-content: center; }
   .fav-icon { font-size: 1.5rem; line-height: 1; }
-  .fav-icon[aria-pressed="true"] { color: var(--accent); background: transparent; border: 0; }
+  .fav-icon[aria-pressed="true"] { color: #886800; background: transparent; border: 0; }
   /* 接近通知のベル：登録済みは金色になり、ベルの塗り（SVG の fill）と
      合わせて入っていることが見て分かるようにする。 */
   .push-icon[aria-pressed="true"] { color: var(--accent); background: transparent; border: 0; }
@@ -1083,6 +1084,9 @@
      直接変えて「ボタンと分かる・文字は読める・押せる時より弱い」形に
      する（--warn 地に --muted 文字でコントラスト約4.6:1）。 */
   .family-primary:disabled { background: var(--warn); color: var(--muted); border-color: var(--line); }
+  /* 濃い地のボタンは、重ねても地を明るくしない（クリーム文字が
+     ベージュ地に溶けて読めなくなるため）。 */
+  .return-search-btn:hover, .family-add-btn:hover:not(:disabled), .family-primary:hover:not(:disabled) { background: var(--primary); }
   .family-name-block { background: white; border: 1px solid var(--line); border-radius: .7rem; padding: .7rem .8rem; margin: .55rem 0; }
   .family-name-place { color: var(--muted); margin: 0 0 .45rem; }
   .family-name-input { width: 100%; box-sizing: border-box; font-size: 1.05rem; font-weight: 700; padding: .6rem .7rem; }
@@ -1329,7 +1333,7 @@
   .simple-alight-banner { background: var(--alert); color: #fff; font-weight: 800; font-size: 1.3rem; line-height: 1.5; border-radius: .8rem; padding: .9rem 1rem; }
   .simple-route-list { list-style: none; padding: 0; margin: 0; }
   .simple-route-list li { padding: .7rem 0; border-bottom: 1px solid var(--line); }
-  .simple-route-list li.passed { opacity: .45; }
+  .simple-route-list li.passed { color: #6f6a5c; }
   .simple-route-list .st-time { display: inline-block; font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums; margin-right: .7rem; }
   .simple-route-list .st-name { font-size: 1.35rem; font-weight: 700; }
   .simple-set { display: inline-block; font-weight: 800; color: var(--alert); font-size: 1.2rem; margin-top: .3rem; }
