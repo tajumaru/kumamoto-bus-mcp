@@ -204,7 +204,7 @@ function makeClient() {
     function stopVoiceSession() {}
     function resetSimpleDeleteModes() {}
     function renderSimpleViews() {}
-    function closeSimpleCodeModal() { $("simple-code-modal").hidden = true; }
+    function closeSimpleCodePanel() { $("simple-code-panel").hidden = true; }
     ` +
     sliceConst("simpleDestsKey") +
     sliceConst("simpleHomeKey") +
@@ -268,13 +268,13 @@ function makeClient() {
   localStorage.setItem = () => { throw new Error("容量不足"); };
   await api.receive(code);
   assert.equal((await api.claimHandoffCode(code)).reason, "used");
-  assert.notEqual($("simple-code-modal").hidden, true);
+  assert.notEqual($("simple-code-panel").hidden, true);
   assert.match($("simple-code-status").textContent, /保存できません/);
   assert.equal($("simple-code-retry").hidden, false);
   localStorage.setItem = write;
   await api.receive(code);
   assert.deepEqual(api.loadSimpleDests(), dests);
-  assert.equal($("simple-code-modal").hidden, true);
+  assert.equal($("simple-code-panel").hidden, true);
 }
 
 // 番号受け取り中に通常モードへ切り替えても、保存は完了する。
@@ -320,21 +320,24 @@ assert.ok(pageHtml.includes("10分だけ有効"), "家族画面に期限（10分
 assert.doesNotMatch(pageHtml, /id="simple-code(-open)?"/, "ホームに番号入力の枠かボタンが残っている");
 const qrView = pageHtml.match(/<section [^>]*id="simple-qr"[^>]*>([\s\S]*?)<\/section>/)?.[1] || "";
 assert.match(qrView, /<button type="button" id="simple-qr-code">番号で受け取る<\/button>/, "QR読み込みに番号で受け取るボタンが無い");
-assert.ok(pageHtml.includes('id="simple-code-modal"'), "番号のポップアップが無い");
-assert.ok(!pageHtml.includes('id="simple-code-title"'), "ポップアップに見出しが残っている（入口ボタンと重複するので置かない）");
-assert.ok(pageHtml.includes('aria-label="番号を入れる"'), "ポップアップの支援技術向けの名前が無い");
-assert.ok(pageHtml.includes('id="simple-code-close"'), "ポップアップに閉じるボタンが無い");
-assert.ok(!pageHtml.includes('id="simple-code-form"'), "ポップアップにフォームが残っている");
-assert.ok(!pageHtml.includes('id="simple-code-input"'), "ポップアップにテキスト入力欄が残っている");
-assert.ok(!pageHtml.includes('id="simple-code-submit"'), "ポップアップに「入れる」ボタンが残っている");
-assert.ok(pageHtml.includes('id="simple-code-display"'), "ポップアップに数字の表示エリアが無い");
+assert.ok(qrView.includes('id="simple-code-pad"'), "QR画面の中に番号入力がない");
+assert.ok(!pageHtml.includes('id="simple-code-modal"'));
+assert.ok(!pageHtml.includes('id="simple-code-title"'), "番号入力に見出しが残っている（入口ボタンと重複するので置かない）");
+assert.ok(pageHtml.includes('aria-label="番号を入れる"'), "番号入力の支援技術向けの名前が無い");
+assert.ok(qrView.includes('id="simple-code-close">やめる</button>'));
+assert.match(simpleJs, /"simple-qr-code"\).*?stopSimpleCamera\(\);\s*openSimpleCodePanel\(\)/s);
+assert.match(simpleJs, /"simple-code-close"\).*?closeSimpleCodePanel\(\);\s*void startSimpleCamera\(\)/s);
+assert.ok(!pageHtml.includes('id="simple-code-form"'), "番号入力にフォームが残っている");
+assert.ok(!pageHtml.includes('id="simple-code-input"'), "番号入力にテキスト入力欄が残っている");
+assert.ok(!pageHtml.includes('id="simple-code-submit"'), "番号入力に「入れる」ボタンが残っている");
+assert.ok(pageHtml.includes('id="simple-code-display"'), "番号入力に数字の表示エリアが無い");
 assert.ok(pageHtml.includes("simple-code-slot"), "数字の表示エリアに桁の枠が無い");
 assert.ok(!pageHtml.includes("家族から番号を聞いた"), "旧見出しの言い方が残っている");
 assert.ok(!pageHtml.includes("simple-code-note"), "説明文の段落が残っている");
-assert.ok(pageHtml.includes('id="simple-code-pad"'), "ポップアップに番号のボタン（キーパッド）が無い");
+assert.ok(pageHtml.includes('id="simple-code-pad"'), "番号入力に番号のボタン（キーパッド）が無い");
 assert.ok(pageHtml.includes('data-digit="1"') && pageHtml.includes('data-digit="0"'), "番号のボタンに数字キーが無い");
 assert.ok(pageHtml.includes('data-del="1"'), "番号のボタンに「消す」キーが無い");
-assert.match(simpleJs, /\$\("simple-qr-code"\)\.addEventListener\("click", [^}]*openSimpleCodeModal\(\)/, "QR読み込みから番号入力を開けない");
+assert.match(simpleJs, /\$\("simple-qr-code"\)\.addEventListener\("click", [^}]*openSimpleCodePanel\(\)/, "QR読み込みから番号入力を開けない");
 assert.ok(simpleJs.includes('$("simple-code-close").addEventListener("click"'), "閉じるボタンの配線が無い");
 assert.ok(simpleJs.includes('$("simple-code-pad").addEventListener("click"'), "番号のボタンの配線が無い");
 assert.ok(simpleJs.includes('$("family-make-code").addEventListener("click"'), "「番号で渡す」の配線が無い");

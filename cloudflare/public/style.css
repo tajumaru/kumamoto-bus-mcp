@@ -1298,17 +1298,6 @@
   /* かんたんモードのフッターは従来どおり無地の1行クレジットのままにする
      （車体の意匠と車輪は通常モードだけ）。 */
   body.simple-mode .footer-wheel { display: none; }
-  /* かんたんモードの入口は、白カード全体が押せる1行カード（モックで承認済み）。
-     section が白カードの地（背景・角丸）を持ち、ボタンを行いっぱいに広げて
-     カードのどこを触っても入れるようにする。左の黒タイルの「あ」が目印。 */
-  #simple-entry { padding: 0; }
-  .simple-entry-card { display: flex; align-items: center; gap: .75rem; width: 100%; text-align: left; background: transparent; color: var(--ink); border: 0; border-radius: 1rem; box-shadow: none; padding: .85rem 1rem; }
-  .simple-entry-card:hover { background: var(--hover); }
-  .simple-entry-icon { flex: none; width: 2.75rem; height: 2.75rem; border-radius: .75rem; background: var(--primary); color: var(--primary-ink); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; font-weight: 900; }
-  .simple-entry-text { display: block; }
-  .simple-entry-title { display: block; font-size: 1.05rem; font-weight: 800; }
-  .simple-entry-sub { display: block; font-size: .8rem; color: var(--muted); margin-top: .1rem; }
-  .simple-entry-chev { margin-left: auto; font-size: 1.3rem; font-weight: 900; color: #97781a; }
   .simple-exit-btn { display: block; width: 100%; font-size: 1.25rem; font-weight: 800; padding: 1rem; border-radius: 1rem; }
   .simple-stop-btn { display: block; width: 100%; text-align: left; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   .simple-hint { font-size: .95rem; color: var(--muted); margin: 0 0 .2rem; }
@@ -1326,6 +1315,7 @@
   .simple-bus-time { flex: none; font-size: 2.4rem; font-weight: 900; line-height: 1.1; margin-right: .8rem; font-variant-numeric: tabular-nums; }
   .simple-bus-cd { flex: none; font-size: 1.3rem; font-weight: 800; white-space: nowrap; }
   .simple-bus-dest { flex: 0 0 100%; font-size: 1.4rem; font-weight: 800; margin-top: .3rem; }
+  .simple-bus .walk-diagram-open { width: 100%; min-height: 3.5rem; font-size: 1.3rem; }
   .simple-bus-pos { flex: 0 0 100%; font-size: 1.3rem; font-weight: 800; margin-top: .3rem; }
   .simple-bus-caution { flex: 0 0 100%; font-size: 1.3rem; font-weight: 800; margin-top: .3rem; color: var(--alert); }
   .simple-none { font-size: 1.25rem; font-weight: 700; }
@@ -1415,12 +1405,11 @@
   .simple-card > :first-child { margin-top: 0; }
   .simple-card > :last-child { margin-bottom: 0; }
   /* 「QR読み込み」の「番号で受け取る」を押すと番号入力が開く。
-     中は「閉じる・数字の表示・キーパッド・案内」だけ（見出し・
+     中は「やめる・数字の表示・キーパッド・案内」だけ（見出し・
      入力欄・入れるボタンは置かない）。打った数字は4つの枠に
      大きく出し、空きの桁が一目で分かる形にする。 */
   #simple-qr #simple-qr-code { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; }
-  .simple-code-modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; place-items: center; padding: .75rem; }
-  .simple-code-box { background: var(--surface); border-radius: .8rem; padding: .9rem; width: min(100%, 30rem); max-height: 94vh; max-height: 94dvh; overflow: auto; box-shadow: 0 8px 32px rgba(38, 36, 31, .4); }
+  .simple-code-box { width: min(100%, 30rem); margin: 0 auto; }
   .simple-code-head { display: flex; justify-content: flex-end; margin-bottom: .4rem; }
   .simple-code-display { display: flex; gap: .5rem; justify-content: center; margin: .2rem 0 .4rem; }
   .simple-code-slot { flex: 1 1 0; max-width: 4.4rem; text-align: center; font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.3; padding: .5rem 0; border: 2px solid var(--line); border-radius: .8rem; background: var(--bg); color: var(--ink); }
@@ -1495,7 +1484,7 @@
   }
   body:not(.simple-mode) #bottom-qr { display: none; }
   :root[data-simple="on"][data-font="large"] { font-size: 150%; }
-  :is(#simple-settings, #simple-qr) button {
+  #simple-settings button, #simple-qr > button {
     display: block; width: 100%; margin-top: .65rem; padding: .85rem .25rem;
     font-size: 1.1rem; font-weight: bold; border-radius: .8rem;
   }
@@ -1588,7 +1577,7 @@
      2026-12-14「赤部分はいらない」）。帰り方だけに絞る。
      行き先の入力（検索・地図・声・カテゴリ）も、行き先が自宅に
      決まっているので出さない（同日の追加の指摘）。 */
-  #home-view.gohome > :is(#stop-search-section, #duty-entry, #bousai-banner, .major-stops, #shelter-entry, #shelter-panel, #kansui-entry, #event-pop, #alerts, #simple-entry, #usual-section, #guide-card, #install-guide, #data-update) { display: none; }
+  #home-view.gohome > :is(#stop-search-section, #duty-entry, #bousai-banner, .major-stops, #shelter-entry, #shelter-panel, #kansui-entry, #event-pop, #alerts, #usual-section, #guide-card, #install-guide, #data-update) { display: none; }
   /* 「入力を消す」も隠す：行き先（自宅）を消すと、入力欄が無い
      この画面では何もできなくなる（本人の指摘 2026-12-14）。 */
   #home-view.gohome :is(#route-reset, #place-form, #place-map-pick, #place-voice-status, .route-voice-row, #route-voice-status, .poi-cats-label, .poi-cats) { display: none; }

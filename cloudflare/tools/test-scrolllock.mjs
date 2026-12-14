@@ -2,7 +2,7 @@
 // の固定テスト（本人の実機指摘 2026-12-08「これが出てるあいだ、後ろが
 // スクロールできる」）。iOS Safari でも効くよう、開いた位置で body を
 // position:fixed にして固定し、閉じる時に元のスクロール位置へ戻す。
-// 地図モーダルと家族モーダルが共通部品を使うことも固定する。
+// 地図だけを固定し、番号入力ではスクロールできることも確認する。
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -17,8 +17,8 @@ const placesJs = await readFile(new URL("../public/js/places.js", import.meta.ur
     "行き先を作る画面がページ切り替えになっていない");
   assert.ok(!open.slice(0, open.indexOf("\n}\n")).includes("lockBodyScroll();"),
     "行き先を作る画面（ページ）で背景を固定している");
-  assert.ok(simpleJs.includes("unlockBodyScroll();"),
-    "モーダルを閉じる時に背景の固定を解いていない");
+  const panel = simpleJs.slice(simpleJs.indexOf("function openSimpleCodePanel"), simpleJs.indexOf("async function submitSimpleCode"));
+  assert.doesNotMatch(panel, /lockBodyScroll\(/, "画面内の番号入力では背景を固定しない");
   const openMap = placesJs.slice(placesJs.indexOf("function openPlaceMapModal"));
   assert.ok(openMap.slice(0, openMap.indexOf("\n}\n")).includes("lockBodyScroll();"),
     "地図モーダルを開く時に背景を固定していない");

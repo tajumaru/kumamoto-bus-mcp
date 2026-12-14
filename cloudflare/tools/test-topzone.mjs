@@ -74,8 +74,7 @@ assert.ok(pageHtml.includes('id="nearby-home-section"'),
   "現在地付近のバスのセクション（#nearby-home-section）が index.html にない");
 assert.ok(pageHtml.indexOf('id="bousai-banner"') < pageHtml.indexOf('id="nearby-home-section"'),
   "確認ゾーンは防災の帯の下に置く");
-assert.ok(pageHtml.indexOf('id="nearby-home-section"') < pageHtml.indexOf('id="simple-entry"'),
-  "確認ゾーンは従来の並び（かんたんモード入口など）より上に置く");
+assert.ok(!pageHtml.includes('id="simple-entry"'), "独立した入口カードが残っている");
 assert.ok(pageHtml.includes("<h2>現在地付近のバス</h2>"),
   "見出しは承認済みプレビューの文言「現在地付近のバス」");
 

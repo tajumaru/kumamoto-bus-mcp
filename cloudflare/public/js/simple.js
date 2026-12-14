@@ -23,7 +23,10 @@ function applySimpleMode(on, save = true, view = "home") {
   if (simpleMode && simpleView === "voice") stopSpeech();
   resetSimpleDeleteModes();
   if (simpleMode && !on) selectBottomTab($("bottom-home"));
-  if (!on && simpleView === "qr") stopSimpleCamera();
+  if (simpleView === "qr") {
+    stopSimpleCamera();
+    closeSimpleCodePanel();
+  }
   simpleMode = on;
   $("bottom-settings-button").setAttribute("aria-controls", on ? "simple-settings" : "settings-view");
   document.documentElement.dataset.simple = on ? "on" : "off";
@@ -394,25 +397,23 @@ function simpleStopVoiceChoice(query) {
   return { pick: null, candidates: stops.slice(0, 8) };
 }
 
-// announceMiss は「探す」ボタンを押した時だけ true。入力のたびの
-// 0件で読み上げると煩いので、逐次表示では出さない（利用者の声への
-// 改善 2026-12-08：かんたんモードの失敗は読み上げでも伝える）。
-function renderSimpleResults(announceMiss = false) {
-  renderSimpleStopChoices($("simple-results"), $("simple-query").value, name => simpleOpenStop(name), announceMiss);
+// 入力中はバス停だけを候補にし、検索を押した時だけ施設まで探す。
+function renderSimpleResults(submitted = false) {
+  const text = $("simple-query").value.trim();
+  renderSimpleStopChoices($("simple-results"), text, name => simpleOpenStop(name), () => {
+    if (submitted) void startSimpleVoiceUnified(text);
+  });
 }
 
-function renderSimpleStopChoices(box, value, onSelect, announceMiss = false) {
+function renderSimpleStopChoices(box, value, onSelect, onMiss) {
   box.replaceChildren();
   if (!data) return;
   const query = normalize(value);
   if (!query) return;
   const stops = simpleSearchStops(query).slice(0, 8);
   if (!stops.length) {
-    box.append(element("p", "バス停が見つかりませんでした。バス停名の一部や、読み（ひらがな）でも探せます。", "muted"));
-    if (announceMiss) {
-      box.scrollIntoView({ block: "nearest" });
-      speakSimpleText("バス停が見つからなかったよ。バス停名の一部や、読みでも探せるよ。");
-    }
+    if (onMiss) onMiss();
+    else box.append(element("p", "バス停が見つかりませんでした。バス停名の一部や、読み（ひらがな）でも探せます。", "muted"));
     return;
   }
   for (const stop of stops) {
@@ -817,7 +818,7 @@ async function startSimpleVoiceRoute(query) {
     return;
   }
   simpleVoicePhase = "message";
-  simpleVoiceMessage = `「${query}」は見つからなかったよ。バス停の名前や、施設の名前で、もう一度言ってみてね。`;
+  simpleVoiceMessage = `「${query}」は見つからなかったよ。バス停の名前や、施設の名前で、もう一度探してみてね。`;
   renderSimpleViews();
   speakSimpleText(simpleVoiceMessage);
 }
@@ -875,7 +876,7 @@ async function simpleVoiceShowPlace(place, request, boardStopName = null, goingH
   // 分かればそれを、便が1本も無ければ行き先の最寄りのバス停を使う。
   const destStopName = directs[0]?.arrStopName ?? transfers[0]?.arrStopName
     ?? nearestStopNameWide(Number(place.lat), Number(place.lon));
-  simpleVoiceResult = { placeLabel, originName, directs, transfers, direction: "out", destStopName, goingHome };
+  simpleVoiceResult = { place, placeLabel, originName, directs, transfers, direction: "out", destStopName, goingHome };
   simpleVoicePhase = "result";
   simpleVoiceMessage = "";
   renderSimpleViews();
@@ -1089,6 +1090,24 @@ function renderSimpleVoice() {
         returning ? "帰りのバスは、今日はもうなかよ。" : "今日はもう、行くバスはなかよ。",
         "simple-none"));
     }
+    // 便ごとに最後の降り場を特定する。自宅の座標は経路検索に渡さない。
+    const result = simpleVoiceResult;
+    function addDiagram(card, kind, item) {
+      const place = result.place;
+      if (returning || result.goingHome || !place || place.mapPick || place.lon == null) return;
+      const to = walkDiagramPoint(place.lat, place.lon);
+      if (!to) return;
+      const rides = itineraryGuideSteps(kind, item, null, now).filter(step => step.leg);
+      const leg = rides[rides.length - 1]?.leg;
+      if (!leg) return;
+      const fromName = item.arrStopName;
+      const from = walkDiagramAlightPoint(fromName, { leg, bus: itineraryLegBus(leg) });
+      if (!from || (from[0] === to[0] && from[1] === to[1])) return;
+      const button = element("button", "降りてからの図を見る", "walk-diagram-open");
+      button.type = "button";
+      addLazyWalkDiagramButton({ simpleResult: result }, card, button,
+        { fromName, toName: placeLabel, toDescription: "到着です", from, to });
+    }
     for (const bus of directs) {
       const card = element("div", undefined, "simple-bus");
       card.append(
@@ -1097,6 +1116,7 @@ function renderSimpleVoice() {
         element("span", `${data.heads[bus.head]}行き`, "simple-bus-dest"),
         element("span", `${bus.arrStopName}に ${timeText(bus.arr)} 着`, "simple-bus-pos"),
       );
+      addDiagram(card, "direct", bus);
       busesBox.append(card);
     }
     for (const t of transfers) {
@@ -1109,6 +1129,7 @@ function renderSimpleVoice() {
         element("span", `${data.heads[t.head2]}行き ${timeText(t.dep2)}発`, "simple-bus-pos"),
         element("span", `${t.arrStopName}に ${timeText(t.destArrival)} 着`, "simple-bus-pos"),
       );
+      addDiagram(card, "transfer", t);
       // 実質の余裕（待ち − のりば間の徒歩）が3分以下なら、大きな
       // 文字で注意も出す（通常モードの「乗り換え注意」と同じ物差し）。
       const caution = transferCautionText(t.wait, t.transferWalkMinutes);
@@ -1118,7 +1139,7 @@ function renderSimpleVoice() {
     paintSimpleVoiceActions(actionsBox, simpleVoiceResult);
     return;
   }
-  title.textContent = simpleVoiceResult?.goingHome ? "自宅へのバス" : "声で行き方を聞く";
+  title.textContent = simpleVoiceResult?.goingHome ? "自宅へのバス" : "行き方を探す";
   message.textContent = simpleVoiceMessage;
   message.hidden = !simpleVoiceMessage;
 }
@@ -1386,7 +1407,6 @@ $("settings-simple").addEventListener("click", () => {
 $("simple-normal").addEventListener("click", () => applySimpleMode(false));
 $("simple-home-edit").addEventListener("click", () => openHomePlaceModal());
 
-$("simple-on").addEventListener("click", () => applySimpleMode(true));
 $("simple-off").addEventListener("click", () => applySimpleMode(false));
 $("simple-dep-back").addEventListener("click", () => {
   eventTripGuard.invalidate();
@@ -2373,8 +2393,8 @@ $("bottom-qr").addEventListener("click", () => {
   void startSimpleCamera();
 });
 $("simple-qr-code").addEventListener("click", () => {
-  applySimpleMode(true, false);
-  openSimpleCodeModal();
+  stopSimpleCamera();
+  openSimpleCodePanel();
 });
 function leaveSimpleCamera() {
   if (simpleMode && simpleView === "qr") applySimpleMode(true, false);
@@ -2386,7 +2406,7 @@ document.addEventListener("visibilitychange", () => {
 
 let pendingSimpleCode = null;
 $("simple-code-retry").addEventListener("click", () => void submitSimpleCode());
-function openSimpleCodeModal() {
+function openSimpleCodePanel() {
   pendingSimpleCode = null;
   $("simple-code-retry").hidden = true;
   $("simple-code-pad").hidden = false;
@@ -2394,22 +2414,27 @@ function openSimpleCodeModal() {
   simpleCodeDigits = "";
   renderSimpleCodeDisplay();
   $("simple-code-status").textContent = "";
-  $("simple-code-modal").hidden = false;
-  lockBodyScroll();
+  $("simple-qr-code").hidden = true;
+  $("simple-qr-status").hidden = true;
+  $("simple-code-panel").hidden = false;
 }
-function closeSimpleCodeModal() {
+function closeSimpleCodePanel() {
   // 閉じた時点で、その開き直し向けの受け取り完了は無効にする
   // （完了側がもう一度閉じる処理を呼ばないことも含む）。
   pendingSimpleCode = null;
   simpleCodeGuard.invalidate();
-  $("simple-code-modal").hidden = true;
-  unlockBodyScroll();
+  $("simple-code-panel").hidden = true;
+  $("simple-qr-code").hidden = false;
+  $("simple-qr-status").hidden = false;
 }
-$("simple-code-close").addEventListener("click", closeSimpleCodeModal);
+$("simple-code-close").addEventListener("click", () => {
+  closeSimpleCodePanel();
+  void startSimpleCamera();
+});
 // 番号の受け取り本体。4桁そろった時点でキーパッド側から呼ばれる。
 // 成功したらリンク取り込みと同じ後処理（applyDestLink）で保存し、
-// ポップアップを閉じてお知らせつきでホームを描き直す。失敗は
-// ポップアップの中で大きな文字ではっきり出し、読み上げでも
+// 番号入力を閉じてお知らせつきでホームを描き直す。失敗は
+// 番号入力の下に大きな文字ではっきり出し、読み上げでも
 // 伝え、数字は空に戻して打ち直せる形にする（黙って閉じたり
 // ホームに戻して終わりにしたりはしない）。二重送信は
 // simpleCodeBusy で止める。
@@ -2453,7 +2478,8 @@ async function submitSimpleCode() {
       simpleLineNotice = lineImportNotice;
       if (simpleCodeGuard.isCurrent(session)) {
         simpleCodeDigits = "";
-        closeSimpleCodeModal();
+        closeSimpleCodePanel();
+        simpleView = "home";
       }
       renderSimpleViews();
       return;

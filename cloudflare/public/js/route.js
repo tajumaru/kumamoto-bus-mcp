@@ -1221,6 +1221,10 @@ function addTransferWalkDiagramButton(itinerary, row, firstRide, lastRide) {
 }
 
 function walkDiagramVisible(itinerary) {
+  if (itinerary.simpleResult) {
+    return simpleMode && simpleView === "voice" && simpleVoicePhase === "result"
+      && simpleVoiceResult === itinerary.simpleResult;
+  }
   return currentItinerary === itinerary && !$("itinerary").hidden
     && !document.body.classList.contains("simple-mode");
 }
@@ -1289,7 +1293,6 @@ function addLazyWalkDiagramButton(itinerary, row, button, segment, cache = false
     button.disabled = true;
     status.textContent = "道順を読み込み中…";
     const route = await resolveWalkLatLngs(segment);
-    if (currentItinerary !== itinerary) return;
     button.disabled = false;
     status.textContent = "";
     if (!walkDiagramVisible(itinerary)) return;
@@ -1322,7 +1325,7 @@ $("walk-diagram-close").addEventListener("click", closeWalkDiagram);
 
 function openWalkDiagram(itinerary, { fromName, toName, toDescription, homeMinutes }, latlngs, opener) {
   const modal = $("walk-diagram-modal");
-  if (!modal.hidden || currentItinerary !== itinerary) return;
+  if (!modal.hidden || !walkDiagramVisible(itinerary)) return;
   const entries = latlngs.length ? walkDiagramEntries(latlngs) : [];
   const straight = entries.length === 2;
   const list = element("ol", undefined, "walk-diagram-list");
@@ -1354,13 +1357,13 @@ function openWalkDiagram(itinerary, { fromName, toName, toDescription, homeMinut
   }
   const content = $("walk-diagram-content");
   content.replaceChildren(list);
+  if ((homeMinutes !== undefined || itinerary.simpleResult) && latlngs.length >= 2) {
+    const direction = element("button", "方向あってる？", "walk-diagram-open");
+    direction.type = "button";
+    direction.addEventListener("click", () => openWalkDirection(latlngs, { fromName, toName }));
+    content.append(direction);
+  }
   if (homeMinutes !== undefined) {
-    if (latlngs.length >= 2) {
-      const direction = element("button", "方向あってる？", "walk-diagram-open");
-      direction.type = "button";
-      direction.addEventListener("click", () => openWalkDirection(latlngs, { fromName, toName }));
-      content.append(direction);
-    }
     content.append(element("p", "最寄りのバス停から自宅までは道順が分からないため、方向ははっきりしません。", "guide-sub"));
   }
   walkDiagramOpener = opener;

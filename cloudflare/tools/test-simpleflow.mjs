@@ -91,3 +91,30 @@ for (const home of [false, true]) {
     assert.deepEqual(calls, [["駅前", home ? 1 : 2]]);
   });
 }
+
+// 家族の行き先と声の検索で共通の結果画面。便ごとに実際の降り場から案内する。
+test("直通と乗り換えの各降り場から施設までの図を開ける", () => {
+  const render = extract("renderSimpleVoice");
+  const segments = [];
+  const result = { place: { lat: 32, lon: 130 }, placeLabel: "中央病院", direction: "out",
+    directs: [{ arrStopName: "東口" }, { arrStopName: "西口" }], transfers: [] };
+  const env = {
+    simpleVoicePhase: "result", simpleVoiceResult: result, data: { heads: [] },
+    $: () => ({ replaceChildren() {}, append() {} }),
+    element: () => ({ append() {} }), dayPrefixOf() {}, timeText() {}, countdownText() {},
+    paintSimpleVoiceActions() {}, transferCautionText() {},
+    walkDiagramPoint: (lat, lon) => [lat, lon], walkDiagramAlightPoint: () => [32.01, 130],
+    itineraryGuideSteps: () => [{ leg: {} }], itineraryLegBus: () => null,
+    addLazyWalkDiagramButton: (_, row, button, segment) => segments.push(segment),
+  };
+  const draw = new Function(...Object.keys(env), render + "\nrenderSimpleVoice();");
+  draw(...Object.values(env));
+  assert.deepEqual(segments.map(s => s.fromName), ["東口", "西口"]);
+  result.directs = [];
+  result.transfers = [{ arrStopName: "南口" }];
+  draw(...Object.values(env));
+  assert.equal(segments[2].fromName, "南口");
+  result.goingHome = true;
+  draw(...Object.values(env));
+  assert.equal(segments.length, 3);
+});

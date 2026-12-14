@@ -41,9 +41,9 @@ assert.ok(manifest.icons.every(icon => icon.src.includes("-v4.png")), "アイコ
 assert.ok(startupJs.includes('$("guide-simple")?.addEventListener("click"'),
   "分岐ボタンの配線がない");
 assert.ok(startupJs.includes("applySimpleMode(true);"), "分岐から かんたんモードに入らない");
-assert.ok(pageHtml.includes('<span class="simple-entry-sub">文字が大きく、ボタンが少ない画面です</span>'),
-  "入口カードの副文が得られる姿になっていない");
-assert.ok(!pageHtml.includes("大きな文字で、かんたんに見る"), "入口カードの旧い副文が残っている");
+assert.ok(!pageHtml.includes('id="simple-on"'));
+assert.match(simpleJs, /\$\("settings-simple"\).*?applySimpleMode\(true\)/s);
+assert.ok(pageHtml.includes("バス停や行きたい場所を探す"));
 
 // --- ③ 失敗の帯（見た目と出し方） ---
 assert.ok(styleCss.includes(".status-error"), ".status-error のクラスがない");
@@ -76,11 +76,8 @@ assert.ok(placesJs.includes('status.textContent = "距離と徒歩時間は直�
   "案内文まで帯にしている");
 
 // --- ③ かんたんモードの読み上げ ---
-assert.ok(simpleJs.includes("function renderSimpleResults(announceMiss = false)"),
-  "かんたん検索の読み上げ出し分けがない");
-assert.ok(simpleJs.includes("renderSimpleResults(true);"), "「探す」押下で読み上げが付いていない");
-assert.ok(simpleJs.includes('speakSimpleText("バス停が見つからなかったよ。'),
-  "かんたん検索の0件を読み上げていない");
+assert.ok(simpleJs.includes("renderSimpleResults(true);"), "検索で施設まで探せない");
+assert.match(simpleJs, /は見つからなかったよ。バス停の名前や、施設の名前.*?speakSimpleText\(simpleVoiceMessage\)/s);
 assert.ok(simpleJs.includes('speakSimpleText("聞き取れなかったよ。もう一度、ボタンを押して話してね。");'),
   "声の失敗を読み上げていない");
 

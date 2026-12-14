@@ -17,14 +17,15 @@ function sourceOf(name) {
   const results = { replaceChildren() {}, append() {}, scrollIntoView() {} };
   const context = {
     $: id => ({
-      value: "存在しない停留所",
+      value: "中央病院",
       addEventListener: (_, handler) => handlers.set(id, handler),
       ...(id === "simple-results" ? results : {}),
     }),
     data: {},
     normalize: value => value,
     simpleSearchStops: () => [],
-    element() {},
+    startSimpleVoiceUnified: text => { context.place = text; },
+    element: () => ({ addEventListener() {} }),
     speakSimpleText: text => speech.push(text),
   };
   const listeners = [
@@ -33,9 +34,15 @@ function sourceOf(name) {
   ];
   runInNewContext([sourceOf("renderSimpleStopChoices"), sourceOf("renderSimpleResults"), ...listeners].join("\n"), context);
   handlers.get("simple-query")({ type: "input" });
+  assert.equal(context.place, undefined);
   assert.equal(speech.length, 0);
   handlers.get("simple-form")({ preventDefault() {} });
-  assert.equal(speech.length, 1);
+  assert.equal(context.place, "中央病院");
+  context.place = undefined;
+  context.simpleSearchStops = () => [{ name: "中央病院前" }];
+  handlers.get("simple-form")({ preventDefault() {} });
+  assert.equal(context.place, undefined, "バス停が一致するときは施設検索に進まない");
+  assert.equal(speech.length, 0);
 }
 
 {
