@@ -1521,6 +1521,7 @@
     padding: .35rem;
     border-radius: 50%;
   }
+  body:has(#favorites-view:not([hidden])) > header,
   body:has(#favorites-view:not([hidden])) footer,
   body:has(#favorites-view:not([hidden])) .road { display: none; }
   #settings-view button { display: block; width: 100%; min-height: 44px; }
@@ -1571,6 +1572,13 @@
   #my-route-add { width: 100%; min-height: 50px; margin-top: 1.1rem; }
   #my-route-add:disabled, .my-route-actions button:disabled { opacity: .6; }
   #my-route-form { padding: .8rem; border: 1px solid var(--line); border-radius: .75rem; background: white; }
+  .my-route-choices { display: flex; flex-wrap: wrap; gap: .5rem; }
+  #my-route-picker button { min-height: 46px; padding: .45rem .65rem; border-radius: 2rem; }
+  #my-route-no-time, #my-route-save { width: 100%; margin-bottom: .65rem; }
+  #my-route-picker button[aria-pressed="true"], #my-route-save { background: #15181a; color: white; }
+  #my-route-count, #my-route-pair, #my-route-selection, #my-route-save { font-weight: 700; }
+  #my-route-selection { color: #795e10; }
+  .my-route-card .my-route-next { font-size: .875rem; }
   #my-route-status:empty,
   #favorites-view:has(.my-route-card, #favorites-stops .bus) #bottom-favorites-status { display: none; }
   /* 自宅に帰る画面では、ホームの入口類は出さない（本人の指摘

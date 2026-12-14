@@ -48,12 +48,13 @@ const localStorage = {
   removeItem: key => storage.delete(key),
 };
 
-const now = Date.parse("2026-12-13T11:08:00Z") / 1000;
+let now = Date.parse("2026-12-13T11:08:00Z") / 1000;
 const FakeDate = class extends Date { static now() { return now * 1000; } };
 const stops = [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C" }];
 const data = {
-  stops,
-  groups: [{ start: "20261213", end: "20261213", mask: "1111111", add: [], rem: [] }],
+  stops, routes: ["R"],
+  groups: [{ start: "20261213", end: "20261213", mask: "1111111", add: [], rem: [] },
+    { start: "20261214", end: "20261218", mask: "1111100", add: [], rem: [] }],
   trips: [
     [[0, 1214], [1, 1234]],
     [[0, 1219], [1, 1229]],
@@ -61,9 +62,11 @@ const data = {
     [[0, 1211], [2, 1219]], // 別の行き先
     [[0, 1207], [1, 1217]], // 定刻は過ぎたが遅れて来る
     [[0, 1212], [1, 1222, 1]], // 降車できない
+    [[0, 1215], [1, 1235]],
+    [[0, 450], [1, 475]],
   ],
   times: {
-    a: { 0: [[1214, 0, 0, 0], [1219, 0, 0, 1], [1211, 0, 0, 3], [1207, 0, 0, 4], [1212, 0, 0, 5]] },
+    a: { 1: [[1215, 0, 0, 6], [450, 0, 0, 7]], 0: [[1214, 0, 0, 0], [1219, 0, 0, 1], [1211, 0, 0, 3], [1207, 0, 0, 4], [1212, 0, 0, 5]] },
     b: { 0: [[1218, 0, 0, 2]] },
     c: {},
   },
@@ -72,6 +75,7 @@ const data = {
 const openDetails = [];
 const create = new Function("$", "element", "button", "localStorage", "data", "Date", "openMyRouteDetails", `
   const jst = 9 * 3600, daySeconds = 86400;
+  const jpHolidays = new Set();
   const fullLoaded = true, fullLoadFailed = false;
   const stopsByName = new Map(data.stops.map(stop => [stop.name, [stop.id]]));
   const stopsById = new Map(data.stops.map(stop => [stop.id, stop]));
@@ -110,16 +114,21 @@ const app = create($, element, button, localStorage, data, FakeDate, (...args) =
 app.renderPlaceFavorites();
 app.renderFavoritesView();
 
-function register(from, to) {
+function register(from, to, choose) {
   $("my-route-add").click();
   for (const name of [from, to]) {
     $("my-route-query").value = name;
     $("my-route-form").dispatchEvent(new Event("submit", { cancelable: true }));
     $("my-route-search-results").children[0].click();
   }
+  if (choose) choose();
+  $("my-route-save").click();
 }
 
-register("A", "B");
+register("A", "B", () => {
+  $("my-route-minutes").children[0].click();
+  $("my-route-no-time").click();
+});
 assert.equal($("my-route-form").scrollOptions, undefined, "初回登録の表示は維持");
 assert.deepEqual(app.loadFavorites(), ["A", { t: "line", sid: "a", rid: 0, hid: 0 },
   { t: "my-route", from: "A", to: "B" }]);
@@ -159,4 +168,28 @@ assert.equal(app.loadFavorites().length, 3);
 assert.deepEqual(app.orderedFavoriteCards().map(card => card.kind), ["stop", "line"]);
 assert.equal($("favorites-stops").children[0].textContent, "A");
 assert.equal($("place-favs").children[1].textContent, "熊本城");
+$("my-route-edit").click();
+register("A", "B", () => {
+  const choices = () => $("my-route-minutes").children.map(node => node.textContent);
+  assert.deepEqual(choices(), ["20:15"]);
+  $("my-route-hours").children[0].click();
+  assert.deepEqual(choices(), ["7:30"]);
+  $("my-route-minutes").children[0].click();
+  $("my-route-no-time").click();
+  $("my-route-hours").children[1].click();
+  $("my-route-minutes").children[0].click();
+});
+assert.deepEqual(app.loadFavorites().at(-1), {
+  t: "my-route", from: "A", to: "B", minute: 1215, routeHint: "R",
+});
+const timed = routeCards()[1].children[1];
+assert.equal(timed.children[0].textContent, "いつもの便");
+// 日曜は定刻20:14が最寄り。実況では2分遅れ。
+assert.deepEqual(timed.children[1].children.map(node => node.textContent),
+  ["あと 8 分", "20:14 発（2分遅れ）"]);
+assert.equal(timed.children[2].textContent, "次のバス 20:19 発");
+now += 9 * 60;
+app.renderFavoritesView();
+assert.equal(timed.children[0].textContent, "今日のいつもの便は出ました");
+assert.equal(timed.children[1].textContent, "次のバス 20:19 発");
 console.log("test-myroute: ok");
