@@ -24,7 +24,7 @@ function fn(source, name) {
 function node(tag, value, className) {
   return {
     tag, value, className, children: [], style: {},
-    setAttribute() {}, addEventListener() {},
+    setAttribute() {}, addEventListener(event, action) { this[event] = action; },
     classList: { add() {}, contains() { return false; } },
     replaceChildren() { this.children = []; },
     append(...parts) { this.children.push(...parts); },
@@ -37,7 +37,11 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
   const stopsById = new Map(dataset.stops.map(stop => [stop.id, stop]));
   const stopsByName = new Map();
   const toggle = { on: false, getAttribute: () => String(toggle.on) };
+  const actions = [];
   const controls = {
+    "itinerary-home-hitokoto": { cloneNode: () => ({ ...node("p"), removeAttribute() {} }) },
+    "bottom-home": { click: () => actions.push("home") },
+    "place-query": { focus: () => actions.push("focus") },
     "route-tram-toggle": toggle, "route-results": node("div"), itinerary: node("section"),
     "arrive-by-time": { value: "" }, "time-mode-arrive": { getAttribute: () => "false" },
   };
@@ -65,6 +69,7 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     "itineraryMapModel", "itineraryDetailPlan", "destWalkMinutes", "collectRouteCards", "routeOriginPoint",
     "walkCard", "cardsStartTomorrow", "appendRouteCards", "renderRouteResults", "nearestMissCards",
   ];
+  if (routeSource.includes("function isAlreadyHome(")) methods.push("isAlreadyHome", "shouldShowAlreadyHome");
   const departuresMethods = [
     "serviceDay", "runsOn", "callAllowsDrop", "transferWalkMinutes", "transferMarginMinutes",
     "transferCautionText", "secondLeg", "transferOptions", "directAlightPosition", "arriveByOptions", "directOptions",
@@ -74,7 +79,8 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
   const factory = new Function("data", "stopsById", "stopsByName", "element", "routesAtStops", "$", "document", "fetch",
     "liveTrips", "stopRoutes", "stopIndexById", `
     const jst = 32400, daySeconds = 86400, fullLoaded = true, fullLoadFailed = false;
-    const ensureTimesForStops = () => null, ensureTripsFor = () => null, ensureStopDepartures = () => null;
+    const ensureTimesForStops = () => null, ensureTripsFor = () => null, ensureStopDepartures = () => { searches++; };
+    let searches = 0;
     const fares = { flat: { 0: 200 } };
     const fareTo = () => undefined;
     const currentTrip = ({index}) => liveTrips[index] ? {trip: liveTrips[index]} : {};
@@ -94,8 +100,9 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     ${feature}
     ${feature ? tramJs.replace("export async function", "async function") : ""}
     return {
-      render: async (origin, destination, time) => {
-        routeOrigin = {name: origin};
+      searches: () => searches,
+      render: async (origin, destination, time, position) => {
+        routeOrigin = {name: origin, ...position};
         routeDestination = destination;
         const now = Date.now;
         try { Date.now = () => time * 1000; await renderRouteResults(); }
@@ -106,7 +113,7 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     };
   `);
   const env = factory(dataset, stopsById, stopsByName, node, routesAtStops, id => controls[id], document, fetch, liveTrips, indexedRoutes, stopIndex);
-  return { ...env, stopsByName, requestLog, toggle, document, results: controls["route-results"] };
+  return { ...env, actions, stopsByName, requestLog, toggle, document, results: controls["route-results"] };
 }
 
 const day = Date.parse("2026-12-07T00:00:00+09:00") / 1000;
@@ -149,6 +156,27 @@ assert.equal(tram.fare, 200);
 assert.deepEqual(tram.routes, [["A系統", "#E50014"], ["B系統", "#005BAC"]]);
 assert.ok(tram.trips.length > 1000 && tram.groups.length && tram.start < tram.end);
 assert.ok(data.stops.every(entry => !entry.id.startsWith("shiden:")));
+
+// 自宅付近では、便の検索そのものを省き、ホームの検索欄へ戻れる。
+{
+  const env = harness(route, departures, fixtureData, fixtureTram);
+  const home = { ...target(["t"], { name: "自宅", lat: 32.82, lon: 130.7 }), privateHome: true };
+  const near = { geo: true, lat: 32.8201, lon: 130.7, accuracy: 20, distance: 0 };
+  await env.render("バス出発", home, now, near);
+  assert.equal(env.searches(), 0);
+  assert.equal(contents(env.results), "もう自宅の近くです 行き先を探す");
+  env.results.children.find(child => child.tag === "button").click();
+  assert.deepEqual(env.actions, ["home", "focus"]);
+
+  // 遠い、精度不足、位置が取れずバス停を手で選んだ場合。
+  for (const position of [{ ...near, lat: 32.78 }, { ...near, accuracy: 100 }, undefined]) {
+    const before = env.searches();
+    await env.render("バス出発", home, now, position);
+    assert.ok(env.searches() > before);
+    assert.match(contents(env.results), /09:02/);
+    assert.doesNotMatch(contents(env.results), /行き先を探す/);
+  }
+}
 
 await fixture.render("バス出発", target(["t"]), now);
 assert.deepEqual(fixture.requestLog, []);
