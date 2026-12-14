@@ -129,7 +129,7 @@ const dataFactory = new Function(
   "directCard", "transferCard", "walkTransferCard",
   `const ensureTimesForStops = () => null, ensureTripsFor = () => null, routesAtStops = () => null, fullLoadFailed = false;\n` +
   `${sliceFunction("distanceMeters")}\n${sliceFunction("callAllowsDrop")}\n${routeBlock}\n` +
-  `${sliceFunction("arriveByOptions")}\n${sliceFunction("afterDeadlineOptions")}\n` +
+  `${sliceFunction("directAlightPosition")}\n${sliceFunction("arriveByOptions")}\n${sliceFunction("afterDeadlineOptions")}\n` +
   `${sliceFunction("transferWalkOption")}\n${sliceFunction("destWalkMinutes")}\n` +
   `${sliceFunction("routeCardArrival")}\n` +
   `async ${sliceFunction("collectRouteCards")}\nasync ${sliceFunction("nearestMissCards")}\n` +

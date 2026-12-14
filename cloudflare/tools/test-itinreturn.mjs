@@ -30,7 +30,7 @@ const factory = new Function(
   "data", "stopsByName", "stopsById", "runsOn", "serviceDay", "jst", "daySeconds",
   "routeDestination", "directCard", "transferCard", "walkTransferCard",
   `const ensureTimesForStops = () => null, ensureTripsFor = () => null, routesAtStops = () => null, fullLoadFailed = false;\n${sliceFunction("distanceMeters")}\n${sliceFunction("callAllowsDrop")}\n${routeSource}\n` +
-  `${sliceFunction("arriveByOptions")}\n${sliceFunction("directOptions")}\n${sliceFunction("departStartAt")}\n` +
+  `${sliceFunction("directAlightPosition")}\n${sliceFunction("arriveByOptions")}\n${sliceFunction("directOptions")}\n${sliceFunction("departStartAt")}\n` +
   `${sliceFunction("transferWalkOption")}\n${sliceFunction("destWalkMinutes")}\n` +
   `${sliceFunction("simpleVoiceDestinationIds")}\n${sliceFunction("simpleVoiceStopDestinationIds")}\n` +
   `async ${sliceFunction("collectRouteCards")}\n` +

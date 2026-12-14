@@ -2214,9 +2214,8 @@ function firstDirectDeparture(originName, destinationIds, from, until) {
         const position = calls.findIndex(([stopIndex, time]) =>
           data.stops[stopIndex].id === id && time === minutes);
         if (position < 0) continue;
-        if (!calls.slice(position + 1)
-          .some(([stopIndex, , noDrop]) =>
-            noDrop !== 1 && destinationIds.has(data.stops[stopIndex].id))) continue;
+        const alightPosition = directAlightPosition(calls, position, destinationIds, originIds, group, index);
+        if (alightPosition < 0) continue;
         for (const day of runningDays) {
           const dep = day.start + minutes * 60;
           if (dep < from || dep >= until) continue;
