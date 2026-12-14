@@ -314,10 +314,10 @@ const routeFactory = new Function(
   "routeDestination", "directCard", "transferCard", "walkTransferCard",
   `const ensureTimesForStops = () => null, ensureTripsFor = () => null, routesAtStops = () => null, fullLoadFailed = false;
 ${sliceFunction("distanceMeters")}\n${sliceFunction("callAllowsDrop")}\n${routeSource}\n` +
-  `${sliceFunction("arriveByOptions")}\n${sliceFunction("directOptions")}\n` +
+  `${sliceFunction("directAlightPosition")}\n${sliceFunction("arriveByOptions")}\n${sliceFunction("directOptions")}\n` +
   `${sliceFunction("transferWalkOption")}\n${sliceFunction("destWalkMinutes")}\nasync ${sliceFunction("collectRouteCards")}\n` +
   "const ensureStopDepartures = () => null;" +
-  "return { collectRouteCards: (...args) => collectRouteCards(...args, routeDestination, () => true) };",
+  "return { directOptions, arriveByOptions, collectRouteCards: (...args) => collectRouteCards(...args, routeDestination, () => true) };",
 );
 
 function makeRouteEnv(stopList, tripList, times, walkByName = new Map(), place = null) {
@@ -334,6 +334,30 @@ function makeRouteEnv(stopList, tripList, times, walkByName = new Map(), place =
 }
 
 const at = minutes => start + minutes * 60;
+
+// 水前寺駅前を別ののりばで再訪する同一便。先に通る上保田窪には戻れない。
+{
+  const stops = [
+    { id: "a", name: "水前寺駅前" }, { id: "b", name: "水前寺駅前" },
+    { id: "d", name: "上保田窪" },
+  ];
+  const trips = [
+    [[2, 925], [0, 931], [1, 1010], [2, 1018]],
+    [[0, 950], [2, null]],
+    [[0, 960], [2, 968, 1]],
+  ];
+  const times = { a: { 0: [[931, 0, 0, 0], [950, 0, 0, 1], [960, 0, 0, 2], [970, 0, 0, 3]] },
+    b: { 0: [[1010, 0, 0, 0]] } };
+  const search = makeRouteEnv(stops, trips, times);
+  const args = ["水前寺駅前", new Set(["d"])];
+  const today = rows => rows.filter(row => row.dep < at(1440)).map(row => [row.dep, row.arr]);
+  assert.deepEqual(today(search.directOptions(...args, at(779))), [[at(1010), at(1018)]],
+    "時刻不明・降車不可・便情報なしを除き、同じ便の後の乗車だけを案内");
+  assert.deepEqual(today(search.arriveByOptions(...args, at(1020), at(779))), [[at(1010), at(1018)]]);
+  times.b[0] = [];
+  assert.deepEqual(today(search.directOptions(...args, at(779))), [[at(931), at(1018)]],
+    "戻った停留所で乗れない場合は最初の乗車を残す");
+}
 
 // 出発モード：同じ初便の直通（10:07着）より遅い乗り換え（10:24着）は
 // 出さない。直通より早く着く乗り換え（10:05着）は残す。

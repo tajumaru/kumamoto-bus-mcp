@@ -38,9 +38,14 @@ assert.match(html, /ここでは降りられません/,
   "かんたん詳細では降車できない停車に注記を出す");
 assert.match(html, /if \(!callAllowsDrop\(calls\[i\]\)\) continue;/,
   "乗り換え検索は降車できない停車を乗り換え地点にしない");
-const noDropChecks = html.match(/noDrop !== 1/g) ?? [];
-assert.ok(noDropChecks.length >= 5,
-  `行き方検索（直通・到着指定・2本目・乗り換え判定・明日の始発）は降車可否を見る（現在 ${noDropChecks.length} か所）`);
+for (const name of ["directOptions", "arriveByOptions", "afterDeadlineOptions", "firstDirectDeparture"]) {
+  const start = html.indexOf("function " + name + "(");
+  assert.match(html.slice(start, html.indexOf("\n}", start)), /directAlightPosition\(/,
+    name + " は共通の降車判定を使う");
+}
+assert.match(html, /noDrop !== 1 && destinationIds.has\(id\)/, "直通の降車判定");
+assert.match(html, /noDrop !== 1 && destinationIds.has\(stop.id\)/, "乗り換えの2本目の降車判定");
+assert.match(html, /noDrop !== 1 && destinationIds.has\(data.stops\[stopIndex\].id\)/, "乗り換え前の直通判定");
 
 // --- 実データ：空港リムジン AP-3 の朝便（桜町 05:43 発）で確かめる ---
 const data = JSON.parse(await readFile(new URL("../public/data.json", import.meta.url), "utf8"));

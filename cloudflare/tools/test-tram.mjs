@@ -67,7 +67,7 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
   ];
   const departuresMethods = [
     "serviceDay", "runsOn", "callAllowsDrop", "transferWalkMinutes", "transferMarginMinutes",
-    "transferCautionText", "secondLeg", "transferOptions", "arriveByOptions", "directOptions",
+    "transferCautionText", "secondLeg", "transferOptions", "directAlightPosition", "arriveByOptions", "directOptions",
     "dayPrefixOf", "dayPrefixSequence", "arriveBySelected", "arriveByDeadline", "departStartAt",
     "tomorrowSelected", "dayNameOf", "weekdayCharOf", "updateDayChips", "afterDeadlineOptions",
   ];

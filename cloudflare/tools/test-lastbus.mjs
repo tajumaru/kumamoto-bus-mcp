@@ -25,7 +25,7 @@ const taxiSource = html.slice(taxiStart, html.indexOf("];", taxiStart) + 2);
 
 const factory = new Function(
   "data", "stopsByName", "runsOn", "serviceDay", "daySeconds",
-  `${taxiSource}\n${sliceFunction("taxiFareEstimate")}\n${sliceFunction("firstDirectDeparture")}\n` +
+  `${taxiSource}\n${sliceFunction("taxiFareEstimate")}\n${sliceFunction("directAlightPosition")}\n${sliceFunction("firstDirectDeparture")}\n` +
   "return { TAXI_COMPANIES, taxiFareEstimate, firstDirectDeparture };",
 );
 
