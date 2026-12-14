@@ -33,6 +33,10 @@ function positions(norths, { east = 0, accuracy = 5, age = 0 } = {}) {
 }
 
 const cases = [
+  ["約22m通過", straight, positions([180, 200, 220]), "passed"],
+  ["到着", straight, positions([160, 180, 200]), "arrived"],
+  ["わずかに通過", straight, positions([170, 190, 212]), "unknown"],
+  ["誤差内の通過", straight, positions([140, 180, 220], { accuracy: 25 }), "unknown"],
   ["道なりに進む", straight, positions([20, 40, 60]), "ok"],
   ["逆向きに進む", straight, positions([60, 40, 20]), "reverse"],
   ["ほとんど動いていない", straight, positions([20, 21, 22]), "unknown"],
@@ -57,7 +61,7 @@ assert.doesNotMatch(direction, /fetch|XMLHttpRequest|localStorage|sessionStorage
 assert.match(index, /<input\b[^>]*type="file"[^>]*accept="image\/\*"[^>]*capture="environment"/);
 assert.match(index, /<script src="\/js\/route\.js"><\/script>\s*<script src="\/js\/walk-direction\.js"><\/script>/);
 assert.match(readFunction(route, "openWalkDiagram"),
-  /if \(directionLatLngs\.length >= 2\) \{\s*const direction = element\("button", "方向あってる？"[^\n]*\n\s*direction\.type = "button";\s*direction\.addEventListener\("click", \(\) => openWalkDirection\(directionLatLngs,/);
+  /if \(latlngs\.length >= 2\) \{\s*const direction = element\("button", "方向あってる？"[^\n]*\n\s*direction\.type = "button";\s*direction\.addEventListener\("click", \(\) => openWalkDirection\(latlngs,/);
 assert.match(readFunction(route, "closeWalkDiagram"), /closeWalkDirection\(\)/);
 
 function cameraEnvironment({ orientation = {}, mediaDevices } = {}) {

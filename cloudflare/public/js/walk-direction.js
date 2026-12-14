@@ -80,12 +80,24 @@ function judgeWalkDirection(latlngs, positions, now) {
 
   const startProjection = projectWalkDirectionPoint(first, route);
   const angle = walkDirectionAngle(walkDirectionBearing(start, end), endProjection.bearing);
+  const goal = route[route.length - 1];
+  const remaining = distanceMeters(...goal, last);
+  if (remaining <= 10) return last.accuracy <= 10 ? "arrived" : "unknown";
+  if (endProjection.next === goal && endProjection.fraction === 1) {
+    // 終点で切り詰めた投影距離では、通過後も前進に見える。
+    const beyond = walkDirectionAngle(endProjection.bearing, walkDirectionBearing(goal, end));
+    if (angle <= 30 && beyond <= 30 && remaining >= 20 && remaining > last.accuracy
+        && endProjection.along > startProjection.along) return "passed";
+    return "unknown";
+  }
   if (angle <= 30 && endProjection.along > startProjection.along) return "ok";
   if (angle >= 150 && endProjection.along < startProjection.along) return "reverse";
   return "unknown";
 }
 
 const walkDirectionCopy = {
+  arrived: ["到着地点の近くです", "周りを見て、図の到着地点を確かめてください。"],
+  passed: ["到着地点を通り過ぎたかもしれません", "立ち止まって、図と現在地を確かめてください。"],
   ok: ["合ってるよ、そのまま", "このまま道なりに進んでください。"],
   reverse: ["逆だよ、振り向いて", "来た道を戻る向きが正解です。"],
   unknown: ["わからない", "もう少し歩くと分かることがあります。図と地図でも確かめてください。"],
