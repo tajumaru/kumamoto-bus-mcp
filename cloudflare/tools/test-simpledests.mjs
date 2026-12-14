@@ -51,7 +51,7 @@ function makeHarness(options = {}) {
   const compression = "compression" in options ? options.compression : globalThis.CompressionStream;
   const decompression = "decompression" in options ? options.decompression : globalThis.DecompressionStream;
   const factory = new Function(
-    "localStorage", "location", "history", "document", "CompressionStream", "DecompressionStream", "navigator",
+    "confirm", "localStorage", "location", "history", "document", "CompressionStream", "DecompressionStream", "navigator",
     sliceConst("simpleDestsKey") +
     sliceConst("simpleHomeKey") +
     sliceConst("SIMPLE_DESTS_MAX") +
@@ -94,7 +94,7 @@ function makeHarness(options = {}) {
     " pending: () => pendingDestLink, lineNotice: () => lineImportNotice };",
   );
   return {
-    api: factory(localStorage, location, history, document, compression, decompression, navigator),
+    api: factory(options.confirm || (() => true), localStorage, location, history, document, compression, decompression, navigator),
     store, location, replaced, document,
   };
 }
@@ -261,6 +261,29 @@ const destBoard = {
   location.hash = "";
   api.importDestsFromHash();
   assert.equal(api.notice(), null, "リンクが無ければ何もしない");
+}
+
+// 変更を断ると、行き先もモードも元のまま。承認しても自宅の指定がなければ残る。
+for (const allow of [false, true]) {
+  const prompts = [];
+  const { api, location, document } = makeHarness({ confirm: message => {
+    prompts.push(message);
+    return allow;
+  } });
+  const home = { name: "自宅前", lat: 32.8, lon: 130.7 };
+  api.saveSimpleHomeStop(home);
+  api.saveSimpleDests([destA]);
+  document.documentElement.dataset.simple = "off";
+  const url = await api.buildDestLinkUrl([destB]);
+  location.hash = url.slice(url.indexOf("#"));
+  api.importDestsFromHash();
+  await api.resolvePendingDestLink();
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /置き換わります/);
+  assert.match(prompts[0], /かんたんモード/);
+  assert.deepEqual(api.loadSimpleDests(), [allow ? destB : destA]);
+  assert.deepEqual(api.loadSimpleHomeStop(), home);
+  assert.equal(document.documentElement.dataset.simple, allow ? "on" : "off");
 }
 
 // --- LINE のアプリ内ブラウザ対策 ---

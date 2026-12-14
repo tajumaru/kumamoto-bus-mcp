@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 368;
+const APP_VERSION = 369;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -555,25 +555,39 @@ function isLineInAppBrowser() {
 
 // 読み解いた行き先と自宅の保存と、かんたんモードの有効化。同期で
 // 読めた旧形式と、解凍を待った圧縮形式の共通の後処理。
+// 保存成功は true、保存失敗は false、本人が取りやめた時は null。
 function applyDestLink(dests, home, activateSimpleMode = true) {
-  if (!dests && !home) return;
-  // 行き先と自宅は別々に保存する（自宅だけのリンクで、前に届いた
-  // 行き先を消したりはしない）。
-  if (dests && saveSimpleDests(dests)) {
-    destImportNotice = dests.map(destShortName);
+  if (!dests && !home) return false;
+  const warnings = [];
+  if (dests) {
+    const remaining = parseSimpleDests(dests).map(dest => JSON.stringify(dest));
+    const removesOld = loadSimpleDests().some(dest => {
+      const index = remaining.indexOf(JSON.stringify(dest));
+      if (index < 0) return true;
+      remaining.splice(index, 1);
+      return false;
+    });
+    if (removesOld) warnings.push("今の行き先は、受け取った行き先に置き換わります。");
   }
-  if (home && saveSimpleHomeStop(home)) {
-    homeImportNotice = home.name;
+  if (activateSimpleMode && document.documentElement.dataset.simple !== "on") {
+    warnings.push("かんたんモードに切り替わります。");
   }
+  if (warnings.length && !confirm(warnings.join("\n") + "\n受け取りますか？")) return null;
+
+  if (dests && !saveSimpleDests(dests)) return false;
+  if (home && !saveSimpleHomeStop(home)) return false;
+  destImportNotice = dests ? dests.map(destShortName) : null;
+  homeImportNotice = home ? home.name : null;
   // LINE の内ブラウザで開いた時は、標準ブラウザへの開き直しを
   // 案内する（保存が内ブラウザ側に残るため）。
   if (isLineInAppBrowser()) lineImportNotice = true;
-  if (!activateSimpleMode) return;
+  if (!activateSimpleMode) return true;
   // かんたんモードの有効化は head のスクリプトが dataset に読み込み
   // 済みなので、そちらも上書きしておく（この後の simple.js の初期化
   // が拾う）。保存キーも揃え、次回起動でも維持されるようにする。
   document.documentElement.dataset.simple = "on";
   try { localStorage.setItem("kumamoto-bus-simple", "on"); } catch {}
+  return true;
 }
 
 // 圧縮形式の行き先リンクの取り込み。解凍が終わるまで待ってから
@@ -585,12 +599,11 @@ async function resolvePendingDestLink() {
   if (!encoded) return false;
   const decoded = await parseDestLinkDecoded(encoded);
   if (!decoded) return false;
-  applyDestLink(decoded.dests, decoded.home);
-  return !!(decoded.dests || decoded.home);
+  return applyDestLink(decoded.dests, decoded.home) === true;
 }
 
 // リンクを開いた側：#d= があれば検証して保存し、かんたんモードを
-// 有効にして、お知らせの材料を残す。本人の操作は要らない。
+// 有効にして、お知らせの材料を残す。
 // 設定の取り込み（#s=）がハッシュを消すより前に呼ぶ必要があるため、
 // importSettingsFromHash の直前で実行する。
 function importDestsFromHash() {

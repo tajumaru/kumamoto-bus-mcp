@@ -196,7 +196,7 @@ function makeSimpleHarness(overrides = {}) {
     const simpleMode = true;
     let simpleDestNotice = null; let simpleHomeNotice = null; let simpleLineNotice = false;
     const counts = { views: 0, unlocks: 0, locks: 0, names: 0 };
-    function applyDestLink(d, h) { applyCalls.push([d, h]); destImportNotice = "入りました"; }
+    function applyDestLink(d, h) { applyCalls.push([d, h]); destImportNotice = "入りました"; return true; }
     function renderSimpleViews() { counts.views++; }
     function speakSimpleText() {}
     function lockBodyScroll() { counts.locks++; }
@@ -224,14 +224,14 @@ function makeSimpleHarness(overrides = {}) {
       "const familyFormGuard", "const familySearchGuard",
       "const familyHomeNearbyGuard", "const familyBoardNearbyGuard",
       "let simpleCodeDigits", "const simpleCodeGuard", "let simpleCodeSession",
-      "let simpleCodeBusy",
+      "let pendingSimpleCode", "let simpleCodeBusy",
       "const familySearchIconSvg", "const familyNearPinSvg",
     ].map(p => sliceDeclFrom(simpleJs, p)).join("") +
     [
       "familySamePlace", "familyBoardFor", "familySearchPlaces",
       "familyStopSearchForm", "renderFamilyBoard", "clearFamilyInputs",
       "resetFamilyCode", "expireFamilyCode", "showFamilyCode",
-      "resetFamilyForm", "renderSimpleCodeDisplay", "openSimpleCodeModal",
+      "invalidateFamilyHandoff", "resetFamilyForm", "renderSimpleCodeDisplay", "openSimpleCodeModal",
       "closeSimpleCodeModal", "submitSimpleCode",
     ].map(n => sliceFunctionFrom(simpleJs, n)).join("") +
     sliceHandler(simpleJs, "family-prepare-handoff") +
@@ -296,7 +296,7 @@ const destTwo = { name: "別の行き先", lat: 32.8, lon: 130.7, label: "買い
   assert.equal(s.familyQrUrl, "https://norukuma.com/#d=new");
   assert.equal(s.familySentDests.length, 1);
   assert.equal(s.familySentDests[0].name, "熊本市民病院");
-  assert.deepEqual(s.familyPicked, [], "準備の後に入力が消えていない");
+  assert.deepEqual(s.familyPicked, [destOne], "準備の後に入力が消えた");
   assert.equal(h.els.get("family-handoff-options").hidden, false, "準備の表示が出ていない");
 }
 // ============================================================

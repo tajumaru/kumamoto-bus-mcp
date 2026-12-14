@@ -51,6 +51,7 @@ function element(tag, textContent, className) {
     append(...nodes) { children.push(...nodes); },
     replaceChildren() { children.length = 0; },
     addEventListener(type, cb) { listeners.set(type, cb); },
+    input() { listeners.get("input")(); },
     click() { if (!this.disabled) return listeners.get("click")(); },
     querySelectorAll(selector) {
       return children.flatMap(child => [
@@ -79,7 +80,7 @@ function element(tag, textContent, className) {
       "familyStopSearchForm", "familyLocateNearbyStops", "familyStopButtonLabel", "familyBoardFor",
       "renderFamilyBoard", "defaultFamilyLabel", "renderFamilyNames", "familyCollectLabels",
       "clearFamilyInputs", "resetFamilyCode", "expireFamilyCode", "showFamilyCode",
-      "resetFamilyForm", "openFamilyModal",
+      "invalidateFamilyHandoff", "resetFamilyForm", "openFamilyModal",
     ]),
     ...["family-close", "family-to-names", "family-back", "family-prepare-handoff", "family-make-code"].map(handler),
     `
@@ -92,10 +93,10 @@ function element(tag, textContent, className) {
     const openBottomView = () => {}, showHomeView = () => {};
     const renderFamilyResults = () => {}, renderFamilyPicked = () => {}, renderFamilyHome = () => {};
     const renderFamilyHomePlace = () => {};
-    const buildDestLinkUrl = async () => "https://example.test/#d=test";
+    const buildDestLinkUrl = async dests => "https://example.test/#d=" + dests[0].label;
     const createHandoffCode = () => issues.shift().promise;
     const setTimeout = () => 1, clearTimeout = () => {};
-    return { open: openFamilyModal, pick: dest => familyPicked.push(dest) };
+    return { qr: () => familyQrUrl, sent: () => familySentDests, open: openFamilyModal, pick: dest => familyPicked.push(dest) };
     `,
   ].join("\n"))($, element, locations, issues);
 
@@ -156,6 +157,21 @@ function element(tag, textContent, className) {
   assert.equal($("family-code-text").textContent, "5678");
   assert.equal($("family-code-box").hidden, false);
   assert.equal(makeCode.hidden, true);
+
+  input().value = "買い物";
+  input().input();
+  assert.equal($("family-handoff-options").hidden, true);
+  assert.equal($("family-code-text").textContent, "");
+  assert.equal(family.qr(), "");
+  assert.equal(family.sent(), null);
+  await $("family-prepare-handoff").click();
+  assert.equal(family.sent()[0].label, "買い物");
+  assert.ok(family.qr().endsWith("買い物"));
+  $("family-back").click();
+  pickDestination();
+  assert.equal(input().value, "買い物");
+  await $("family-prepare-handoff").click();
+  assert.equal(family.sent().length, 2);
 }
 
 // 低9：データ側キャッシュに旧定義があっても取得時に更新し、失敗時は保存済みを返す。

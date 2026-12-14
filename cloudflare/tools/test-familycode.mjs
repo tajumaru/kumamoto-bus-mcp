@@ -38,7 +38,7 @@ function sliceDecl(prefix) {
   const makeLinkStart = simpleJs.indexOf('$("family-prepare-handoff").addEventListener("click"');
   assert.ok(makeLinkStart >= 0, "リンク作成の配線が無い");
   const makeLink = simpleJs.slice(makeLinkStart, simpleJs.indexOf("\n});", makeLinkStart));
-  assert.ok(makeLink.includes("resetFamilyCode();"),
+  assert.ok(makeLink.includes("invalidateFamilyHandoff();") && sliceFunction("invalidateFamilyHandoff").includes("resetFamilyCode();"),
     "リンク作成時に番号の状態をリセットしていない");
 }
 
