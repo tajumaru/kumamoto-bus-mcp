@@ -1167,17 +1167,21 @@ if (SimpleStopVoiceRecognition && $("simple-stop-voice-button") && $("simple-sto
   });
 }
 
-// かんたんモードの「今日の帰り」詳細：ホームのカードをタップした時に
-// 開く、帰りのバスだけに絞った大きな表示。保存した予定（通常モードと
-// 共通）から組み立てるので、探し直しはしない。予定が失効していたら
-// その旨だけを大きく伝える。
+// 「自宅に帰る」からは保存した予定がなくても開ける。
+// 予定の有無だけでは終バスを判断できないので、バス停の検索へ案内する。
 function renderSimpleReturnDetail() {
   const box = $("simple-return-detail");
   if (!box) return;
   box.replaceChildren();
   const plan = loadReturnKeepPlan();
   if (!plan) {
-    box.append(element("p", "今日の帰りは、もう終わったよ。", "simple-none"));
+    const search = button("乗るバス停を探す", () => {
+      simpleView = "home";
+      renderSimpleViews();
+      $("simple-query").focus();
+    });
+    search.classList.add("simple-return-btn");
+    box.append(element("p", "帰りの予定が見つからんよ。乗るバス停から探してみてね。", "simple-none"), search);
     return;
   }
   const now = Date.now() / 1000;
