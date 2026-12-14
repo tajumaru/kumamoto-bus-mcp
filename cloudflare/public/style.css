@@ -13,7 +13,6 @@
      当初はホーム画面だけだったが、お気に入り・設定・帰る画面が
      白いままなのは変だと本人の指摘（2026-12-14）で全画面に広げた。 */
   body.roasso-win:not(.simple-mode) {
-    min-height: 100vh;
     background: #cd2129 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Crect width='72' height='72' fill='%23cd2129'/%3E%3Cpath d='M0 0 L36 0 L18 31 Z' fill='%23c11d24'/%3E%3Cpath d='M36 0 L72 0 L54 31 Z' fill='%23d82831'/%3E%3Cpath d='M18 31 L54 31 L36 62 Z' fill='%23c61f27'/%3E%3Cpath d='M0 0 L18 31 L0 62 Z' fill='%23d2262f'/%3E%3Cpath d='M72 0 L72 62 L54 31 Z' fill='%23bf1c23'/%3E%3Cpath d='M0 62 L36 62 L18 72 L0 72 Z' fill='%23d2262f'/%3E%3Cpath d='M36 62 L72 62 L72 72 L54 72 Z' fill='%23c11d24'/%3E%3C/svg%3E");
   }
   /* ロアッソ勝利の日は背景が赤くなるため、背景の上に直接乗る文字
@@ -1437,7 +1436,10 @@
   /* 一番下までスクロールした時、バス（フッター）の下は白い余白でなく
      「道路」にする。余白ぶんの高さの道路をフッターの直後に置き、
      バーはその上に浮く。中央線はバーの下の帯の中央に引く。 */
-  body:not(.simple-mode) { padding-bottom: 0; }
+  /* 短い画面でも通常モードは画面いっぱいの高さを保つ。
+     道路のないお気に入りでは、body の下余白で補う。 */
+  body:not(.simple-mode) { min-height: 100vh; padding-bottom: 0; }
+  body:not(.simple-mode):has(#favorites-view:not([hidden])) { padding-bottom: var(--bottom-bar-space); }
   .road { display: none; }
   body:not(.simple-mode) .road {
     display: block; position: relative;
@@ -1518,6 +1520,7 @@
     padding: .35rem;
     border-radius: 50%;
   }
+  body:not(.simple-mode):has(#home-view.gohome:not([hidden])) > header,
   body:not(.simple-mode):has(#duty-view:not([hidden])) > header,
   body:not(.simple-mode):has(#settings-view:not([hidden])) > header,
   body:not(.simple-mode):has(#create-view:not([hidden])) > header,

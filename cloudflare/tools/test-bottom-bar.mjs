@@ -22,7 +22,9 @@ for (const view of ["duty", "settings", "create"]) {
   assert.ok(slimRule.includes(`body:not(.simple-mode):has(#${view}-view:not([hidden])) > header`),
     `${view} を開いたときだけ帯の下を隠す`);
 }
-assert.doesNotMatch(slimRule, /#home-view/);
+const returnHeader = "body:not(.simple-mode):has(#home-view.gohome:not([hidden])) > header";
+assert.ok(slimRule.includes(returnHeader), "自宅に帰る画面では帯の下を隠す");
+assert.doesNotMatch(slimRule.replace(returnHeader, ""), /#home-view/, "ホームでは帯の下も表示する");
 assert.match(css, /#bottom-bar\s*\{[^}]*position: fixed/);
 assert.match(css, /#bottom-bar\s*\{[^}]*--bottom-bar-gap: calc\(\.75rem \+ env\(safe-area-inset-bottom, 0px\)\);[^}]*bottom: var\(--bottom-bar-gap\);/);
 assert.ok(!/#bottom-bar::after/.test(css), "バーの下の帯は置かない（浮いたバーの形に戻す）");
