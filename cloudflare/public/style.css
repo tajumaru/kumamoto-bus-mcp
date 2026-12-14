@@ -1518,6 +1518,9 @@
     padding: .35rem;
     border-radius: 50%;
   }
+  body:not(.simple-mode):has(#duty-view:not([hidden])) > header,
+  body:not(.simple-mode):has(#settings-view:not([hidden])) > header,
+  body:not(.simple-mode):has(#create-view:not([hidden])) > header,
   body:has(#favorites-view:not([hidden])) > header,
   body:has(#favorites-view:not([hidden])) footer,
   body:has(#favorites-view:not([hidden])) .road { display: none; }
@@ -1548,6 +1551,8 @@
   #favorites-view { padding: .8rem; }
   /* 入力欄と検索ボタンを一緒に下バーの上までスクロールする。 */
   #my-route-form .bar, #route-origin-form .bar { scroll-margin-bottom: var(--bottom-bar-space); }
+  /* スクロールで上の帯が縮んでも、最初の候補が下バーに隠れない余白を取る。 */
+  #my-route-search-results li { scroll-margin-bottom: calc(var(--bottom-bar-space) + 5rem); }
   #my-route-cards:not(:empty) ~ #my-route-form:not([hidden]) { margin-bottom: var(--bottom-bar-space); }
   .my-route-heading { position: relative; padding-right: 5rem; }
   #my-route-edit { position: absolute; top: 0; right: 0; min-height: 44px; }
