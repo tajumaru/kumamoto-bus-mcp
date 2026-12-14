@@ -488,6 +488,11 @@ function myRouteGuideSub(text, route) {
   return sub;
 }
 
+function isAlreadyHome(destination, origin) {
+  return destination?.privateHome === true && destination.place && origin?.geo
+    && shouldShowAlreadyHome(distanceMeters(origin.lat, origin.lon, destination.place), origin.accuracy);
+}
+
 // 旅程カードを選んだ時に開く案内画面。選んだ旅程そのものを、詳細画面の
 // 経由タイムラインと同じ見た目（時刻・点・縦線）で示し、各バスの区間
 // からは既存の詳細画面へ進める。最初のバスは、今の運行状況（今ここ）が
@@ -627,8 +632,7 @@ function showItinerary(kind, item, walk = null) {
   itineraryFareLegs = farePairs;
   const homeHitokoto = $("itinerary-home-hitokoto");
   if (homeHitokoto) {
-    homeHitokoto.hidden = !(destination?.privateHome === true && destination.place && routeOrigin?.geo
-      && shouldShowAlreadyHome(distanceMeters(routeOrigin.lat, routeOrigin.lon, destination.place), routeOrigin.accuracy));
+    homeHitokoto.hidden = !isAlreadyHome(destination, routeOrigin);
   }
   const section = $("itinerary");
   section.hidden = false;
@@ -2389,6 +2393,16 @@ async function renderRouteResults(refreshBusTimes = true) {
   if (!routeDestination) return;
   if (!routeOrigin) {
     box.append(element("p", "出発地が決まると、ここに行き方が出ます。", "muted"));
+    return;
+  }
+  if (isAlreadyHome(routeDestination, routeOrigin)) {
+    const message = $("itinerary-home-hitokoto").cloneNode(true);
+    message.removeAttribute("id");
+    message.hidden = false;
+    box.append(element("p", "もう自宅の近くです"), message, button("行き先を探す", () => {
+      $("bottom-home").click();
+      $("place-query").focus();
+    }));
     return;
   }
   if (!fullLoaded || fullLoadFailed) {
