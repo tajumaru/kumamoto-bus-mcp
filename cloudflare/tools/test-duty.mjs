@@ -811,7 +811,7 @@ const {
     return { paintDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode: () => { simpleMode = true; } };`,
   );
   const { paintDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode } = factory(
-    id, window, { addEventListener() {} }, (tag, text, className) => Object.assign(node(), { tag, text, className }),
+    id, window, { body: { classList: { contains: () => false } }, addEventListener() {} }, (tag, text, className) => Object.assign(node(), { tag, text, className }),
     async () => {
       if (!payload) throw new Error("取得失敗");
       return payload;

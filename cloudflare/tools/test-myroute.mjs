@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const [home, departures, places, realtime, simple, route] = await Promise.all(
-  ["home", "departures", "places", "realtime", "simple", "route"]
+const [home, departures, places, realtime, simple, route, core] = await Promise.all(
+  ["home", "departures", "places", "realtime", "simple", "route", "core"]
     .map(name => readFile(new URL(`../public/js/${name}.js`, import.meta.url), "utf8")),
 );
 function fn(source, name) {
@@ -18,16 +18,27 @@ class Node extends EventTarget {
   }
   children = [];
   hidden = false;
-  classList = { add() {} };
-  append(...children) { this.children.push(...children); }
+  classes = new Set();
+  classList = {
+    add: name => this.classes.add(name),
+    contains: name => this.classes.has(name),
+    toggle: (name, on) => on ? this.classes.add(name) : this.classes.delete(name),
+  };
+  append(...children) {
+    for (const child of children) if (child instanceof Node) child.parentNode = this;
+    this.children.push(...children);
+  }
   replaceChildren(...children) { this.children = children; }
   setAttribute() {}
   focus() {}
-  querySelector(selector) {
-    assert.equal(selector, ".bar");
-    return { scrollIntoView: options => { this.scrollOptions = options; } };
+  scrollIntoView(options) { this.scrollOptions = options; }
+  click() {
+    const event = new Event("click");
+    for (let node = this; node; node = node.parentNode) {
+      node.dispatchEvent(event);
+      if (event.cancelBubble) break;
+    }
   }
-  click() { this.dispatchEvent(new Event("click")); }
 }
 
 const ids = new Map();
@@ -91,7 +102,12 @@ const create = new Function("$", "element", "button", "localStorage", "data", "D
   const stopSearch = data.stops.map(stop => ({ stop, search: stop.name, nameKey: stop.name, yomiKey: "" }));
   const normalize = text => text.trim();
   ${fn(simple, "familySearchBoardStops")}
-  const showHomeView = () => {};
+  const document = { body: $("body") };
+  const window = { scrollTo() {}, scrollY: 0 };
+  let homeScrollTop;
+  const leaveReturnView = () => {};
+  ${fn(core, "showHomeView")}
+  ${fn(core, "openBottomView")}
   const selectBottomTab = () => {};
   const tripMap = [[["t0"]], [], [], [], [["t4"]]];
   const realtime = { trips: {} };
@@ -108,12 +124,28 @@ const create = new Function("$", "element", "button", "localStorage", "data", "D
   ${fn(route, "myRouteGuideSub")}
   return {
     myRouteGuideSub, renderFavoritesView, renderPlaceFavorites, loadFavorites, myRouteRealtimeBuses, realtime,
-    orderedFavoriteCards, myRouteFavorites,
+    orderedFavoriteCards, myRouteFavorites, showHomeView, openBottomView, stopsByName,
   };
 `);
 const app = create($, element, button, localStorage, data, FakeDate, (...args) => openDetails.push(args));
 app.renderPlaceFavorites();
 app.renderFavoritesView();
+
+const barHidden = () => $("body").classList.contains("my-route-form-open");
+for (const close of [
+  () => $("my-route-cancel").click(),
+  () => app.showHomeView(),
+  () => app.openBottomView("settings-view", "bottom-settings-button", "settings-title"),
+]) {
+  app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
+  $("my-route-add").click();
+  assert.equal(barHidden(), true);
+  assert.deepEqual($("my-route-form").scrollOptions, { block: "start" });
+  close();
+  assert.equal(barHidden(), false);
+  assert.equal($("my-route-form").hidden, true);
+}
+app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
 
 function register(from, to, choose) {
   $("my-route-add").click();
@@ -131,13 +163,14 @@ function register(from, to, choose) {
   }
   if (choose) choose();
   $("my-route-save").click();
+  assert.equal(barHidden(), false);
 }
 
 register("A", "B", () => {
   $("my-route-minutes").children[0].click();
   $("my-route-no-time").click();
 });
-assert.equal($("my-route-form").scrollOptions, undefined, "初回登録の表示は維持");
+
 assert.deepEqual(app.loadFavorites(), ["A", { t: "line", sid: "a", rid: 0, hid: 0 },
   { t: "my-route", from: "A", to: "B" }]);
 const routeCards = () => $("my-route-cards").children;
@@ -153,11 +186,16 @@ app.realtime.trips.t4 = { date: "20261213", delay: 240 };
 app.renderFavoritesView();
 assert.deepEqual(times.children[0].children.map(node => node.textContent), ["あと 3 分", "20:11 発（4分遅れ）"]);
 assert.equal(times.children[1].textContent, "その次 20:16 発");
-actions.children[1].click();
+app.stopsByName.delete("B");
+card.click();
+assert.equal(openDetails.length, 0);
+app.stopsByName.set("B", ["b"]);
+card.click();
 assert.equal(openDetails.at(-1)[2].bus.index, 4);
 assert.equal(openDetails.at(-1)[2].alightPosition, 1);
 
 actions.children[0].click();
+assert.equal(openDetails.length, 1);
 assert.equal(title.textContent, "B → A");
 assert.equal(times.children[0].children[1].textContent, "20:18 発");
 assert.equal(app.loadFavorites().at(-1).from, "A");
@@ -165,10 +203,12 @@ actions.children[0].click();
 assert.equal(title.textContent, "A → B");
 
 register("B", "C");
-assert.deepEqual($("my-route-form").scrollOptions, { block: "nearest" });
+assert.deepEqual($("my-route-form").scrollOptions, { block: "start" });
 assert.equal(routeCards()[1].children[1].children[0].textContent, "本日の残りの便はありません。");
 $("my-route-edit").click();
+routeCards()[1].click();
 routeCards()[1].children[3].children[0].click();
+assert.equal(openDetails.length, 1);
 assert.equal(routeCards()[0].children[0].textContent, "B → C");
 routeCards()[0].children[3].children[2].click();
 assert.equal(routeCards().length, 1);
@@ -194,8 +234,8 @@ register("A", "B", () => {
 assert.deepEqual(app.loadFavorites().at(-1), {
   t: "my-route", from: "A", to: "B", minute: 1215, routeHint: "R",
 });
-assert.deepEqual(actions.children.map(node => node.textContent), ["⇅ 帰りを見る", "くわしく"]);
-assert.deepEqual(routeCards()[1].children[2].children.map(node => node.textContent), ["くわしく"]);
+assert.deepEqual(actions.children.map(node => node.textContent), ["⇅ 帰りを見る"]);
+assert.equal(routeCards()[1].children.length, 2);
 const timed = () => routeCards()[1].children[1];
 assert.equal(timed().children[0].textContent, "いつもの便");
 // 日曜は定刻20:14が最寄り。実況では2分遅れ。

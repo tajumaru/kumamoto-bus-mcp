@@ -904,8 +904,9 @@ function appendMyRouteCard(box, cards, index) {
   const article = element("article", undefined, "my-route-card");
   const title = element("h3");
   const times = element("div");
-  const actions = element("div", undefined, "my-route-actions");
-  const reverse = button("⇅ 帰りを見る", () => {
+
+  const reverse = button("⇅ 帰りを見る", event => {
+    event.stopPropagation();
     if (myRouteReturns.has(card.id)) myRouteReturns.delete(card.id);
     else myRouteReturns.add(card.id);
     const { from } = myRouteDirection(card);
@@ -914,8 +915,12 @@ function appendMyRouteCard(box, cards, index) {
     void refreshRealtime();
   });
   reverse.classList.add("my-route-reverse");
-  const detail = button("くわしく", () => {
+  function canOpen(from, to) {
+    return !myRouteEditing && stopsByName?.has(from) && stopsByName.has(to);
+  }
+  function openDetails() {
     const { from, to } = myRouteDirection(card);
+    if (!canOpen(from, to)) return;
     const now = Date.now() / 1000;
     let ride;
     if (myRouteTimetable(from) === "ready") {
@@ -924,10 +929,19 @@ function appendMyRouteCard(box, cards, index) {
         : myRouteBuses(from, to, now).find(({ bus }) => bus.predicted >= now);
     }
     openMyRouteDetails(from, to, ride);
+  }
+  article.addEventListener("click", openDetails);
+  title.addEventListener("keydown", event => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    openDetails();
   });
-  if (!hasMyRouteTime(card)) actions.append(reverse);
-  actions.append(detail);
-  article.append(title, times, actions);
+  article.append(title, times);
+  if (!hasMyRouteTime(card)) {
+    const actions = element("div", undefined, "my-route-actions");
+    actions.append(reverse);
+    article.append(actions);
+  }
   if (myRouteEditing) article.append(favoriteEditControls(cards, index));
   box.append(article);
   let timingSignature;
@@ -942,7 +956,10 @@ function appendMyRouteCard(box, cards, index) {
     const departed = usual && myRouteDeparted(usual, now);
     const next = usual || upcoming[0];
     const following = usual ? upcoming.find(({ bus }) => departed || bus.predicted > usual.bus.predicted) : upcoming[1];
-    detail.disabled = !stopsByName?.has(from) || !stopsByName.has(to);
+    const enabled = Boolean(canOpen(from, to));
+    article.classList.toggle("is-clickable", enabled);
+    title.tabIndex = enabled ? 0 : -1;
+    title.setAttribute("role", enabled ? "button" : "heading");
     const message = status === "failed" ? "発車時刻のデータを読み込めませんでした。"
       : status === "loading" ? "発車時刻のデータを読み込んでいます…"
       : "本日の残りの便はありません。";
@@ -1018,6 +1035,7 @@ function resetMyRouteForm(open = false) {
   $("my-route-picker").hidden = true;
   $("my-route-query").disabled = false;
   form.hidden = !open;
+  document.body.classList.toggle("my-route-form-open", open);
   $("my-route-add").setAttribute("aria-expanded", String(open));
   $("my-route-query").value = "";
   $("my-route-query-label").textContent = "乗るバス停";
@@ -1025,7 +1043,7 @@ function resetMyRouteForm(open = false) {
   $("my-route-status").textContent = "";
   if (open) {
     $("my-route-query").focus();
-    if (myRouteFavorites().length) form.querySelector(".bar").scrollIntoView({ block: "nearest" });
+    form.scrollIntoView({ block: "start" });
   }
 }
 
