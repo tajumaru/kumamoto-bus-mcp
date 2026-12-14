@@ -1,6 +1,7 @@
 name: bus-ci
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "cloudflare/**"
@@ -31,3 +32,5 @@ jobs:
         run: python3 tools/test-build-poi.py
       - name: 自動テスト
         run: npm test
+      - name: 循環便の直通案内を実際の時刻表で点検する
+        run: node tools/check-trip-data.mjs

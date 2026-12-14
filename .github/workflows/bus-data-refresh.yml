@@ -14,6 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: write
   pull-requests: write
 
@@ -79,3 +80,5 @@ jobs:
           gh pr create --base main --head "$branch" \
             --title "時刻表データの定期再生成" \
             --body "bus-data-refresh ワークフローが GTFS 4フィード（km.bus-vision.jp）から data.json / stops-lite.json / stops-routes.json / stops-geo.json / times-chunks / trips-chunks / trip-map.json / route-map.json / fares.json（運賃表）を、市電の公式GTFSから tram.json を、OSM（Geofabrik の九州抽出ファイル）から poi.json（施設データ）を再生成しました。自動テスト（npm test）は通過しています。内容を確認してからマージしてください（マージで本番に反映されます）。"
+          # github.token で作った PR では pull_request の自動実行に頼れない。
+          gh workflow run bus-ci.yml --ref "$branch"
