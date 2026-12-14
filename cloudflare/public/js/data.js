@@ -586,26 +586,30 @@ function ensureFares() {
 // バス停まわりの索引（検索・お気に入り・いつものバス停で使う）。
 // stops-lite.json の内容だけで作れる。
 function buildStopIndexes() {
-  stopIndexById = new Map(data.stops.map((stop, index) => [stop.id, index]));
-  stopsById = new Map(data.stops.map(stop => [stop.id, stop]));
+  stopIndexById = new Map();
+  stopsById = new Map();
   stopsByName = new Map();
-  for (const { id, name } of data.stops) {
+  stopsByLabel = new Map();
+  stopSearch = data.stops.map((stop, index) => {
+    const { id, name } = stop;
+    stopIndexById.set(id, index);
+    stopsById.set(id, stop);
     if (!stopsByName.has(name)) stopsByName.set(name, []);
     stopsByName.get(name).push(id);
-  }
-  stopsByLabel = new Map();
-  for (const stop of data.stops) {
     const key = groupKey(stop);
     if (!stopsByLabel.has(key)) stopsByLabel.set(key, []);
-    stopsByLabel.get(key).push(stop.id);
-  }
-  stopSearch = data.stops.map(stop => ({
-    stop,
-    search: normalize(`${stop.name}\n${stop.yomi ?? ""}`),
-    // 並び替え（完全一致→前方一致→部分一致）の判定用に、名前と読みは分けて持つ。
-    nameKey: normalize(stop.name),
-    yomiKey: normalize(stop.yomi ?? ""),
-  }));
+    stopsByLabel.get(key).push(id);
+
+    // 並び替え用に整えた名前と読みを部分一致にも使い、二重の変換を避ける。
+    // 境目の空白が検索に残る場合だけ、従来どおり連結してから整える。
+    const yomi = stop.yomi ?? "";
+    const nameKey = normalize(name);
+    const yomiKey = normalize(yomi);
+    const search = /\s$/.test(name) || /^\s/.test(yomi)
+      ? normalize(`${name}\n${yomi}`)
+      : `${nameKey}\n${yomiKey}`.trim();
+    return { stop, search, nameKey, yomiKey };
+  });
 }
 
 // 便まわりの索引。本体データ（trips / times）が揃ってから作る。
