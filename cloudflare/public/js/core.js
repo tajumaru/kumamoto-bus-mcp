@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 390;
+const APP_VERSION = 391;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -949,6 +949,83 @@ for (const fontToggle of fontToggles) {
   fontToggle.addEventListener("click", () => applyFont(document.documentElement.dataset.font === "large" ? "normal" : "large"));
 }
 applyFont(document.documentElement.dataset.font || "normal");
+
+// のぞき見防止カバー。画面の描画や更新には触れず、上に重ねるだけ。
+function initPrivacyVeil() {
+  const veil = $("privacy-veil");
+  if (!veil) return;
+  const toggle = $("veil-toggle");
+  const time = $("veil-time");
+  const qr = $("simple-qr");
+  const key = "kumamoto-bus-veil";
+  let on = false;
+  let sec = 60;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    on = saved?.on === true;
+    if ([30, 60, 120, 300].includes(saved?.sec)) sec = saved.sec;
+  } catch { /* 保存内容が壊れていたら既定値を使う */ }
+
+  let timer;
+  function blocked() {
+    const field = document.activeElement;
+    return document.hidden || !qr.hidden || field?.matches("input, textarea") || field?.isContentEditable;
+  }
+  function restart() {
+    clearTimeout(timer);
+    if (!on || !veil.hidden || blocked()) return;
+    timer = setTimeout(() => {
+      if (!blocked()) veil.hidden = false;
+    }, sec * 1000);
+  }
+  function paint() {
+    toggle.setAttribute("aria-pressed", String(on));
+    toggle.textContent = "のぞき見防止カバー：" + (on ? "オン" : "オフ");
+    time.value = String(sec);
+    restart();
+  }
+  function save() {
+    try { localStorage.setItem(key, JSON.stringify({ on, sec })); } catch { /* 今回だけ反映 */ }
+    paint();
+  }
+  toggle.addEventListener("click", () => {
+    on = !on;
+    save();
+  });
+  time.addEventListener("change", () => {
+    sec = Number(time.value);
+    save();
+  });
+
+  // タッチから生成されるクリックも止め、下のボタンを押さない。
+  function dismiss(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    veil.hidden = true;
+    restart();
+  }
+  veil.addEventListener("touchstart", dismiss, { passive: false });
+  veil.addEventListener("mousedown", event => event.preventDefault());
+  veil.addEventListener("click", dismiss);
+  veil.addEventListener("wheel", dismiss, { passive: false });
+  document.addEventListener("keydown", event => {
+    if (!veil.hidden) dismiss(event);
+    else restart();
+  }, true);
+  for (const type of ["pointerdown", "click", "scroll", "focusin", "focusout"]) {
+    document.addEventListener(type, restart, true);
+  }
+  document.addEventListener("visibilitychange", () => {
+    veil.hidden = true;
+    restart();
+  });
+  // QR画面を閉じた時点から数え直す。再描画で同じ値を書いた場合は無視する。
+  new MutationObserver(records => {
+    if (records.some(record => (record.oldValue !== null) !== qr.hidden)) restart();
+  }).observe(qr, { attributeFilter: ["hidden"], attributeOldValue: true });
+  paint();
+}
+initPrivacyVeil();
 
 const romajiKey = "kumamoto-bus-romaji";
 const romajiToggles = document.querySelectorAll("[data-romaji-toggle]");

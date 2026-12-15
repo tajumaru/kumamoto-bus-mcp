@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="390">
+<meta name="busdoko-app-version" content="391">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -638,6 +638,15 @@ function splashIsDay(now) {
     <button type="button" data-font-toggle aria-pressed="false">文字：標準</button>
     <button type="button" id="settings-simple">かんたんモードで使う</button>
     <button type="button" data-romaji-toggle aria-pressed="false">ローマ字：オフ</button>
+    <button type="button" id="veil-toggle" aria-pressed="false">のぞき見防止カバー：オフ</button>
+    <label class="veil-time">カバーが出るまで
+      <select id="veil-time">
+        <option value="30">30秒</option>
+        <option value="60" selected>60秒</option>
+        <option value="120">2分</option>
+        <option value="300">5分</option>
+      </select>
+    </label>
   </section>
   <section class="route-group" aria-labelledby="settings-home-title">
     <h3 id="settings-home-title" tabindex="-1"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 9.5V20h11V9.5"/></svg>自宅</h3>
@@ -904,6 +913,10 @@ function splashIsDay(now) {
     <span>設定</span>
   </button>
 </nav>
+<div id="privacy-veil" hidden>
+  <img src="/icon-512-v4.png" alt="" width="112" height="112" draggable="false">
+  <span>くまもとバスどこ？</span>
+</div>
 <script src="/js/core.js"></script>
 <script src="/js/qr.js"></script>
 <script src="/js/simple.js"></script>
