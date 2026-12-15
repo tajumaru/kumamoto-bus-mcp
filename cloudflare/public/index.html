@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="386">
+<meta name="busdoko-app-version" content="387">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -660,6 +660,7 @@ function splashIsDay(now) {
   <button type="button" id="my-route-add" aria-controls="my-route-form" aria-expanded="false">＋ いつものバスを登録する</button>
   <p class="my-route-help">乗るバス停と降りるバス停を選びます。いつもの便も選べます。</p>
   <form id="my-route-form" hidden>
+    <button type="button" id="my-route-cancel">キャンセル</button>
     <div id="my-route-search">
       <label id="my-route-query-label" for="my-route-query">乗るバス停</label>
       <div class="bar">
@@ -679,7 +680,6 @@ function splashIsDay(now) {
       <button type="button" id="my-route-no-time">時刻は決めない</button>
       <button type="button" id="my-route-save">この内容で登録する</button>
     </div>
-    <button type="button" id="my-route-cancel">キャンセル</button>
   </form>
   <p id="my-route-status" role="status"></p>
   <div id="favorites-stops"></div>
