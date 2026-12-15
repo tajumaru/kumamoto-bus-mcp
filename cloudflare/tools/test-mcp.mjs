@@ -49,7 +49,11 @@ assert.equal((await rpc('unknown')).error.code, -32601);
 assert.equal((await rpc('tools/call', { name: 'unknown', arguments: {} })).error.code, -32602);
 assert.equal((await rpc('initialize')).error.code, -32602);
 const init = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } };
-assert.equal((await rpc('initialize', init)).result.protocolVersion, init.protocolVersion);
+const initialized = (await rpc('initialize', init)).result;
+assert.equal(initialized.protocolVersion, init.protocolVersion);
+assert.match(initialized.instructions, /熊本市とその周辺のバス専用/);
+assert.match(initialized.instructions, /熊本以外.*ツールで探したりウェブの情報で回答したりせず.*対象は熊本のバスだけです/);
+assert.match(initialized.instructions, /熊本のバス.*ウェブ検索より先にこのサーバーのツール/);
 assert.equal((await rpc('initialize', { ...init, protocolVersion: 'unknown' })).result.protocolVersion, '2025-11-25');
 for (const key of Object.keys(init)) {
   assert.equal((await rpc('initialize', { ...init, [key]: undefined })).error.code, -32602);
@@ -104,7 +108,7 @@ assert.equal(await notification.text(), '');
 const { tools } = (await rpc('tools/list')).result;
 const purposes = {
   search_stops: [/バス停.*候補/, /施設.*最寄り/],
-  next_buses: [/今から.*発車見込み/, /遅れ/],
+  next_buses: [/今から.*発車見込み/, /遅れ/, /バス停の名前だけ.*行き先の指定は不要/, /○○から次のバスはいつ？.*行き先を聞き返さず.*呼び出して/],
   timetable: [/曜日別時刻表/, /時間帯/],
   direct_routes: [/バス停.*直通便/, /時刻.*系統/, /乗り換えは扱いません/],
 };

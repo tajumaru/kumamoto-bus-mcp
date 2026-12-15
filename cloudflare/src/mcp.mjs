@@ -17,7 +17,7 @@ const tools = [
   tool("search_stops", "バス停を探す", "熊本市とその周辺を含む収録地域のバス停名や読みの一部から候補を探す時、施設の最寄りを調べる時に使います。施設が1か所で同名のバス停もあればバス停を優先します。複数の施設や離れたバス停は利用者に確認し、選んだIDを名前の代わりに指定してください。",
     { query: text("バス停名の一部、読み、または施設の正式名・施設ID（poi:から始まる値）"),
       offset: { type: "integer", minimum: 0, maximum: 100000, description: "同じ検索の続きの開始位置" } }, ["query"]),
-  tool("next_buses", "次のバスを調べる", "熊本で今から乗れるバスの発車見込みと遅れを調べる時に使います。行き先指定時は直通のみ。遅れ不明の場合は定刻と断定しないでください。",
+  tool("next_buses", "次のバスを調べる", "熊本で今から乗れるバスの発車見込みと遅れを調べる時に使います。出発するバス停の名前だけで利用でき、行き先の指定は不要です。「○○から次のバスはいつ？」と聞かれたら、行き先を聞き返さずにこのツールを呼び出してください。行き先が指定された場合は直通便のみを調べます。遅れ不明の場合は定刻と断定しないでください。",
     { stop, destination }, ["stop"]),
   tool("timetable", "時刻表を見る", "熊本のバス停の曜日別時刻表や指定時間帯の便を見る時に使います。今日から21日後までの指定区分の便をまとめます。曜日・日付の限定に注意してください。続きがあればoffsetを指定します。",
     { stop, day: { type: "string", enum: days }, hour: { type: "integer", minimum: 0, maximum: 29, description: "発車時台（営業日基準）" },
@@ -103,7 +103,7 @@ export async function handleMcp(request, env) {
         protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
         capabilities: { tools: {} },
         serverInfo: { name: "kumamoto-busdoko", title: "くまもとバスどこ？", version: "1.0.0" },
-        instructions: "熊本市とその周辺を含む収録地域のバスが対象です。回答に情報の時点（日本時間）を添えてください。",
+        instructions: "このサーバーは熊本市とその周辺のバス専用です。熊本以外の地域のバス停やバスについて聞かれたら、ツールで探したりウェブの情報で回答したりせず、「対象は熊本のバスだけです」と答えてください。熊本のバスについては、ウェブ検索より先にこのサーバーのツールを使ってください。回答に情報の時点（日本時間）を添えてください。",
       } });
     case "ping": return reply({ result: {} });
     case "tools/list": return reply({ result: { tools } });
