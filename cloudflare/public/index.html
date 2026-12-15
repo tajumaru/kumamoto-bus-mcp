@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="391">
+<meta name="busdoko-app-version" content="392">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -220,7 +220,13 @@ function splashIsDay(now) {
   </div>
 </div>
 <header>
-  <p class="header-note service-type" id="service-type" hidden></p>
+  <div class="header-note">
+    <p class="service-type" id="service-type" hidden></p>
+    <div class="mode-switch" role="group" aria-label="表示モード">
+      <button type="button" id="mode-simple" aria-label="かんたんモードにする" aria-pressed="false">あ</button>
+      <button type="button" id="mode-normal" aria-label="通常モードにする" aria-pressed="true">あ</button>
+    </div>
+  </div>
 <p id="norukuma-hitokoto" class="norukuma-hitokoto" hidden></p>
   <div class="temp-row">
     <a id="weather-line" href="https://www.jma.go.jp/bosai/forecast/#area_code=430010" hidden><span></span><span>（気象庁）</span></a>

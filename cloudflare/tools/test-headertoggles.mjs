@@ -26,7 +26,9 @@ assert.ok(core.includes("function decodeSettingsText("), "受け取り用の dec
 const header = html.match(/<header>([\s\S]*?)<\/header>/)?.[1];
 const settings = html.match(/<main id="settings-view"[^>]*>([\s\S]*?)<\/main>/)?.[1];
 assert.ok(header && settings);
-assert.doesNotMatch(header, /<button|class="themes"/);
+assert.doesNotMatch(header, /class="themes"/);
+assert.equal(header.match(/<button/g)?.length, 2);
+assert.match(header, /id="service-type"[\s\S]*id="mode-simple" aria-label="かんたんモードにする" aria-pressed="false">あ<\/button>[\s\S]*id="mode-normal" aria-label="通常モードにする" aria-pressed="true">あ<\/button>/);
 assert.doesNotMatch(html, /id="family-dest-open"/);
 for (const toggle of ["data-font-toggle", "data-romaji-toggle"]) {
   assert.equal(html.split(toggle).length - 1, 1);
