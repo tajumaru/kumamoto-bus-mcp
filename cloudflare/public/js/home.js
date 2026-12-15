@@ -1054,6 +1054,8 @@ function resetMyRouteForm(open = false) {
   $("my-route-query").value = "";
   $("my-route-query-label").textContent = "乗るバス停";
   $("my-route-search-results").replaceChildren();
+  $("my-route-clear").hidden = true;
+  $("my-route-more").textContent = "";
   $("my-route-status").textContent = "";
 }
 
@@ -1071,6 +1073,11 @@ $("my-route-edit")?.addEventListener("click", () => {
 });
 $("my-route-form")?.addEventListener("submit", event => {
   event.preventDefault();
+  $("my-route-query").blur();
+});
+$("my-route-clear")?.addEventListener("click", () => {
+  $("my-route-query").value = "";
+  $("my-route-query").focus();
   showMyRouteStops();
 });
 $("my-route-query")?.addEventListener("input", showMyRouteStops);
@@ -1097,26 +1104,68 @@ function myRouteDirectStops(from) {
   return names;
 }
 
-// 到達できる停留所に絞ってから、乗車側と同じく前方一致を優先して8件まで表示。
-function searchMyRouteDestinations(query) {
+// 同じ名前の乗り場は、最もよく一致する読みで順位を決める。
+function searchMyRouteStops(query, destinations) {
   const q = normalize(query);
-  if (!q || !stopSearch) return [];
-  const seen = new Set();
-  const prefix = [], other = [];
-  for (const { stop, search, nameKey, yomiKey } of stopSearch) {
-    if (!myRouteDestinations.has(stop.name) || seen.has(stop.name) || !search.includes(q)) continue;
-    seen.add(stop.name);
-    const hits = nameKey.startsWith(q) || yomiKey.startsWith(q) ? prefix : other;
-    hits.push(stop);
-    if (prefix.length === 8) break;
+  const byName = new Map();
+  if (q && stopSearch) {
+    for (const { stop, nameKey, yomiKey } of stopSearch) {
+      const name = stop.name;
+      if (destinations && !destinations.has(name)) continue;
+      if (!nameKey.includes(q) && !yomiKey.includes(q)) continue;
+      const rank = nameKey === q || yomiKey === q ? 0
+        : nameKey.startsWith(q) || yomiKey.startsWith(q) ? 1 : 2;
+      const previous = byName.get(name);
+      if (previous) {
+        previous.rank = Math.min(previous.rank, rank);
+        if (stop.district) previous.districts.add(stop.district);
+        continue;
+      }
+      const base = name.split(/[（(]/, 1)[0];
+      const districts = new Set(stop.district ? [stop.district] : []);
+      byName.set(name, { name, base, rank, districts });
+    }
   }
-  return prefix.concat(other).slice(0, 8);
+  // 同順位では最初に現れた順を保ち、括弧の前が同じものをまとめる。
+  const groups = [new Map(), new Map(), new Map()];
+  for (const item of byName.values()) {
+    const group = groups[item.rank];
+    if (!group.has(item.base)) group.set(item.base, []);
+    group.get(item.base).push(item);
+  }
+  const matches = [];
+  for (const group of groups) {
+    for (const items of group.values()) {
+      matches.push(...items);
+      if (matches.length >= 8) return { matches: matches.slice(0, 8), more: byName.size > 8 };
+    }
+  }
+  return { matches, more: false };
 }
+
+function positionMyRouteResults() {
+  const input = $("my-route-query");
+  if (document.activeElement !== input) return;
+  const row = $("my-route-search-results").children[2] || $("my-route-search-results").lastElementChild;
+  if (!row) return;
+  const viewport = window.visualViewport;
+  const top = viewport ? viewport.offsetTop : 0;
+  const bottom = Math.min(top + (viewport ? viewport.height : window.innerHeight),
+    $("bottom-bar").getBoundingClientRect().top);
+  const bar = input.parentNode;
+  const rect = bar.getBoundingClientRect();
+  if (rect.top < top || row.getBoundingClientRect().bottom > bottom) {
+    bar.scrollIntoView({ block: "start" });
+  }
+}
+window.visualViewport?.addEventListener("resize", positionMyRouteResults);
 
 function showMyRouteStops() {
   const results = $("my-route-search-results");
   results.replaceChildren();
   const query = $("my-route-query").value;
+  $("my-route-clear").hidden = !query;
+  $("my-route-more").textContent = "";
   if (myRouteFrom && !myRouteDestinations) {
     const status = myRouteTimetable(myRouteFrom);
     if (status !== "ready") {
@@ -1127,10 +1176,11 @@ function showMyRouteStops() {
     myRouteDestinations = myRouteDirectStops(myRouteFrom);
   }
   if (!query.trim()) return;
-  const matches = myRouteFrom ? searchMyRouteDestinations(query) : familySearchBoardStops(query);
+  const { matches, more } = searchMyRouteStops(query, myRouteFrom ? myRouteDestinations : null);
+  if (more) $("my-route-more").textContent = "先頭8件を表示中。続きを入力すると絞れます";
   if (!matches.length) listItem(results, "該当するバス停が見つかりませんでした。");
-  for (const { name } of matches) {
-    listItem(results, button(name, () => {
+  for (const { name, base, districts } of matches) {
+    const choice = button(base, () => {
       if (!myRouteFrom) {
         myRouteFrom = name;
         $("my-route-query-label").textContent = `降りるバス停（${name}から）`;
@@ -1146,8 +1196,12 @@ function showMyRouteStops() {
       $("my-route-pair").textContent = `${myRouteFrom} → ${name}`;
       $("my-route-pair").focus();
       showMyRouteChoices(Date.now() / 1000);
-    }));
+    });
+    if (base !== name) choice.append(element("strong", name.slice(base.length)));
+    if (districts.size > 1) choice.append(element("small", " " + [...districts].join("・")));
+    listItem(results, choice);
   }
+  positionMyRouteResults();
 }
 
 function myRouteClock(minute) {

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const [home, departures, places, realtime, simple, route, core] = await Promise.all(
-  ["home", "departures", "places", "realtime", "simple", "route", "core"]
+const [home, departures, places, realtime, route, core] = await Promise.all(
+  ["home", "departures", "places", "realtime", "route", "core"]
     .map(name => readFile(new URL(`../public/js/${name}.js`, import.meta.url), "utf8")),
 );
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+assert.match(html, /<button type="button" id="my-route-clear"[^>]* hidden>消す<\/button>/);
 assert.match(html, /<form id="my-route-form" hidden>\s*<button type="button" id="my-route-cancel">キャンセル<\/button>\s*<div id="my-route-search">/);
 
 function fn(source, name) {
@@ -17,6 +18,7 @@ function fn(source, name) {
 const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
 assert.match(css, /:has\(#my-route-view:not\(\[hidden\]\)\)[^{]*\{ padding-bottom: var\(--bottom-bar-space\);/);
 assert.doesNotMatch(css, /my-route-form-open/);
+assert.match(css, /#my-route-search-results button\s*\{[^}]*width: 100%;[^}]*min-height: 48px;/);
 assert.match(html, /<main id="my-route-view" aria-labelledby="my-route-title" hidden>\s*<h2 id="my-route-title" tabindex="-1">いつものバスを登録する<\/h2>\s*<form id="my-route-form"/);
 
 let focused;
@@ -53,6 +55,7 @@ class Node extends EventTarget {
   get firstElementChild() { return this.children.find(child => child instanceof Node); }
   get lastElementChild() { return this.children.at(-1); }
   focus() { focused = this; }
+  blur() { focused = null; }
   scrollIntoView(options) { this.scrollOptions = options; }
   click() {
     const event = new Event("click");
@@ -125,9 +128,8 @@ const create = new Function("$", "element", "button", "localStorage", "data", "D
   const renderUsual = () => renderFavoritesView();
   const stopSearch = data.stops.map(stop => ({ stop, search: stop.name, nameKey: stop.name, yomiKey: "" }));
   const normalize = text => text.trim();
-  ${fn(simple, "familySearchBoardStops")}
   const document = { body: $("body") };
-  const window = { scrollTo() {}, scrollY: 0 };
+  const window = { scrollTo() {}, scrollY: 0, stopSearch };
   let homeScrollTop;
   const leaveReturnView = () => {};
   ${fn(core, "showHomeView")}
@@ -189,6 +191,45 @@ app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
     query.dispatchEvent(new Event("input"));
   };
   $("my-route-add").click();
+  assert.doesNotMatch(html.split('id="my-route-search"')[1].split("<ul")[0], /検索/);
+  const clear = $("my-route-clear");
+  assert.equal(clear.hidden, true);
+  const entries = app.window.stopSearch;
+  const initial = entries.length;
+  const add = (name, yomiKey = "", district) => entries.push({ stop: { name, district }, nameKey: name, yomiKey });
+  add("上保田窪");
+  add("保田窪入口（東）");
+  add("保田窪一丁目");
+  add("保田窪入口（西）");
+  for (let i = 2; i <= 5; i++) add("保田窪" + i);
+  add("保田窪5");
+  type("保田窪");
+  assert.equal($("my-route-more").textContent, "");
+  assert.equal(results.lastElementChild.textContent, "上保田窪");
+  add("保田窪");
+  type("保田窪");
+  assert.equal(results.children.length, 8);
+  assert.deepEqual(results.children.slice(0, 4).map(el => el.textContent),
+    ["保田窪", "保田窪入口", "保田窪入口", "保田窪一丁目"]);
+  assert.equal(results.children[2].firstElementChild.textContent, "（西）");
+  assert.equal($("my-route-more").textContent, "先頭8件を表示中。続きを入力すると絞れます");
+  add("甲", "かかか", "東区");
+  add("甲", "かか", "西区");
+  add("乙", "あか");
+  add("丙", "か");
+  type("か");
+  assert.deepEqual(results.children.map(el => el.textContent), ["丙", "甲", "乙"]);
+  assert.equal(results.children[1].firstElementChild.textContent, " 東区・西区");
+  assert.equal(clear.hidden, false);
+  $("my-route-form").dispatchEvent(new Event("submit"));
+  assert.equal(focused, null);
+  assert.equal(results.children.length, 3);
+  clear.click();
+  assert.equal(query.value, "");
+  assert.equal(focused, query);
+  assert.equal(results.children.length, 0);
+  assert.equal(clear.hidden, true);
+  entries.length = initial;
   type("A");
   assert.equal(results.firstElementChild.textContent, "A");
   $("my-route-cancel").click();
