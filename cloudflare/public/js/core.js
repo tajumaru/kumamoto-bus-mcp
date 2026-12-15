@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 388;
+const APP_VERSION = 389;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -998,7 +998,8 @@ function openBottomView(viewId, tabId, focusId) {
   if (!$("home-view").hidden) homeScrollTop = window.scrollY;
   $("home-view").hidden = true;
   $("settings-view").hidden = viewId !== "settings-view";
-  if (viewId !== "favorites-view" && document.body.classList.contains("my-route-form-open")) resetMyRouteForm();
+  if (viewId !== "my-route-view" && !$("my-route-view").hidden) resetMyRouteForm();
+  $("my-route-view").hidden = viewId !== "my-route-view";
   $("favorites-view").hidden = viewId !== "favorites-view";
   $("duty-view").hidden = viewId !== "duty-view";
   $("create-view").hidden = viewId !== "create-view";
@@ -1025,7 +1026,8 @@ function showHomeView() {
   if (!$("home-view").hidden) return false;
   $("duty-view").hidden = true;
   $("settings-view").hidden = true;
-  if (document.body.classList.contains("my-route-form-open")) resetMyRouteForm();
+  if (!$("my-route-view").hidden) resetMyRouteForm();
+  $("my-route-view").hidden = true;
   $("favorites-view").hidden = true;
   $("create-view").hidden = true;
   const favorites = $("place-favs");
