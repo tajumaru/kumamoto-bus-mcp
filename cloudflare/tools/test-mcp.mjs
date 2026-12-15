@@ -71,6 +71,28 @@ Date.now = () => +date;
 const stop = '保田窪一丁目';
 const destination = '通町筋';
 const weekday = { stop, day: '平日' };
+const shops = await call('search_stops', { query: 'ローソン' });
+assert.match(shops, /複数.*選んでください.*offset=20/);
+const ids = [...shops.matchAll(/\((poi:[^)]+)\) 最寄り/g)].map(m => m[1]);
+assert.ok(new Set(ids).size > 1);
+assert.equal(await call('direct_routes', { stop, destination: 'ローソン' }), shops);
+assert.equal(await call('next_buses', { stop: 'ローソン' }), shops);
+const selected = await call('search_stops', { query: ids[1] });
+assert.ok(selected.includes(ids[1]));
+assert.match(selected, /直線距離/);
+assert.doesNotMatch(await call('direct_routes', { stop, destination: ids[1] }), /選んでください|見つかりません/);
+assert.match(await call('direct_routes', { stop, destination: '山の神' }), /複数.*選んで/);
+const terminal = '桜町バスターミナル';
+const first = await call('search_stops', { query: terminal });
+assert.match(first, /残り[1-9]\d*件.*offset=20/);
+assert.match(first, /熊本電鉄 方面例/);
+const second = await call('search_stops', { query: terminal, offset: 20 });
+assert.ok(!second.includes(first.split('\n')[1]));
+assert.match(await call('next_buses', { stop: '今泉三差路' }), /離れて.*選んで/);
+assert.match(await call('search_stops', { query: '阿蘇医療センター' }), /バス停を優先/);
+const jasm = await call('search_stops', { query: 'JASMまえ' });
+assert.match(jasm, /JASM前/);
+assert.equal(await call('search_stops', { query: 'ｊａｓｍマエ' }), jasm);
 
 // 審査材料の成功例 1〜5
 const next = await call('next_buses', { stop: destination });
@@ -95,7 +117,7 @@ assert.match(hour, /07:\d\d/);
 assert.ok(hour.split('\n').slice(1).every(line => line.startsWith('07:')));
 
 // 審査材料の不成立例 1〜3
-assert.match(await call('next_buses', { stop: '東京駅' }), /熊本市内のバスのみ/);
+assert.match(await call('next_buses', { stop: '東京駅' }), /熊本市とその周辺を含む収録地域/);
 assert.match(await call('direct_routes', { stop: '水前寺駅通り', destination: 'すずかけ台' }), /直通便はありません/);
 assert.match(await call('timetable', { ...weekday, stop: 'あいうえお停留所' }), /見つかりません/);
 

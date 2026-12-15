@@ -17,35 +17,91 @@ async function loadChunks(read, kind, indices, total, count) {
   return result;
 }
 
-const normalize = s => s.trim().normalize("NFKC").replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96));
+const normalize = s => s.trim().normalize("NFKC").toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96));
 const label = s => s.name + (s.pf ? ' ' + s.pf + '番' : '') + ' (' + s.id + ')';
-const missing = 'バス停が見つかりません。対象は熊本市内のバスのみです。';
+const agencyNames = { dentetsu: '熊本電鉄', kumabus: '熊本バス', sankobus: '産交バス', toshibus: '熊本都市バス' };
+const missing = 'バス停・施設が見つかりません。熊本市とその周辺を含む収録地域のバスが対象です。';
+const meters = ([x, y], [u, v]) => Math.hypot((x - u) * 111000, (y - v) * 93400);
+const placeId = p => 'poi:' + p[1] + ',' + p[2] + ':' + normalize(p[0]);
+const placeLabel = p => p[0] + (p[3] ? ' ' + p[3] : '') + ' (' + placeId(p) + ')';
 
-async function resolve(query, stops, read, search = false) {
+function page(items, offset) {
+  const rows = items.slice(offset, offset + 20);
+  const next = offset + rows.length;
+  const more = next < items.length ? '。search_stopsで続きはoffset=' + next : '';
+  return { rows, count: '全' + items.length + '件、残り' + Math.max(0, items.length - next) + '件' + more };
+}
+
+async function resolve(query, lite, read, search = false, offset = 0) {
+  const { stops } = lite;
   const key = normalize(query);
-  const exact = stops.filter(s => s.id === query || normalize(s.name) === key);
-  if (!search && exact.length) return { matches: exact };
+  const id = stops.find(s => s.id === query);
+  if (id && !search) return { matches: [id] };
+  const exact = id ? [id] : stops.filter(s => normalize(s.name) === key);
   const { geo } = await read('/stops-geo.json');
-  const poi = await read('/poi.json');
-  const place = Object.values(poi).flat().find(p => normalize(p[0]) === key);
-  if (place && (!exact.length || search)) {
-    const nearby = stops.map(s => {
-      const [lat, lon] = geo[s.index];
-      return { ...s, distance: Math.round(Math.hypot((lat - place[1]) * 111000, (lon - place[2]) * 93400)) };
-    }).filter(s => s.distance <= 800).sort((a, b) => a.distance - b.distance);
-    if (nearby.length) {
-      const info = place[0] + 'からの直線距離\n' + nearby.slice(0, 12).map(s => label(s) + ' 約' + s.distance + 'm').join('\n');
-      return { info, matches: nearby };
-    }
+  // 同じターミナル内ののりばはまとめ、離れた地点は利用者に確認する。
+  const apart = exact.some(a => exact.some(b => meters(geo[a.index], geo[b.index]) >= 300));
+
+  async function stopList(items, title) {
+    const { rows, count } = page(items, offset);
+    const { heads } = await read('/stops-routes.json');
+    const times = await loadChunks(read, 'times', rows.map(s => s.index), stops.length, lite.chunkCount);
+    const lines = rows.map(s => {
+      const directions = new Set();
+      for (const trips of Object.values(times[s.id] || {})) {
+        for (const [, , head] of trips) if (heads[head]) directions.add(heads[head]);
+      }
+      const direction = [...directions].slice(0, 2).join('・') || '不明';
+      const distance = s.distance === undefined ? '' : ' 約' + s.distance + 'm';
+      return label(s) + distance + ' ' + agencyNames[s.agency] + ' 方面例 ' + direction + ' 緯度・経度 ' + geo[s.index].join(',');
+    });
+    return [title + count, ...lines].join('\n');
   }
+
+  const byId = key.startsWith('poi:');
+  const found = id ? [] : Object.values(await read('/poi.json')).flat()
+    .filter(p => byId ? placeId(p) === key : normalize(p[0]) === key);
+  const places = [...new Map(found.map(p => [placeId(p), p])).values()];
+  if (places.length > 1) {
+    const { rows, count } = page(places, offset);
+    const lines = rows.map(p => {
+      const point = [p[1], p[2]];
+      let nearest, distance = Infinity;
+      for (const s of stops) {
+        const d = meters(point, geo[s.index]);
+        if (d < distance) {
+          nearest = s;
+          distance = d;
+        }
+      }
+      return placeLabel(p) + ' 最寄り ' + nearest.name + ' 約' + Math.round(distance) + 'm 緯度・経度 ' + point.join(',');
+    });
+    const stopsInfo = exact.length ? '\n' + await stopList(exact, '同名のバス停はバス停IDで選んでください。') : '';
+    return { info: ['同名の施設が複数あります。施設IDで選んでください。' + count, ...lines].join('\n') + stopsInfo };
+  }
+  if (!search && exact.length && !apart) return { matches: exact };
+  if (exact.length && (id || places.length || apart)) {
+    const title = apart ? '同名のバス停が300m以上離れています。IDで選んでください。' : '';
+    const facility = places.length ? '\n同名の施設もあります。名前だけならバス停を優先します。\n' + places.map(placeLabel).join('\n') : '';
+    return { info: await stopList(exact, title) + facility };
+  }
+  if (places.length) {
+    const p = places[0];
+    const nearby = stops.map(s => ({
+      ...s, distance: Math.round(meters(geo[s.index], [p[1], p[2]])),
+    })).filter(s => s.distance <= 800).sort((a, b) => a.distance - b.distance);
+    if (!nearby.length) return { info: placeLabel(p) + 'の800m以内に収録されたバス停がありません。' };
+    if (!search) return { matches: nearby };
+    return { info: await stopList(nearby, placeLabel(p) + 'からの直線距離（800m以内）') };
+  }
+  if (byId) return { info: missing };
   const candidates = stops.filter(s => normalize(s.name).includes(key) || normalize(s.yomi || '').includes(key));
   if (!candidates.length && key.length >= 4) {
     const prefix = key.slice(0, -1);
-    candidates.push(...stops.filter(s => normalize(s.name).startsWith(prefix)));
+    candidates.push(...stops.filter(s => normalize(s.name).startsWith(prefix) || normalize(s.yomi || '').startsWith(prefix)));
   }
-  const choices = [...new Set([...exact, ...candidates])].slice(0, 20);
-  const list = choices.map(s => label(s) + ' 緯度・経度 ' + geo[s.index].join(',')).join('\n');
-  return { info: list ? (search ? '' : missing + '正式名またはIDを指定してください。候補\n') + list : missing };
+  if (!candidates.length) return { info: missing };
+  return { info: await stopList([...new Set([...exact, ...candidates])], search ? '' : missing + '正式名またはIDを指定してください。候補 ') };
 }
 
 function running(group, day) {
@@ -139,14 +195,15 @@ export async function lookup(env, url, name, args, now) {
   }
   const lite = await read('/stops-lite.json');
   version = lite.version;
-  const stops = lite.stops.map((s, index) => ({ ...s, index }));
-  if (name === 'search_stops') return (await resolve(args.query, stops, read, true)).info;
-  const origin = await resolve(args.stop, stops, read);
+  const stops = lite.stops;
+  stops.forEach((s, index) => { s.index = index; });
+  if (name === 'search_stops') return (await resolve(args.query, lite, read, true, args.offset)).info;
+  const origin = await resolve(args.stop, lite, read);
   if (!origin.matches) return origin.info;
   const origins = new Map(origin.matches.map(s => [s.index, s]));
   let targets;
   if (args.destination) {
-    const dest = await resolve(args.destination, stops, read);
+    const dest = await resolve(args.destination, lite, read);
     if (!dest.matches) return dest.info;
     targets = new Map(dest.matches.map(s => [s.index, s]));
   }
