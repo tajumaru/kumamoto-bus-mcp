@@ -1567,10 +1567,16 @@
   }
 
   #favorites-view, #my-route-view { padding: .8rem; }
-  /* 入力欄と検索ボタンを一緒に下バーの上までスクロールする。 */
+  /* 入力欄とボタンを一緒に下バーの上までスクロールする。 */
   #my-route-form .bar, #route-origin-form .bar { scroll-margin-bottom: var(--bottom-bar-space); }
-  /* スクロールで上の帯が縮んでも、最初の候補が下バーに隠れない余白を取る。 */
-  #my-route-search-results li { scroll-margin-bottom: calc(var(--bottom-bar-space) + 5rem); }
+  #my-route-search { width: 100%; min-width: 0; }
+  #my-route-search-results { margin: .3rem 0; }
+  #my-route-search-results button {
+    display: block; width: 100%; min-height: 48px; height: auto; text-align: left;
+    white-space: normal; overflow-wrap: anywhere; font-weight: 400; padding: .6em;
+  }
+  #my-route-search-results strong { display: inline-block; max-width: 100%; font-weight: 700; }
+  #my-route-search:focus-within:has(li) { padding-bottom: 50vh; }
   .my-route-heading { position: relative; padding-right: 5rem; }
   #my-route-edit { position: absolute; top: 0; right: 0; min-height: 44px; }
   #favorites-title { margin: 0; }
