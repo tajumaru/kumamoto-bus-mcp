@@ -17,6 +17,16 @@ class Node extends EventTarget {
     this.textContent = text;
   }
   children = [];
+  style = {};
+  prepend(child) {
+    child.parentNode = this;
+    this.children.unshift(child);
+  }
+  remove() {
+    if (!this.parentNode) return;
+    this.parentNode.children.splice(this.parentNode.children.indexOf(this), 1);
+    this.parentNode = null;
+  }
   hidden = false;
   classes = new Set();
   classList = {
@@ -287,7 +297,9 @@ assert.deepEqual(app.loadFavorites().at(-1), {
 });
 assert.deepEqual(actions.children.map(node => node.textContent), ["⇅ 帰りを見る"]);
 assert.equal(routeCards()[1].children.length, 2);
-const timed = () => routeCards()[1].children[1];
+let timedCard = routeCards()[1];
+let timedTitle = timedCard.children[0];
+const timed = () => routeCards()[1].children.at(-1);
 assert.equal(timed().children[0].textContent, "いつもの便");
 // 日曜は定刻20:14が最寄り。実況では2分遅れ。
 assert.deepEqual(timed().children[1].children.map(node => node.textContent),
@@ -299,7 +311,9 @@ data.routes.push("L6-3/T2-1：小島→県庁");
 const followingRow = data.times.a[0][1];
 followingRow[1] = 1;
 app.renderFavoritesView();
-assert.equal(timed().children[1].children.at(-1).textContent, "K4-3");
+assert.equal(timedCard.children[0].children[0].textContent, "K4-3");
+assert.equal(timedCard.children[1], timedTitle);
+assert.equal(timed().children[1].children.length, 2);
 assert.equal(timed().children[2].children[0].textContent, "L6-3/T2-1");
 const guide = app.myRouteGuideSub("L6-3/T2-1 ／ 県庁行き に乗ります", 1);
 assert.equal(guide.children[0].textContent, "L6-3/T2-1");
@@ -307,6 +321,7 @@ assert.equal(guide.children[1], " 県庁行き に乗ります");
 data.routes[0] = "桜町K4-3：県庁";
 app.renderFavoritesView();
 assert.equal(timed().children[1].children.length, 2);
+assert.equal(timedCard.children[0], timedTitle);
 followingRow[1] = 0;
 data.routes[0] = "R";
 data.routes.pop();
@@ -322,8 +337,31 @@ for (const [nearest, direction] of [[1207, -1], [1219, 1]]) {
   assert.equal(timed().children[2].textContent, "その次 20:16 発");
 }
 entry.minute = 1215;
+app.renderFavoritesView();
+timedCard = routeCards()[1];
+timedTitle = timedCard.children[0];
+data.routes[0] = "K4-3：桜町→県庁";
 now += 9 * 60;
 app.renderFavoritesView();
 assert.equal(timed().children[0].textContent, "今日のいつもの便は出ました");
 assert.equal(timed().children[1].textContent, "次のバス 20:19 発");
+assert.equal(timedCard.children[0], timedTitle);
+assert.equal(timed().children[1].children[0].textContent, "K4-3");
+assert.ok(timedCard.classList.contains("is-departed"));
+assert.ok(!timedCard.classList.contains("is-clickable"));
+assert.equal(timedTitle.tabIndex, -1);
+const enter = () => timedTitle.dispatchEvent(Object.assign(new Event("keydown"), { key: "Enter" }));
+const before = openDetails.length;
+timedCard.click();
+enter();
+assert.equal(openDetails.length, before);
+now -= 9 * 60;
+app.renderFavoritesView();
+assert.ok(!timedCard.classList.contains("is-departed"));
+assert.ok(timedCard.classList.contains("is-clickable"));
+assert.equal(timedTitle.tabIndex, 0);
+assert.equal(timedCard.children[0].children[0].textContent, "K4-3");
+timedCard.click();
+enter();
+assert.equal(openDetails.length, before + 2);
 console.log("test-myroute: ok");

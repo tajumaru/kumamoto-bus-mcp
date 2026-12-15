@@ -915,8 +915,9 @@ function appendMyRouteCard(box, cards, index) {
     void refreshRealtime();
   });
   reverse.classList.add("my-route-reverse");
+  let departed = false;
   function canOpen(from, to) {
-    return !myRouteEditing && stopsByName?.has(from) && stopsByName.has(to);
+    return !departed && !myRouteEditing && stopsByName?.has(from) && stopsByName.has(to);
   }
   function openDetails() {
     const { from, to } = myRouteDirection(card);
@@ -925,8 +926,8 @@ function appendMyRouteCard(box, cards, index) {
     let ride;
     if (myRouteTimetable(from) === "ready") {
       const usual = myRouteUsual(card, now);
-      ride = usual && !myRouteDeparted(usual, now) ? usual
-        : myRouteBuses(from, to, now).find(({ bus }) => bus.predicted >= now);
+      if (usual && myRouteDeparted(usual, now)) return;
+      ride = usual || myRouteBuses(from, to, now).find(({ bus }) => bus.predicted >= now);
     }
     openMyRouteDetails(from, to, ride);
   }
@@ -944,6 +945,8 @@ function appendMyRouteCard(box, cards, index) {
   }
   if (myRouteEditing) article.append(favoriteEditControls(cards, index));
   box.append(article);
+  const badgeRow = element("div");
+  badgeRow.style.marginBottom = ".4rem";
   let timingSignature;
   function paint(now) {
     const { from, to } = myRouteDirection(card);
@@ -953,7 +956,8 @@ function appendMyRouteCard(box, cards, index) {
     const upcoming = status === "ready"
       ? myRouteBuses(from, to, now).filter(({ bus }) => bus.predicted >= now) : [];
     const usual = status === "ready" ? myRouteUsual(card, now) : null;
-    const departed = usual && myRouteDeparted(usual, now);
+    departed = Boolean(usual && myRouteDeparted(usual, now));
+    article.classList.toggle("is-departed", departed);
     const next = usual || upcoming[0];
     const following = usual ? upcoming.find(({ bus }) => departed || bus.predicted > usual.bus.predicted) : upcoming[1];
     const enabled = Boolean(canOpen(from, to));
@@ -975,6 +979,12 @@ function appendMyRouteCard(box, cards, index) {
     const signature = JSON.stringify([message, label, countdown, departure, delay, later, number, laterNumber]);
     if (signature === timingSignature) return;
     timingSignature = signature;
+    if (!departed && number) {
+      badgeRow.replaceChildren(myRouteBadge(number));
+      if (!badgeRow.parentNode) article.prepend(badgeRow);
+    } else {
+      badgeRow.remove();
+    }
     times.replaceChildren();
     if (label) times.append(element("p", label));
     if (!next) {
@@ -983,7 +993,6 @@ function appendMyRouteCard(box, cards, index) {
     }
     const row = element("p", undefined, "my-route-time");
     row.append(element("strong", countdown), element("span", departure + delay));
-    if (number) row.append(myRouteBadge(number));
     if (!departed) times.append(row);
     if (later) {
       const laterRow = element("p", later, usual ? "my-route-next" : "");
