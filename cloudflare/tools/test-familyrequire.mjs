@@ -78,8 +78,7 @@ for (const gone of [
 }
 assert.ok(!pageHtml.includes("行き先がなくても、自宅のバス停だけを渡せます"),
   "②の説明文に「自宅だけを渡せる」趣旨が残っている");
-assert.ok(pageHtml.includes("決めておくと、行き先と一緒に渡せます。受け取った側のホームの一番上に、大きなボタンで出ます。"),
-  "②の説明文が、行き先と一緒に渡せる任意項目の文言になっていない");
+assert.match(pageHtml, /② 自宅のバス停（任意）<\/h3>\s*<div id="family-home">/);
 // ②の見出し（任意の付け足し）は残る。
 assert.ok(pageHtml.includes("② 自宅のバス停（任意）"), "②の見出しが消えている");
 

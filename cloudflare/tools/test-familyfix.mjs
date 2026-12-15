@@ -79,9 +79,9 @@ function sliceFunction(name) {
 {
   const modal = pageHtml.slice(pageHtml.indexOf('id="create-view"'), pageHtml.indexOf('id="create-view"') + 4000);
   const steps = [
-    "① 行き先をさがして、ボタンに入れる",
+    "① 行き先をさがして、追加する",
     "② 自宅のバス停（任意）",
-    "③ ボタンの名前を決める",
+    "③ 相手の画面に出る名前を決める",
     "④ 渡す準備をする",
   ];
   let lastAt = -1;
@@ -129,7 +129,7 @@ function sliceFunction(name) {
 {
   assert.ok(!pageHtml.includes("お母さん"), "index.html に「お母さん」決め打ちが残っている");
   assert.ok(!simpleJs.includes("お母さん"), "simple.js に「お母さん」決め打ちが残っている");
-  assert.ok(pageHtml.includes("相手のスマホのホームに、大きなボタンとして並びます。"),
+  assert.ok(pageHtml.includes("相手のスマホのホームに、大きなボタンで出ます。"),
     "相手を限定しない文言になっていない");
 }
 

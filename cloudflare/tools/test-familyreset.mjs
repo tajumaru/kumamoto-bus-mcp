@@ -17,8 +17,7 @@ function sliceFunction(name) {
 }
 
 // --- 配線の固定（文字列） ---
-assert.ok(simpleJs.includes('$("family-close").addEventListener("click", () => {\n  showHomeView();\n  resetFamilyForm();\n});'),
-  "閉じるボタンでホームへ戻り、入力をリセットしていない");
+assert.ok(!simpleJs.includes("family-close"));
 {
   const open = sliceFunction("openFamilyModal");
   assert.ok(open.includes("resetFamilyForm();"), "開く時にリセットしていない");

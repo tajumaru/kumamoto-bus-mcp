@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="393">
+<meta name="busdoko-app-version" content="394">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -333,6 +333,7 @@ function splashIsDay(now) {
     <div id="simple-home-stop" class="simple-card" hidden>
       <h2>自宅のバス停</h2>
       <div id="simple-home-stop-body"></div>
+      <button type="button" id="simple-home-stop-edit" class="simple-stop-btn" aria-haspopup="dialog">自宅を変える・消す</button>
     </div>
     <div id="simple-dests" class="simple-card" hidden>
       <h2>行きたい場所</h2>
@@ -561,10 +562,6 @@ function splashIsDay(now) {
     <ol id="route-list" class="route-list"></ol>
   </section>
   <section id="itinerary" hidden>
-    <p id="itinerary-home-hitokoto" class="norukuma-hitokoto" hidden>
-      <img src="./norukuma-face-villain.png" alt="" loading="lazy">
-      <span>もうおるやないかい！</span>
-    </p>
     <div class="stop-head">
       <h2 id="itinerary-title" tabindex="-1">選んだ行き方</h2>
       <div class="stop-head-icons" id="itinerary-icons">
@@ -647,6 +644,7 @@ function splashIsDay(now) {
     <button type="button" id="veil-toggle" aria-pressed="false">のぞき見防止カバー：オフ</button>
     <label class="veil-time">カバーが出るまで
       <select id="veil-time">
+        <option value="10">10秒</option>
         <option value="30">30秒</option>
         <option value="60" selected>60秒</option>
         <option value="120">2分</option>
@@ -713,11 +711,10 @@ function splashIsDay(now) {
 <div class="family-box">
     <div class="family-head">
       <p class="family-title">家族に渡す行き先を用意します</p>
-      <button type="button" id="family-close">閉じる</button>
     </div>
     <div id="family-step1">
-      <h3 class="family-heading">① 行き先をさがして、ボタンに入れる</h3>
-      <p class="family-note">相手のスマホのホームに、大きなボタンとして並びます。</p>
+      <h3 class="family-heading">① 行き先をさがして、追加する</h3>
+      <p class="family-note">相手のスマホのホームに、大きなボタンで出ます。</p>
       <form id="family-form">
         <div class="bar">
           <svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
@@ -730,13 +727,12 @@ function splashIsDay(now) {
       <h3 class="family-heading">ボタンに入れた行き先（3つまで）</h3>
       <div id="family-picked"></div>
       <h3 class="family-heading">② 自宅のバス停（任意）</h3>
-      <p class="family-note">決めておくと、行き先と一緒に渡せます。受け取った側のホームの一番上に、大きなボタンで出ます。</p>
       <div id="family-home"></div>
       <button type="button" id="family-to-names" class="family-primary">つぎへ</button>
     </div>
     <div id="family-step2" hidden>
-      <h3 class="family-heading">③ ボタンの名前を決める</h3>
-      <p class="family-note" id="family-names-note">この名前が、そのまま本人の画面のボタンに出ます。本人が読んで分かる名前に。</p>
+      <h3 class="family-heading">③ 相手の画面に出る名前を決める</h3>
+      <p class="family-note" id="family-names-note">相手のスマホでは、この名前のボタンになります。</p>
       <div id="family-names"></div>
       <button type="button" id="family-prepare-handoff" class="family-primary">④ 渡す準備をする</button>
       <div id="family-handoff-options" hidden>
@@ -748,7 +744,6 @@ function splashIsDay(now) {
         </div>
         <p id="family-qr-status" class="muted" role="status" hidden></p>
         <div class="family-code-area" id="family-code-area">
-          <p class="family-note">電話で伝える時は、番号でも渡せます。</p>
           <button type="button" id="family-make-code" class="family-code-btn">番号で渡す</button>
           <div id="family-code-box" hidden>
             <p class="family-code-label">この番号を伝えてください（10分だけ有効です）</p>

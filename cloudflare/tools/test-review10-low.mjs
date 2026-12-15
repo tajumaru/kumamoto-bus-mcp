@@ -82,7 +82,7 @@ function element(tag, textContent, className) {
       "clearFamilyInputs", "resetFamilyCode", "expireFamilyCode", "showFamilyCode",
       "invalidateFamilyHandoff", "resetFamilyForm", "openFamilyModal",
     ]),
-    ...["family-close", "family-to-names", "family-back", "family-prepare-handoff", "family-make-code"].map(handler),
+    ...["family-to-names", "family-back", "family-prepare-handoff", "family-make-code"].map(handler),
     `
     const document = { createElement: element };
     const data = {};
@@ -137,7 +137,6 @@ function element(tag, textContent, className) {
   const oldRequest = makeCode.click();
   assert.equal(makeCode.disabled, true);
 
-  $("family-close").click();
   family.open();
   pickDestination();
   await $("family-prepare-handoff").click();

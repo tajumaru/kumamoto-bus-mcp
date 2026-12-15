@@ -39,7 +39,6 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
   const toggle = { on: false, getAttribute: () => String(toggle.on) };
   const actions = [];
   const controls = {
-    "itinerary-home-hitokoto": { cloneNode: () => ({ ...node("p"), removeAttribute() {} }) },
     "bottom-home": { click: () => actions.push("home") },
     "place-query": { focus: () => actions.push("focus") },
     "route-tram-toggle": toggle, "route-results": node("div"), itinerary: node("section"),

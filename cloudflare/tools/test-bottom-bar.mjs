@@ -98,7 +98,7 @@ let familyReset = 0;
 let scrollLocks = 0;
 const backHandler = route.match(/^\$\("itinerary-back"\)\?\.addEventListener\("click", \(\) => \{[\s\S]*?^\}\);/m)?.[0];
 assert.ok(backHandler);
-const familyWiring = simple.slice(simple.indexOf("function openFamilyModal()"), simple.indexOf('$("family-close").addEventListener'));
+const familyWiring = simple.slice(simple.indexOf("function openFamilyModal()"), simple.indexOf('$("family-form").addEventListener'));
 const returnWiring = home.slice(home.indexOf("async function returnHome("), home.indexOf('$("settings-home-edit")?.addEventListener'));
 const favoritesRender = places.slice(places.indexOf("function renderPlaceFavorites()"), places.indexOf("// 場所を選んだ時だけ"));
 const placeCalls = [];
