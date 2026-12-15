@@ -131,7 +131,10 @@ const create = new Function("$", "element", "button", "localStorage", "data", "D
   const leaveReturnView = () => {};
   ${fn(core, "showHomeView")}
   ${fn(core, "openBottomView")}
-  ${fn(core, "openFavoritesView")}
+  const simpleMode = false;
+  const lockBodyScroll = () => {};
+  const unlockBodyScroll = () => {};
+  ${core.slice(core.indexOf("let pendingMyRouteExit"))}
   const selectBottomTab = tab => { window.selectedTab = tab; };
   const tripMap = [[["t0"]], [], [], [], [["t4"]]];
   const realtime = { trips: {} };
@@ -153,6 +156,7 @@ const create = new Function("$", "element", "button", "localStorage", "data", "D
 `);
 const app = create($, element, button, localStorage, data, FakeDate, (...args) => openDetails.push(args));
 $("my-route-view").hidden = true;
+$("my-route-confirm").hidden = true;
 app.renderPlaceFavorites();
 app.renderFavoritesView();
 
@@ -190,6 +194,8 @@ app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
   assert.equal($("favorites-view").hidden, false);
   assert.equal(focused, $("my-route-add"));
 
+  assert.equal($("my-route-confirm").hidden, true);
+
   let finish;
   app.window.pending = new Promise(resolve => { finish = resolve; });
   $("my-route-add").click();
@@ -202,14 +208,38 @@ app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
   await app.window.pending;
   delete app.window.pending;
   assert.equal(results.firstElementChild.textContent, "C");
+  const confirm = $("my-route-confirm");
+  const candidate = results.firstElementChild;
+  for (const id of ["my-route-cancel", "bottom-favorites", "bottom-create", "bottom-return", "bottom-settings-button", "bottom-home"]) {
+    $(id).click();
+    assert.equal(confirm.hidden, false, id);
+    assert.equal(focused, $("my-route-continue"));
+    assert.equal($("my-route-view").hidden, false);
+    assert.equal(app.window.selectedTab, $("bottom-favorites"));
+    $("my-route-continue").click();
+    assert.equal(confirm.hidden, true);
+    assert.equal(query.value, "C");
+    assert.equal(results.firstElementChild, candidate);
+  }
   $("my-route-cancel").click();
+  $("my-route-discard").click();
+  assert.equal(confirm.hidden, true);
+  assert.equal(query.value, "");
+  assert.equal($("favorites-view").hidden, false);
+  assert.equal(focused, $("my-route-add"));
+
 
   $("my-route-add").click();
   type("C");
   results.firstElementChild.click();
   type("A"); // A → C はあるが、C → A はない
   assert.equal(results.children[0], "該当するバス停が見つかりませんでした。");
-  $("my-route-cancel").click();
+  $("bottom-home").click();
+  assert.equal($("home-view").hidden, true);
+  $("my-route-discard").click();
+  assert.equal($("home-view").hidden, false);
+  assert.equal(app.window.selectedTab, $("bottom-home"));
+  $("bottom-favorites").click();
 
   $("my-route-add").click();
   type("A");
@@ -224,6 +254,7 @@ app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
   type("B");
   assert.equal(results.firstElementChild.textContent, "B");
   $("my-route-cancel").click();
+  $("my-route-discard").click();
 }
 
 function register(from, to, choose) {
@@ -242,6 +273,7 @@ function register(from, to, choose) {
   }
   if (choose) choose();
   $("my-route-save").click();
+  assert.equal($("my-route-confirm").hidden, true);
   assert.equal($("my-route-view").hidden, true);
   assert.equal($("favorites-view").hidden, false);
   assert.equal($("my-route-form").hidden, true);

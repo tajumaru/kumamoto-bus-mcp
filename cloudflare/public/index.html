@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="389">
+<meta name="busdoko-app-version" content="390">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -812,6 +812,13 @@ function splashIsDay(now) {
   <span>新しい版があります</span>
   <button type="button" id="sw-update-button">更新する</button>
   <button type="button" id="sw-update-close">あとで</button>
+</div>
+<div id="my-route-confirm" class="family-modal" role="dialog" aria-modal="true" aria-labelledby="my-route-confirm-title" hidden>
+  <div class="family-box">
+    <p id="my-route-confirm-title" class="family-title">登録の途中です。このまま出ると、選んだ内容は消えます。</p>
+    <button type="button" id="my-route-continue">登録を続ける</button>
+    <button type="button" id="my-route-discard">消して出る</button>
+  </div>
 </div>
 <div id="home-place-modal" class="family-modal" role="dialog" aria-modal="true" aria-labelledby="home-place-title" hidden>
   <div class="family-box">
