@@ -161,6 +161,25 @@ function timestamp(seconds) {
   return new Date((seconds + 32400) * 1000).toISOString().slice(0, 19).replace('T', ' ');
 }
 
+// 検索期間外で終了した会社も含め、運行日・運休の例外指定まで確認する。
+function coverageNotice(agencies, groups, now) {
+  const limit = timestamp(now + 7 * 86400).slice(0, 10).replaceAll('-', '');
+  const notes = [];
+  for (const agency of agencies) {
+    let last = '';
+    for (const group of groups) {
+      if (group.slug !== agency) continue;
+      if (group.end > last) last = group.end;
+      for (const key of [...group.add, ...group.rem]) if (key > last) last = key;
+    }
+    if (last >= limit) continue;
+    const company = agencyNames[agency] || agency;
+    const date = last && last.slice(0, 4) + '年' + Number(last.slice(4, 6)) + '月' + Number(last.slice(6)) + '日より後の';
+    notes.push(company + 'は' + date + '時刻表データがありません。');
+  }
+  return notes.join('');
+}
+
 async function realtime(env, read) {
   try {
     const store = env.RT_STORE.get(env.RT_STORE.idFromName('global'));
@@ -242,6 +261,9 @@ export async function lookup(env, url, name, args, now) {
   const { groups, routes, heads, stopRoutes } = await read('/stops-routes.json');
   const agencies = new Set(origin.matches.map(s => s.agency));
   const days = calendar(now, groups.filter(g => agencies.has(g.slug)), args.day);
+  const notice = name === 'timetable' ? '' : coverageNotice(agencies, groups, now);
+  const incomplete = '確認できた範囲では該当がありませんでした。' + notice;
+  if (!days.length && notice) return incomplete;
   if (!days.length) return '対象日の時刻表データがありません。';
   const times = await loadChunks(read, 'times', [...origins.keys()], stops.length, lite.chunkCount);
   const allowed = targets && new Set([...targets.keys()].flatMap(i => stopRoutes[i]));
@@ -321,6 +343,7 @@ export async function lookup(env, url, name, args, now) {
     }
   }
   buses.sort((a, b) => a.at - b.at);
+  if (!buses.length && notice) return incomplete;
   if (!buses.length && days.at(-1).start + 86400 <= now) return '対象日の時刻表データがありません。';
   const range = '検索期限 ' + days.at(-1).key + '営業日まで';
   if (!buses.length) return range + (targets ? 'に直通便はありません。' : 'に該当便はありません。');
@@ -328,5 +351,5 @@ export async function lookup(env, url, name, args, now) {
     const estimate = name === 'next_buses' ? ' 見込み ' + timestamp(b.at) + ' あと' + Math.ceil((b.at - now) / 60) + '分 ' + b.status : '';
     const drop = b.drop ? ' → ' + label(b.drop) + (b.drop.distance == null ? '' : '（施設まで直線約' + b.drop.distance + 'm）') : '';
     return '予定 ' + timestamp(b.scheduled) + ' ' + label(b.stop) + ' ' + b.line + drop + estimate;
-  }).join('\n');
+  }).join('\n') + (notice ? '\n一覧はデータがある範囲の分です。' + notice : '');
 }

@@ -311,6 +311,21 @@ delete fixture.RT_STORE;
 assert.equal(await filtered(), unknown);
 
 
+// 同名停留所で直通を持つのは a 社だけ。b 社の収録期間は検索期限を超える。
+groups.push({ ...daily, slug: 'b' });
+for (const name of ['next_buses', 'direct_routes']) {
+  const args = { stop: '始発', destination: 'a:2' };
+  daily.end = '20270103';
+  assert.equal(await query(name, args),
+    '確認できた範囲では該当がありませんでした。aは2027年1月3日より後の時刻表データがありません。');
+  daily.end = '20270107';
+  const partial = await query(name, args);
+  assert.match(partial, /^予定 2027-01-06/);
+  assert.match(partial, /一覧はデータがある範囲の分です。aは2027年1月7日より後の時刻表データがありません。$/);
+}
+daily.end = '20270131';
+groups.pop();
+
 groups.push({ ...daily, mask: '0000100' }, { ...daily, mask: '0000000', add: ['20270111'] },
   { ...daily, slug: 'b', end: '20270105' });
 departures[1] = [[1499, 0, 0, 1]];
