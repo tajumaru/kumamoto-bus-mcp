@@ -1026,6 +1026,32 @@ function renderFavoritesView() {
   });
 }
 
+let myRouteScrollTimer;
+function scrollMyRouteSearch(afterFocus = false) {
+  const viewport = window.visualViewport;
+  const results = $("my-route-search-results");
+  if (!viewport) {
+    if (afterFocus) $("my-route-form").scrollIntoView({ block: "start" });
+    else results.firstElementChild?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+
+  // キーボードが開く途中の入力もまとめ、最後の候補で一度だけ位置を合わせる。
+  if (!afterFocus && myRouteScrollTimer) return;
+  clearTimeout(myRouteScrollTimer);
+  myRouteScrollTimer = setTimeout(() => {
+    myRouteScrollTimer = null;
+    if ($("my-route-form").hidden || $("my-route-search").hidden) return;
+    const top = viewport.offsetTop + 12;
+    const bottom = viewport.offsetTop + viewport.height - 12;
+    const label = $("my-route-query-label").getBoundingClientRect();
+    const last = results.firstElementChild || $("my-route-query");
+    const overflow = last.getBoundingClientRect().bottom - bottom;
+    const delta = overflow > 0 ? overflow : Math.min(0, label.top - top);
+    if (delta) window.scrollBy(0, delta);
+  }, afterFocus ? 350 : 0);
+}
+
 function resetMyRouteForm(open = false) {
   const form = $("my-route-form");
   if (!form) return;
@@ -1043,7 +1069,7 @@ function resetMyRouteForm(open = false) {
   $("my-route-status").textContent = "";
   if (open) {
     $("my-route-query").focus();
-    form.scrollIntoView({ block: "start" });
+    scrollMyRouteSearch(true);
   }
 }
 
@@ -1076,8 +1102,9 @@ function showMyRouteStops() {
         myRouteFrom = name;
         $("my-route-query-label").textContent = `降りるバス停（${name}から）`;
         $("my-route-query").value = "";
-        results.replaceChildren();
         $("my-route-query").focus();
+        results.replaceChildren();
+        scrollMyRouteSearch(true);
         return;
       }
       myRouteDraft = { from: myRouteFrom, to: name };
@@ -1089,7 +1116,7 @@ function showMyRouteStops() {
       showMyRouteChoices(Date.now() / 1000);
     }));
   }
-  results.firstElementChild?.scrollIntoView({ block: "nearest" });
+  scrollMyRouteSearch();
 }
 
 function myRouteClock(minute) {

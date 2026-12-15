@@ -30,6 +30,7 @@ class Node extends EventTarget {
   }
   replaceChildren(...children) { this.children = children; }
   setAttribute() {}
+  get firstElementChild() { return this.children.find(child => child instanceof Node); }
   focus() {}
   scrollIntoView(options) { this.scrollOptions = options; }
   click() {
@@ -123,7 +124,7 @@ const create = new Function("$", "element", "button", "localStorage", "data", "D
   ${fn(places, "renderPlaceFavorites")}
   ${fn(route, "myRouteGuideSub")}
   return {
-    myRouteGuideSub, renderFavoritesView, renderPlaceFavorites, loadFavorites, myRouteRealtimeBuses, realtime,
+    window, myRouteGuideSub, renderFavoritesView, renderPlaceFavorites, loadFavorites, myRouteRealtimeBuses, realtime,
     orderedFavoriteCards, myRouteFavorites, showHomeView, openBottomView, stopsByName,
   };
 `);
@@ -146,6 +147,56 @@ for (const close of [
   assert.equal($("my-route-form").hidden, true);
 }
 app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
+
+{
+  const query = $("my-route-query");
+  const results = $("my-route-search-results");
+  const type = value => {
+    query.value = value;
+    query.dispatchEvent(new Event("input"));
+  };
+  $("my-route-add").click();
+  type("A");
+  assert.deepEqual(results.firstElementChild.scrollOptions, { block: "nearest" });
+  $("my-route-cancel").click();
+
+  const scrolls = [];
+  const viewport = { offsetTop: 60, height: 800 };
+  app.window.visualViewport = viewport;
+  app.window.scrollBy = (x, y) => scrolls.push(y);
+  $("my-route-query-label").getBoundingClientRect = () => ({ top: 400 });
+  query.getBoundingClientRect = () => ({ bottom: 480 });
+  $("my-route-add").click();
+  viewport.height = 300;
+  const settle = () => new Promise(resolve => setTimeout(resolve, 400));
+  await settle();
+  assert.deepEqual(scrolls, [132]);
+
+  $("my-route-query-label").getBoundingClientRect = () => ({ top: 268 });
+  type("A");
+  const first = results.firstElementChild;
+  first.getBoundingClientRect = () => ({ bottom: 410 });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(first.scrollOptions, undefined);
+  assert.deepEqual(scrolls, [132, 62]);
+
+  let focusedBeforeRemoval = false;
+  query.focus = () => { focusedBeforeRemoval = results.firstElementChild === first; };
+  first.click();
+  delete query.focus;
+  assert.equal(focusedBeforeRemoval, true);
+  assert.equal(query.value, "");
+  assert.equal(results.children.length, 0);
+  $("my-route-query-label").getBoundingClientRect = () => ({ top: 32 });
+  query.getBoundingClientRect = () => ({ bottom: 112 });
+  type("B");
+  assert.equal(results.firstElementChild.textContent, "B");
+  results.firstElementChild.getBoundingClientRect = () => ({ bottom: 174 });
+  await settle();
+  assert.deepEqual(scrolls, [132, 62, -40]);
+  $("my-route-cancel").click();
+  delete app.window.visualViewport;
+}
 
 function register(from, to, choose) {
   $("my-route-add").click();
