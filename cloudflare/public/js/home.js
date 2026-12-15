@@ -1154,12 +1154,28 @@ function myRouteClock(minute) {
   return `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, "0")}`;
 }
 
-function selectMyRouteTime(choice, selected) {
-  myRouteDraft.choice = choice;
+function selectMyRouteTime(rides, selected) {
+  const list = $("my-route-rides");
+  list.replaceChildren();
   for (const node of $("my-route-minutes").children) node.setAttribute("aria-pressed", String(node === selected));
-  $("my-route-no-time").setAttribute("aria-pressed", String(!choice));
-  $("my-route-selection").textContent = choice ? `いつもの便：${myRouteClock(choice.minute)} 発を選んでいます` : "";
+  $("my-route-no-time").setAttribute("aria-pressed", String(!rides));
   $("my-route-status").textContent = "";
+
+  function choose(ride, pressed) {
+    myRouteDraft.choice = ride;
+    for (const node of list.children) node.setAttribute("aria-pressed", String(node === pressed));
+    $("my-route-save").disabled = Boolean(rides && !ride);
+    $("my-route-selection").textContent = ride ? ride.label : rides ? "便を選んでください" : "";
+  }
+  if (rides && rides.length > 1) {
+    for (const ride of rides) {
+      const node = button(ride.label, () => choose(ride, node), false);
+      list.append(node);
+    }
+    choose(null);
+  } else {
+    choose(rides ? rides[0] : null);
+  }
 }
 
 function showMyRouteChoices(now) {
@@ -1167,6 +1183,7 @@ function showMyRouteChoices(now) {
   const hours = $("my-route-hours");
   const minutes = $("my-route-minutes");
   const count = $("my-route-count");
+  $("my-route-hour").textContent = "";
   hours.replaceChildren();
   minutes.replaceChildren();
   selectMyRouteTime(null);
@@ -1188,24 +1205,33 @@ function showMyRouteChoices(now) {
     if (day.weekday >= 5 || jpHolidays.has(day.key)) continue;
     for (const { bus } of myRouteBuses(from, to, now, start)) {
       const minute = (bus.scheduled - start) / 60;
-      byMinute.set(minute, { minute, routeHint: data.routes[bus.route] });
+      const routeHint = data.routes[bus.route];
+      const label = `${myRouteClock(minute)}　${myRouteNumber(bus.route) || routeHint}　${data.heads[bus.head]}行き`;
+      if (!byMinute.has(minute)) byMinute.set(minute, []);
+      byMinute.get(minute).push({ minute, routeHint, label });
     }
   }
   if (!byMinute.size) {
     count.textContent = "平日の便が見つかりませんでした。";
     return;
   }
-  const choices = [...byMinute.values()].sort((a, b) => a.minute - b.minute);
-  const available = [...new Set(choices.map(choice => Math.floor(choice.minute / 60)))];
+  const choices = [...byMinute.keys()].sort((a, b) => a - b);
+  const available = [...new Set(choices.map(minute => Math.floor(minute / 60)))];
   const current = Math.floor((now - today) / 3600);
   const initial = available.reduce((a, b) => Math.abs(a - current) <= Math.abs(b - current) ? a : b);
   function chooseHour(hour) {
     minutes.replaceChildren();
     available.forEach((value, index) => hours.children[index].setAttribute("aria-pressed", String(value === hour)));
-    const group = choices.filter(choice => Math.floor(choice.minute / 60) === hour);
-    count.textContent = `② ${hour}時台の便は、この${group.length}本です`;
-    for (const choice of group) {
-      const node = button(myRouteClock(choice.minute), () => selectMyRouteTime(choice, node), choice === myRouteDraft.choice);
+    if ($("my-route-save").disabled) selectMyRouteTime(null);
+    else $("my-route-rides").replaceChildren();
+    const group = choices.filter(minute => Math.floor(minute / 60) === hour);
+    count.textContent = `② いつもの便（${hour}時台）`;
+    $("my-route-hour").textContent = String(hour);
+    for (const minute of group) {
+      const rides = byMinute.get(minute);
+      const node = button(String(minute % 60).padStart(2, "0"),
+        () => selectMyRouteTime(rides, node), rides.includes(myRouteDraft.choice));
+      node.setAttribute("aria-label", `${myRouteClock(minute)}発、${rides.length}本`);
       minutes.append(node);
     }
   }
@@ -1215,9 +1241,10 @@ function showMyRouteChoices(now) {
 
 $("my-route-no-time")?.addEventListener("click", () => selectMyRouteTime(null));
 $("my-route-save")?.addEventListener("click", () => {
-  if (!myRouteDraft) return;
+  if (!myRouteDraft || $("my-route-save").disabled) return;
   const { from, to, choice } = myRouteDraft;
-  const entry = { t: "my-route", from, to, ...choice };
+  const entry = { t: "my-route", from, to };
+  if (choice) Object.assign(entry, { minute: choice.minute, routeHint: choice.routeHint });
   const id = favoriteOrderId(entry);
   if (myRouteFavorites().some(card => card.id === id)) {
     $("my-route-status").textContent = "この組み合わせは登録済みです。";

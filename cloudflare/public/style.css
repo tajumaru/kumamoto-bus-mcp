@@ -1605,6 +1605,16 @@
   #my-route-no-time, #my-route-save { width: 100%; margin-bottom: .65rem; }
   #my-route-picker button[aria-pressed="true"], #my-route-save { background: #15181a; color: white; }
   #my-route-count, #my-route-pair, #my-route-selection, #my-route-save { font-weight: 700; }
+  .my-route-timetable { display: flex; align-items: flex-start; gap: .5rem; }
+  #my-route-hour:not(:empty) {
+    display: grid; place-items: center; flex: 0 0 46px; min-height: 46px;
+    background: #15181a; color: white; border-radius: .5rem; font-size: 1.35rem; font-weight: 700;
+  }
+  #my-route-picker #my-route-minutes button {
+    min-width: 46px; border-radius: .5rem; font-size: 1.2rem; font-weight: 700;
+  }
+  #my-route-picker #my-route-minutes button[aria-pressed="true"] { background: #075bbd; color: white; }
+  #my-route-rides button { display: block; width: 100%; margin-top: .5rem; }
   #my-route-selection { color: #795e10; }
   .my-route-card .my-route-next { font-size: .875rem; }
   #my-route-status:empty,

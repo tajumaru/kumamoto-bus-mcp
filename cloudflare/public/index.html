@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="392">
+<meta name="busdoko-app-version" content="393">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -696,7 +696,11 @@ function splashIsDay(now) {
       <p>平日の便です。選ばなくても登録できます。</p>
       <div id="my-route-hours" class="my-route-choices"></div>
       <p id="my-route-count"></p>
-      <div id="my-route-minutes" class="my-route-choices"></div>
+      <div class="my-route-timetable">
+        <span id="my-route-hour" aria-hidden="true"></span>
+        <div id="my-route-minutes" class="my-route-choices"></div>
+      </div>
+      <div id="my-route-rides"></div>
       <p id="my-route-selection" role="status"></p>
       <button type="button" id="my-route-no-time">時刻は決めない</button>
       <button type="button" id="my-route-save">この内容で登録する</button>
