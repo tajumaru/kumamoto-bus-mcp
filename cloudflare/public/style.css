@@ -1542,8 +1542,8 @@
   body:has(#favorites-view:not([hidden])) footer,
   body:not(.simple-mode):has(#my-route-view:not([hidden])) .road,
   body:has(#favorites-view:not([hidden])) .road { display: none; }
-  #settings-view button, #settings-support { display: block; width: 100%; min-height: 44px; }
-  #settings-support { display: flex; align-items: center; justify-content: center; gap: .5rem; text-decoration: none; }
+  #settings-view button { display: block; width: 100%; min-height: 44px; }
+  #settings-support { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; gap: .5rem; text-decoration: none; }
   #settings-view button + button { margin-top: .5rem; }
   #settings-view button[aria-pressed="true"], #settings-home-edit {
     background: var(--primary);
