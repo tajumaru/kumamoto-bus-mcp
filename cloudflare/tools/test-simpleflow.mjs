@@ -135,3 +135,42 @@ test("直通と乗り換えの各降り場から共有先が公開施設のと�
   await renderCards();
   assert.equal(segments.length, 3);
 });
+
+test("ホームの大小の「あ」と設定画面のモード切替が連動する", async () => {
+  const nodes = {};
+  function $(id) {
+    if (!nodes[id]) nodes[id] = {
+      addEventListener(event, fn) { this[event] = fn; },
+      setAttribute(key, value) { this[key] = value; },
+    };
+    return nodes[id];
+  }
+  const ctx = {
+    $, simpleMode: false, simpleView: "home", simpleVoiceRequest: 0, simpleDutyRequest: 0,
+    stopVoiceSession() {}, resetSimpleDeleteModes() {}, selectBottomTab() {}, showHomeView() {},
+    document: { documentElement: { dataset: {} }, body: { classList: { toggle() {} } } },
+    window: { scrollTo() {} }, renderSimpleViews() { $("simple-home").hidden = false; },
+  };
+  runInNewContext(extract("applySimpleMode") + source.slice(
+    source.indexOf('$("mode-simple").addEventListener'),
+    source.indexOf('$("simple-home-edit").addEventListener')), ctx);
+  function check(on) {
+    assert.equal(ctx.simpleMode, on);
+    assert.equal($("mode-simple")["aria-pressed"], String(on));
+    assert.equal($("mode-normal")["aria-pressed"], String(!on));
+  }
+  $("mode-normal").click();
+  assert.equal(ctx.simpleVoiceRequest, 0);
+  $("mode-simple").click();
+  check(true);
+  $("mode-simple").click();
+  assert.equal(ctx.simpleVoiceRequest, 1);
+  $("mode-normal").click();
+  check(false);
+  $("settings-simple").click();
+  check(true);
+  $("simple-normal").click();
+  check(false);
+  const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+  assert.match(css, /\.mode-switch button\[aria-pressed="true"\] \{ background: var\(--accent\)/);
+});

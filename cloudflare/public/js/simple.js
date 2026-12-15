@@ -28,6 +28,8 @@ function applySimpleMode(on, save = true, view = "home") {
     closeSimpleCodePanel();
   }
   simpleMode = on;
+  $("mode-simple").setAttribute("aria-pressed", String(on));
+  $("mode-normal").setAttribute("aria-pressed", String(!on));
   $("bottom-settings-button").setAttribute("aria-controls", on ? "simple-settings" : "settings-view");
   document.documentElement.dataset.simple = on ? "on" : "off";
   document.body.classList.toggle("simple-mode", on);
@@ -1415,6 +1417,12 @@ $("simple-return-back")?.addEventListener("click", () => {
   simpleView = "home";
   renderSimpleViews();
   window.scrollTo({ top: 0 });
+});
+$("mode-simple").addEventListener("click", () => {
+  if (!simpleMode) applySimpleMode(true);
+});
+$("mode-normal").addEventListener("click", () => {
+  if (simpleMode) applySimpleMode(false);
 });
 $("settings-simple").addEventListener("click", () => {
   showHomeView();
