@@ -63,6 +63,36 @@ for (const method of ['ping', 'tools/list', 'tools/call', 'initialize']) {
 }
 const ping = { jsonrpc: '2.0', method: 'ping', id: 'x'.repeat(256) };
 assert.equal((await (await post(ping)).json()).id, ping.id);
+
+{
+  const counts = new Map();
+  const limitedEnv = {
+    ...env,
+    MCP_RATE_LIMITER: {
+      async limit({ key }) {
+        const count = (counts.get(key) || 0) + 1;
+        counts.set(key, count);
+        return { success: count <= 60 };
+      },
+    },
+  };
+  const sendPing = ip => worker.fetch(new Request(base + '/mcp', {
+    method: 'POST', headers: { 'CF-Connecting-IP': ip }, body: JSON.stringify(ping),
+  }), limitedEnv);
+  const ip = '192.0.2.1';
+  for (let i = 0; i < 60; i++) {
+    const response = await sendPing(ip);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).id, ping.id);
+  }
+  const blocked = await sendPing(ip);
+  assert.equal(blocked.status, 429);
+  assert.match(blocked.headers.get('Content-Type'), /^application\/json/);
+  assert.deepEqual(await blocked.json(), { error: 'Too many requests' });
+  assert.equal(counts.get(ip), 61);
+  assert.equal((await sendPing('192.0.2.2')).status, 200);
+}
+
 const longId = await (await post({ ...ping, id: ping.id + 'x' })).json();
 assert.equal(longId.error.code, -32600);
 assert.equal(longId.id, null);
