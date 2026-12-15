@@ -15,7 +15,7 @@
   .contact { display: block; margin-top: .75rem; padding: .75rem; border-radius: 2rem; background: #111; color: white; font-weight: bold; text-align: center; text-decoration: none; }
   .threads { background: #075bbd; }
 
-  footer { position: relative; max-width: 42rem; margin: 0 auto 2rem; height: 3.8rem;
+  footer { position: relative; max-width: 42rem; margin: 0 auto 2.8rem; height: 3.8rem;
     background: linear-gradient(180deg, #8fd0f0 0, #8fd0f0 .55rem, #004b93 .55rem, #004b93 100%);
     border-top: 3px solid #c9a227; border-radius: .6rem .6rem 0 0; }
   .footer-wheel { position: absolute; bottom: -2rem; width: 4.8rem; height: 4.8rem; pointer-events: none; }
@@ -24,6 +24,11 @@
   .footer-wheel-hub { transform-box: fill-box; transform-origin: center; animation: footer-wheel-spin 10s linear infinite; }
   @keyframes footer-wheel-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .footer-wheel-hub { animation: none; } }
+  .footer-wheel { z-index: 1; }
+  .road { position: absolute; left: 0; right: 0; bottom: -2.1rem; height: 1rem; background: #33383d; border-radius: .2rem; }
+  .road::before { content: ""; position: absolute; left: 2%; right: 2%; top: 50%; border-top: .22rem dashed #f7f4ec; transform: translateY(-50%); }
+  .footer-logo { position: absolute; left: 50%; top: calc(50% + .28rem); transform: translate(-50%, -50%); height: 2.1rem; width: auto; }
+
 </style>
 <header>くまもとバスどこ？<small lang="en">KUMAMOTO BUSUDOKO</small></header>
 <main>
@@ -34,6 +39,8 @@
 <p>このサービスは、予告なく内容を変えたり、止めたりすることがあります。</p>
 </main>
 <footer aria-hidden="true">
+  <div class="road"></div>
+  <svg class="footer-logo" viewBox="150 355 500 365" aria-hidden="true" focusable="false"><polyline points="330,452 372,382 400,418 428,378 470,452" fill="none" stroke="#f7f4ec" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/><path d="M 168 592 Q 400 306 632 592" fill="none" stroke="#f7f4ec" stroke-width="17" stroke-linecap="round"/><g stroke="#f7f4ec" stroke-width="15"><rect x="338" y="462" width="124" height="118" fill="none"/><line x1="400" y1="462" x2="400" y2="580"/><line x1="338" y1="521" x2="462" y2="521"/></g><path d="M492 402 q14 -15 28 -2 q14 -13 28 2" fill="none" stroke="#f7f4ec" stroke-width="13" stroke-linecap="round"/><path d="M 150 648 q 31 -20 62 0 t 62 0 t 62 0 t 62 0 t 62 0 t 62 0 t 62 0" fill="none" stroke="#f7f4ec" stroke-width="15" stroke-linecap="round"/></svg>
   <svg class="footer-wheel footer-wheel-l" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
     <circle cx="50" cy="50" r="46" fill="#14171a"/>
     <circle cx="50" cy="50" r="41.4" fill="none" stroke="#262b30" stroke-width="6.1"/>
