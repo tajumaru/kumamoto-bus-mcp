@@ -220,8 +220,8 @@
     touch-action: manipulation;
   }
   input { min-width: 0; flex: 1 1 12rem; background: white; border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; }
-  button { background: white; color: var(--primary); border: 1px solid var(--line); border-radius: 999px; padding: .5rem .95rem; cursor: pointer; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }
-  button:hover { background: var(--hover); }
+  button, #settings-support { background: white; color: var(--primary); border: 1px solid var(--line); border-radius: 999px; padding: .5rem .95rem; cursor: pointer; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }
+  button:hover, #settings-support:hover { background: var(--hover); }
   button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); font-weight: 700; }
   a { color: var(--primary); }
   select { font: inherit; border: 1px solid var(--line); border-radius: 999px; padding: .5rem .8rem; background: white; max-width: 100%; }
@@ -1542,7 +1542,8 @@
   body:has(#favorites-view:not([hidden])) footer,
   body:not(.simple-mode):has(#my-route-view:not([hidden])) .road,
   body:has(#favorites-view:not([hidden])) .road { display: none; }
-  #settings-view button { display: block; width: 100%; min-height: 44px; }
+  #settings-view button, #settings-support { display: block; width: 100%; min-height: 44px; }
+  #settings-support { display: flex; align-items: center; justify-content: center; gap: .5rem; text-decoration: none; }
   #settings-view button + button { margin-top: .5rem; }
   #settings-view button[aria-pressed="true"], #settings-home-edit {
     background: var(--primary);

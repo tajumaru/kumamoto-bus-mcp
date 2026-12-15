@@ -5,6 +5,9 @@ const [html, css, core, route, simple, home, places] = await Promise.all(
   ["index.html", "style.css", "js/core.js", "js/route.js", "js/simple.js", "js/home.js", "js/places.js"]
     .map(file => readFile(new URL(`../public/${file}`, import.meta.url), "utf8")),
 );
+const settings = html.match(/<main id="settings-view"[^>]*>([\s\S]*?)<\/main>/)?.[1];
+assert.match(settings, /<a href="\/support" id="settings-support"><svg[^>]*>.*<\/svg>サポート・連絡先<\/a>\s*<\/section>\s*$/);
+assert.equal(html.match(/href="\/support"/g)?.length, 1);
 const bar = html.match(/<nav id="bottom-bar"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
 assert.ok(bar);
 const items = [...bar.matchAll(/<button[^>]* id="([^"]+)"([^>]*)>\s*<svg[^>]*>[\s\S]*?<\/svg>\s*<span>([^<]+)<\/span>/g)];
