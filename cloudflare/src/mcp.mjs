@@ -1,8 +1,8 @@
 import { lookup } from "./bus-lookup.mjs";
 
 const text = description => ({ type: "string", minLength: 1, maxLength: 100, description });
-const stop = text("出発バス停の正式名（同名の各のりばを含む）または検索結果のID");
-const destination = text("降車するバス停の正式名・IDまたは施設名");
+const stop = text("出発バス停の正式名（同名の各のりばを含む）・バス停ID・施設名・施設ID（poi:から始まる値）");
+const destination = text("降車するバス停の正式名・IDまたは施設名・施設ID（poi:から始まる値）");
 const days = ["平日", "土曜", "日祝"];
 function tool(name, title, description, properties, required) {
   return {
@@ -14,8 +14,9 @@ function tool(name, title, description, properties, required) {
 }
 
 const tools = [
-  tool("search_stops", "バス停を探す", "熊本のバス停名や読みの一部から候補を探す時、施設の最寄りを調べる時に使います。同名の候補は位置・事業者・IDで確認してください。",
-    { query: text("バス停名の一部、読み、または施設の正式名") }, ["query"]),
+  tool("search_stops", "バス停を探す", "熊本市とその周辺を含む収録地域のバス停名や読みの一部から候補を探す時、施設の最寄りを調べる時に使います。施設が1か所で同名のバス停もあればバス停を優先します。複数の施設や離れたバス停は利用者に確認し、選んだIDを名前の代わりに指定してください。",
+    { query: text("バス停名の一部、読み、または施設の正式名・施設ID（poi:から始まる値）"),
+      offset: { type: "integer", minimum: 0, maximum: 100000, description: "同じ検索の続きの開始位置" } }, ["query"]),
   tool("next_buses", "次のバスを調べる", "熊本で今から乗れるバスの発車見込みと遅れを調べる時に使います。行き先指定時は直通のみ。遅れ不明の場合は定刻と断定しないでください。",
     { stop, destination }, ["stop"]),
   tool("timetable", "時刻表を見る", "熊本のバス停の曜日別時刻表や指定時間帯の便を見る時に使います。日付は直近の通常ダイヤの代表日です。続きがあればoffsetを指定します。",
@@ -66,7 +67,7 @@ export async function handleMcp(request, env) {
         protocolVersion: versions.includes(params?.protocolVersion) ? params.protocolVersion : versions[0],
         capabilities: { tools: {} },
         serverInfo: { name: "kumamoto-busdoko", title: "くまもとバスどこ？", version: "1.0.0" },
-        instructions: "熊本市内のバスが対象です。回答に情報の時点（日本時間）を添えてください。",
+        instructions: "熊本市とその周辺を含む収録地域のバスが対象です。回答に情報の時点（日本時間）を添えてください。",
       } });
     case "ping": return reply({ result: {} });
     case "tools/list": return reply({ result: { tools } });
