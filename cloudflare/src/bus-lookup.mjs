@@ -109,6 +109,21 @@ function running(group, day) {
     (day.key >= group.start && day.key <= group.end && group.mask[day.weekday] === '1'));
 }
 
+// 内閣府の祝日・休日（振替休日・国民の休日を含む）。収録年を延ばす際に更新する。
+// https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html
+const holidays = new Set([
+  "20250101", "20250113", "20250211", "20250223", "20250224", "20250320",
+  "20250429", "20250503", "20250504", "20250505", "20250506", "20250721",
+  "20250811", "20250915", "20250923", "20251013", "20251103", "20251123",
+  "20251124",
+  "20260101", "20260112", "20260211", "20260223", "20260320", "20260429",
+  "20260503", "20260504", "20260505", "20260506", "20260720", "20260811",
+  "20260921", "20260922", "20260923", "20261012", "20261103", "20261123",
+  "20270101", "20270111", "20270211", "20270223", "20270321", "20270322",
+  "20270429", "20270503", "20270504", "20270505", "20270719", "20270811",
+  "20270920", "20270923", "20271011", "20271103", "20271123",
+]);
+
 function calendar(now, groups, type) {
   const midnight = Math.floor((now + 32400) / 86400) * 86400 - 32400;
   const days = [];
@@ -117,13 +132,26 @@ function calendar(now, groups, type) {
     const date = new Date((start + 32400) * 1000);
     const weekday = (date.getUTCDay() + 6) % 7;
     const key = date.toISOString().slice(0, 10).replaceAll('-', '');
-    const day = { start, weekday, key };
-    if (!groups.some(g => running(g, day))) continue;
-    if (!type) days.push(day);
-    else if ((weekday < 5 ? '平日' : weekday === 5 ? '土曜' : '日祝') === type &&
-      !groups.some(g => running(g, day) && g.mask !== '0000000' && g.mask[weekday] !== '1')) return [day];
+    const holiday = holidays.has(key);
+    const category = holiday || weekday === 6 ? '日祝' : weekday === 5 ? '土曜' : '平日';
+    if (type && category !== type) continue;
+    // 祝日も実際の運行は各社の曜日設定と追加・運休指定に従う。
+    const covered = new Set(groups.filter(g => (g.start <= key && key <= g.end) ||
+      g.add.includes(key) || g.rem.includes(key)).map(g => g.slug));
+    if (covered.size) days.push({ start, weekday, key, covered, label: holiday ? '祝' : '月火水木金土日'[weekday] });
   }
   return days;
+}
+
+// 同じ便は一行にまとめ、毎週同じなら曜日だけ、例外があれば実際の運行日を表示。
+function serviceLabel(days, service) {
+  if (service.length === days.length) return '';
+  const excluded = days.filter(d => !service.includes(d));
+  const labels = new Set(service.map(d => d.label));
+  const regular = days.every(d => labels.has(d.label) === service.includes(d));
+  if (regular && !labels.has('祝')) return '【' + [...labels].join('・') + '】';
+  const format = dates => dates.map(d => d.key + '(' + d.label + ')').join('・');
+  return excluded.length < service.length ? '【' + format(excluded) + 'を除く】' : '【' + format(service) + 'のみ】';
 }
 
 const pad = n => String(n).padStart(2, '0');
@@ -149,7 +177,7 @@ async function realtime(env, read) {
 function prediction(rt, bus, now) {
   for (const [id, sequences] of rt?.entries[bus.trip] || []) {
     const live = rt.trips?.[id];
-    if (!live || (live.date && live.date !== bus.day.key) ||
+    if (!live || live.delayDate !== bus.day.key ||
         !(live.delayAt <= now && live.delayAt >= now - 180)) continue;
     const seq = sequences?.[bus.position] ?? bus.position + 1;
     const raw = bus.stop.id.split(':')[1];
@@ -157,7 +185,9 @@ function prediction(rt, bus, now) {
     const byStop = live.stops?.[raw];
     const event = bySeq && (!bySeq.stopId || bySeq.stopId === raw) ? bySeq :
       (byStop?.seq == null || byStop.seq === seq ? byStop : null);
-    const at = event?.dep ?? event?.arr ?? (bus.scheduled + (event?.delay ?? live.delay ?? NaN));
+    // 到着情報だけの停留所では停車時間を判断できない。
+    const delay = event ? event.depDelay : live.delay;
+    const at = event?.dep ?? (bus.scheduled + (delay ?? NaN));
     if (Number.isFinite(at)) {
       const seconds = at - bus.scheduled;
       return { at, status: (seconds === 0 ? '定刻' : Math.abs(seconds) + '秒' + (seconds > 0 ? '遅れ' : '早着')) +
@@ -211,7 +241,7 @@ export async function lookup(env, url, name, args, now) {
   const { groups, routes, heads, stopRoutes } = await read('/stops-routes.json');
   const agencies = new Set(origin.matches.map(s => s.agency));
   const days = calendar(now, groups.filter(g => agencies.has(g.slug)), args.day);
-  if (!days.some(day => day.start + 86400 > now)) return '対象日の時刻表データがありません。';
+  if (!days.length) return '対象日の時刻表データがありません。';
   const times = await loadChunks(read, 'times', [...origins.keys()], stops.length, lite.chunkCount);
   const allowed = targets && new Set([...targets.keys()].flatMap(i => stopRoutes[i]));
   const rows = [];
@@ -219,21 +249,28 @@ export async function lookup(env, url, name, args, now) {
     for (const [group, departures] of Object.entries(times[stop.id])) {
       const service = days.filter(day => running(groups[group], day));
       if (!service.length) continue;
+      const note = args.day ? serviceLabel(days, service) : '';
       for (const [minute, route, head, trip] of departures) {
         if (allowed && !allowed.has(route)) continue;
         if (args.hour !== undefined && Math.floor(minute / 60) !== args.hour) continue;
         const line = routes[route].split('：')[0] + ' ' + heads[head] + '行';
-        rows.push({ minute, line, trip, stop, service, group });
+        rows.push({ minute, line, trip, stop, service, group, note });
       }
     }
   }
   if (name === 'timetable') {
+    const coverage = [];
+    for (const agency of agencies) {
+      const dates = days.filter(d => d.covered.has(agency));
+      const period = dates.length ? dates[0].key + '〜' + dates.at(-1).key : '収録なし';
+      coverage.push((agencyNames[agency] || agency) + ' ' + period);
+    }
     rows.sort((a, b) => a.minute - b.minute);
     const start = args.offset || 0;
     const page = rows.slice(start, start + 150);
-    const result = page.map(r => clock(r.minute) + ' ' + r.line + ' ' + label(r.stop));
+    const result = page.map(r => clock(r.minute) + ' ' + r.line + ' ' + label(r.stop) + r.note);
     if (rows.length > start + 150) result.push('続き offset=' + (start + 150));
-    return args.day + '（代表日 ' + days[0].key + '）全' + rows.length + '本\n' + (result.join('\n') || '該当便なし');
+    return args.day + '（' + coverage.join('、') + '）期間内の便 全' + rows.length + '本\n' + (result.join('\n') || '該当便なし');
   }
   const rt = name === 'next_buses' ? await realtime(env, read) : null;
   const needed = rows.filter(r => targets || rt?.entries[r.trip]?.some(([id]) => rt.trips?.[id]));
@@ -251,10 +288,10 @@ export async function lookup(env, url, name, args, now) {
       const { at, status } = prediction(rt, { trip, stop, position, scheduled, day }, now);
       if (at < now) continue;
       buses.push({ at, scheduled, status, stop, line: row.line, drop });
-      break;
     }
   }
   buses.sort((a, b) => a.at - b.at);
+  if (!buses.length && days.at(-1).start + 86400 <= now) return '対象日の時刻表データがありません。';
   const range = '検索期限 ' + days.at(-1).key + '営業日まで';
   if (!buses.length) return range + (targets ? 'に直通便はありません。' : 'に該当便はありません。');
   return buses.slice(0, 5).map(b => {
