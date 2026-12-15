@@ -19,7 +19,7 @@ const tools = [
       offset: { type: "integer", minimum: 0, maximum: 100000, description: "同じ検索の続きの開始位置" } }, ["query"]),
   tool("next_buses", "次のバスを調べる", "熊本で今から乗れるバスの発車見込みと遅れを調べる時に使います。行き先指定時は直通のみ。遅れ不明の場合は定刻と断定しないでください。",
     { stop, destination }, ["stop"]),
-  tool("timetable", "時刻表を見る", "熊本のバス停の曜日別時刻表や指定時間帯の便を見る時に使います。日付は直近の通常ダイヤの代表日です。続きがあればoffsetを指定します。",
+  tool("timetable", "時刻表を見る", "熊本のバス停の曜日別時刻表や指定時間帯の便を見る時に使います。今日から21日後までの指定区分の便をまとめます。曜日・日付の限定に注意してください。続きがあればoffsetを指定します。",
     { stop, day: { type: "string", enum: days }, hour: { type: "integer", minimum: 0, maximum: 29, description: "発車時台（営業日基準）" },
       offset: { type: "integer", minimum: 0, maximum: 100000, description: "続きの開始位置" } }, ["stop", "day"]),
   tool("direct_routes", "行き方を調べる", "熊本のバス停からバス停・施設までの直通便の時刻と系統を調べる時に使います。乗り換えは扱いません。",

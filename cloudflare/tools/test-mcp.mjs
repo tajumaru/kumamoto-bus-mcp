@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { lookup } from "../src/bus-lookup.mjs";
 import worker from '../src/worker.js';
 
 const asset = path => readFile(new URL('../public' + path, import.meta.url));
@@ -100,7 +101,7 @@ assert.equal(next.split('\n').length, 5);
 assert.match(next, /あと\d+分 遅れ不明/);
 assert.equal(rtCalls, 1);
 const table = await call('timetable', weekday);
-assert.match(table, /平日（代表日 \d{8}）全\d+本/);
+assert.match(table, /平日（.*\d{8}〜\d{8}.*）期間内の便 全\d+本/);
 assert.match(table, /\d\d:\d\d .*保田窪一丁目/);
 const busy = await call("timetable", { ...weekday, stop: destination });
 assert.match(busy, /offset=150/);
@@ -133,7 +134,7 @@ const key = new Date(+date + 32400000).toISOString().slice(0, 10).replaceAll('-'
 for (const rows of Object.values(data.times[origin.id])) {
   for (const [minute, , , trip] of rows) {
     if (minute < 420 || minute > 465) continue;
-    for (const [id] of entries[trip]) live[id] = { date: key, delayAt: now, delay: 120 };
+    for (const [id] of entries[trip]) live[id] = { delayDate: key, delayAt: now, delay: 120 };
   }
 }
 const filtered = () => call('next_buses', { stop, destination });
@@ -143,8 +144,54 @@ assert.doesNotMatch(await filtered(), /120秒遅れ/);
 stale = false;
 for (const trip of Object.values(live)) trip.delayAt = now - 181;
 assert.doesNotMatch(await filtered(), /120秒遅れ/);
-for (const trip of Object.values(live)) Object.assign(trip, { delayAt: now, date: '20000101' });
+for (const trip of Object.values(live)) Object.assign(trip, { delayAt: now, delayDate: '20000101' });
 assert.doesNotMatch(await filtered(), /120秒遅れ/);
 delete env.RT_STORE;
 assert.match(await filtered(), /遅れ不明/);
-console.log('test-mcp OK（4ツール、審査8件、運行情報、ドメイン確認）');
+
+// 2027/1/6（水）朝。翌週の月曜は成人の日。
+const morning = Date.parse('2027-01-06T07:00:00+09:00') / 1000;
+const update = { date: '20270106', delayAt: morning, delay: 120 };
+const daily = { slug: 'a', start: '20270101', end: '20270131', mask: '1111111', add: [], rem: [] };
+const groups = [daily];
+const departures = { 0: [[480, 0, 0, 0]] };
+const files = {
+  '/stops-lite.json': { stops: [
+    { id: 'a:1', name: '始発', agency: 'a' }, { id: 'a:2', name: '終点', agency: 'a' },
+    { id: 'b:1', name: '始発', agency: 'b' },
+  ], chunkCount: 1, tripCount: 1, tripChunkCount: 1 },
+  '/stops-geo.json': { geo: [[32, 130], [33, 130], [32, 130]] },
+  '/poi.json': {},
+  '/stops-routes.json': { groups, routes: ['A'], heads: ['終点'], stopRoutes: [[0], [0], []] },
+  '/times-chunks/times-0.json': { times: { 'a:1': departures, 'b:1': {} } },
+  '/trips-chunks/trips-0.json': { trips: { 0: [[0, 480], [1, 500]] } },
+  '/trip-map.json': { entries: [[['bus']]] },
+};
+const fixture = {
+  ASSETS: { fetch: req => Response.json(files[new URL(req.url).pathname]) },
+  RT_STORE: { idFromName: x => x, get: () => ({ fetch: () => Response.json({ trips: { bus: update } }) }) },
+};
+const query = (name, args = {}, at = morning) => lookup(fixture, base, name, { stop: 'a:1', ...args }, at);
+for (const name of ['next_buses', 'direct_routes']) {
+  const result = await query(name, name === 'direct_routes' ? { destination: 'a:2' } : {});
+  assert.deepEqual([...result.matchAll(/予定 2027-01-(\d+) 08:00/g)].map(m => m[1]), ['06', '07', '08', '09', '10']);
+  assert.doesNotMatch(result, /120秒遅れ/);
+}
+update.stops = { 1: { dep: morning + 3720 } };
+assert.match(await query('next_buses'), /予定 2027-01-07 .*遅れ不明/);
+update.delayDate = '20270106';
+assert.match(await query('next_buses'), /120秒遅れ.*\n予定 2027-01-07 .*遅れ不明/);
+update.stops[1] = { arr: morning + 3720, delay: 120 };
+assert.doesNotMatch(await query('next_buses'), /120秒遅れ/);
+groups.push({ ...daily, mask: '0000100' }, { ...daily, mask: '0000000', add: ['20270111'] },
+  { ...daily, slug: 'b', end: '20270105' });
+departures[1] = [[1499, 0, 0, 1]];
+departures[2] = [[555, 0, 0, 2]];
+daily.rem = ['20270107'];
+const weekdays = await query('timetable', { day: '平日', stop: '始発' });
+assert.match(weekdays, /24:59 .*【金】/);
+assert.match(weekdays, /b 収録なし/);
+assert.match(weekdays, /08:00 .*20270107.*を除く/);
+assert.doesNotMatch(weekdays, /20270111|09:15/);
+assert.match(await query('timetable', { day: '日祝' }), /09:15 .*20270111.*祝/);
+console.log('test-mcp OK（4ツール、審査8件、運行情報、日付別の便、ドメイン確認）');

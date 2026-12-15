@@ -127,6 +127,15 @@ assert.equal(merged.delay, 300);
 assert.equal(merged.stops.STOP_A.delay, 120);
 assert.equal(merged.vehicle.stopId, "STOP_C");
 assert.equal(merged.date, "20261203");
+assert.equal(merged.delayDate, "20261203");
+assert.equal(merged.stops.STOP_A.depDelay, 120);
+assert.equal(merged.stops.STOP_B.depDelay, null);
+const undated = combineFeeds([
+  { slug: "testop", type: "vehicles", entries: vehicles },
+  { slug: "testop", type: "trips", entries: [{ ...trips[0], trip: { id: trips[0].trip.id } }] },
+], 1700000000).trips["testop:TEST_TRIP_1"];
+assert.equal(undated.date, "20261203");
+assert.equal(undated.delayDate, null);
 assert.equal(combined.alerts.length, 1, "お知らせの重複除去");
 assert.deepEqual(combined.alerts[0].routes, ["testop:TEST_ROUTE", "testop:TEST_ROUTE2_1"],
   "route_id は slug 前置＋日付落ちで正規化される");

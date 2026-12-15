@@ -118,7 +118,7 @@ function tripUpdate(reader) {
         34: s => { id = s.string(); },
       });
       const update = { arr: arrival.time ?? null, dep: departure.time ?? null,
-        delay: departure.delay ?? arrival.delay ?? null, seq };
+        depDelay: departure.delay ?? null, delay: departure.delay ?? arrival.delay ?? null, seq };
       if (id && !Object.hasOwn(stops, id)) stops[id] = update;
       else if (seq !== undefined) sequence[seq] = { ...update, stopId: id };
     },
@@ -272,6 +272,8 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
       const trip = trips[id] ??= { delay: null, stops: {}, vehicle: null, date: entry.trip.date };
       trip.date ??= entry.trip.date;
       if (type === "trips") {
+        // プラグインでは車両位置から補った日付を遅れの根拠にしない。
+        trip.delayDate = entry.trip.date ?? null;
         trip.delay = entry.delay;
         trip.stops = entry.stops;
         if (Object.keys(entry.sequence).length) trip.sequence = entry.sequence;
