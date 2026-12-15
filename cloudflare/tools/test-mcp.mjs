@@ -42,7 +42,11 @@ assert.equal(await challenge.text(), env.OPENAI_APPS_CHALLENGE);
 for (const page of ['privacy', 'terms', 'support']) {
   const html = (await asset('/' + page + '.html')).toString();
   assert.match(html, /くまもとバスどこ？/);
-  if (page === 'support') assert.match(html, /未決定/);
+  if (page === 'support') {
+    assert.match(html, /yuake\.doa@gmail\.com/);
+    assert.match(html, /threads\.net\/@yuuya_tasima/);
+    assert.doesNotMatch(html, /未決定/);
+  }
 }
 assert.equal((await run('/mcp')).status, 405);
 assert.equal((await run('/mcp', { method: 'POST', headers: { Origin: 'https://example.org' } })).status, 403);
