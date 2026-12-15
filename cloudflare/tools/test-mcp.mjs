@@ -109,7 +109,7 @@ const { tools } = (await rpc('tools/list')).result;
 const purposes = {
   search_stops: [/バス停.*候補/, /施設.*最寄り/],
   next_buses: [/今から.*発車見込み/, /遅れ/, /バス停の名前だけ.*行き先の指定は不要/, /○○から次のバスはいつ？.*行き先を聞き返さず.*呼び出して/],
-  timetable: [/曜日別時刻表/, /時間帯/],
+  timetable: [/曜日別時刻表/, /時間帯/, /前回の応答に書かれた offset をそのまま/, /offset を飛ばさない/],
   direct_routes: [/バス停.*直通便/, /時刻.*系統/, /乗り換えは扱いません/],
 };
 assert.deepEqual(tools.map(t => t.name).sort(), Object.keys(purposes).sort());
@@ -251,21 +251,37 @@ assert.deepEqual((await query('next_buses')).split('\n'), expectedNext);
 assert.deepEqual((await query('direct_routes', { destination: 'a:2' })).split('\n'),
   expectedNext.map(row => row.split(' 見込み')[0] + ' → 終点 (a:2)'));
 
-// 07:00〜09:36の157便を逆順で収録。2ページの境界と7時台の両端も照合する。
+// 07:00〜12:06の307便を逆順で収録。3ページの境界と7時台の両端も照合する。
 const timetable = structuredClone(files);
-const minutes = Array.from({ length: 157 }, (_, i) => 420 + i);
+const minutes = Array.from({ length: 307 }, (_, i) => 420 + i);
 timetable['/times-chunks/times-0.json'].times['a:1'][0] = minutes.map((m, i) => [m, 0, 0, i]).reverse();
 const expectedRows = minutes.map(m => new Date(m * 60000).toISOString().slice(11, 16) + ' A 終点行 始発 (a:1)');
-async function checkPage(options, rows, total) {
+async function readPage(options, total) {
   const assets = { fetch: req => Response.json(timetable[new URL(req.url).pathname]) };
   const result = await lookup({ ASSETS: assets }, base, 'timetable', { stop: 'a:1', day: '平日', ...options }, morning);
   const [header, ...actual] = result.split('\n');
   assert.ok(header.endsWith('期間内の便 全' + total + '本'), header);
-  assert.deepEqual(actual, rows);
+  return actual;
 }
-await checkPage({}, [...expectedRows.slice(0, 150), '続き offset=150'], 157);
-await checkPage({ offset: 150 }, expectedRows.slice(150), 157);
-await checkPage({ hour: 7 }, expectedRows.slice(0, 60), 60);
+const allRows = [];
+let offset = 0;
+for (;;) {
+  const lines = await readPage(offset ? { offset } : {}, minutes.length);
+  const more = /^続きは offset=(\d+) を指定してください$/.exec(lines.at(-1));
+  if (more) lines.pop();
+  assert.deepEqual(lines, expectedRows.slice(offset, offset + 150));
+  allRows.push(...lines);
+  if (!more) break;
+  offset = Number(more[1]);
+  assert.equal(offset, allRows.length);
+  assert.ok(offset < minutes.length);
+}
+assert.deepEqual(allRows, expectedRows);
+for (const end of [minutes.length, minutes.length + 1]) {
+  assert.deepEqual(await readPage({ offset: end }, minutes.length), ['これ以上、続きの便はありません']);
+}
+assert.deepEqual(await readPage({ hour: 6 }, 0), ['該当便なし']);
+assert.deepEqual(await readPage({ hour: 7 }, 60), expectedRows.slice(0, 60));
 
 // 先の営業日より当日の便を優先。降車できない便は飛ばし、6本目以降のファイルは不要。
 const sample = structuredClone(files);

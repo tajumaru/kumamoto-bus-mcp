@@ -292,7 +292,9 @@ export async function lookup(env, url, name, args, now) {
     const start = args.offset || 0;
     const page = rows.slice(start, start + 150);
     const result = page.map(r => clock(r.minute) + ' ' + r.line + ' ' + label(r.stop) + r.note);
-    if (rows.length > start + 150) result.push('続き offset=' + (start + 150));
+    const next = start + page.length;
+    if (next < rows.length) result.push('続きは offset=' + next + ' を指定してください');
+    if (start > 0 && !page.length) result.push('これ以上、続きの便はありません');
     return args.day + '（' + coverage.join('、') + '）期間内の便 全' + rows.length + '本\n' + (result.join('\n') || '該当便なし');
   }
   const rt = name === 'next_buses' ? await realtime(env, read) : null;
