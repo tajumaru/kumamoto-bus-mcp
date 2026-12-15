@@ -48,7 +48,8 @@ class Node extends EventTarget {
     this.children.push(...children);
   }
   replaceChildren(...children) { this.children = children; }
-  setAttribute() {}
+  attributes = {};
+  setAttribute(name, value) { this.attributes[name] = String(value); }
   get firstElementChild() { return this.children.find(child => child instanceof Node); }
   get lastElementChild() { return this.children.at(-1); }
   focus() { focused = this; }
@@ -84,7 +85,7 @@ let now = Date.parse("2026-12-13T11:08:00Z") / 1000;
 const FakeDate = class extends Date { static now() { return now * 1000; } };
 const stops = [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C" }];
 const data = {
-  stops, routes: ["R"],
+  stops, routes: ["R"], heads: ["桜町", "県庁"],
   groups: [{ start: "20261213", end: "20261213", mask: "1111111", add: [], rem: [] },
     { start: "20261214", end: "20261218", mask: "1111100", add: [], rem: [] }],
   trips: [
@@ -338,23 +339,40 @@ assert.deepEqual(app.orderedFavoriteCards().map(card => card.kind), ["stop", "li
 assert.equal($("favorites-stops").children[0].textContent, "A");
 assert.equal($("place-favs").children[1].textContent, "熊本城");
 $("my-route-edit").click();
+data.routes.push("K4-3：県庁");
+data.trips.push([[0, 425], [1, 455]], [[0, 1215], [1, 1240]]);
+data.times.a[1].push([425, 1, 1, 9], [1215, 1, 1, 10]);
 register("A", "B", () => {
-  const choices = () => $("my-route-minutes").children.map(node => node.textContent);
-  assert.deepEqual(choices(), ["20:15"]);
+  const minutes = $("my-route-minutes");
+  const choices = () => minutes.children.map(node => node.textContent);
+  assert.deepEqual(choices(), ["15"]);
   $("my-route-hours").children[0].click();
-  assert.deepEqual(choices(), ["7:30"]);
-  $("my-route-minutes").children[0].click();
+  assert.equal($("my-route-hour").textContent, "7");
+  assert.deepEqual(choices(), ["05", "30"]);
+  minutes.children[0].click();
+  assert.equal(minutes.children[0].attributes["aria-pressed"], "true");
+  assert.equal($("my-route-selection").textContent, "7:05　K4-3　県庁行き");
   $("my-route-no-time").click();
+  assert.equal(minutes.children[0].attributes["aria-pressed"], "false");
   $("my-route-hours").children[1].click();
-  $("my-route-minutes").children[0].click();
+  minutes.children[0].click();
+  const rides = $("my-route-rides").children;
+  assert.deepEqual(rides.map(node => node.textContent), ["20:15　R　桜町行き", "20:15　K4-3　県庁行き"]);
+  assert.equal($("my-route-save").disabled, true);
+  rides[1].click();
+  assert.equal($("my-route-save").disabled, false);
+  assert.equal($("my-route-selection").textContent, "20:15　K4-3　県庁行き");
   $("my-route-hours").children[1].click();
   assert.match($("my-route-selection").textContent, /20:15/);
   $("my-route-hours").children[0].click();
   assert.match($("my-route-selection").textContent, /20:15/);
 });
 assert.deepEqual(app.loadFavorites().at(-1), {
-  t: "my-route", from: "A", to: "B", minute: 1215, routeHint: "R",
+  t: "my-route", from: "A", to: "B", minute: 1215, routeHint: "K4-3：県庁",
 });
+data.routes.pop();
+data.trips.splice(9);
+data.times.a[1].splice(2);
 assert.deepEqual(actions.children.map(node => node.textContent), ["⇅ 帰りを見る"]);
 assert.equal(routeCards()[1].children.length, 2);
 let timedCard = routeCards()[1];
