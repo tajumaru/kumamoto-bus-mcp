@@ -582,6 +582,21 @@ function sliceBetween(source, startMark, endMark) {
   return source.slice(start, end + endMark.length);
 }
 
+// 当番医の取得が終わらなくても時刻表の読み込みは始まる。
+{
+  const startup = await readFile(new URL("../public/js/startup.js", import.meta.url), "utf8");
+  const start = new Function("loadDutyData", "getJson",
+    sliceBetween(startup, "async function start()", "\n}\n") + "return start;");
+  const calls = [];
+  const pending = new Promise(() => {});
+  const getJson = path => { calls.push(path); return pending; };
+  void start(() => getJson("/api/duty"), getJson)();
+  assert.deepEqual(calls, ["/api/duty", "./stops-lite.json"]);
+  calls.length = 0;
+  void start(undefined, getJson)();
+  assert.deepEqual(calls, ["./stops-lite.json"]);
+}
+
 const clientFactory = new Function(
   "jst", "daySeconds",
   `${sliceBetween(coreSource, "const dakutenFold", "dakutenFold[ch]);")}\n` +
@@ -827,7 +842,13 @@ const {
   const realNow = Date.now;
   try {
     Date.now = () => Date.UTC(2026, 10, 30, 0); // 月曜、日曜まで6日
-    await paintDutyEntry();
+    id("duty-entry").hidden = true;
+    const painting = paintDutyEntry();
+    assert.equal(id("duty-entry").hidden, false, "取得前から場所を確保する");
+    assert.equal(id("duty-entry-label").textContent, "当番医を読み込み中です。");
+    assert.equal(id("duty-entry").disabled, true);
+    await painting;
+    assert.equal(id("duty-entry").disabled, false);
     assert.equal(id("duty-entry").hidden, false);
     assert.equal(id("duty-entry-label").textContent, "12月6日（日）の当番医");
     const originalResult = { name: "検索結果" };
@@ -893,7 +914,9 @@ const {
     await paintDutyEntry();
     assert.equal(id("duty-entry").hidden, true, "空の一覧は案内しない");
     payload = { date: "2026-12-05", medical: [hospital] };
-    await paintDutyEntry();
+    const past = paintDutyEntry();
+    assert.equal(id("duty-entry").hidden, false);
+    await past;
     assert.equal(id("duty-entry").hidden, true, "過去の一覧は案内しない");
     payload = null;
     await paintDutyEntry();
