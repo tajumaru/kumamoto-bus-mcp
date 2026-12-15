@@ -37,6 +37,35 @@ function valid({ properties, required }, args) {
   });
 }
 
+const maxBodyBytes = 64 * 1024;
+const maxIdLength = 256;
+const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
+const hasText = value => typeof value === "string" && value.trim().length > 0;
+
+// 長さの申告がない場合や実際より小さい場合も、上限を超えた時点で止める。
+async function readBody(request) {
+  if (Number(request.headers.get("Content-Length")) > maxBodyBytes) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let body = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return body + decoder.decode();
+      bytes += value.byteLength;
+      if (bytes > maxBodyBytes) {
+        reader.cancel().catch(() => {});
+        return null;
+      }
+      body += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 const versions = ["2025-11-25", "2025-06-18", "2025-03-26"];
 export async function handleMcp(request, env) {
   const origin = request.headers.get("Origin");
@@ -52,19 +81,26 @@ export async function handleMcp(request, env) {
   const error = (code, message) => reply({ error: { code, message } });
   let rpc;
   try {
-    rpc = await request.json();
+    const body = await readBody(request);
+    if (body === null) return new Response(null, { status: 413, headers });
+    rpc = JSON.parse(body);
   } catch {
     return error(-32700, "Parse error");
   }
   if (rpc?.jsonrpc !== "2.0" || typeof rpc.method !== "string") return error(-32600, "Invalid request");
   if (rpc.id === undefined) return new Response(null, { status: 202 });
-  if (typeof rpc.id !== "string" && !Number.isInteger(rpc.id)) return error(-32600, "Invalid id");
+  if (typeof rpc.id === "string" ? rpc.id.length > maxIdLength : !Number.isInteger(rpc.id)) return error(-32600, "Invalid id");
   id = rpc.id;
   const params = rpc.params;
+  if (params !== undefined && !isObject(params)) return error(-32602, "Invalid params");
   switch (rpc.method) {
     case "initialize":
+      if (!hasText(params?.protocolVersion) || !isObject(params.capabilities) ||
+          !isObject(params.clientInfo) || !hasText(params.clientInfo.name) || !hasText(params.clientInfo.version)) {
+        return error(-32602, "Invalid initialize params");
+      }
       return reply({ result: {
-        protocolVersion: versions.includes(params?.protocolVersion) ? params.protocolVersion : versions[0],
+        protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
         capabilities: { tools: {} },
         serverInfo: { name: "kumamoto-busdoko", title: "くまもとバスどこ？", version: "1.0.0" },
         instructions: "熊本市とその周辺を含む収録地域のバスが対象です。回答に情報の時点（日本時間）を添えてください。",

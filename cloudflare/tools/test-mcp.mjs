@@ -51,7 +51,25 @@ for (const page of ['privacy', 'terms', 'support']) {
 }
 assert.equal((await run('/mcp')).status, 405);
 assert.equal((await run('/mcp', { method: 'POST', headers: { Origin: 'https://example.org' } })).status, 403);
-assert.equal((await rpc('initialize', { protocolVersion: '2025-06-18' })).result.protocolVersion, '2025-06-18');
+const init = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } };
+assert.equal((await rpc('initialize', init)).result.protocolVersion, init.protocolVersion);
+assert.equal((await rpc('initialize', { ...init, protocolVersion: 'unknown' })).result.protocolVersion, '2025-11-25');
+for (const key of Object.keys(init)) {
+  assert.equal((await rpc('initialize', { ...init, [key]: undefined })).error.code, -32602);
+}
+for (const invalid of [{ protocolVersion: ' ' }, { capabilities: [] }, { clientInfo: {} }]) {
+  assert.equal((await rpc('initialize', { ...init, ...invalid })).error.code, -32602);
+}
+for (const method of ['ping', 'tools/list', 'tools/call', 'initialize']) {
+  for (const params of [1, [], null, 'x']) assert.equal((await rpc(method, params)).error.code, -32602);
+}
+const ping = { jsonrpc: '2.0', method: 'ping', id: 'x'.repeat(256) };
+assert.equal((await (await post(ping)).json()).id, ping.id);
+const longId = await (await post({ ...ping, id: ping.id + 'x' })).json();
+assert.equal(longId.error.code, -32600);
+assert.equal(longId.id, null);
+assert.equal((await run('/mcp', { method: 'POST', headers: { 'Content-Length': '65537' }, body: '{}' })).status, 413);
+assert.equal((await post({ ...ping, params: { text: 'あ'.repeat(22000) } })).status, 413);
 assert.equal((await post({ jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
 const { tools } = (await rpc('tools/list')).result;
 assert.equal(tools.length, 4);
@@ -177,6 +195,23 @@ for (const name of ['next_buses', 'direct_routes']) {
   assert.deepEqual([...result.matchAll(/予定 2027-01-(\d+) 08:00/g)].map(m => m[1]), ['06', '07', '08', '09', '10']);
   assert.doesNotMatch(result, /120秒遅れ/);
 }
+// 先の営業日より当日の便を優先。降車できない便は飛ばし、6本目以降のファイルは不要。
+const sample = structuredClone(files);
+Object.assign(sample['/stops-lite.json'], { tripCount: 7, tripChunkCount: 7 });
+const sampleRows = sample['/times-chunks/times-0.json'].times['a:1'][0] = [];
+for (let i = 6; i >= 0; i--) {
+  sampleRows.push([480 + i, 0, 0, i]);
+  if (i < 6) sample['/trips-chunks/trips-' + i + '.json'] = { trips: { [i]: [[0, 480 + i], [1, 500, i === 1 ? 1 : 0]] } };
+}
+const paths = [];
+const limited = { ASSETS: { fetch(req) {
+  const path = new URL(req.url).pathname;
+  if (path.startsWith('/trips-chunks/')) paths.push(path);
+  return Response.json(sample[path]);
+} } };
+const early = await lookup(limited, base, 'direct_routes', { stop: 'a:1', destination: 'a:2' }, morning);
+assert.deepEqual([...early.matchAll(/予定 2027-01-06 08:(..)/g)].map(m => m[1]), ['00', '02', '03', '04', '05']);
+assert.equal(paths.length, 6);
 update.stops = { 1: { dep: morning + 3720 } };
 assert.match(await query('next_buses'), /予定 2027-01-07 .*遅れ不明/);
 update.delayDate = '20270106';

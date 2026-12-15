@@ -1,6 +1,7 @@
 // public/js/data.js と同じ分割規則。異なるダイヤの索引を混ぜない。
+const bucket = (i, total, count) => Math.floor(i * count / total);
 async function loadChunks(read, kind, indices, total, count) {
-  const buckets = new Set(indices.map(i => Math.floor(i * count / total)));
+  const buckets = new Set(indices.map(i => bucket(i, total, count)));
   const result = {};
   const wanted = new Set(indices);
   const pending = [...buckets];
@@ -273,11 +274,36 @@ export async function lookup(env, url, name, args, now) {
     return args.day + '（' + coverage.join('、') + '）期間内の便 全' + rows.length + '本\n' + (result.join('\n') || '該当便なし');
   }
   const rt = name === 'next_buses' ? await realtime(env, read) : null;
-  const needed = rows.filter(r => targets || rt?.entries[r.trip]?.some(([id]) => rt.trips?.[id]));
-  const trips = await loadChunks(read, 'trips', needed.map(r => r.trip), lite.tripCount, lite.tripChunkCount);
+  const direct = name === 'direct_routes';
+  const pending = new Map();
+  const trips = {};
+  if (direct) {
+    // 直通検索は時刻表順。各便の次の運行日時で並べ、必要になった分割ファイルだけ一度ずつ読む。
+    for (const row of rows) {
+      const day = row.service.find(d => d.start + row.minute * 60 >= now);
+      row.first = day ? day.start + row.minute * 60 : Infinity;
+      if (!day) continue;
+      const key = bucket(row.trip, lite.tripCount, lite.tripChunkCount);
+      if (!pending.has(key)) pending.set(key, []);
+      pending.get(key).push(row.trip);
+    }
+    rows.sort((a, b) => a.first - b.first);
+  } else {
+    // 運行情報で順番が変わる可能性がある。
+    const needed = rows.filter(r => targets || rt?.entries[r.trip]?.some(([id]) => rt.trips?.[id]));
+    Object.assign(trips, await loadChunks(read, 'trips', needed.map(r => r.trip), lite.tripCount, lite.tripChunkCount));
+  }
   const buses = [];
   for (const row of rows) {
     const { trip, stop, minute, group } = row;
+    if (direct) {
+      if (row.first === Infinity || (buses.length >= 5 && row.first >= buses[4].at)) break;
+      const key = bucket(trip, lite.tripCount, lite.tripChunkCount);
+      if (pending.has(key)) {
+        Object.assign(trips, await loadChunks(read, 'trips', pending.get(key), lite.tripCount, lite.tripChunkCount));
+        pending.delete(key);
+      }
+    }
     const calls = trips[trip];
     const position = calls?.findIndex(([i, t]) => i === stop.index && t === minute);
     if (position === -1 || (targets && !calls)) throw new Error('missing call');
@@ -288,6 +314,10 @@ export async function lookup(env, url, name, args, now) {
       const { at, status } = prediction(rt, { trip, stop, position, scheduled, day }, now);
       if (at < now) continue;
       buses.push({ at, scheduled, status, stop, line: row.line, drop });
+    }
+    if (direct && buses.length >= 5) {
+      buses.sort((a, b) => a.at - b.at);
+      buses.length = 5;
     }
   }
   buses.sort((a, b) => a.at - b.at);
