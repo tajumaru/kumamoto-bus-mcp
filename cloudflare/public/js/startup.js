@@ -143,6 +143,11 @@ function showStartFailure() {
 }
 
 async function start() {
+  // 時刻表と並行して当番医を先読みし、失敗時は表示側で再取得する。
+  if (typeof loadDutyData === "function") {
+    try { void loadDutyData().catch(() => {}); } catch {}
+  }
+
   let lite = null;
   try {
     lite = await getJson("./stops-lite.json");

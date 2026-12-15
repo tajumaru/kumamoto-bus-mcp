@@ -1128,18 +1128,26 @@ async function paintDutyEntry() {
   const entry = $("duty-entry");
   if (!entry) return;
   const paint = ++dutyEntryPaint;
-  entry.hidden = true;
   dutyEntryData = null;
+  entry.hidden = simpleMode;
   if (simpleMode) return;
 
+  // 読み込み中も同じボタンの場所を確保する。
+  const label = $("duty-entry-label");
+  label.textContent = "当番医を読み込み中です。";
+  entry.disabled = true;
+
   const duty = await loadDutyData().catch(() => null);
-  if (paint !== dutyEntryPaint || simpleMode || dutyDateRelation(duty?.date) === "past") return;
-  if (!duty.medical?.length && !duty.dental?.length) return;
-  if (dutyReceptionEnded(duty)) return;
+  if (paint !== dutyEntryPaint) return;
+  if (simpleMode || dutyDateRelation(duty?.date) === "past" ||
+      (!duty.medical?.length && !duty.dental?.length) || dutyReceptionEnded(duty)) {
+    entry.hidden = true;
+    return;
+  }
 
   dutyEntryData = duty;
-  $("duty-entry-label").textContent = `${dutyDateLabel(duty.date)}の当番医`;
-  entry.hidden = false;
+  label.textContent = `${dutyDateLabel(duty.date)}の当番医`;
+  entry.disabled = false;
 }
 
 async function openDutyEntry() {
