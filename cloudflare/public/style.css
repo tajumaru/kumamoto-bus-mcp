@@ -1053,6 +1053,8 @@
   /* 家族が用意する画面：行き先ボタンの作成モーダル。行き先の地図と
      同じ全画面モーダルの形で、家族側の操作をここで完結させる。
      本人のかんたん画面には持ち込まない。 */
+  #my-route-confirm button { width: 100%; margin-top: .75rem; min-height: 48px; }
+  #my-route-continue { background: var(--primary); color: var(--primary-ink); font-weight: 700; }
   .family-modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; place-items: center; padding: .75rem; }
   .family-box { background: var(--surface); border-radius: .8rem; padding: .9rem; width: min(100%, 30rem); max-height: 94vh; max-height: 94dvh; overflow: auto; box-shadow: 0 8px 32px rgba(38, 36, 31, .4); }
   .family-head { display: flex; align-items: center; gap: .6rem; margin-bottom: .4rem; }

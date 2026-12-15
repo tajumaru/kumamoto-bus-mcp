@@ -1384,7 +1384,7 @@ async function paintHomeSettings() {
   edit.disabled = false;
 }
 
-async function returnHome(event) {
+async function returnHome() {
   if (simpleMode) {
     if (loadReturnKeepPlan()) return applySimpleMode(true, false, "return");
     simpleVoicePhase = "searching";
@@ -1397,7 +1397,7 @@ async function returnHome(event) {
     if (!home) return applySimpleMode(true, false, "return");
     return simpleVoiceShowPlace({ label: "自宅", lat: home.lat, lon: home.lon }, request, null, true);
   }
-  const tab = event.currentTarget;
+  const tab = $("bottom-return");
   selectBottomTab(tab);
   const home = await loadHomePlace();
   if (tab.getAttribute("aria-current") !== "true") return;

@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 389;
+const APP_VERSION = 390;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -1036,9 +1036,42 @@ function showHomeView() {
   return true;
 }
 
-$("bottom-home")?.addEventListener("click", (event) => {
+// 各ボタンの処理より先に止め、破棄が選ばれた時だけ元の操作を再開する。
+let pendingMyRouteExit = null;
+function guardMyRouteExit(event) {
+  if ($("my-route-view").hidden || !myRouteFrom) return;
+  event.stopImmediatePropagation();
+  if (pendingMyRouteExit) return;
+  pendingMyRouteExit = event.currentTarget;
+  $("my-route-confirm").hidden = false;
+  lockBodyScroll();
+  $("my-route-continue").focus();
+}
+
+function closeMyRouteConfirm(discard) {
+  const target = pendingMyRouteExit;
+  if (!target) return;
+  pendingMyRouteExit = null;
+  $("my-route-confirm").hidden = true;
+  unlockBodyScroll();
+  if (discard) {
+    resetMyRouteForm();
+    target.click();
+  } else {
+    target.focus();
+  }
+}
+
+for (const id of ["my-route-cancel", "bottom-home", "bottom-favorites", "bottom-create",
+  "bottom-return", "bottom-qr", "bottom-settings-button"]) {
+  $(id)?.addEventListener("click", guardMyRouteExit, true);
+}
+$("my-route-continue")?.addEventListener("click", () => closeMyRouteConfirm(false));
+$("my-route-discard")?.addEventListener("click", () => closeMyRouteConfirm(true));
+
+$("bottom-home")?.addEventListener("click", () => {
   if (simpleMode) return applySimpleMode(true, false);
-  selectBottomTab(event.currentTarget);
+  selectBottomTab($("bottom-home"));
   if (showHomeView()) {
     window.scrollTo({ top: homeScrollTop });
     return;
