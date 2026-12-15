@@ -5,6 +5,9 @@ const [home, departures, places, realtime, simple, route, core] = await Promise.
   ["home", "departures", "places", "realtime", "simple", "route", "core"]
     .map(name => readFile(new URL(`../public/js/${name}.js`, import.meta.url), "utf8")),
 );
+const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+assert.match(html, /<form id="my-route-form" hidden>\s*<button type="button" id="my-route-cancel">キャンセル<\/button>\s*<div id="my-route-search">/);
+
 function fn(source, name) {
   const start = source.indexOf(`function ${name}(`);
   assert.notEqual(start, -1, name);
@@ -86,10 +89,11 @@ const data = {
     [[0, 1212], [1, 1222, 1]], // 降車できない
     [[0, 1215], [1, 1235]],
     [[0, 450], [1, 475]],
+    [[1, 450], [2, 475]], // B → C は平日のみ
   ],
   times: {
     a: { 1: [[1215, 0, 0, 6], [450, 0, 0, 7]], 0: [[1214, 0, 0, 0], [1219, 0, 0, 1], [1211, 0, 0, 3], [1207, 0, 0, 4], [1212, 0, 0, 5]] },
-    b: { 0: [[1218, 0, 0, 2]] },
+    b: { 1: [[450, 0, 0, 8]], 0: [[1218, 0, 0, 2]] },
     c: {},
   },
 };
@@ -101,7 +105,8 @@ const create = new Function("$", "element", "button", "localStorage", "data", "D
   const fullLoaded = true, fullLoadFailed = false;
   const stopsByName = new Map(data.stops.map(stop => [stop.name, [stop.id]]));
   const stopsById = new Map(data.stops.map(stop => [stop.id, stop]));
-  const ensureStopDepartures = () => null;
+  const routeInfoReady = true;
+  const ensureStopDepartures = () => window.pending;
   const refreshRealtime = () => {};
   const vehiclePassedStop = () => false;
   const predictionsLive = () => true;
@@ -151,9 +156,11 @@ for (const close of [
   app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
   $("my-route-add").click();
   assert.equal(barHidden(), true);
+  assert.equal($("my-route-add").hidden, true);
   assert.deepEqual($("my-route-form").scrollOptions, { block: "start" });
   close();
   assert.equal(barHidden(), false);
+  assert.equal($("my-route-add").hidden, false);
   assert.equal($("my-route-form").hidden, true);
 }
 app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
@@ -170,11 +177,32 @@ app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
   assert.deepEqual(results.firstElementChild.scrollOptions, { block: "nearest" });
   $("my-route-cancel").click();
 
+  let finish;
+  app.window.pending = new Promise(resolve => { finish = resolve; });
+  $("my-route-add").click();
+  type("A");
+  results.firstElementChild.click();
+  type("B");
+  assert.match(results.children[0], /読み込んでいます/);
+  type("C");
+  finish(true);
+  await app.window.pending;
+  delete app.window.pending;
+  assert.equal(results.firstElementChild.textContent, "C");
+  $("my-route-cancel").click();
+
+  $("my-route-add").click();
+  type("C");
+  results.firstElementChild.click();
+  type("A"); // A → C はあるが、C → A はない
+  assert.equal(results.children[0], "該当するバス停が見つかりませんでした。");
+  $("my-route-cancel").click();
+
   const scrolls = [];
   const viewport = { offsetTop: 60, height: 800 };
   app.window.visualViewport = viewport;
   app.window.scrollBy = (x, y) => scrolls.push(y);
-  $("my-route-query-label").getBoundingClientRect = () => ({ top: 400 });
+  $("my-route-cancel").getBoundingClientRect = () => ({ top: 400 });
   query.getBoundingClientRect = () => ({ bottom: 480 });
   $("my-route-add").click();
   viewport.height = 300;
@@ -182,7 +210,7 @@ app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
   await settle();
   assert.deepEqual(scrolls, [132]);
 
-  $("my-route-query-label").getBoundingClientRect = () => ({ top: 268 });
+  $("my-route-cancel").getBoundingClientRect = () => ({ top: 268 });
   type("A");
   const first = results.firstElementChild;
   first.getBoundingClientRect = () => ({ bottom: 410 });
@@ -197,7 +225,7 @@ app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
   assert.equal(focusedBeforeRemoval, true);
   assert.equal(query.value, "");
   assert.equal(results.children.length, 0);
-  $("my-route-query-label").getBoundingClientRect = () => ({ top: 32 });
+  $("my-route-cancel").getBoundingClientRect = () => ({ top: 32 });
   query.getBoundingClientRect = () => ({ bottom: 112 });
   type("B");
   assert.equal(results.firstElementChild.textContent, "B");
@@ -225,6 +253,7 @@ function register(from, to, choose) {
   if (choose) choose();
   $("my-route-save").click();
   assert.equal(barHidden(), false);
+  assert.equal($("my-route-add").hidden, false);
 }
 
 register("A", "B", () => {

@@ -769,6 +769,7 @@ const myRouteReturns = new Set();
 const myRouteTimetables = new Map();
 let myRouteEditing = false;
 let myRouteFrom = null;
+let myRouteDestinations = null;
 let myRouteDraft = null;
 let myRouteListSignature = "";
 let myRoutePaints = [];
@@ -1022,6 +1023,7 @@ function renderFavoritesView() {
     myRoutePaints = routes.map((_, index) => appendMyRouteCard(box, routes, index));
   }
   for (const paint of myRoutePaints) paint(now);
+  if (myRouteFrom && !myRouteDestinations && !myRouteDraft) showMyRouteStops();
   if (myRouteDraft && !myRouteDraft.ready) showMyRouteChoices(now);
   const legacy = $("favorites-stops");
   legacy.replaceChildren();
@@ -1053,10 +1055,10 @@ function scrollMyRouteSearch(afterFocus = false) {
     if ($("my-route-form").hidden || $("my-route-search").hidden) return;
     const top = viewport.offsetTop + 12;
     const bottom = viewport.offsetTop + viewport.height - 12;
-    const label = $("my-route-query-label").getBoundingClientRect();
+    const cancel = $("my-route-cancel").getBoundingClientRect();
     const last = results.firstElementChild || $("my-route-query");
     const overflow = last.getBoundingClientRect().bottom - bottom;
-    const delta = overflow > 0 ? overflow : Math.min(0, label.top - top);
+    const delta = Math.min(Math.max(0, overflow), cancel.top - top);
     if (delta) window.scrollBy(0, delta);
   }, afterFocus ? 350 : 0);
 }
@@ -1065,6 +1067,8 @@ function resetMyRouteForm(open = false) {
   const form = $("my-route-form");
   if (!form) return;
   myRouteFrom = null;
+  myRouteDestinations = null;
+  $("my-route-add").hidden = open;
   myRouteDraft = null;
   $("my-route-search").hidden = false;
   $("my-route-picker").hidden = true;
@@ -1097,13 +1101,59 @@ $("my-route-form")?.addEventListener("submit", event => {
 });
 $("my-route-query")?.addEventListener("input", showMyRouteStops);
 
+// 全曜日の発車行から、乗車位置より後で降車できる停留所を集める。
+function myRouteDirectStops(from) {
+  const names = new Set();
+  for (const id of stopsByName.get(from) ?? []) {
+    for (const rows of Object.values(data.times[id] ?? {})) {
+      for (const [minutes, , , index] of rows) {
+        const calls = data.trips[index];
+        if (!calls) continue;
+        const position = calls.findIndex(([stop, time]) =>
+          data.stops[stop].id === id && time === minutes);
+        if (position < 0) continue;
+        for (let i = position + 1; i < calls.length; i++) {
+          const [stop, , noDrop] = calls[i];
+          if (noDrop !== 1) names.add(data.stops[stop].name);
+        }
+      }
+    }
+  }
+  names.delete(from);
+  return names;
+}
+
+// 到達できる停留所に絞ってから、乗車側と同じく前方一致を優先して8件まで表示。
+function searchMyRouteDestinations(query) {
+  const q = normalize(query);
+  if (!q || !stopSearch) return [];
+  const seen = new Set();
+  const prefix = [], other = [];
+  for (const { stop, search, nameKey, yomiKey } of stopSearch) {
+    if (!myRouteDestinations.has(stop.name) || seen.has(stop.name) || !search.includes(q)) continue;
+    seen.add(stop.name);
+    const hits = nameKey.startsWith(q) || yomiKey.startsWith(q) ? prefix : other;
+    hits.push(stop);
+    if (prefix.length === 8) break;
+  }
+  return prefix.concat(other).slice(0, 8);
+}
+
 function showMyRouteStops() {
   const results = $("my-route-search-results");
   results.replaceChildren();
   const query = $("my-route-query").value;
+  if (myRouteFrom && !myRouteDestinations) {
+    const status = myRouteTimetable(myRouteFrom);
+    if (status !== "ready") {
+      if (query.trim()) listItem(results, status === "loading"
+        ? "時刻表を読み込んでいます…" : "時刻表を読み込めませんでした。");
+      return;
+    }
+    myRouteDestinations = myRouteDirectStops(myRouteFrom);
+  }
   if (!query.trim()) return;
-  const matches = familySearchBoardStops(query)
-    .filter(({ name }) => name !== myRouteFrom);
+  const matches = myRouteFrom ? searchMyRouteDestinations(query) : familySearchBoardStops(query);
   if (!matches.length) listItem(results, "該当するバス停が見つかりませんでした。");
   for (const { name } of matches) {
     listItem(results, button(name, () => {
@@ -1112,7 +1162,7 @@ function showMyRouteStops() {
         $("my-route-query-label").textContent = `降りるバス停（${name}から）`;
         $("my-route-query").value = "";
         $("my-route-query").focus();
-        results.replaceChildren();
+        showMyRouteStops();
         scrollMyRouteSearch(true);
         return;
       }
