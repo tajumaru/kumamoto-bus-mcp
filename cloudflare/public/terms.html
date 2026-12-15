@@ -25,8 +25,17 @@
   @keyframes footer-wheel-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .footer-wheel-hub { animation: none; } }
   .footer-wheel { z-index: 1; }
-  .road { position: absolute; left: 0; right: 0; bottom: -2.1rem; height: 1rem; background: #33383d; border-radius: .2rem; }
-  .road::before { content: ""; position: absolute; left: 2%; right: 2%; top: 50%; border-top: .22rem dashed #f7f4ec; transform: translateY(-50%); }
+  .road { position: absolute; left: 0; right: 0; bottom: -2.3rem; height: 1.4rem;
+    --tire-shadow: rgba(0, 0, 0, .95) 45%, rgba(0, 0, 0, 0);
+    background:
+      radial-gradient(ellipse 2.5rem .5rem at 2.7rem 0, var(--tire-shadow)),
+      radial-gradient(ellipse 2.5rem .5rem at calc(100% - 2.7rem) 0, var(--tire-shadow)),
+      #3e3e40; }
+  .road::before { content: ""; position: absolute; left: 0; right: 0; bottom: .3rem; height: .28rem;
+    background: repeating-linear-gradient(90deg, #f7f3e6 0 2rem, transparent 2rem 3.2rem);
+    animation: road-line-move .8s linear infinite; }
+  @keyframes road-line-move { to { background-position-x: -3.2rem; } }
+  @media (prefers-reduced-motion: reduce) { .road::before { animation: none; } }
   .footer-logo { position: absolute; left: 50%; top: calc(50% + .28rem); transform: translate(-50%, -50%); height: 2.1rem; width: auto; }
 
 </style>

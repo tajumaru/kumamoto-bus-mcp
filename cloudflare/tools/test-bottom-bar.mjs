@@ -6,7 +6,7 @@ const [html, css, core, route, simple, home, places] = await Promise.all(
     .map(file => readFile(new URL(`../public/${file}`, import.meta.url), "utf8")),
 );
 const settings = html.match(/<main id="settings-view"[^>]*>([\s\S]*?)<\/main>/)?.[1];
-assert.match(settings, /<a href="\/support" id="settings-support"><svg[^>]*>.*<\/svg>サポート・連絡先<\/a>\s*<\/section>\s*$/);
+assert.match(settings, /<a href="\/support" id="settings-support" target="_blank" rel="noopener"><svg[^>]*>.*<\/svg>サポート・連絡先<\/a>\s*<\/section>\s*$/);
 assert.equal(html.match(/href="\/support"/g)?.length, 1);
 const bar = html.match(/<nav id="bottom-bar"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
 assert.ok(bar);
