@@ -14,6 +14,12 @@ function fn(source, name) {
   return source.slice(start, source.indexOf("\n}\n", start) + 2);
 }
 
+const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+assert.match(css, /:has\(#my-route-view:not\(\[hidden\]\)\)[^{]*\{ padding-bottom: var\(--bottom-bar-space\);/);
+assert.doesNotMatch(css, /my-route-form-open/);
+assert.match(html, /<main id="my-route-view" aria-labelledby="my-route-title" hidden>\s*<h2 id="my-route-title" tabindex="-1">いつものバスを登録する<\/h2>\s*<form id="my-route-form"/);
+
+let focused;
 class Node extends EventTarget {
   constructor(text = "") {
     super();
@@ -44,7 +50,8 @@ class Node extends EventTarget {
   replaceChildren(...children) { this.children = children; }
   setAttribute() {}
   get firstElementChild() { return this.children.find(child => child instanceof Node); }
-  focus() {}
+  get lastElementChild() { return this.children.at(-1); }
+  focus() { focused = this; }
   scrollIntoView(options) { this.scrollOptions = options; }
   click() {
     const event = new Event("click");
@@ -124,7 +131,8 @@ const create = new Function("$", "element", "button", "localStorage", "data", "D
   const leaveReturnView = () => {};
   ${fn(core, "showHomeView")}
   ${fn(core, "openBottomView")}
-  const selectBottomTab = () => {};
+  ${fn(core, "openFavoritesView")}
+  const selectBottomTab = tab => { window.selectedTab = tab; };
   const tripMap = [[["t0"]], [], [], [], [["t4"]]];
   const realtime = { trips: {} };
   let placeFavorites = [{ name: "熊本城", lat: 32.8, lon: 130.7 }];
@@ -144,10 +152,10 @@ const create = new Function("$", "element", "button", "localStorage", "data", "D
   };
 `);
 const app = create($, element, button, localStorage, data, FakeDate, (...args) => openDetails.push(args));
+$("my-route-view").hidden = true;
 app.renderPlaceFavorites();
 app.renderFavoritesView();
 
-const barHidden = () => $("body").classList.contains("my-route-form-open");
 for (const close of [
   () => $("my-route-cancel").click(),
   () => app.showHomeView(),
@@ -155,12 +163,15 @@ for (const close of [
 ]) {
   app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
   $("my-route-add").click();
-  assert.equal(barHidden(), true);
-  assert.equal($("my-route-add").hidden, true);
-  assert.deepEqual($("my-route-form").scrollOptions, { block: "start" });
+  assert.equal($("my-route-view").hidden, false);
+  assert.equal($("favorites-view").hidden, true);
+  assert.equal($("my-route-form").hidden, false);
+  assert.equal(app.window.selectedTab, $("bottom-favorites"));
+  assert.equal(focused, $("my-route-query"));
+  $("my-route-query").value = "保田窪";
   close();
-  assert.equal(barHidden(), false);
-  assert.equal($("my-route-add").hidden, false);
+  assert.equal($("my-route-view").hidden, true);
+  assert.equal($("my-route-query").value, "");
   assert.equal($("my-route-form").hidden, true);
 }
 app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
@@ -174,8 +185,10 @@ app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
   };
   $("my-route-add").click();
   type("A");
-  assert.deepEqual(results.firstElementChild.scrollOptions, { block: "nearest" });
+  assert.equal(results.firstElementChild.textContent, "A");
   $("my-route-cancel").click();
+  assert.equal($("favorites-view").hidden, false);
+  assert.equal(focused, $("my-route-add"));
 
   let finish;
   app.window.pending = new Promise(resolve => { finish = resolve; });
@@ -198,26 +211,9 @@ app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
   assert.equal(results.children[0], "該当するバス停が見つかりませんでした。");
   $("my-route-cancel").click();
 
-  const scrolls = [];
-  const viewport = { offsetTop: 60, height: 800 };
-  app.window.visualViewport = viewport;
-  app.window.scrollBy = (x, y) => scrolls.push(y);
-  $("my-route-cancel").getBoundingClientRect = () => ({ top: 400 });
-  query.getBoundingClientRect = () => ({ bottom: 480 });
   $("my-route-add").click();
-  viewport.height = 300;
-  const settle = () => new Promise(resolve => setTimeout(resolve, 400));
-  await settle();
-  assert.deepEqual(scrolls, [132]);
-
-  $("my-route-cancel").getBoundingClientRect = () => ({ top: 268 });
   type("A");
   const first = results.firstElementChild;
-  first.getBoundingClientRect = () => ({ bottom: 410 });
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal(first.scrollOptions, undefined);
-  assert.deepEqual(scrolls, [132, 62]);
-
   let focusedBeforeRemoval = false;
   query.focus = () => { focusedBeforeRemoval = results.firstElementChild === first; };
   first.click();
@@ -225,15 +221,9 @@ app.openBottomView("favorites-view", "bottom-favorites", "favorites-title");
   assert.equal(focusedBeforeRemoval, true);
   assert.equal(query.value, "");
   assert.equal(results.children.length, 0);
-  $("my-route-cancel").getBoundingClientRect = () => ({ top: 32 });
-  query.getBoundingClientRect = () => ({ bottom: 112 });
   type("B");
   assert.equal(results.firstElementChild.textContent, "B");
-  results.firstElementChild.getBoundingClientRect = () => ({ bottom: 174 });
-  await settle();
-  assert.deepEqual(scrolls, [132, 62, -40]);
   $("my-route-cancel").click();
-  delete app.window.visualViewport;
 }
 
 function register(from, to, choose) {
@@ -252,7 +242,9 @@ function register(from, to, choose) {
   }
   if (choose) choose();
   $("my-route-save").click();
-  assert.equal(barHidden(), false);
+  assert.equal($("my-route-view").hidden, true);
+  assert.equal($("favorites-view").hidden, false);
+  assert.equal($("my-route-form").hidden, true);
   assert.equal($("my-route-add").hidden, false);
 }
 
@@ -293,15 +285,22 @@ actions.children[0].click();
 assert.equal(title.textContent, "A → B");
 
 register("B", "C");
-assert.deepEqual($("my-route-form").scrollOptions, { block: "start" });
+assert.deepEqual(routeCards()[1].scrollOptions, { block: "center" });
 assert.equal(routeCards()[1].children[1].children[0].textContent, "本日の残りの便はありません。");
 $("my-route-edit").click();
 routeCards()[1].click();
 routeCards()[1].children[3].children[0].click();
 assert.equal(openDetails.length, 1);
 assert.equal(routeCards()[0].children[0].textContent, "B → C");
+const saveItem = localStorage.setItem;
+localStorage.setItem = () => { throw new Error("保存失敗"); };
+routeCards()[0].children[3].children[2].click();
+assert.match($("favorites-edit-status").textContent, /保存できません/);
+assert.equal(routeCards().length, 2);
+localStorage.setItem = saveItem;
 routeCards()[0].children[3].children[2].click();
 assert.equal(routeCards().length, 1);
+assert.equal($("favorites-edit-status").textContent, "");
 assert.equal(app.loadFavorites().length, 3);
 assert.deepEqual(app.orderedFavoriteCards().map(card => card.kind), ["stop", "line"]);
 assert.equal($("favorites-stops").children[0].textContent, "A");

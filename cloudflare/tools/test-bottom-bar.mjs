@@ -18,7 +18,7 @@ assert.deepEqual(items.map(([, id, , label]) => [id, label]), [
 ]);
 const slimRule = css.match(/[^{}]*body:has\(#favorites-view:not\(\[hidden\]\)\) > header[^{]*\{\s*display: none;/)?.[0];
 assert.ok(slimRule);
-for (const view of ["duty", "settings", "create"]) {
+for (const view of ["duty", "settings", "create", "my-route"]) {
   assert.ok(slimRule.includes(`body:not(.simple-mode):has(#${view}-view:not([hidden])) > header`),
     `${view} を開いたときだけ帯の下を隠す`);
 }
@@ -67,13 +67,14 @@ class Control extends EventTarget {
 
 const ids = [...items.map(([, id]) => id), "itinerary", "itin-detail", "itinerary-back",
   "route-results", "stop-query", "stop-results", "place-favs", "bottom-favorites-status",
-  "home-view", "home-place-favs", "favorites-view", "favorites-title", "place-query", "settings-view", "settings-title", "settings-home-title", "duty-view", "duty-title", "create-view", "create-title",
+  "home-view", "home-place-favs", "my-route-view", "my-route-title", "favorites-view", "favorites-title", "place-query", "settings-view", "settings-title", "settings-home-title", "duty-view", "duty-title", "create-view", "create-title",
   "family-step1", "family-step2", "home-place-modal", "route-panel", "bottom-bar"];
 ids.push("places", "nearby", "nearby-heading", "place-status", "place-actions", "route-reset",
   "route-origin-query", "route-origin-results", "route-origin-label", "route-origin-status",
   "route-origin-selected", "route-origin-form", "arrive-by-time", "time-day-today", "time-day-tomorrow");
 const elements = new Map(ids.map(id => [id, new Control()]));
 const $ = id => elements.get(id);
+$("my-route-view").hidden = true;
 $("home-view").hidden = false;
 $("home-place-favs").append($("place-favs"));
 $("bottom-favorites-status").textContent = emptyMessage;

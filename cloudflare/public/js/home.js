@@ -791,15 +791,16 @@ function myRouteDirection(card) {
 }
 
 function storeMyRoutes(next) {
+  const status = $("my-route-view").hidden ? $("favorites-edit-status") : $("my-route-status");
   const previous = favorites;
   favorites = next;
   try {
     saveFavorites();
-    $("my-route-status").textContent = "";
+    status.textContent = "";
     return true;
   } catch {
     favorites = previous;
-    $("my-route-status").textContent = "この端末ではお気に入りを保存できません。";
+    status.textContent = "この端末ではお気に入りを保存できません。";
     return false;
   }
 }
@@ -845,7 +846,7 @@ function myRouteTimetable(from) {
   if (pending) {
     const finish = ok => {
       entry.status = ok && routeInfoReady ? "ready" : "failed";
-      if ($("favorites-view").hidden) return;
+      if ($("favorites-view").hidden && $("my-route-view").hidden) return;
       renderFavoritesView();
       if (entry.status === "ready") void refreshRealtime();
     };
@@ -1005,6 +1006,11 @@ function appendMyRouteCard(box, cards, index) {
 }
 
 function renderFavoritesView() {
+  if ($("my-route-view")?.hidden === false) {
+    if (myRouteFrom && !myRouteDestinations && !myRouteDraft) showMyRouteStops();
+    if (myRouteDraft && !myRouteDraft.ready) showMyRouteChoices(Date.now() / 1000);
+    return;
+  }
   const box = $("my-route-cards");
   if (!box || $("favorites-view").hidden) return;
   const routes = myRouteFavorites();
@@ -1023,8 +1029,6 @@ function renderFavoritesView() {
     myRoutePaints = routes.map((_, index) => appendMyRouteCard(box, routes, index));
   }
   for (const paint of myRoutePaints) paint(now);
-  if (myRouteFrom && !myRouteDestinations && !myRouteDraft) showMyRouteStops();
-  if (myRouteDraft && !myRouteDraft.ready) showMyRouteChoices(now);
   const legacy = $("favorites-stops");
   legacy.replaceChildren();
   stops.forEach((card, index) => {
@@ -1037,58 +1041,28 @@ function renderFavoritesView() {
   });
 }
 
-let myRouteScrollTimer;
-function scrollMyRouteSearch(afterFocus = false) {
-  const viewport = window.visualViewport;
-  const results = $("my-route-search-results");
-  if (!viewport) {
-    if (afterFocus) $("my-route-form").scrollIntoView({ block: "start" });
-    else results.firstElementChild?.scrollIntoView({ block: "nearest" });
-    return;
-  }
-
-  // キーボードが開く途中の入力もまとめ、最後の候補で一度だけ位置を合わせる。
-  if (!afterFocus && myRouteScrollTimer) return;
-  clearTimeout(myRouteScrollTimer);
-  myRouteScrollTimer = setTimeout(() => {
-    myRouteScrollTimer = null;
-    if ($("my-route-form").hidden || $("my-route-search").hidden) return;
-    const top = viewport.offsetTop + 12;
-    const bottom = viewport.offsetTop + viewport.height - 12;
-    const cancel = $("my-route-cancel").getBoundingClientRect();
-    const last = results.firstElementChild || $("my-route-query");
-    const overflow = last.getBoundingClientRect().bottom - bottom;
-    const delta = Math.min(Math.max(0, overflow), cancel.top - top);
-    if (delta) window.scrollBy(0, delta);
-  }, afterFocus ? 350 : 0);
-}
-
 function resetMyRouteForm(open = false) {
   const form = $("my-route-form");
   if (!form) return;
   myRouteFrom = null;
   myRouteDestinations = null;
-  $("my-route-add").hidden = open;
   myRouteDraft = null;
   $("my-route-search").hidden = false;
   $("my-route-picker").hidden = true;
   $("my-route-query").disabled = false;
   form.hidden = !open;
-  document.body.classList.toggle("my-route-form-open", open);
-  $("my-route-add").setAttribute("aria-expanded", String(open));
   $("my-route-query").value = "";
   $("my-route-query-label").textContent = "乗るバス停";
   $("my-route-search-results").replaceChildren();
   $("my-route-status").textContent = "";
-  if (open) {
-    $("my-route-query").focus();
-    scrollMyRouteSearch(true);
-  }
 }
 
-$("my-route-add")?.addEventListener("click", () => resetMyRouteForm(true));
+$("my-route-add")?.addEventListener("click", () => {
+  resetMyRouteForm(true);
+  openBottomView("my-route-view", "bottom-favorites", "my-route-query");
+});
 $("my-route-cancel")?.addEventListener("click", () => {
-  resetMyRouteForm();
+  openFavoritesView();
   $("my-route-add").focus();
 });
 $("my-route-edit")?.addEventListener("click", () => {
@@ -1163,7 +1137,6 @@ function showMyRouteStops() {
         $("my-route-query").value = "";
         $("my-route-query").focus();
         showMyRouteStops();
-        scrollMyRouteSearch(true);
         return;
       }
       myRouteDraft = { from: myRouteFrom, to: name };
@@ -1175,7 +1148,6 @@ function showMyRouteStops() {
       showMyRouteChoices(Date.now() / 1000);
     }));
   }
-  scrollMyRouteSearch();
 }
 
 function myRouteClock(minute) {
@@ -1252,10 +1224,8 @@ $("my-route-save")?.addEventListener("click", () => {
     return;
   }
   if (!storeMyRoutes([...favorites, entry])) return;
-  resetMyRouteForm();
-  renderFavoritesView();
-  $("my-route-add").focus();
-  void refreshRealtime();
+  openFavoritesView();
+  $("my-route-cards").lastElementChild?.scrollIntoView({ block: "center" });
 });
 
 function removeUsual(name) {

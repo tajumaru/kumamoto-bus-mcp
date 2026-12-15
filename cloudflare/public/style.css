@@ -23,7 +23,7 @@
   /* お気に入り・設定・当番医の画面で、赤い背景の上に直接乗る
      見出しと説明文が読めない（本人の指摘 2026-12-14）。カードの
      中の文字は従来どおり。 */
-  body.roasso-win:not(.simple-mode) :is(#favorites-title, #settings-title, #duty-title, #create-title) { color: #f7f2df; }
+  body.roasso-win:not(.simple-mode) :is(#favorites-title, #my-route-title, #settings-title, #duty-title, #create-title) { color: #f7f2df; }
   body.roasso-win:not(.simple-mode) :is(.my-route-intro, .my-route-help, #my-route-status, #bottom-favorites-status, #status) { color: #f3e9d2; }
   body.roasso-win:not(.simple-mode) #duty-entry:not([hidden]):hover { background: rgba(255, 255, 255, .14); }
   /* display: flow-root で子要素の上マージンがヘッダーの外へ突き抜ける
@@ -1439,6 +1439,7 @@
   /* 短い画面でも通常モードは画面いっぱいの高さを保つ。
      道路のないお気に入りでは、body の下余白で補う。 */
   body:not(.simple-mode) { min-height: 100vh; padding-bottom: 0; }
+  body:not(.simple-mode):has(#my-route-view:not([hidden])),
   body:not(.simple-mode):has(#favorites-view:not([hidden])) { padding-bottom: var(--bottom-bar-space); }
   .road { display: none; }
   body:not(.simple-mode) .road {
@@ -1488,7 +1489,6 @@
     font-size: 1.1rem; font-weight: bold; border-radius: .8rem;
   }
   #simple-camera { display: block; margin: auto; width: min(100%, 45vh); aspect-ratio: 1; object-fit: cover; background: black; border-radius: .8rem; }
-  body.my-route-form-open #bottom-bar { display: none; }
   body.simple-mode #bottom-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   body.simple-mode #bottom-bar :is(#bottom-favorites, #bottom-create) { display: none; }
   body.simple-mode #bottom-bar button { font-size: min(1rem, 5.6vw); min-width: 0; }
@@ -1525,8 +1525,11 @@
   body:not(.simple-mode):has(#duty-view:not([hidden])) > header,
   body:not(.simple-mode):has(#settings-view:not([hidden])) > header,
   body:not(.simple-mode):has(#create-view:not([hidden])) > header,
+  body:not(.simple-mode):has(#my-route-view:not([hidden])) > header,
   body:has(#favorites-view:not([hidden])) > header,
+  body:not(.simple-mode):has(#my-route-view:not([hidden])) footer,
   body:has(#favorites-view:not([hidden])) footer,
+  body:not(.simple-mode):has(#my-route-view:not([hidden])) .road,
   body:has(#favorites-view:not([hidden])) .road { display: none; }
   #settings-view button { display: block; width: 100%; min-height: 44px; }
   #settings-view button + button { margin-top: .5rem; }
@@ -1535,7 +1538,7 @@
     color: var(--primary-ink);
   }
   #settings-home-title svg { vertical-align: -4px; margin-right: .5rem; }
-  #settings-title:focus, #settings-home-title:focus, #favorites-title:focus, #duty-title:focus, #create-title:focus { outline: none; }
+  #settings-title:focus, #settings-home-title:focus, #favorites-title:focus, #my-route-title:focus, #duty-title:focus, #create-title:focus { outline: none; }
   /* 行き先を作る画面：元はポップアップだった家族共有の用意を、
      他の画面と同じページ切り替えにした（2026-12-14）。箱は
      ページの中のカードとして出す（高さ制限と影は付けない）。 */
@@ -1552,12 +1555,11 @@
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 11.5 12 4l8 7.5'/%3E%3Cpath d='M6.5 9.5V20h11V9.5'/%3E%3C/svg%3E") center / contain no-repeat;
   }
 
-  #favorites-view { padding: .8rem; }
+  #favorites-view, #my-route-view { padding: .8rem; }
   /* 入力欄と検索ボタンを一緒に下バーの上までスクロールする。 */
   #my-route-form .bar, #route-origin-form .bar { scroll-margin-bottom: var(--bottom-bar-space); }
   /* スクロールで上の帯が縮んでも、最初の候補が下バーに隠れない余白を取る。 */
   #my-route-search-results li { scroll-margin-bottom: calc(var(--bottom-bar-space) + 5rem); }
-  #my-route-cards:not(:empty) ~ #my-route-form:not([hidden]) { margin-bottom: var(--bottom-bar-space); }
   .my-route-heading { position: relative; padding-right: 5rem; }
   #my-route-edit { position: absolute; top: 0; right: 0; min-height: 44px; }
   #favorites-title { margin: 0; }
