@@ -51,3 +51,7 @@ new_sqlite_classes = ["PredcheckStore"]
 # Web Push の定期送信: 毎分、発車10分前に入った購読へ通知を送る。
 [triggers]
 crons = ["* * * * *"]
+
+[vars]
+# 審査前に OpenAI 発行の文字列に差し替える
+OPENAI_APPS_CHALLENGE = "placeholder-openai-apps-challenge"
