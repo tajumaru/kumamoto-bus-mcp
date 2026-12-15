@@ -1,0 +1,89 @@
+import { lookup } from "./bus-lookup.mjs";
+
+const text = description => ({ type: "string", minLength: 1, maxLength: 100, description });
+const stop = text("出発バス停の正式名（同名の各のりばを含む）または検索結果のID");
+const destination = text("降車するバス停の正式名・IDまたは施設名");
+const days = ["平日", "土曜", "日祝"];
+function tool(name, title, description, properties, required) {
+  return {
+    name, title, description,
+    inputSchema: { type: "object", properties, required, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _meta: { securitySchemes: [{ type: "noauth" }] },
+  };
+}
+
+const tools = [
+  tool("search_stops", "バス停を探す", "熊本のバス停名や読みの一部から候補を探す時、施設の最寄りを調べる時に使います。同名の候補は位置・事業者・IDで確認してください。",
+    { query: text("バス停名の一部、読み、または施設の正式名") }, ["query"]),
+  tool("next_buses", "次のバスを調べる", "熊本で今から乗れるバスの発車見込みと遅れを調べる時に使います。行き先指定時は直通のみ。遅れ不明の場合は定刻と断定しないでください。",
+    { stop, destination }, ["stop"]),
+  tool("timetable", "時刻表を見る", "熊本のバス停の曜日別時刻表や指定時間帯の便を見る時に使います。日付は直近の通常ダイヤの代表日です。続きがあればoffsetを指定します。",
+    { stop, day: { type: "string", enum: days }, hour: { type: "integer", minimum: 0, maximum: 29, description: "発車時台（営業日基準）" },
+      offset: { type: "integer", minimum: 0, maximum: 100000, description: "続きの開始位置" } }, ["stop", "day"]),
+  tool("direct_routes", "行き方を調べる", "熊本のバス停からバス停・施設までの直通便の時刻と系統を調べる時に使います。乗り換えは扱いません。",
+    { stop, destination }, ["stop", "destination"]),
+];
+
+function valid({ properties, required }, args) {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return false;
+  return required.every(key => Object.hasOwn(args, key)) && Object.entries(args).every(([key, value]) => {
+    if (!Object.hasOwn(properties, key)) return false;
+    const rule = properties[key];
+    if (rule.enum) return rule.enum.includes(value);
+    if (rule.type === "integer") return Number.isInteger(value) && value >= rule.minimum && value <= rule.maximum;
+    return typeof value === "string" && value.trim().length > 0 && value.length <= rule.maxLength;
+  });
+}
+
+const versions = ["2025-11-25", "2025-06-18", "2025-03-26"];
+export async function handleMcp(request, env) {
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== new URL(request.url).origin && origin !== "https://chatgpt.com") {
+    return new Response(null, { status: 403 });
+  }
+  if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  const version = request.headers.get("MCP-Protocol-Version");
+  if (version && !versions.includes(version)) return new Response(null, { status: 400 });
+  const headers = { "Cache-Control": "no-store" };
+  let id = null;
+  const reply = fields => Response.json({ jsonrpc: "2.0", id, ...fields }, { headers });
+  const error = (code, message) => reply({ error: { code, message } });
+  let rpc;
+  try {
+    rpc = await request.json();
+  } catch {
+    return error(-32700, "Parse error");
+  }
+  if (rpc?.jsonrpc !== "2.0" || typeof rpc.method !== "string") return error(-32600, "Invalid request");
+  if (rpc.id === undefined) return new Response(null, { status: 202 });
+  if (typeof rpc.id !== "string" && !Number.isInteger(rpc.id)) return error(-32600, "Invalid id");
+  id = rpc.id;
+  const params = rpc.params;
+  switch (rpc.method) {
+    case "initialize":
+      return reply({ result: {
+        protocolVersion: versions.includes(params?.protocolVersion) ? params.protocolVersion : versions[0],
+        capabilities: { tools: {} },
+        serverInfo: { name: "kumamoto-busdoko", title: "くまもとバスどこ？", version: "1.0.0" },
+        instructions: "熊本市内のバスが対象です。回答に情報の時点（日本時間）を添えてください。",
+      } });
+    case "ping": return reply({ result: {} });
+    case "tools/list": return reply({ result: { tools } });
+    case "tools/call": {
+      const selected = tools.find(item => item.name === params?.name);
+      if (!selected || !valid(selected.inputSchema, params.arguments)) return error(-32602, "Invalid tool or arguments");
+      const now = Math.floor(Date.now() / 1000);
+      const stamp = new Date((now + 32400) * 1000).toISOString().slice(0, 19).replace("T", " ");
+      const answer = (body, isError = false) => reply({ result: {
+        content: [{ type: "text", text: stamp + "（日本時間）時点\n" + body }], isError,
+      } });
+      try {
+        return answer(await lookup(env, request.url, selected.name, params.arguments, now));
+      } catch {
+        return answer("時刻表データを取得できません。時間をおいて再度お試しください。", true);
+      }
+    }
+    default: return error(-32601, "Method not found");
+  }
+}

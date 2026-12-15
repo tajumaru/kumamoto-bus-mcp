@@ -1,3 +1,4 @@
+import { handleMcp } from "./mcp.mjs";
 import { PredcheckStore } from "./predcheck-store.mjs";
 export { PredcheckStore };
 
@@ -2684,6 +2685,13 @@ export default {
       requestUrl.protocol = "https:";
       requestUrl.port = "";
       return Response.redirect(requestUrl, 301);
+    }
+    if (requestUrl.pathname === "/mcp") return handleMcp(request, env);
+    if (requestUrl.pathname === "/.well-known/openai-apps-challenge") {
+      return new Response(env.OPENAI_APPS_CHALLENGE || null, {
+        status: env.OPENAI_APPS_CHALLENGE ? 200 : 404,
+        headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+      });
     }
     if (requestUrl.pathname === "/api/duty") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });

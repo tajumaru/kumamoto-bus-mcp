@@ -1,0 +1,208 @@
+// public/js/data.js と同じ分割規則。異なるダイヤの索引を混ぜない。
+async function loadChunks(read, kind, indices, total, count) {
+  const buckets = new Set(indices.map(i => Math.floor(i * count / total)));
+  const result = {};
+  const wanted = new Set(indices);
+  const pending = [...buckets];
+  async function load() {
+    while (pending.length) {
+      const part = await read('/' + kind + '-chunks/' + kind + '-' + pending.pop() + '.json');
+      if (kind === 'times') Object.assign(result, part.times);
+      else for (const [key, calls] of Object.entries(part.trips)) {
+        if (wanted.has(Number(key))) result[key] = calls;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 4 }, load));
+  return result;
+}
+
+const normalize = s => s.trim().normalize("NFKC").replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96));
+const label = s => s.name + (s.pf ? ' ' + s.pf + '番' : '') + ' (' + s.id + ')';
+const missing = 'バス停が見つかりません。対象は熊本市内のバスのみです。';
+
+async function resolve(query, stops, read, search = false) {
+  const key = normalize(query);
+  const exact = stops.filter(s => s.id === query || normalize(s.name) === key);
+  if (!search && exact.length) return { matches: exact };
+  const { geo } = await read('/stops-geo.json');
+  const poi = await read('/poi.json');
+  const place = Object.values(poi).flat().find(p => normalize(p[0]) === key);
+  if (place && (!exact.length || search)) {
+    const nearby = stops.map(s => {
+      const [lat, lon] = geo[s.index];
+      return { ...s, distance: Math.round(Math.hypot((lat - place[1]) * 111000, (lon - place[2]) * 93400)) };
+    }).filter(s => s.distance <= 800).sort((a, b) => a.distance - b.distance);
+    if (nearby.length) {
+      const info = place[0] + 'からの直線距離\n' + nearby.slice(0, 12).map(s => label(s) + ' 約' + s.distance + 'm').join('\n');
+      return { info, matches: nearby };
+    }
+  }
+  const candidates = stops.filter(s => normalize(s.name).includes(key) || normalize(s.yomi || '').includes(key));
+  if (!candidates.length && key.length >= 4) {
+    const prefix = key.slice(0, -1);
+    candidates.push(...stops.filter(s => normalize(s.name).startsWith(prefix)));
+  }
+  const choices = [...new Set([...exact, ...candidates])].slice(0, 20);
+  const list = choices.map(s => label(s) + ' 緯度・経度 ' + geo[s.index].join(',')).join('\n');
+  return { info: list ? (search ? '' : missing + '正式名またはIDを指定してください。候補\n') + list : missing };
+}
+
+function running(group, day) {
+  return !group.rem.includes(day.key) && (group.add.includes(day.key) ||
+    (day.key >= group.start && day.key <= group.end && group.mask[day.weekday] === '1'));
+}
+
+function calendar(now, groups, type) {
+  const midnight = Math.floor((now + 32400) / 86400) * 86400 - 32400;
+  const days = [];
+  for (let n = type ? 0 : -1; n <= (type ? 21 : 7); n++) {
+    const start = midnight + n * 86400;
+    const date = new Date((start + 32400) * 1000);
+    const weekday = (date.getUTCDay() + 6) % 7;
+    const key = date.toISOString().slice(0, 10).replaceAll('-', '');
+    const day = { start, weekday, key };
+    if (!groups.some(g => running(g, day))) continue;
+    if (!type) days.push(day);
+    else if ((weekday < 5 ? '平日' : weekday === 5 ? '土曜' : '日祝') === type &&
+      !groups.some(g => running(g, day) && g.mask !== '0000000' && g.mask[weekday] !== '1')) return [day];
+  }
+  return days;
+}
+
+const pad = n => String(n).padStart(2, '0');
+const clock = m => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
+function timestamp(seconds) {
+  return new Date((seconds + 32400) * 1000).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+async function realtime(env, read) {
+  try {
+    const store = env.RT_STORE.get(env.RT_STORE.idFromName('global'));
+    const res = await store.fetch(new Request('https://rt.internal/api/rt'));
+    if (!res.ok || res.headers.get('X-RT-Stale')) return null;
+    const { trips } = await res.json();
+    const { entries } = await read('/trip-map.json');
+    return { trips, entries };
+  } catch {
+    return null;
+  }
+}
+
+// 車両位置の更新時刻ではなく TripUpdate 自体の時刻で鮮度を判断する。
+function prediction(rt, bus, now) {
+  for (const [id, sequences] of rt?.entries[bus.trip] || []) {
+    const live = rt.trips?.[id];
+    if (!live || (live.date && live.date !== bus.day.key) ||
+        !(live.delayAt <= now && live.delayAt >= now - 180)) continue;
+    const seq = sequences?.[bus.position] ?? bus.position + 1;
+    const raw = bus.stop.id.split(':')[1];
+    const bySeq = live.sequence?.[seq];
+    const byStop = live.stops?.[raw];
+    const event = bySeq && (!bySeq.stopId || bySeq.stopId === raw) ? bySeq :
+      (byStop?.seq == null || byStop.seq === seq ? byStop : null);
+    const at = event?.dep ?? event?.arr ?? (bus.scheduled + (event?.delay ?? live.delay ?? NaN));
+    if (Number.isFinite(at)) {
+      const seconds = at - bus.scheduled;
+      return { at, status: (seconds === 0 ? '定刻' : Math.abs(seconds) + '秒' + (seconds > 0 ? '遅れ' : '早着')) +
+        '（運行情報 ' + timestamp(live.delayAt) + '）' };
+    }
+  }
+  return { at: bus.scheduled, status: '遅れ不明' };
+}
+
+// 循環便では同じ乗車地点に戻る前の区間だけを案内する。
+function alight(calls, position, targets, origins, times, group, trip) {
+  let closest;
+  for (let i = position + 1; i < calls.length; i++) {
+    const [index, minute, noDrop] = calls[i];
+    if (noDrop !== 1 && targets.has(index)) {
+      const candidate = targets.get(index);
+      if (candidate.distance == null) return candidate;
+      if (!origins.has(index) && (!closest || candidate.distance < closest.distance)) closest = candidate;
+    }
+    const origin = origins.get(index);
+    if (origin && minute > calls[position][1] &&
+        times[origin.id][group]?.some(row => row[3] === trip && row[0] === minute)) break;
+  }
+  return closest;
+}
+
+export async function lookup(env, url, name, args, now) {
+  let version;
+  async function read(path) {
+    const response = await env.ASSETS.fetch(new Request(new URL(path, url)));
+    if (!response.ok) throw new Error(path);
+    const data = await response.json();
+    if (version && path !== '/poi.json' && data.version !== version) throw new Error('version');
+    return data;
+  }
+  const lite = await read('/stops-lite.json');
+  version = lite.version;
+  const stops = lite.stops.map((s, index) => ({ ...s, index }));
+  if (name === 'search_stops') return (await resolve(args.query, stops, read, true)).info;
+  const origin = await resolve(args.stop, stops, read);
+  if (!origin.matches) return origin.info;
+  const origins = new Map(origin.matches.map(s => [s.index, s]));
+  let targets;
+  if (args.destination) {
+    const dest = await resolve(args.destination, stops, read);
+    if (!dest.matches) return dest.info;
+    targets = new Map(dest.matches.map(s => [s.index, s]));
+  }
+
+  const { groups, routes, heads, stopRoutes } = await read('/stops-routes.json');
+  const agencies = new Set(origin.matches.map(s => s.agency));
+  const days = calendar(now, groups.filter(g => agencies.has(g.slug)), args.day);
+  if (!days.some(day => day.start + 86400 > now)) return '対象日の時刻表データがありません。';
+  const times = await loadChunks(read, 'times', [...origins.keys()], stops.length, lite.chunkCount);
+  const allowed = targets && new Set([...targets.keys()].flatMap(i => stopRoutes[i]));
+  const rows = [];
+  for (const stop of origins.values()) {
+    for (const [group, departures] of Object.entries(times[stop.id])) {
+      const service = days.filter(day => running(groups[group], day));
+      if (!service.length) continue;
+      for (const [minute, route, head, trip] of departures) {
+        if (allowed && !allowed.has(route)) continue;
+        if (args.hour !== undefined && Math.floor(minute / 60) !== args.hour) continue;
+        const line = routes[route].split('：')[0] + ' ' + heads[head] + '行';
+        rows.push({ minute, line, trip, stop, service, group });
+      }
+    }
+  }
+  if (name === 'timetable') {
+    rows.sort((a, b) => a.minute - b.minute);
+    const start = args.offset || 0;
+    const page = rows.slice(start, start + 150);
+    const result = page.map(r => clock(r.minute) + ' ' + r.line + ' ' + label(r.stop));
+    if (rows.length > start + 150) result.push('続き offset=' + (start + 150));
+    return args.day + '（代表日 ' + days[0].key + '）全' + rows.length + '本\n' + (result.join('\n') || '該当便なし');
+  }
+  const rt = name === 'next_buses' ? await realtime(env, read) : null;
+  const needed = rows.filter(r => targets || rt?.entries[r.trip]?.some(([id]) => rt.trips?.[id]));
+  const trips = await loadChunks(read, 'trips', needed.map(r => r.trip), lite.tripCount, lite.tripChunkCount);
+  const buses = [];
+  for (const row of rows) {
+    const { trip, stop, minute, group } = row;
+    const calls = trips[trip];
+    const position = calls?.findIndex(([i, t]) => i === stop.index && t === minute);
+    if (position === -1 || (targets && !calls)) throw new Error('missing call');
+    const drop = targets && alight(calls, position, targets, origins, times, group, trip);
+    if (targets && !drop) continue;
+    for (const day of row.service) {
+      const scheduled = day.start + minute * 60;
+      const { at, status } = prediction(rt, { trip, stop, position, scheduled, day }, now);
+      if (at < now) continue;
+      buses.push({ at, scheduled, status, stop, line: row.line, drop });
+      break;
+    }
+  }
+  buses.sort((a, b) => a.at - b.at);
+  const range = '検索期限 ' + days.at(-1).key + '営業日まで';
+  if (!buses.length) return range + (targets ? 'に直通便はありません。' : 'に該当便はありません。');
+  return buses.slice(0, 5).map(b => {
+    const estimate = name === 'next_buses' ? ' 見込み ' + timestamp(b.at) + ' あと' + Math.ceil((b.at - now) / 60) + '分 ' + b.status : '';
+    const drop = b.drop ? ' → ' + label(b.drop) + (b.drop.distance == null ? '' : '（施設まで直線約' + b.drop.distance + 'm）') : '';
+    return '予定 ' + timestamp(b.scheduled) + ' ' + label(b.stop) + ' ' + b.line + drop + estimate;
+  }).join('\n');
+}
