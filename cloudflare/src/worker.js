@@ -2688,7 +2688,14 @@ export default {
       requestUrl.port = "";
       return Response.redirect(requestUrl, 301);
     }
-    if (requestUrl.pathname === "/mcp") return handleMcp(request, env);
+    if (requestUrl.pathname === "/mcp") {
+      const ip = request.headers.get("CF-Connecting-IP");
+      if (env.MCP_RATE_LIMITER && ip) {
+        const { success } = await env.MCP_RATE_LIMITER.limit({ key: ip });
+        if (!success) return Response.json({ error: "Too many requests" }, { status: 429 });
+      }
+      return handleMcp(request, env);
+    }
     if (requestUrl.pathname === "/.well-known/openai-apps-challenge") {
       return new Response(env.OPENAI_APPS_CHALLENGE || null, {
         status: env.OPENAI_APPS_CHALLENGE ? 200 : 404,
