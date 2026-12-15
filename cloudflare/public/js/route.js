@@ -630,10 +630,6 @@ function showItinerary(kind, item, walk = null) {
     prevStep = step;
   }
   itineraryFareLegs = farePairs;
-  const homeHitokoto = $("itinerary-home-hitokoto");
-  if (homeHitokoto) {
-    homeHitokoto.hidden = !isAlreadyHome(destination, routeOrigin);
-  }
   const section = $("itinerary");
   section.hidden = false;
   if (kind === "transfer" && transferRow) {
@@ -2396,10 +2392,7 @@ async function renderRouteResults(refreshBusTimes = true) {
     return;
   }
   if (isAlreadyHome(routeDestination, routeOrigin)) {
-    const message = $("itinerary-home-hitokoto").cloneNode(true);
-    message.removeAttribute("id");
-    message.hidden = false;
-    box.append(element("p", "もう自宅の近くです"), message, button("行き先を探す", () => {
+    box.append(element("p", "もう自宅の近くです"), button("行き先を探す", () => {
       $("bottom-home").click();
       $("place-query").focus();
     }));

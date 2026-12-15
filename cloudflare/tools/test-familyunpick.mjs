@@ -1,7 +1,7 @@
 // 家族が用意する画面：2点の固定テスト（本人の指摘・要望 2026-12-08）。
-// 1) 検索結果の「入ってます」ピルを押すと解除できる（今までは
+// 1) 検索結果の「解除」ボタンを押すと解除できる（今までは
 //    下の「ボタンに入れた行き先」まで行って✕を押すしかなかった）。
-//    解除は即時で、ピルは「＋ 入れる」に戻る。下の一覧・「つぎへ」の
+//    解除は即時で、ボタンは「追加」に戻る。下の一覧・「つぎへ」の
 //    有効条件は renderFamilyPicked の再描画で連動する。
 // 2) バス停候補リスト（.family-board-results）の間延び対策：
 //    行は1行のコンパクトな形（44px確保）、リスト全体は高さ上限＋
@@ -18,7 +18,7 @@ function sliceFunction(name) {
   return simpleJs.slice(start, simpleJs.indexOf("\n}\n", start) + 3);
 }
 
-// --- 1) 「入ってます」ピルの解除（実挙動） ---
+// --- 1) 「解除」ボタンの解除（実挙動） ---
 function makeNode(tag, text, cls) {
   const node = {
     tag, textContent: text ?? "", children: [], listeners: {}, attrs: {},
@@ -75,30 +75,30 @@ function makeHarness() {
   const buttonOf = () => box.children[0].children[1];
 
   let btn = buttonOf();
-  assert.equal(btn.textContent, "＋ 入れる", "未追加の候補は「＋ 入れる」");
-  assert.equal(btn.disabled, false, "「＋ 入れる」は押せる");
+  assert.equal(btn.textContent, "追加", "未追加の候補は「追加」");
+  assert.equal(btn.disabled, false, "「追加」は押せる");
 
   btn.click();
   assert.equal(api.pickedCount(), 1, "押すと行き先に入る");
   assert.ok(pickedRenderCount() >= 1, "下の一覧も描き直される");
 
   btn = buttonOf();
-  assert.equal(btn.textContent, "入ってます\n押すと外す", "追加済みは押すと外せることを示す");
-  assert.equal(btn.disabled, false, "「入ってます」も押せる（解除できる）");
+  assert.equal(btn.textContent, "解除", "追加済みは押すと外せることを示す");
+  assert.equal(btn.disabled, false, "「解除」も押せる（解除できる）");
   assert.ok(btn.classes.has("family-add-picked"), "追加済みの見た目の印が付く");
   assert.ok((btn.attrs["aria-label"] || "").includes("外す"), "解除の意味が aria-label にある");
 
   btn.click();
-  assert.equal(api.pickedCount(), 0, "「入ってます」を押すと解除される");
+  assert.equal(api.pickedCount(), 0, "「解除」を押すと解除される");
   btn = buttonOf();
-  assert.equal(btn.textContent, "＋ 入れる", "解除後は「＋ 入れる」に戻る");
+  assert.equal(btn.textContent, "追加", "解除後は「追加」に戻る");
 }
 
 // --- 配線の固定（文字列） ---
 assert.ok(!simpleJs.includes("btn.disabled = picked"),
-  "「入ってます」ピルが無効化されたままになっている");
+  "「解除」ボタンが無効化されたままになっている");
 assert.ok(styleCss.includes(".family-add-btn.family-add-picked"),
-  "追加済みピルの見た目（弱い色）が style.css に無い");
+  "追加済みボタンの見た目が style.css に無い");
 
 // --- 2) バス停候補リストの間延び対策（文字列） ---
 {
@@ -111,4 +111,4 @@ assert.ok(styleCss.includes(".family-add-btn.family-add-picked"),
   assert.ok(btnRule.includes("text-overflow: ellipsis"), "長いバス停名が1行で省略されない");
 }
 
-console.log("test-familyunpick: OK（「入ってます」を押すと解除・候補リストはコンパクト＋高さ上限）");
+console.log("test-familyunpick: OK（「解除」を押すと解除・候補リストはコンパクト＋高さ上限）");

@@ -102,7 +102,7 @@ const placesSource = await readFile(new URL("../public/js/places.js", import.met
 const homePlaceSection = homeSource.slice(homeSource.indexOf("const homePlaceGuard"),
   homeSource.indexOf("function renderUsual()"));
 const run = new Function("$", "element", "button", "crypto", "homePlaceKey", "localStorage", "data",
-  "loadSimpleHomeStop", "currentPosition", "lockBodyScroll", "unlockBodyScroll", [
+  "loadSimpleHomeStop", "currentPosition", "lockBodyScroll", "unlockBodyScroll", "saveSimpleHomeStop", "paintSimpleHomeStop", [
     source.match(/^const homePlaceStorageKey = .*;$/m)[0],
     'let homePlaceMutation = Promise.resolve();',
     ...["makeGenerationGuard", "validateSimpleHomeStop", "validateHomePlace", "encryptHomePlace",
@@ -116,13 +116,15 @@ const run = new Function("$", "element", "button", "crypto", "homePlaceKey", "lo
     "return { paintHomeSettings, loadHomePlace, renderHomePlace };",
   ].join("\n"));
 const data = {};
+let cardStop = homeStop;
+let cardPaints = 0;
 const { paintHomeSettings, loadHomePlace, renderHomePlace } = run(id => nodes[id],
   (tag, label, className) => node(label, tag, className),
   (label, onclick) => Object.assign(node(label), { onclick }), webcrypto, async () => key,
   { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value),
     removeItem: key => stored.delete(key) }, data,
-  () => homeStop, async () => ({ lat: home.lat, lon: home.lon }),
-  () => ++scrollLocks, () => --scrollLocks);
+  () => cardStop, async () => ({ lat: home.lat, lon: home.lon }),
+  () => ++scrollLocks, () => --scrollLocks, stop => { cardStop = stop; return true; }, () => ++cardPaints);
 
 const statusLabel = nodes["settings-home-status"];
 const editButton = nodes["settings-home-edit"];
@@ -220,6 +222,16 @@ assert.deepEqual(editPanel.children.map(child => child.tagName),
 assert.equal(editSave.disabled, false);
 assert.equal(cancel.textContent, "変更をやめる");
 cancel.onclick();
+await renderHomePlace();
+// カードからの削除では、設定で登録した自宅位置を残す。
+await renderHomePlace(true);
+const [, removeStop] = nodes["home-place-content"].children;
+await removeStop.onclick();
+assert.equal(cardStop, null);
+assert.equal(cardPaints, 1);
+assert.equal(modal.hidden, true);
+assert.deepEqual(await loadHomePlace(), home);
+editButton.click();
 await renderHomePlace();
 const [, currentRemove] = nodes["home-place-content"].children;
 await currentRemove.onclick();

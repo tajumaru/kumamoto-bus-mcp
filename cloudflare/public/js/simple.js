@@ -283,7 +283,6 @@ function paintSimpleDests() {
 // かんたんホーム先頭の「自宅のバス停」ボタン。家族が #d= リンクで
 // 渡した自宅のバス停（loadSimpleHomeStop）を大きなボタンで出し、
 // 押すと いつものバス停と同じく そのバス停の発車表示を開く。
-// 本人側の操作はこのタップ1つだけ（登録や設定は持たない）。
 function paintSimpleHomeStop() {
   const wrap = $("simple-home-stop");
   const body = $("simple-home-stop-body");
@@ -1430,6 +1429,7 @@ $("settings-simple").addEventListener("click", () => {
 });
 $("simple-normal").addEventListener("click", () => applySimpleMode(false));
 $("simple-home-edit").addEventListener("click", () => openHomePlaceModal());
+$("simple-home-stop-edit").addEventListener("click", () => openHomePlaceModal("simple-home-stop"));
 
 $("simple-off").addEventListener("click", () => applySimpleMode(false));
 $("simple-dep-back").addEventListener("click", () => {
@@ -1598,7 +1598,7 @@ function renderFamilyResults() {
     if (nearest) texts.append(element("span", `最寄り：${nearest}`, "family-result-sub"));
     row.append(texts);
     const picked = familyPickedIndex({ name, lat: place.lat, lon: place.lon }) >= 0;
-    const btn = element("button", picked ? "入ってます\n押すと外す" : "＋ 入れる", "family-add-btn");
+    const btn = element("button", picked ? "解除" : "追加", "family-add-btn");
     btn.type = "button";
     if (picked) {
       // 追加済みの候補は、同じボタンを押すと外せる。
@@ -1724,6 +1724,8 @@ function familyStopSearchForm({ placeholder, ariaLabel, onSearch, onNearby, befo
     nearBtn.disabled = true;
     nearLabel.textContent = "探しています…";
     const stops = await familyLocateNearbyStops();
+    nearBtn.disabled = false;
+    nearLabel.textContent = "近くのバス停";
     if (guard && !guard.isCurrent(gen)) return;
     onNearby(stops);
   });
@@ -2023,10 +2025,6 @@ function renderFamilyNames() {
   if (familyHomeStop) {
     box.append(element("p", `自宅のバス停：${familyHomeStop.name}`, "family-name-place"));
   }
-  const namesNote = $("family-names-note");
-  if (namesNote) {
-    namesNote.textContent = "この名前が、そのまま本人の画面のボタンに出ます。本人が読んで分かる名前に。";
-  }
   familyPicked.forEach((dest, index) => {
     const block = element("div", undefined, "family-name-block");
     block.append(element("p", `行き先：${dest.name}`, "family-name-place"));
@@ -2140,10 +2138,6 @@ function resetFamilyForm() {
   invalidateFamilyHandoff();
   clearFamilyInputs();
   $("family-names").replaceChildren();
-  const namesNote = $("family-names-note");
-  if (namesNote) {
-    namesNote.textContent = "この名前が、そのまま本人の画面のボタンに出ます。本人が読んで分かる名前に。";
-  }
   $("family-qr-status").textContent = "";
 }
 
@@ -2155,10 +2149,6 @@ function openFamilyModal() {
 }
 
 $("bottom-create")?.addEventListener("click", openFamilyModal);
-$("family-close").addEventListener("click", () => {
-  showHomeView();
-  resetFamilyForm();
-});
 $("family-form").addEventListener("submit", event => {
   event.preventDefault();
   const query = $("family-query").value.trim();
@@ -2239,7 +2229,9 @@ $("family-show-qr").addEventListener("click", () => {
 });
 // QR を canvas に描く（白の余白＝クワイエットゾーン込み）。
 function drawFamilyQr(qr) {
-  const canvas = $("family-qr-canvas");
+  // 再表示でも描画途中の状態を見せないよう、完成後に差し替える。
+  const previous = $("family-qr-canvas");
+  const canvas = previous.cloneNode(false);
   const quiet = 4;
   const scale = 8;
   const dim = (qr.size + quiet * 2) * scale;
@@ -2256,6 +2248,7 @@ function drawFamilyQr(qr) {
       }
     }
   }
+  previous.replaceWith(canvas);
 }
 $("family-make-code").addEventListener("click", async () => {
   const status = $("family-code-status");

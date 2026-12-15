@@ -1452,13 +1452,13 @@ $("settings-home-edit")?.addEventListener("click", openHomePlaceModal);
 
 const homePlaceGuard = makeGenerationGuard();
 
-function openHomePlaceModal() {
+function openHomePlaceModal(source) {
   const modal = $("home-place-modal");
   if (!modal.hidden) return;
   modal.hidden = false;
   lockBodyScroll();
   $("home-place-close").focus();
-  void renderHomePlace();
+  void renderHomePlace(source === "simple-home-stop");
 }
 
 function closeHomePlaceModal() {
@@ -1473,12 +1473,13 @@ function closeHomePlaceModal() {
 
 $("home-place-close").addEventListener("click", closeHomePlaceModal);
 
-async function renderHomePlace() {
+async function renderHomePlace(editStop = false) {
   const box = $("home-place-content");
   if (!box) return;
   const gen = homePlaceGuard.next();
   box.replaceChildren(element("p", "読み込んでいます…", "muted"));
-  const home = await loadHomePlace();
+  // 家族から受け取ったバス停と、本人が登録した自宅の位置は別々に保存する。
+  const home = editStop ? loadSimpleHomeStop() : await loadHomePlace();
   if (!homePlaceGuard.isCurrent(gen)) return;
   box.replaceChildren();
   if (!home) {
@@ -1487,7 +1488,7 @@ async function renderHomePlace() {
   }
   const panel = element("div", undefined, "route-group");
   // 見出しはモーダルの題（自宅）と重なるので置かない。
-  const nearest = data?.stops ? nearestHomeStop(home) : null;
+  const nearest = editStop ? home : data?.stops ? nearestHomeStop(home) : null;
   if (nearest?.name) {
     // 最寄りバス停は自宅の場所が割れる情報なので、最初は砂嵐で
     // 隠し、さわった時だけ出す。隠している間は名前を DOM にも
@@ -1513,6 +1514,12 @@ async function renderHomePlace() {
     change.disabled = true;
     remove.disabled = true;
     try {
+      if (editStop) {
+        if (!saveSimpleHomeStop(null)) throw new Error("自宅のバス停を削除できませんでした");
+        paintSimpleHomeStop();
+        closeHomePlaceModal();
+        return;
+      }
       await clearHomePlace();
       refreshHomeReturnButtons();
       if (homePlaceGuard.isCurrent(gen)) void renderHomePlace();
@@ -1522,7 +1529,35 @@ async function renderHomePlace() {
       remove.disabled = false;
     }
   });
-  const change = button("変更", () => showHomePlaceEditor(box, home));
+  const change = button("変更", () => {
+    if (!editStop) return showHomePlaceEditor(box, home);
+    const results = element("div", undefined, "family-board-results");
+    const showStops = stops => {
+      results.replaceChildren();
+      status.textContent = !stops ? "現在地を使えませんでした。名前で探してください。"
+        : stops.length ? "自宅のバス停を選んでください。" : "バス停が見つかりませんでした。";
+      for (const stop of stops || []) {
+        const pick = button(familyStopButtonLabel(stop), () => {
+          if (!saveSimpleHomeStop(stop)) {
+            status.textContent = "バス停を保存できませんでした。";
+            return;
+          }
+          paintSimpleHomeStop();
+          closeHomePlaceModal();
+        });
+        pick.className = "family-board-result-btn";
+        results.append(pick);
+      }
+    };
+    const form = familyStopSearchForm({
+      placeholder: "例：帯山中学前",
+      ariaLabel: "自宅のバス停の名前",
+      guard: homePlaceGuard,
+      onSearch: query => showStops(familySearchBoardStops(query)),
+      onNearby: showStops,
+    });
+    box.replaceChildren(form, status, results, button("変更をやめる", () => renderHomePlace(true)));
+  });
   change.className = "row home-place-method";
   remove.className = "family-board-clear";
   panel.append(change);
