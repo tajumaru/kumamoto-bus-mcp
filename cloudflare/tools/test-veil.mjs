@@ -123,3 +123,14 @@ assert.equal(off.time.value, "10");
 off.advance(60000);
 assert.ok(off.veil.hidden);
 console.log("のぞき見防止カバーの表示・解除・入力・QR・復帰・設定保存 OK");
+
+const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+const cover = html.match(/<div id="privacy-veil"[^>]*>([\s\S]*?)<\/div>/)[1];
+assert.match(cover, /<img src="\/cover-blue\.webp"/);
+assert.match(cover, /くまもとバスどこ？/);
+assert.match(css, /#privacy-veil\s*\{[^}]*background: #101014/);
+assert.match(css, /@supports [^{]+\{\s*#privacy-veil\s*\{[^}]*backdrop-filter: blur\(18px\) saturate\(\.7\)/);
+assert.match(css, /#privacy-veil > img\s*\{[^}]*animation: veil-sway 3\.8s ease-in-out infinite alternate/);
+assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*#privacy-veil > img\s*\{\s*animation: none/);
+console.log("カバー画像・すりガラス・ゆらゆら・視差効果軽減 OK");
