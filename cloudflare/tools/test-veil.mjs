@@ -18,6 +18,8 @@ function load() {
   const document = new EventTarget();
   const veil = $("privacy-veil");
   const toggle = $("veil-toggle");
+  const state = {};
+  toggle.querySelector = selector => selector === ".display-state" ? state : null;
   const time = $("veil-time");
   let now = 0;
   const timers = new Map();
@@ -54,6 +56,7 @@ function fire(target, type) {
   return target.dispatchEvent(new Event(type, { cancelable: true }));
 }
 const first = load();
+assert.equal(first.toggle.querySelector(".display-state").textContent, "オフ");
 assert.equal(first.toggle["aria-pressed"], "false");
 assert.equal(first.time.value, "60");
 first.advance(300000);
@@ -64,6 +67,7 @@ fire(first.time, "change");
 assert.deepEqual(JSON.parse(storage.get("kumamoto-bus-veil")), { on: true, sec: 10 });
 
 const { $, document, veil, toggle, time, advance, qr } = load();
+assert.equal(toggle.querySelector(".display-state").textContent, "オン");
 assert.equal(toggle["aria-pressed"], "true");
 assert.equal(time.value, "10");
 const page = $("departures");

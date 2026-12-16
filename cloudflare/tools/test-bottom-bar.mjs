@@ -88,6 +88,12 @@ $("bottom-bar").querySelectorAll = () => [...elements.values()].filter(el => el.
 const toggles = new Map(["font", "romaji"].map(key => [
   `[data-${key}-toggle]`, [...html.matchAll(new RegExp(`<button[^>]+data-${key}-toggle\\b`, "g"))].map(() => new Control()),
 ]));
+for (const controls of toggles.values()) {
+  for (const control of controls) {
+    const state = {};
+    control.querySelector = selector => selector === ".display-state" ? state : null;
+  }
+}
 const dataset = { font: "large", romaji: "on" };
 const document = { body: { classList: { contains: () => false } }, documentElement: { dataset }, querySelectorAll: selector => toggles.get(selector) };
 const saved = new Map();
@@ -305,8 +311,8 @@ $("bottom-home").click();
 assert.deepEqual($("route-results").children, ["熊本駅"]);
 
 for (const [key, on, off, active, inactive] of [
-  ["font", "large", "normal", "文字：大", "文字：標準"],
-  ["romaji", "on", "off", "ローマ字：オン", "ローマ字：オフ"],
+  ["font", "large", "normal", "大きい", "標準"],
+  ["romaji", "on", "off", "オン", "オフ"],
 ]) {
   const controls = toggles.get(`[data-${key}-toggle]`);
   assert.equal(controls.length, 1);
@@ -314,7 +320,7 @@ for (const [key, on, off, active, inactive] of [
     assert.equal(dataset[key], value);
     assert.equal(saved.get(`kumamoto-bus-${key}`), value);
     for (const control of controls) {
-      assert.equal(control.textContent, label);
+      assert.equal(control.querySelector(".display-state").textContent, label);
       assert.equal(control.attributes.get("aria-pressed"), pressed);
     }
   };
