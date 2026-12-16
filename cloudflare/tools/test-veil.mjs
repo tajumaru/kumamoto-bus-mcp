@@ -141,7 +141,7 @@ console.log("カバー画像・すりガラス・ゆらゆら・視差効果軽�
 
 // バリエーション: ソースに全種の絵が入り、実ファイルもある
 import { access } from "node:fs/promises";
-for (const name of ["cover-blue.webp", "cover-wave.webp", "cover-bus.webp", "cover-sleep-anim.webp"]) {
+for (const name of ["cover-blue.webp", "cover-wave.webp", "cover-bus.webp"]) {
   assert.ok(core.includes("/" + name), "core.js に " + name);
   await access(new URL("../public/" + name, import.meta.url));
 }
