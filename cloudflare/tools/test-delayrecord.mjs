@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { mergeObservations, observationsFromSnapshot } from "../src/delay-record.mjs";
+import worker, { DelayRecordStore } from "../src/worker.js";
+
+const date = "20261216";
+const start = Date.parse("2026-12-16T00:00:00+09:00");
+const trips = {
+  "bus:x:1": { date: "20261215", delay: 90, stops: {
+    a: { delay: 0 }, b: { delay: null }, c: { delay: Infinity }, d: { delay: "120" },
+  } },
+  "other:y": { date: "invalid", stops: { a: { delay: 60 }, b: {}, c: { delay: NaN } } },
+  "bus:z": { delay: 59, stops: { a: {} } },
+};
+const rows = observationsFromSnapshot({ trips }, start / 1000);
+assert.deepEqual(rows, [
+  { date: "20261215", tripId: "bus:x:1", stopId: "bus:a", delaySec: 0 },
+  { date: "20261215", tripId: "bus:x:1", stopId: "bus:b", delaySec: 90 },
+  { date, tripId: "other:y", stopId: "other:a", delaySec: 60 },
+  { date, tripId: "bus:z", stopId: "bus:a", delaySec: 59 },
+]);
+const higher = { ...rows[0], delaySec: 120 };
+const nextDay = { ...higher, date };
+const anotherTrip = { ...higher, tripId: "bus:w" };
+assert.deepEqual(mergeObservations(rows, [higher, rows[0], nextDay, anotherTrip]),
+  [higher, ...rows.slice(1), nextDay, anotherTrip]);
+assert.equal(rows[0].delaySec, 0);
+
+const db = new DatabaseSync(":memory:");
+const storage = {
+  sql: { exec(query, ...args) {
+    const result = db.prepare(query).all(...args);
+    return { toArray: () => result };
+  } },
+  transactionSync: fn => fn(),
+};
+const binding = fetch => ({ idFromName: name => name, get: () => ({ fetch }) });
+let stale = false;
+let headers = {};
+const env = {
+  RT_STORE: binding(async () => Response.json({ trips, stale }, { headers })),
+  PREDCHECK_STORE: binding(async () => new Response()),
+  PUSH_STORE: binding(async () => new Response()),
+};
+const store = new DelayRecordStore({ storage }, env);
+env.DELAY_RECORD_STORE = binding(request => store.fetch(request));
+const get = query => worker.fetch(new Request("https://norukuma.com/api/delay-record" + query), env, {});
+const summary = async day => (await get("?date=" + day)).json();
+async function tick(scheduledTime) {
+  const tasks = [];
+  await worker.scheduled({ scheduledTime }, env, { waitUntil: task => tasks.push(task) });
+  await Promise.all(tasks);
+}
+
+const realNow = Date.now;
+let now = start;
+Date.now = () => now;
+try {
+  for (const query of ["", "?date=123", "?date=20260230"]) assert.equal((await get(query)).status, 400);
+  await tick(start + 60000);
+  await Promise.all([tick(start), tick(start)]);
+  trips["other:y"].stops.a.delay = 120;
+  await tick(start);
+  trips["other:y"].stops.a.delay = 80;
+  await tick(start);
+  trips["other:y"].stops.a.delay = 300;
+  stale = true;
+  await tick(start);
+  stale = false;
+  headers = { "X-RT-Stale": "1" };
+  await tick(start);
+  headers = {};
+  const expected = { date, obsRows: 1, trips: 1, maxDelaySec: 120, coverage: [{ hour: 0, samples: 3 }] };
+  assert.deepEqual(await summary(date), expected);
+  assert.deepEqual((await summary("20261215")).coverage, []);
+  delete trips["other:y"];
+  now = start + 29 * 86400000;
+  await tick(now);
+  assert.deepEqual(await summary(date), expected);
+  now += 86400000;
+  await tick(now);
+  assert.deepEqual(await summary(date), { date, obsRows: 0, trips: 0, maxDelaySec: null, coverage: [] });
+  assert.deepEqual((await summary("20270115")).coverage, [{ hour: 0, samples: 1 }]);
+} finally {
+  Date.now = realNow;
+  db.close();
+}
+
+console.log("delay record tests passed");
