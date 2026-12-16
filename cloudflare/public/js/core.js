@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 399;
+const APP_VERSION = 400;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -941,7 +941,7 @@ function applyFont(size) {
   for (const fontToggle of fontToggles) {
     const large = size === "large";
     fontToggle.setAttribute("aria-pressed", String(large));
-    fontToggle.textContent = large ? "文字：大" : "文字：標準";
+    fontToggle.querySelector(".display-state").textContent = large ? "大きい" : "標準";
   }
   try { localStorage.setItem(fontKey, size); } catch { /* 保存できない環境では切り替えだけ行う */ }
 }
@@ -980,7 +980,7 @@ function initPrivacyVeil() {
   }
   function paint() {
     toggle.setAttribute("aria-pressed", String(on));
-    toggle.textContent = "のぞき見防止カバー：" + (on ? "オン" : "オフ");
+    toggle.querySelector(".display-state").textContent = on ? "オン" : "オフ";
     time.value = String(sec);
     restart();
   }
@@ -1035,7 +1035,7 @@ function applyRomaji(on) {
   document.documentElement.dataset.romaji = on ? "on" : "off";
   for (const romajiToggle of romajiToggles) {
     romajiToggle.setAttribute("aria-pressed", String(on));
-    romajiToggle.textContent = on ? "ローマ字：オン" : "ローマ字：オフ";
+    romajiToggle.querySelector(".display-state").textContent = on ? "オン" : "オフ";
   }
   try { localStorage.setItem(romajiKey, on ? "on" : "off"); } catch { /* 保存できない環境では切り替えだけ行う */ }
 }

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="399">
+<meta name="busdoko-app-version" content="400">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -638,10 +638,30 @@ function splashIsDay(now) {
   <h2 id="settings-title" tabindex="-1">設定</h2>
   <section class="route-group" aria-labelledby="settings-display-title">
     <h3 id="settings-display-title">表示</h3>
-    <button type="button" data-font-toggle aria-pressed="false">文字：標準</button>
-    <button type="button" id="settings-simple">かんたんモードで使う</button>
-    <button type="button" data-romaji-toggle aria-pressed="false">ローマ字：オフ</button>
-    <button type="button" id="veil-toggle" aria-pressed="false">のぞき見防止カバー：オフ</button>
+    <div class="display-tiles">
+      <button type="button" data-font-toggle aria-pressed="false">
+        <span class="display-icon" aria-hidden="true">あA</span>
+        <span>文字</span>
+        <span class="display-state">標準</span>
+      </button>
+      <button type="button" id="settings-simple">
+        <span class="display-icon" aria-hidden="true">あ</span>
+        <span>かんたんモード</span>
+        <span class="display-state">使う</span>
+      </button>
+      <button type="button" data-romaji-toggle aria-pressed="false">
+        <span class="display-icon" aria-hidden="true">A</span>
+        <span>ローマ字</span>
+        <span class="display-state">オフ</span>
+      </button>
+      <button type="button" id="veil-toggle" aria-pressed="false">
+        <svg class="display-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 3l18 18M9 5.5A10 10 0 0 1 12 5c6 0 10 7 10 7s-1 2-3 4M6 6.5C3.5 8.5 2 12 2 12s4 7 10 7c2 0 4-.7 5.5-1.5M10 10a3 3 0 0 0 4 4"/>
+        </svg>
+        <span>のぞき見防止</span>
+        <span class="display-state">オフ</span>
+      </button>
+    </div>
     <label class="veil-time">カバーが出るまで
       <select id="veil-time">
         <option value="10">10秒</option>
