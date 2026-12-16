@@ -1,6 +1,8 @@
 import { handleMcp } from "./mcp.mjs";
 import { PredcheckStore } from "./predcheck-store.mjs";
 export { PredcheckStore };
+import { DelayRecordStore } from "./delay-record-store.mjs";
+export { DelayRecordStore };
 
 const decoder = new TextDecoder();
 export const operators = ["kumabus", "toshibus", "sankobus", "dentetsu"];
@@ -2753,6 +2755,12 @@ export default {
       const stub = env.HANDOFF_STORE.get(env.HANDOFF_STORE.idFromName("global"));
       return stub.fetch(request);
     }
+    if (requestUrl.pathname === "/api/delay-record") {
+      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      const store = env.DELAY_RECORD_STORE.get(env.DELAY_RECORD_STORE.idFromName("global"));
+      requestUrl.pathname = "/summary";
+      return store.fetch(new Request(requestUrl));
+    }
     if (requestUrl.pathname === "/api/predcheck") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       const store = env.PREDCHECK_STORE.get(env.PREDCHECK_STORE.idFromName("global"));
@@ -2773,6 +2781,12 @@ export default {
       ctx.waitUntil(store.fetch(new Request("https://predcheck.internal/sample", { method: "POST" })).then(response => {
         if (!response.ok) throw new Error(`predcheck: HTTP ${response.status}`);
       }));
+      if (env.DELAY_RECORD_STORE) {
+        const records = env.DELAY_RECORD_STORE.get(env.DELAY_RECORD_STORE.idFromName("global"));
+        ctx.waitUntil(records.fetch(new Request("https://delay-record.internal/sample", { method: "POST" })).then(response => {
+          if (!response.ok) throw new Error(`delay-record: HTTP ${response.status}`);
+        }));
+      }
     }
     const stub = env.PUSH_STORE.get(env.PUSH_STORE.idFromName("global"));
     await stub.fetch(new Request("https://push.internal/api/push/run", { method: "POST" }));

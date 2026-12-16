@@ -1,0 +1,67 @@
+import { KEEP_DAYS, observationsFromSnapshot } from "./delay-record.mjs";
+import { jstDate, midnight } from "./predcheck.mjs";
+
+export class DelayRecordStore {
+  constructor(state, env) {
+    this.env = env;
+    this.storage = state.storage;
+    this.sql = this.storage.sql;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS obs (
+      date TEXT, trip_id TEXT, stop_id TEXT, max_delay INTEGER,
+      PRIMARY KEY(date, trip_id, stop_id))`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS coverage (
+      date TEXT, hour INTEGER, samples INTEGER, PRIMARY KEY(date, hour))`);
+    this.sampling = null;
+  }
+
+  async collect() {
+    const rt = this.env.RT_STORE.get(this.env.RT_STORE.idFromName("global"));
+    const response = await rt.fetch(new Request("https://rt.internal/api/rt"));
+    if (!response.ok) throw new Error(`delay-record: /api/rt HTTP ${response.status}`);
+    if (response.headers.has("X-RT-Stale")) return;
+    const snapshot = await response.json();
+    if (snapshot.stale) return;
+    if (!snapshot.trips || typeof snapshot.trips !== "object" || Array.isArray(snapshot.trips)) {
+      throw new Error("delay-record: /api/rt に便の一覧がありません");
+    }
+    const at = Math.floor(Date.now() / 1000);
+    const today = jstDate(at);
+    const hour = Math.floor((at - midnight(today)) / 3600);
+    const oldest = jstDate(at - (KEEP_DAYS - 1) * 86400);
+    const rows = observationsFromSnapshot(snapshot, at);
+    this.storage.transactionSync(() => {
+      for (const { date, tripId, stopId, delaySec } of rows) {
+        if (delaySec < 60 || date < oldest) continue;
+        this.sql.exec(`INSERT INTO obs VALUES (?, ?, ?, ?)
+          ON CONFLICT(date, trip_id, stop_id) DO UPDATE SET max_delay = excluded.max_delay
+          WHERE excluded.max_delay > obs.max_delay`, date, tripId, stopId, delaySec);
+      }
+      this.sql.exec(`INSERT INTO coverage VALUES (?, ?, 1)
+        ON CONFLICT(date, hour) DO UPDATE SET samples = samples + 1`, today, hour);
+      this.sql.exec("DELETE FROM obs WHERE date < ?", oldest);
+      this.sql.exec("DELETE FROM coverage WHERE date < ?", oldest);
+    });
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/sample") {
+      this.sampling ??= this.collect().finally(() => { this.sampling = null; });
+      await this.sampling;
+      return new Response(null, { status: 204 });
+    }
+    if (request.method !== "GET" || url.pathname !== "/summary") {
+      return new Response(null, { status: 404 });
+    }
+    const date = url.searchParams.get("date") ?? "";
+    if (!/^\d{8}$/.test(date) || jstDate(midnight(date)) !== date) {
+      return new Response("集計日は YYYYMMDD で指定してください", { status: 400 });
+    }
+    const [summary] = this.sql.exec(`SELECT COUNT(*) AS obsRows, COUNT(DISTINCT trip_id) AS trips,
+      MAX(max_delay) AS maxDelaySec FROM obs WHERE date = ?`, date).toArray();
+    const coverage = this.sql.exec(
+      "SELECT hour, samples FROM coverage WHERE date = ? ORDER BY hour", date,
+    ).toArray();
+    return Response.json({ date, ...summary, coverage }, { headers: { "Cache-Control": "no-store" } });
+  }
+}

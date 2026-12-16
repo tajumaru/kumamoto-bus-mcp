@@ -29,6 +29,7 @@ bindings = [
   { name = "PUSH_STORE", class_name = "PushStore" },
   { name = "PREDCHECK_STORE", class_name = "PredcheckStore" },
   { name = "HANDOFF_STORE", class_name = "HandoffStore" },
+  { name = "DELAY_RECORD_STORE", class_name = "DelayRecordStore" },
 ]
 
 [[migrations]]
@@ -46,6 +47,10 @@ new_sqlite_classes = ["HandoffStore"]
 [[migrations]]
 tag = "v4"
 new_sqlite_classes = ["PredcheckStore"]
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["DelayRecordStore"]
 
 # 予測の答え合わせは5分ごとに採取する。
 # Web Push の定期送信: 毎分、発車10分前に入った購読へ通知を送る。
