@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 401;
+const APP_VERSION = 402;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -966,6 +966,27 @@ function initPrivacyVeil() {
     if ([10, 30, 60, 120, 300].includes(saved?.sec)) sec = saved.sec;
   } catch { /* 保存内容が壊れていたら既定値を使う */ }
 
+  // カバーの絵は出るたびにランダム（棒立ちは少し多め）。動きを減らす設定ではアニメーション版を除く。
+  const veilImg = typeof veil.querySelector === "function" ? veil.querySelector("img") : null;
+  const veilVariants = [
+    { src: "/cover-blue.webp", cls: "" },
+    { src: "/cover-blue.webp", cls: "" },
+    { src: "/cover-wave.webp", cls: "v-wave" },
+    { src: "/cover-sleep.webp", cls: "v-sleep" },
+    { src: "/cover-bus.webp", cls: "v-bus" },
+    { src: "/cover-sleep-anim.webp", cls: "v-anim" },
+  ];
+  function pickVeilVariant() {
+    if (!veilImg) return;
+    let pool = veilVariants;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      pool = veilVariants.filter(v => v.cls !== "v-anim");
+    }
+    const v = pool[Math.floor(Math.random() * pool.length)];
+    veilImg.src = v.src;
+    veilImg.className = v.cls;
+  }
+
   let timer;
   function blocked() {
     const field = document.activeElement;
@@ -975,7 +996,10 @@ function initPrivacyVeil() {
     clearTimeout(timer);
     if (!on || !veil.hidden || blocked()) return;
     timer = setTimeout(() => {
-      if (!blocked()) veil.hidden = false;
+      if (!blocked()) {
+        pickVeilVariant();
+        veil.hidden = false;
+      }
     }, sec * 1000);
   }
   function paint() {

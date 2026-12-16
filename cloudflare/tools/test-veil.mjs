@@ -138,3 +138,14 @@ assert.match(css, /@supports [^{]+\{\s*#privacy-veil\s*\{[^}]*backdrop-filter: b
 assert.match(css, /#privacy-veil > img\s*\{[^}]*animation: veil-wait 8s ease-in-out infinite/);
 assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*#privacy-veil > img\s*\{\s*animation: none/);
 console.log("カバー画像・すりガラス・ゆらゆら・視差効果軽減 OK");
+
+// バリエーション: ソースに全種の絵が入り、実ファイルもある
+import { access } from "node:fs/promises";
+for (const name of ["cover-blue.webp", "cover-wave.webp", "cover-sleep.webp", "cover-bus.webp", "cover-sleep-anim.webp"]) {
+  assert.ok(core.includes("/" + name), "core.js に " + name);
+  await access(new URL("../public/" + name, import.meta.url));
+}
+assert.match(css, /#privacy-veil > img\.v-wave/);
+assert.match(css, /#privacy-veil > img\.v-sleep/);
+assert.match(css, /#privacy-veil > img\.v-bus/);
+console.log("カバーのバリエーション（ランダム5種） OK");
