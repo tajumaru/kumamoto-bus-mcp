@@ -1684,7 +1684,6 @@
     animation: veil-wait 8s ease-in-out infinite;
   }
   #privacy-veil > img.v-wave { animation: veil-rock 2.6s ease-in-out infinite; }
-  #privacy-veil > img.v-sleep { height: min(260px, 46vh); animation: veil-breathe 3.8s ease-in-out infinite; }
   #privacy-veil > img.v-bus { border-radius: 22px; filter: none; box-shadow: 0 12px 30px rgba(0, 0, 0, .35); animation: none; }
   #privacy-veil > img.v-anim { animation: none; }
   @keyframes veil-rock {
