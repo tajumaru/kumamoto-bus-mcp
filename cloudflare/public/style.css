@@ -1649,8 +1649,9 @@
     }
   }
   #privacy-veil > img {
-    width: min(170px, 80vw, 45vh); height: auto;
-    border-radius: 20px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3);
+    width: min(190px, 80vw, 45vh); height: min(190px, 80vw, 45vh);
+    object-fit: cover;
+    border-radius: 50%; box-shadow: 0 8px 24px rgba(0, 0, 0, .3);
     transform-origin: 50% 85%;
     animation: veil-sway 3.8s ease-in-out infinite alternate;
   }
