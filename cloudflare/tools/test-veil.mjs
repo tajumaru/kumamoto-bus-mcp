@@ -135,6 +135,6 @@ assert.match(cover, /<img src="\/cover-blue\.webp"/);
 assert.match(cover, /くまもとバスどこ？/);
 assert.match(css, /#privacy-veil\s*\{[^}]*background: #101014/);
 assert.match(css, /@supports [^{]+\{\s*#privacy-veil\s*\{[^}]*backdrop-filter: blur\(18px\) saturate\(\.7\)/);
-assert.match(css, /#privacy-veil > img\s*\{[^}]*animation: veil-sway 3\.8s ease-in-out infinite alternate/);
+assert.match(css, /#privacy-veil > img\s*\{[^}]*animation: veil-wait 8s ease-in-out infinite/);
 assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*#privacy-veil > img\s*\{\s*animation: none/);
 console.log("カバー画像・すりガラス・ゆらゆら・視差効果軽減 OK");
