@@ -1678,16 +1678,21 @@
     }
   }
   #privacy-veil > img {
-    width: min(190px, 80vw, 45vh); height: min(190px, 80vw, 45vh);
-    object-fit: cover;
-    border-radius: 50%; box-shadow: 0 8px 24px rgba(0, 0, 0, .3);
+    height: min(300px, 52vh); width: auto;
+    filter: drop-shadow(0 10px 22px rgba(0, 0, 0, .35));
     transform-origin: 50% 85%;
-    animation: veil-sway 3.8s ease-in-out infinite alternate;
+    animation: veil-wait 8s ease-in-out infinite;
   }
   #privacy-veil > span { color: #fff; text-shadow: 0 1px 5px rgba(0, 0, 0, .5); }
-  @keyframes veil-sway {
-    from { transform: rotate(-2.2deg) translateY(0); }
-    to { transform: rotate(2.2deg) translateY(-7px); }
+  @keyframes veil-wait {
+    0% { transform: rotate(0deg) translate(0, 0); }
+    25% { transform: rotate(1.3deg) translate(0, 2px); }
+    50% { transform: rotate(0deg) translate(0, 0); }
+    62% { transform: rotate(-1deg) translate(-4px, 1px); }
+    72% { transform: rotate(-7deg) translate(-16px, -3px); }
+    82% { transform: rotate(-7deg) translate(-16px, -3px); }
+    92% { transform: rotate(0deg) translate(0, 0); }
+    100% { transform: rotate(0deg) translate(0, 0); }
   }
   @media (prefers-reduced-motion: reduce) {
     #privacy-veil > img { animation: none; }
