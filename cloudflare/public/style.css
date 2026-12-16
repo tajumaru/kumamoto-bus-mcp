@@ -1636,8 +1636,29 @@
 
   .veil-time { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
   #privacy-veil {
-    position: fixed; inset: 0; z-index: 2100; background: var(--bg);
+    position: fixed; inset: 0; z-index: 2100; background: #101014;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 1rem; font-size: 1.25rem; font-weight: 700; touch-action: none; user-select: none;
   }
-  #privacy-veil > * { opacity: .25; pointer-events: none; }
+  #privacy-veil > * { pointer-events: none; }
+  @supports (backdrop-filter: blur(18px)) or (-webkit-backdrop-filter: blur(18px)) {
+    #privacy-veil {
+      background: rgba(16, 16, 20, .45);
+      -webkit-backdrop-filter: blur(18px) saturate(.7);
+      backdrop-filter: blur(18px) saturate(.7);
+    }
+  }
+  #privacy-veil > img {
+    width: min(170px, 80vw, 45vh); height: auto;
+    border-radius: 20px; box-shadow: 0 8px 24px rgba(0, 0, 0, .3);
+    transform-origin: 50% 85%;
+    animation: veil-sway 3.8s ease-in-out infinite alternate;
+  }
+  #privacy-veil > span { color: #fff; text-shadow: 0 1px 5px rgba(0, 0, 0, .5); }
+  @keyframes veil-sway {
+    from { transform: rotate(-2.2deg) translateY(0); }
+    to { transform: rotate(2.2deg) translateY(-7px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #privacy-veil > img { animation: none; }
+  }
