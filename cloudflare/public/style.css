@@ -1683,6 +1683,18 @@
     transform-origin: 50% 85%;
     animation: veil-wait 8s ease-in-out infinite;
   }
+  #privacy-veil > img.v-wave { animation: veil-rock 2.6s ease-in-out infinite; }
+  #privacy-veil > img.v-sleep { height: min(260px, 46vh); animation: veil-breathe 3.8s ease-in-out infinite; }
+  #privacy-veil > img.v-bus { border-radius: 22px; filter: none; box-shadow: 0 12px 30px rgba(0, 0, 0, .35); animation: none; }
+  #privacy-veil > img.v-anim { animation: none; }
+  @keyframes veil-rock {
+    0%, 100% { transform: rotate(-3deg); }
+    50% { transform: rotate(3deg) translateY(-3px); }
+  }
+  @keyframes veil-breathe {
+    0%, 100% { transform: scale(1) translateY(0); }
+    50% { transform: scale(1.02) translateY(2px); }
+  }
   #privacy-veil > span { color: #fff; text-shadow: 0 1px 5px rgba(0, 0, 0, .5); }
   @keyframes veil-wait {
     0% { transform: rotate(0deg) translate(0, 0); }
