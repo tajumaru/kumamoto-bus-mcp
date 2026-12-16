@@ -62,15 +62,32 @@ assert.equal(banner.rebuilds, 3);
 renderAlertsBanner(banner, []);
 assert.equal(banner.rebuilds, 3, "空のままで作り直している");
 
-// 同見出しでも、本文が別なら開閉状態は独立して復元する。
+// 同見出しは本文が別でも1つにまとまる（2026-12-16 本人指示で変更）。
 const sameHeader = [
   { header: "運休", description: "A線は運休" },
   { header: "運休", description: "B線は運休" },
 ];
 renderAlertsBanner(banner, sameHeader);
+assert.equal(banner.children.length, 2, "同見出しが1つにまとまっていない");
 banner.children[1].open = true;
 renderAlertsBanner(banner, [sameHeader[1], sameHeader[0]]);
-assert.equal(banner.children[1].open, false, "閉じていた別本文の項目は閉じたまま");
-assert.equal(banner.children[2].open, true, "並び順が変わっても同じ本文の項目だけ開く");
+assert.equal(banner.children.length, 2, "並び順が変わっても同見出しは1つのまま");
+assert.equal(banner.children[1].open, true, "開いていたまとまりが閉じてしまった");
 
 console.log("test-alertsbanner: ok");
+
+// 同じ見出しは1つにまとまる（2026-12-16 本人指示）。
+{
+  const b2 = makeNode("aside");
+  renderAlertsBanner(b2, [
+    { header: "バスの遅れにつきまして", description: "A社の説明" },
+    { header: "運休のお知らせ", description: "一部運休しています" },
+    { header: "バスの遅れにつきまして", description: "B社の説明" },
+  ]);
+  const boxes = b2.children.filter(c => c.tag === "details");
+  assert.equal(boxes.length, 2, "同じ見出しが1つにまとまっていない");
+  const merged = boxes[0];
+  const bodies = merged.children.filter(c => c.tag === "p");
+  assert.equal(bodies.length, 2, "まとめた項目に本文が2つ入っていない");
+}
+console.log("test-alertsbanner OK");

@@ -303,16 +303,28 @@ function renderAlertsBanner(banner, alerts) {
   alertsBannerSignature = signature;
   banner.hidden = !ordered.length;
   banner.replaceChildren(element("h2", "運行情報"));
+  // 同じ見出しの項目は1つにまとめる（会社ごとに同じ題で来ることがある。
+  // 2026-12-16 本人指示「バスの遅れにつきましては、まとめれるなら」）。
+  const groups = [];
+  const byHeader = new Map();
   for (const alert of ordered) {
-    const box = element("details", undefined, "alert");
     const header = alert.header || "お知らせ";
-    const key = JSON.stringify([alert.header || "", alert.description || ""]);
+    if (!byHeader.has(header)) { const g = []; byHeader.set(header, g); groups.push(g); }
+    byHeader.get(header).push(alert);
+  }
+  for (const group of groups) {
+    const box = element("details", undefined, "alert");
+    const header = group[0].header || "お知らせ";
+    const key = JSON.stringify([header, group.map(alert => alert.description || "").sort()]);
     box.dataset.key = key;
     const summary = element("summary", header);
-    if (related.has(alert)) summary.append(element("span", "このバス停に関係", "rel-badge"));
+    if (group.some(alert => related.has(alert))) summary.append(element("span", "このバス停に関係", "rel-badge"));
     box.append(summary);
-    if (alert.description) box.append(element("p", alert.description));
-    if (openKeys.has(key)) box.open = true;
+    for (const alert of group) {
+      if (alert.description) box.append(element("p", alert.description));
+    }
+    if (openKeys.has(key) || group.some(alert =>
+      openKeys.has(JSON.stringify([alert.header || "", alert.description || ""])))) box.open = true;
     banner.append(box);
   }
 }

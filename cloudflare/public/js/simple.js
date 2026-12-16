@@ -844,6 +844,18 @@ async function simpleVoiceShowPlace(place, request, boardStopName = null, goingH
   if (!originName) {
     const position = await currentPosition();
     if (request !== simpleVoiceRequest || !simpleMode) return;
+    // 自宅の近くにいる時は「自宅へのバス」は出さない（2026-12-16 本人
+    // 指示「自宅にいるときの自宅帰る、これはいらんよね」）。
+    if (goingHome && position && place.lat != null && place.lon != null
+      && distanceMeters(position.lat, position.lon,
+        { lat: Number(place.lat), lon: Number(place.lon) }) <= 300) {
+      simpleVoicePhase = "message";
+      simpleVoiceResult = { goingHome };
+      simpleVoiceMessage = "もう自宅の近くです";
+      renderSimpleViews();
+      speakSimpleText(simpleVoiceMessage);
+      return;
+    }
     originName = goingHome
       ? position && nearestStopNameWide(position.lat, position.lon)
       : simpleVoiceOriginName(position);
