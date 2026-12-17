@@ -1,0 +1,69 @@
+{
+ "url": "http://127.0.0.1:8787/",
+ "out_dir": "out/22-visual-detail",
+ "viewport": {
+  "width": 375,
+  "height": 812
+ },
+ "steps": [
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+45000;while(Date.now()<t){const e=document.querySelector('#stop-query');if(e&&!e.disabled)return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{for(const s of['#data-update-close','#guide-close','#install-guide-close']){const b=document.querySelector(s);if(b&&b.checkVisibility())b.click();}return true;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{const e=document.querySelector('#stop-query');e.focus();e.select();const ok=document.execCommand('insertText',false,'水道町');if(!ok||e.value!=='水道町'){e.value='水道町';e.dispatchEvent(new Event('input',{bubbles:true}));}return e.value;})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+15000;while(Date.now()<t){if([...document.querySelectorAll('#stop-results button')].some(b=>b.textContent.includes('水道町')))return true;await new Promise(r=>setTimeout(r,400));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{const bs=[...document.querySelectorAll('#stop-results button')];const b=bs.find(x=>x.textContent.trim()==='水道町')||bs.find(x=>x.textContent.includes('水道町'));if(!b)return false;b.click();return true;})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+20000;while(Date.now()<t){const d=document.querySelector('#departures');const b=document.querySelector('#buses');if(d&&!d.hidden&&b&&b.children.length>0)return true;await new Promise(r=>setTimeout(r,400));}return false;})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+25000;while(Date.now()<t){const c=[...document.querySelectorAll('#buses article.bus.clickable')].find(e=>e.checkVisibility());if(c){c.scrollIntoView({block:'center'});c.click();return true;}await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+15000;while(Date.now()<t){const d=document.querySelector('#details');if(d&&!d.hidden)return true;await new Promise(r=>setTimeout(r,400));}return false;})()"
+  },
+  {
+   "action": "shot",
+   "name": "detail"
+  },
+  {
+   "action": "wait",
+   "ms": 800
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{const a=// audit.js — BusDoko 見た目・操作性検査の本体（ページ内で実行する JS）\n//\n// 返すもの:\n//   vw / docScrollW / docClientW / docHScroll … 画面幅と document の横スクロール有無\n//   overflow      … クリップを考慮しても画面幅からはみ出している表示中要素\n//   smallTargets  … 44px 未満の押せる要素（高さ・幅のどちらか）\n//   overlaps      … 押せる要素同士の重なり（全部）\n//   severeOverlaps… 小さい方の面積の50%以上が重なり、固定表示が絡まない重なり\n//   textClips     … 1行表示（nowrap）なのに文字が切れている要素\n//   counts        … 各リストの件数（リストは最大100件で打ち切り、件数は実数）\n//\n// 寸法は getClientRects の断片ごとに測る（inline のリンクは行ごとの断片で測る\n// ため、折り返したリンクの外接矩形で誤検出しない）。はみ出しと重なりは、\n// 祖先の overflow で切り取られた後に実際に見える範囲で判定する。\n(() => {\n  const VW = window.innerWidth;\n  const CAP = 100;\n  const round1 = (n) => Math.round(n * 10) / 10;\n  const desc = (el) => {\n    let s = el.tagName.toLowerCase();\n    if (el.id) s += \"#\" + el.id;\n    const cls = [...el.classList].slice(0, 2).join(\".\");\n    if (cls) s += \".\" + cls;\n    const t = (el.textContent || \"\").trim().replace(/\\s+/g, \" \").slice(0, 24);\n    if (t) s += ` \"${t}\"`;\n    return s;\n  };\n  const visible = (el) => {\n    const cs = getComputedStyle(el);\n    if (cs.display === \"none\" || cs.visibility === \"hidden\") return false;\n    if (!el.checkVisibility()) return false;\n    const r = el.getBoundingClientRect();\n    return r.width > 0 && r.height > 0;\n  };\n  // 祖先の overflow で切り取る範囲（x1,y1)-(x2,y2) を返す\n  const clipBox = (el) => {\n    let x1 = -Infinity, y1 = -Infinity, x2 = Infinity, y2 = Infinity;\n    let p = el.parentElement;\n    while (p) {\n      const cs = getComputedStyle(p);\n      if (cs.overflowX !== \"visible\" || cs.overflowY !== \"visible\") {\n        const pr = p.getBoundingClientRect();\n        if (cs.overflowX !== \"visible\") { x1 = Math.max(x1, pr.left); x2 = Math.min(x2, pr.right); }\n        if (cs.overflowY !== \"visible\") { y1 = Math.max(y1, pr.top); y2 = Math.min(y2, pr.bottom); }\n      }\n      p = p.parentElement;\n    }\n    return { x1, y1, x2, y2 };\n  };\n  const clipRect = (r, box) => {\n    const left = Math.max(r.left, box.x1), right = Math.min(r.right, box.x2);\n    const top = Math.max(r.top, box.y1), bottom = Math.min(r.bottom, box.y2);\n    return { left, top, right, bottom, width: right - left, height: bottom - top };\n  };\n  // 実際に見える断片（クリップ後）\n  const visFrags = (el) => {\n    const box = clipBox(el);\n    return [...el.getClientRects()].map((r) => clipRect(r, box)).filter((r) => r.width > 0 && r.height > 0);\n  };\n  const isFixed = (el) => {\n    let p = el;\n    while (p) {\n      if (getComputedStyle(p).position === \"fixed\") return true;\n      p = p.parentElement;\n    }\n    return false;\n  };\n\n  const all = [...document.querySelectorAll(\"body *\")].filter(visible);\n\n  // 1. 横はみ出し\n  const overflow = [];\n  for (const el of all) {\n    for (const r of visFrags(el)) {\n      if (r.right > VW + 1 || r.left < -1) {\n        overflow.push({ el: desc(el), left: round1(r.left), right: round1(r.right) });\n        break;\n      }\n    }\n  }\n  const docEl = document.documentElement;\n  const docHScroll = docEl.scrollWidth > docEl.clientWidth;\n\n  // 2. 44px 未満の押せる要素（大きさは断片ごとの最大値で測る）\n  const CLICKABLE = 'a[href], button, input, select, textarea, summary, label[for], [role=\"button\"], [role=\"link\"], [role=\"tab\"], [onclick]';\n  const clickables = [...document.querySelectorAll(CLICKABLE)].filter((el) => {\n    if (el.disabled) return false;\n    if (!visible(el)) return false;\n    // ラベルに包まれた input は、ラベル側が実質のタップ範囲なので数えない\n    if ((el.tagName === \"INPUT\" || el.tagName === \"SELECT\" || el.tagName === \"TEXTAREA\") && el.closest(\"label\")) return false;\n    return visFrags(el).length > 0;\n  });\n  const smallTargets = [];\n  for (const el of clickables) {\n    const frags = [...el.getClientRects()];\n    const w = Math.max(...frags.map((r) => r.width));\n    const h = Math.max(...frags.map((r) => r.height));\n    if (h < 44 || w < 44) smallTargets.push({ el: desc(el), w: round1(w), h: round1(h) });\n  }\n\n  // 3. 押せる要素同士の重なり（断片同士の重なり面積で判定）\n  const rects = clickables.map((el) => ({ el, frags: visFrags(el), fixed: isFixed(el) }));\n  const area = (frags) => frags.reduce((s, r) => s + r.width * r.height, 0);\n  const overlaps = [];\n  const severeOverlaps = [];\n  for (let i = 0; i < rects.length; i++) {\n    for (let j = i + 1; j < rects.length; j++) {\n      const A = rects[i], B = rects[j];\n      if (A.el.contains(B.el) || B.el.contains(A.el)) continue;\n      let inter = 0, maxIw = 0, maxIh = 0;\n      for (const ra of A.frags) {\n        for (const rb of B.frags) {\n          const iw = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);\n          const ih = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);\n          if (iw > 0 && ih > 0) { inter += iw * ih; maxIw = Math.max(maxIw, iw); maxIh = Math.max(maxIh, ih); }\n        }\n      }\n      if (maxIw <= 2 || maxIh <= 2) continue;\n      const minArea = Math.min(area(A.frags), area(B.frags));\n      const cover = minArea > 0 ? inter / minArea : 0;\n      const item = { a: desc(A.el), b: desc(B.el), iw: round1(maxIw), ih: round1(maxIh), coverPct: Math.round(cover * 100) };\n      overlaps.push(item);\n      if (cover >= 0.5 && !A.fixed && !B.fixed) severeOverlaps.push(item);\n    }\n  }\n\n  // 4. 文字の見切れ（nowrap で scrollWidth > clientWidth、横スクロール領域内は除く）\n  const inScroller = (el) => {\n    let p = el;\n    while (p) {\n      const ox = getComputedStyle(p).overflowX;\n      if (ox === \"auto\" || ox === \"scroll\") return true;\n      p = p.parentElement;\n    }\n    return false;\n  };\n  const textClips = [];\n  for (const el of all) {\n    const cs = getComputedStyle(el);\n    if (cs.whiteSpace !== \"nowrap\") continue;\n    const hasOwnText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim().length > 0);\n    if (!hasOwnText) continue;\n    if (el.scrollWidth > el.clientWidth + 1 && !inScroller(el)) {\n      textClips.push({ el: desc(el), scrollW: el.scrollWidth, clientW: el.clientWidth });\n    }\n  }\n\n  const cap = (arr) => arr.slice(0, CAP);\n  return {\n    vw: VW,\n    docScrollW: docEl.scrollWidth,\n    docClientW: docEl.clientWidth,\n    docHScroll,\n    counts: {\n      overflow: overflow.length,\n      smallTargets: smallTargets.length,\n      overlaps: overlaps.length,\n      severeOverlaps: severeOverlaps.length,\n      textClips: textClips.length,\n    },\n    overflow: cap(overflow),\n    smallTargets: cap(smallTargets),\n    overlaps: cap(overlaps),\n    severeOverlaps: cap(severeOverlaps),\n    textClips: cap(textClips),\n  };\n})(); window.__audit=a; return a;})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(()=>{const a=window.__audit;return !!a && a.counts.overflow===0 && !a.docHScroll;})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(()=>{const a=window.__audit;return !!a && a.counts.severeOverlaps===0;})()"
+  }
+ ]
+}

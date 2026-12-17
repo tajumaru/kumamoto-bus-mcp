@@ -1,0 +1,65 @@
+{
+ "out_dir": "out/04-simple-mode",
+ "steps": [
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+45000;while(Date.now()<t){const e=document.querySelector('#stop-query');if(e&&!e.disabled)return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{for(const s of['#data-update-close','#guide-close','#install-guide-close']){const b=document.querySelector(s);if(b&&b.checkVisibility())b.click();}return true;})()"
+  },
+  {
+   "action": "click",
+   "selector": "#bottom-settings-button"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#settings-view"
+  },
+  {
+   "action": "shot",
+   "name": "settings"
+  },
+  {
+   "action": "click",
+   "selector": "#settings-simple"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+15000;while(Date.now()<t){const h=document.querySelector('#simple-home');if(document.body.classList.contains('simple-mode')&&h&&!h.hidden)return true;await new Promise(r=>setTimeout(r,400));}return false;})()"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#simple-home"
+  },
+  {
+   "action": "shot",
+   "name": "simple-home"
+  },
+  {
+   "action": "click",
+   "selector": "#simple-off"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+15000;while(Date.now()<t){if(!document.body.classList.contains('simple-mode'))return true;await new Promise(r=>setTimeout(r,400));}return false;})()"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#stop-form"
+  },
+  {
+   "action": "shot",
+   "name": "back-normal"
+  }
+ ],
+ "url": "http://127.0.0.1:8787/",
+ "viewport": {
+  "height": 844,
+  "width": 390
+ }
+}

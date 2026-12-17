@@ -1,0 +1,28 @@
+{
+ "out_dir": "out/14-weather-line",
+ "steps": [
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+45000;while(Date.now()<t){const e=document.querySelector('#stop-query');if(e&&!e.disabled)return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{for(const s of['#data-update-close','#guide-close','#install-guide-close']){const b=document.querySelector(s);if(b&&b.checkVisibility())b.click();}return true;})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+60000;while(Date.now()<t){const b=document.querySelector('#temp-line');if(b&&!b.hidden&&/℃/.test(b.textContent))return true;await new Promise(r=>setTimeout(r,800));}return false;})()"
+  },
+  {
+   "action": "shot",
+   "name": "weather"
+  }
+ ],
+ "url": "http://127.0.0.1:8787/",
+ "viewport": {
+  "height": 844,
+  "width": 390
+ }
+}
