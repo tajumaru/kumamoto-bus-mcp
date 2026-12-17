@@ -20,6 +20,28 @@ function sliceFunction(name) {
   return html.slice(start, html.indexOf("\n}\n", start) + 3);
 }
 
+// 詳細画面の旗ボタンと案内文は、終点で降車できる時だけ一緒に出す。
+const renderAlarm = new Function("$", "element", "callAllowsDrop", `
+  const activeBus = { index: 0 }, alightAlarm = null;
+  const data = { trips: [[[]]] };
+  function hideTomarimasu() {}
+  ${sliceFunction("renderAlightAlarm")}
+  renderAlightAlarm(null, -1);
+`);
+for (const allowed of [false, true]) {
+  const icons = [], notes = [];
+  const nodes = {
+    "alight-row": { replaceChildren() {}, append: node => notes.push(node.textContent) },
+    "alight-banner": {},
+    "detail-icons": { append: node => icons.push(node.id) },
+  };
+  renderAlarm(id => nodes[id], (tag, textContent) => ({
+    textContent, classList: { add() {} }, setAttribute() {}, addEventListener() {},
+  }), () => allowed);
+  assert.deepEqual(icons, allowed ? ["alight-set-icon"] : []);
+  assert.equal(notes.some(text => text.includes("旗のボタン")), allowed);
+}
+
 const urlDecl = /const SHARE_URL = "[^"]+";/.exec(html);
 assert.ok(urlDecl, "SHARE_URL の宣言が無い");
 
@@ -35,7 +57,7 @@ const base = {
   alightName: null, alightTime: null, delayMin: null,
   departName: null, departTime: null,
 };
-const URL_LINE = "Kumamoto BusDoko https://kumamoto-bus.tajumaru.workers.dev";
+const URL_LINE = "Kumamoto BusDoko https://norukuma.com";
 
 function check(info, expectedLines, label) {
   const text = buildShareText({ ...base, ...info });

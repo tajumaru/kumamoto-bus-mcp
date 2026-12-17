@@ -31,7 +31,7 @@ function holidays(year) {
 }
 
 for (const [path, name, last] of [
-  ["../public/js/departures.js", "jpHolidays", 2026],
+  ["../public/js/departures.js", "jpHolidays", 2027],
   ["../src/bus-lookup.mjs", "holidays", 2027],
 ]) {
   const file = new URL(path, import.meta.url);

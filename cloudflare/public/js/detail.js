@@ -3,7 +3,7 @@
 // （navigator.share）で送る。使えない環境では文章をクリップボードに
 // コピーし、その旨を知らせる（黙って失敗しない）。運行情報が無い便は
 // 時刻表ベースの文章にし、そのことを正直に書く。
-const SHARE_URL = "https://kumamoto-bus.tajumaru.workers.dev";
+const SHARE_URL = "https://norukuma.com";
 
 // そのバスの詳細を開く共有リンク。素のホームURLだと開いた側が
 // バス停の発車一覧にすら行けず、文面のバスをたどれなかった（実機
@@ -514,8 +514,8 @@ function renderAlightAlarm(live, at) {
       setButton.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h13l-2.6 4L18 12H5"/></svg>';
       setButton.addEventListener("click", () => setAlightAlarm(calls.length - 1));
       $("detail-icons")?.append(setButton);
+      row.append(element("span", "旗のボタンで、終点で降りる知らせを設定できます。ほかのバス停で降りる時は、経由リストの「ここで降りる」を押してください。", "muted"));
     }
-    row.append(element("span", "旗のボタンで、終点で降りる知らせを設定できます。ほかのバス停で降りる時は、経由リストの「ここで降りる」を押してください。", "muted"));
     return;
   }
   const targetName = data.stops[calls[alarm.target][0]].name;

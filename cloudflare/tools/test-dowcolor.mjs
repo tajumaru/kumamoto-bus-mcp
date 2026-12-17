@@ -2,7 +2,7 @@
 // 帯（.led）自体の背景色の両方を見る。対象は
 // public/js/departures.js の jpHolidays / dowColorClass /
 // paintServiceType と public/style.css の .dow-* / .led.dow-* ルール。
-// 祝日表は 2025・2026年分（振替休日・国民の休日を含む）で、
+// 祝日表は 2025〜2027年分（振替休日・国民の休日を含む）で、
 // 内閣府の公表内容と一致すること、色の優先順位（祝日＞土曜）を守る。
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -30,10 +30,12 @@ const { jpHolidays, dowColorClass, bandTypeLabel } = factory();
 {
   const y2025 = [...jpHolidays].filter(key => key.startsWith("2025"));
   const y2026 = [...jpHolidays].filter(key => key.startsWith("2026"));
+  const y2027 = [...jpHolidays].filter(key => key.startsWith("2027"));
   assert.equal(y2025.length, 19, `2025年の祝日は19日: ${y2025.length}`);
   assert.equal(y2026.length, 18, `2026年の祝日は18日: ${y2026.length}`);
-  assert.equal(jpHolidays.size, 37, "収録は2025・2026年分だけ");
-  for (const key of jpHolidays) assert.match(key, /^202[56]\d{4}$/, `日付キーの形: ${key}`);
+  assert.equal(y2027.length, 17, `2027年の祝日は17日: ${y2027.length}`);
+  assert.equal(jpHolidays.size, 54, "収録は2025〜2027年分だけ");
+  for (const key of jpHolidays) assert.match(key, /^202[567]\d{4}$/, `日付キーの形: ${key}`);
 }
 
 // --- 振替休日・国民の休日が入っている ---
@@ -59,6 +61,8 @@ for (const key of ["20261205", "20260924", "20251225", "20260102"]) {
 assert.equal(dowColorClass({ key: "20261205", weekday: 5 }), "dow-sat", "土曜は青");
 assert.equal(dowColorClass({ key: "20261206", weekday: 6 }), "dow-sun", "日曜は赤");
 assert.equal(dowColorClass({ key: "20260922", weekday: 2 }), "dow-holiday", "祝日（火曜）は赤");
+assert.equal(dowColorClass({ key: "20270101", weekday: 4 }), "dow-holiday", "2027年の元日は赤");
+assert.equal(bandTypeLabel({ key: "20270101", weekday: 4 }, "日曜・祝日ダイヤ"), "祝日ダイヤ", "2027年の元日は祝日ダイヤ");
 assert.equal(dowColorClass({ key: "20250503", weekday: 5 }), "dow-holiday", "土曜の祝日は赤が優先");
 assert.equal(dowColorClass({ key: "20261207", weekday: 0 }), "", "平日は色なし");
 
@@ -92,4 +96,4 @@ assert.match(style, /\.led\s*\{[^}]*background:\s*linear-gradient\(180deg, #1717
 assert.match(style, /\.led\.dow-sat\s*\{\s*background:\s*linear-gradient\(180deg, #[0-9a-f]{6}, #[0-9a-f]{6}\);/i, "土曜の帯は青い背景");
 assert.match(style, /\.led\.dow-sun, \.led\.dow-holiday\s*\{\s*background:\s*linear-gradient\(180deg, #[0-9a-f]{6}, #[0-9a-f]{6}\);/i, "日曜・祝日の帯は赤い背景");
 
-console.log("test-dowcolor: OK（祝日表37日・色判定・帯の背景・CSS）");
+console.log("test-dowcolor: OK（祝日表54日・色判定・帯の背景・CSS）");
