@@ -81,6 +81,16 @@ const stops = [
   assert.ok(env.calls.selected.distances.s1 < env.calls.selected.distances.s3, "距離が近い順の前提どおり入る");
 }
 
+// 800m以内に異なる名前のバス停が5件あっても、近い順に4件まで。
+{
+  const nearby = [5, 2, 4, 1, 3].map(i => ({
+    id: "s" + i, name: "バス停" + i, lat: 32.8 + i * 0.001, lon: 130.7,
+  }));
+  const env = makeEnv({ geoImpl: ok => ok(here), stops: nearby });
+  env.locateNearbyStops(false);
+  assert.deepEqual(env.calls.selected.ids, ["s1", "s2", "s3", "s4"]);
+}
+
 // 更新は maximumAge 0 で取り直し、結果で一覧を作り直す（selectStop）。
 {
   const env = makeEnv({ geoImpl: ok => ok(here), stops });

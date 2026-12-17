@@ -17,7 +17,8 @@ let now, passed;
 const nodes = new Map();
 function element(tag, label, classes = "") {
   const node = {
-    classList: new Set(classes.split(" ")), append() {}, replaceChildren() {},
+    classList: new Set(classes.split(" ")), textContent: label, children: [],
+    append(...items) { this.children.push(...items); }, replaceChildren() {},
     addEventListener() {}, setAttribute() {},
   };
   if (tag === "time" || classes) nodes.set(classes || tag, node);
@@ -44,6 +45,20 @@ vm.runInContext([
   fn(home, "paintNearbyHomeCard"), fn(simple, "renderSimpleDepartures"),
   fn(detail, "updateDetails"), fn(detail, "shareInfoFor"),
 ].join("\n"), context);
+
+now = scheduled;
+passed = false;
+for (const [favorite, expected] of [
+  [{ route: 0, head: 0 }, ["A ／ 駅行き"]],
+  [{ head: 0 }, ["駅行き"]],
+  [{ route: 0 }, ["A"]],
+  [{}, []],
+]) {
+  const box = element();
+  context.appendLineCard(box, favorite, now);
+  const lines = box.children[0].children.filter(child => child.classList.has("line"));
+  assert.deepEqual(lines.map(line => line.textContent), expected);
+}
 
 for (const [minutes, evidence, visible] of [[30, false, true], [61, false, false], [30, true, false]]) {
   now = scheduled + minutes * 60;

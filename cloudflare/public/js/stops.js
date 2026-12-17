@@ -18,8 +18,10 @@ async function shareStop() {
   if (navigator.share) {
     try {
       await navigator.share({ title: document.title, url });
-    } catch { /* 共有をやめた時はそのまま */ }
-    return;
+      return;
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+    }
   }
   const status = $("bus-status");
   try {
@@ -351,9 +353,9 @@ function locateNearbyStops(fresh, onSettled) {
       if (seen.has(item.stop.name)) continue;
       seen.add(item.stop.name);
       picked.push(item);
-      if (picked.length >= 5) break;
+      if (picked.length >= 4) break;
     }
-    const near = picked.filter((item, index) => item.distance <= 800 || index < 2).slice(0, 4);
+    const near = picked.filter((item, index) => item.distance <= 800 || index < 2);
     if (!near.length) {
       showStatusError(status, "近くにバス停が見つかりませんでした。バス停名からも探せます。", true);
       onSettled?.();

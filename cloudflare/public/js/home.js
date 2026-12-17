@@ -1514,13 +1514,14 @@ function appendLineCard(box, favorite, now, editing = false, move = null) {
   // 路線名・行き先名は路線情報の到着後にだけ出す（未着の間に
   // 欠けたラベルを出さない。到着は pending 側で待って描き直す）。
   if (!pending && fullLoaded && !fullLoadFailed) {
-    const rawRoute = String(data.routes[favorite.route]);
+    const rawRoute = String(data.routes[favorite.route] ?? "");
     const [routeName, ...viaParts] = rawRoute.split("：");
     const chainOnly = !viaParts.length && rawRoute.includes("→");
     const headName = favorite.head !== undefined ? data.heads[favorite.head] : undefined;
-    card.append(element("p", headName
-      ? (chainOnly ? `${headName}行き` : `${routeName} ／ ${headName}行き`)
-      : routeName, "line"));
+    const line = headName
+      ? (!routeName || chainOnly ? `${headName}行き` : `${routeName} ／ ${headName}行き`)
+      : routeName;
+    if (line) card.append(element("p", line, "line"));
   }
   if (!fullLoaded || fullLoadFailed || pending) {
     if (!fullLoadFailed) card.append(skeletonRows(2));
@@ -2441,7 +2442,7 @@ function ensureShelterPosition() {
 // の .icon-btn）を置き、その避難所を中心に地図を開ける（一覧の
 // 下の「地図で見る」は全体表示のまま）。座標が無い施設には
 // バッチを置かない。
-function shelterListElement(sorted, model, simple) {
+function shelterListElement(sorted, simple) {
   const list = element("div", undefined, simple ? "simple-shelter-list" : "shelter-list");
   const shown = sorted.slice(0, shelterListLimit);
   for (const item of shown) {
@@ -2458,7 +2459,7 @@ function shelterListElement(sorted, model, simple) {
     card.append(main);
     if (Number.isFinite(item.lat) && Number.isFinite(item.lon)) {
       const mapBtn = button("", () =>
-        openShelterMap(shelterMapItems(sorted, model), model.mode, item));
+        openShelterMap(shelterMapItems(sorted), item));
       mapBtn.classList.add("icon-btn", "shelter-map-icon-btn");
       mapBtn.setAttribute("aria-label", `${item.name}を地図で見る`);
       mapBtn.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>';
@@ -2473,7 +2474,7 @@ function shelterListElement(sorted, model, simple) {
 }
 
 // 注意書きと出典（通常・かんたん共通）。
-function shelterNoteElements(model, simple) {
+function shelterNoteElements(simple) {
   const note = element("p",
     "開設の状況は変わります。行く前に、熊本県防災ポータルで最新の情報を確認してください。",
     simple ? "simple-shelter-note" : "shelter-note");
@@ -2487,7 +2488,7 @@ function shelterNoteElements(model, simple) {
   return [note, source];
 }
 
-function shelterMapItems(sorted, model) {
+function shelterMapItems(sorted) {
   return sorted.slice(0, shelterMapLimit);
 }
 
@@ -2526,10 +2527,10 @@ function paintShelterEntry() {
     panel.hidden = true;
     return;
   }
-  panel.append(shelterListElement(sorted, model, false));
-  const mapButton = button("地図で見る", () => openShelterMap(shelterMapItems(sorted, model), model.mode));
+  panel.append(shelterListElement(sorted, false));
+  const mapButton = button("地図で見る", () => openShelterMap(shelterMapItems(sorted)));
   mapButton.classList.add("shelter-map-btn");
-  panel.append(mapButton, ...shelterNoteElements(model, false));
+  panel.append(mapButton, ...shelterNoteElements(false));
   panel.hidden = false;
 }
 
@@ -2565,11 +2566,11 @@ function paintSimpleShelter() {
     panel.hidden = true;
     return;
   }
-  panel.append(shelterListElement(sorted, model, true));
+  panel.append(shelterListElement(sorted, true));
   const mapButton = element("button", "地図で見る", "simple-duty-btn");
   mapButton.type = "button";
-  mapButton.addEventListener("click", () => openShelterMap(shelterMapItems(sorted, model), model.mode));
-  panel.append(mapButton, ...shelterNoteElements(model, true));
+  mapButton.addEventListener("click", () => openShelterMap(shelterMapItems(sorted)));
+  panel.append(mapButton, ...shelterNoteElements(true));
   panel.hidden = false;
 }
 
