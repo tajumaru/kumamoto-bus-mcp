@@ -87,6 +87,7 @@ function placeFavoriteEntry(place) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   const entry = { name: placeLabelOf(place), lat, lon };
   if (place.mapPick) entry.mapPick = true;
+  if (place.publicFacility === true) entry.publicFacility = true;
   return entry;
 }
 
@@ -129,8 +130,12 @@ function renderPlaceFavorites() {
       const fromFavoritesView = showHomeView();
       if (fromFavoritesView) selectBottomTab($("bottom-home"));
       $("place-query").value = entry.name;
-      showNearby({ name: entry.name, display_name: entry.name, lat: entry.lat, lon: entry.lon,
-        ...(entry.mapPick ? { mapPick: true } : {}) });
+      const place = { name: entry.name, display_name: entry.name, lat: entry.lat, lon: entry.lon,
+        ...(entry.mapPick ? { mapPick: true } : {}) };
+      if (entry.publicFacility === true) {
+        place.publicFacility = true;
+        showNearby(place, { publicFacility: true });
+      } else showNearby(place);
       if (fromFavoritesView) $("route-panel").scrollIntoView({ block: "start" });
     });
     chip.classList.add("chip", "place-fav-chip");
@@ -176,6 +181,7 @@ $("place-fav-toggle")?.addEventListener("click", () => {
 });
 
 function showNearby(place, { fromMapPick = false, privateHome = false, publicFacility = false } = {}) {
+  if (publicFacility === true) place = { ...place, publicFacility: true };
   if (privateHome) place = { ...place, name: place.label };
   // 行き先が確定した時点で、待機中の検索（声で行き方など）は打ち切る
   // （監査ラウンド7・A3。後から古い検索結果が行き先を上書きしない）。
