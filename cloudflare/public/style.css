@@ -929,6 +929,8 @@
   .tel-num { white-space: nowrap; }
   .duty-notice { font-size: .88rem; color: var(--muted); margin: .45rem 0 0; line-height: 1.55; }
   .duty-source { font-size: .8rem; color: var(--muted); margin: .55rem 0 0; }
+  /* 時刻表画面の末尾に出す、時刻表データの出典と時点の1行。 */
+  .timetable-source { font-size: .8rem; color: var(--muted); margin: .75rem 0 0; line-height: 1.55; }
   /* 行き先カード：選んだ場所を①の中で一番強く見せる。熊本城ブラック
      の地に「行き先」ラベル＋名前を大きく太く出し、☆登録と地図は
      カード右のアイコンボタンにそろえる。選んでいない間は塊ごと出さない。 */

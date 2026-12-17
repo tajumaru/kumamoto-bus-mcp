@@ -47,6 +47,7 @@ const factory = new Function(
   "  'data-update-text': { textContent: '' },\n" +
   "  'data-update': { hidden: true },\n" +
   "  'data-period': { textContent: '' },\n" +
+  "  'timetable-source': { textContent: '' },\n" +
   "};\n" +
   "const $ = id => els[id];\n" +
   "let data = null;\n" +
@@ -95,9 +96,11 @@ const baseData = groups => ({ groups, stops: [], tripCount: 10, trips: [] });
   env.setData(baseData([]));
   env.showDataPeriod();
   assert.equal(env.els["data-period"].textContent, "", "groups が空なら期間表示を出さない");
+  assert.equal(env.els["timetable-source"].textContent, "", "groups が空なら時刻表の出典行も出さない");
   env.setData(baseData(validGroups));
   env.showDataPeriod();
   assert.equal(env.els["data-period"].textContent, "時刻表データは2027年3月6日までの分です。");
+  assert.equal(env.els["timetable-source"].textContent, "時刻表データ：バスきたくまさん（熊本県バス協会）・各事業者のGTFSデータをもとにしています（2027年3月6日までの分）", "時刻表画面の末尾に、出典と時点を1行出す");
 }
 
 // --- checkDataUpdate ---

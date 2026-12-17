@@ -657,6 +657,13 @@ function showDataPeriod() {
   const last = dataLastDayText();
   if (last) {
     $("data-period").textContent = `時刻表データは${last}までの分です。`;
+    // 時刻表を開いた画面の末尾にも、出典と「いつのデータか」を1行出す
+    // （フッターの出典表記と同じ提供元。時点はフッターと同じく
+    // groups の終了日の最大＝データに実在する値だけを使う）。
+    const source = $("timetable-source");
+    if (source) {
+      source.textContent = `時刻表データ：バスきたくまさん（熊本県バス協会）・各事業者のGTFSデータをもとにしています（${last}までの分）`;
+    }
   }
 }
 
