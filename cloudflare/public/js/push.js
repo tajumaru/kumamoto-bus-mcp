@@ -478,9 +478,11 @@ async function togglePush(btn, stop) {
       if (watch.rtStopId) localEntry.rtStopId = watch.rtStopId;
       if (watch.rtSeq != null) localEntry.rtSeq = watch.rtSeq;
     }
+    const requestId = watch.kind === "daily" ? undefined
+      : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
     const response = await fetch("/api/push/subscribe", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ subscription: sub.toJSON(), stop: watch }),
+      body: JSON.stringify({ subscription: sub.toJSON(), stop: watch, requestId }),
     });
     if (!response.ok) throw new Error("購読の登録に失敗しました");
     const result = await response.json();
