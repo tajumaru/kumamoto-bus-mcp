@@ -20,7 +20,7 @@ function tramTransferLinks(tram) {
   return links;
 }
 
-// 降りる電停は目的地の徒歩圏、または選んだ停留所と同名の電停。
+// 乗車・降車の候補はそれぞれ出発地・目的地の徒歩圏にある電停、または選んだ停留所と同名の電停。
 function tramEndpointWalks(tram, point, stopIds, radius) {
   const names = new Set([...stopIds].map(id => stopsById.get(id)?.name));
   const walks = new Map();

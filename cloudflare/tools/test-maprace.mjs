@@ -7,7 +7,8 @@ const [mapSource, detailSource] = await Promise.all(
 
 const toggleSource = mapSource.slice(mapSource.indexOf('$("map-toggle").addEventListener'));
 const currentRequest = mapSource.match(/function isCurrentMapRequest\([\s\S]*?\n}/)[0];
-const makeToggle = new Function("loadMap", `
+const makeToggle = new Function("loadMap", "routeFollowsRoad = true", `
+  ${mapSource.match(/const roadRouteFailure = .*;/)[0]}
   let activeBus = { index: 0 };
   let mapBusIndex = null, routeRequest, click;
   const clearDetailRainRadar = () => {};
@@ -48,6 +49,18 @@ const makeToggle = new Function("loadMap", `
   assert.equal(env.mapEl.hidden, true);
   assert.equal(env.attributes.get("aria-expanded"), "false");
   assert.equal(env.attributes.get("aria-label"), "地図を見る");
+}
+
+{
+  let loads = 0;
+  const env = makeToggle(() => ++loads > 0, false);
+  await env.click();
+  env.status.textContent = "道路経路を取得できないため、バス停を直線で結んでいます。";
+  env.status.hidden = false;
+  await env.click();
+  assert.equal(env.status.hidden, true);
+  await env.click();
+  assert.equal(loads, 2, "直線表示の地図を開き直すと道路経路を再取得する");
 }
 
 {

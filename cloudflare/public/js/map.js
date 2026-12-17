@@ -1,6 +1,7 @@
 "use strict";
 let mapBusIndex = null;
 let routeFollowsRoad = false;
+const roadRouteFailure = "道路経路を取得できないため、バス停を直線で結んでいます。";
 
 // 路線ライン一式（白い縁取り・通過済み区間・主ライン）と
 // 停留所マーカー、その土台の座標列をまとめて取り除く。
@@ -326,7 +327,7 @@ async function loadMap(bus, request) {
   } catch {
     if (isCurrentMapRequest(bus, request)) {
       $("detail-status").hidden = false;
-      $("detail-status").textContent = "道路経路を取得できないため、バス停を直線で結んでいます。";
+      $("detail-status").textContent = roadRouteFailure;
     }
   }
   return true;
@@ -341,7 +342,9 @@ $("map-toggle").addEventListener("click", async () => {
   if (!mapEl.hidden) {
     routeRequest?.abort();
     // 道路経路の取得を中断した場合は、同じバスでも次に開くときに再取得する。
-    if (typeof routeFollowsRoad !== "undefined" && !routeFollowsRoad) mapBusIndex = null;
+    if (!routeFollowsRoad) mapBusIndex = null;
+    const status = $("detail-status");
+    if (status.textContent === roadRouteFailure) status.hidden = true;
     mapEl.hidden = true;
     // 雨雲レーダーも一緒に片付ける（重ねたまま閉じない）。
     clearDetailRainRadar();

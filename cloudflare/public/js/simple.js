@@ -1,5 +1,5 @@
 "use strict";
-// かんたんモード（試作）：高齢者向けに、情報量を極端に減らし文字と
+// かんたんモード：高齢者向けに、情報量を極端に減らし文字と
 // ボタンを大きくした専用画面。通常モードの状態（selection / activeBus /
 // alightAlarm）と計算（matchingBuses / showBus / setAlightAlarm）は
 // そのまま流用し、表示だけを専用セクションに分ける。ON/OFF は

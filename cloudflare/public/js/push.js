@@ -91,7 +91,7 @@ async function initPush() {
   if (("PushManager" in window) && ("Notification" in window) && ("serviceWorker" in navigator)) {
     try {
       pushRegistration = (await navigator.serviceWorker.getRegistration()) ?? null;
-    } catch { return; }
+    } catch { pushRegistration = null; }
   }
   if (selection) renderDepartures();
   await refillDailyPush();

@@ -113,7 +113,7 @@ function clickableCard(card, action, label) {
   return card;
 }
 
-// 所要時間の文言：60分未満は「約○分」、60分を超えたら時間に繰り上げる
+// 所要時間の文言：60分未満は「約○分」、60分以上は時間に繰り上げる
 // （60分ちょうどは「約1時間」、152分は「約2時間32分」）。
 function durationText(minutes) {
   const total = Math.max(1, Math.round(minutes));
@@ -248,7 +248,7 @@ function walkTransferCard(t, walk, now) {
     element("p", `↓ ${t.transferName}で降りて、行き先まで徒歩 約${walk.walkMinutes}分（約${Math.round(walk.distance)}m）`, "itin-change"));
   if (t.walkOriginMinutes) {
     card.append(element("p",
-      `出発の${t.originName}は、現在地から徒歩 約${t.walkOriginMinutes}分です。`, "itin-walk"));
+      `出発の${t.originName}は、${t.walkOriginName ?? "現在地"}から徒歩 約${t.walkOriginMinutes}分です。`, "itin-walk"));
   }
   const bottom = element("div", undefined, "itin-row");
   bottom.append(
@@ -727,8 +727,9 @@ function itineraryReturnLegs(itinerary = currentItinerary) {
 
 // 帰りの到着側の組み立て。行きで乗ったバス停そのものの ID 群と、
 // その周辺（500m以内）まで広げた ID 群の二段構え（行き先から探すの
-// ids → wideIds と同じ）。行き先は場所ではないので place は持たず、
-// 降車後の徒歩も付かない。
+// ids → wideIds と同じ）。通常は place を持たず、降車後の徒歩も付かない。
+// ただし行きの最初の乗車が市電なら、searchItineraryReturn が乗車電停を
+// place に設定するため、帰りに降車後の徒歩が付くことがある。
 function itineraryReturnDestination(toName) {
   const ids = new Set(stopsByName.get(toName) ?? []);
   const wideIds = simpleVoiceStopDestinationIds(toName);
