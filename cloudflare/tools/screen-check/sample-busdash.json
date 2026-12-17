@@ -1,0 +1,68 @@
+{
+ "out_dir": "sample-out",
+ "steps": [
+  {
+   "action": "wait",
+   "ms": 1500
+  },
+  {
+   "action": "shot",
+   "name": "start"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#startBtn"
+  },
+  {
+   "action": "key",
+   "key": "Space"
+  },
+  {
+   "action": "wait",
+   "ms": 800
+  },
+  {
+   "action": "assert_visible",
+   "selector": ".goal-note"
+  },
+  {
+   "action": "assert_text",
+   "contains": "あと",
+   "selector": ".goal-note"
+  },
+  {
+   "action": "wait",
+   "ms": 1500
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "Number(document.getElementById('leftNum').textContent) < 400"
+  },
+  {
+   "action": "key",
+   "key": "Space"
+  },
+  {
+   "action": "wait",
+   "ms": 250
+  },
+  {
+   "action": "shot",
+   "name": "jump"
+  },
+  {
+   "action": "wait",
+   "ms": 2500
+  },
+  {
+   "action": "shot",
+   "name": "playing"
+  }
+ ],
+ "url": "http://127.0.0.1:8931/index.html",
+ "viewport": {
+  "height": 860,
+  "width": 480
+ }
+}
