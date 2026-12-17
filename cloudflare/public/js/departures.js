@@ -430,8 +430,8 @@ function busesAtStop(stopId, target, days) {
       const rowKey = `${minutes}|${route}|${head}|${index}`;
       if (seenRows.has(rowKey)) continue;
       seenRows.add(rowKey);
-      if (routeFilter !== undefined && routeFilter !== String(route) && routeFilter !== data.routes[route]) continue;
-      if (headFilterValue !== undefined && headFilterValue !== String(head) && headFilterValue !== data.heads[head]) continue;
+      if (routeFilter !== undefined && routeFilter !== String(route) && routeFilter !== data.routes?.[route]) continue;
+      if (headFilterValue !== undefined && headFilterValue !== String(head) && headFilterValue !== data.heads?.[head]) continue;
       const calls = data.trips[index];
       if (!calls) continue; // 便の停車順がまだ無い行は対象にしない（読み込み漏れで止めない）
       const position = calls.findIndex(([stopIndex, time], i) => data.stops[stopIndex].id === stopId &&
