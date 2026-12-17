@@ -41,6 +41,34 @@ function mePinIcon() {
   return pinIcon("map-pin-me", 17);
 }
 
+// 詳細の地図の凡例（右下の小さいカード）。印の見た目は実際のピンと
+// 同じ .map-pin-stop のクラスを使い回し、色・形が実装とずれない
+// ようにする。Leaflet のコントロールとして地図の中に出すので、
+// 地図を開いた時だけ見え、閉じれば一緒に隠れる。カードの上でも
+// 地図を掴めるよう、クリックは通す（pointer-events は CSS で切る）。
+function addStopLegend() {
+  if (!map || typeof L === "undefined" || !L.control) return;
+  const legend = L.control({ position: "bottomright" });
+  legend.onAdd = () => {
+    const box = element("div", undefined, "map-stop-legend");
+    const rows = [
+      ["boarding", "乗るバス停"],
+      ["", "これからのバス停"],
+      ["passed", "もう通ったバス停"],
+      ["end", "終点"],
+    ];
+    for (const [variant, label] of rows) {
+      const row = element("div", undefined, "map-stop-legend-row");
+      const cell = element("span", undefined, "map-stop-legend-pin");
+      cell.append(element("div", undefined, `map-pin map-pin-stop${variant ? ` ${variant}` : ""}`));
+      row.append(cell, element("span", label));
+      box.append(row);
+    }
+    return box;
+  };
+  legend.addTo(map);
+}
+
 // 経由する停留所を地図にピンで出す。線だけでは「どの停留所を
 // 通って、自分の乗る停留所がどこか」が分からないため。
 // 通過済み（車両の現在位置 at 以前）は色を落としたうえに小さい中抜きの
@@ -266,6 +294,7 @@ async function loadMap(bus, request) {
       maxZoom: 19,
       attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
     }).addTo(map);
+    addStopLegend();
   }
   removeRoute();
   routeLatLngs = points;
