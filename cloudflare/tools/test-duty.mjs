@@ -679,6 +679,7 @@ const {
   }
 }
 
+const simpleSource = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
 {
   // 当日の当番医は、全部の受付が終わったら入口を出さない。判定は
   // 受付時間の後ろの時刻（終了時刻）で、その日いちばん遅い終了を使う。
@@ -696,6 +697,22 @@ const {
     assert.equal(dutyReceptionEnded({ date: "2026-12-07", medical: [{ hours: "9:00~17:00" }], dental: [] }, jst(21, 8)), false, "明日分は隠さない");
     assert.equal(dutyReceptionEnded({ date: "2026-12-06", medical: [{ hours: "時間未定" }], dental: [] }, jst(21, 8)), false, "時刻が読めない施設があれば隠さない");
     assert.equal(dutyReceptionEnded({ date: "2026-12-06", medical: [], dental: [] }, jst(21, 8)), false, "施設が無ければ隠さない");
+
+    const box = { hidden: true };
+    const button = {};
+    const paint = new Function("$", "loadDutyData", "isDutyDay", "dutyInShowWindow",
+      "dutyReceptionEnded", "dutyDateRelation",
+      sliceBetween(simpleSource, "async function paintSimpleDutyButton", "\n}\n") +
+      "return paintSimpleDutyButton;",
+    )(id => id === "simple-duty" ? box : button, async () => medicalOnly,
+      isDutyDay, dutyInShowWindow, dutyReceptionEnded, dutyDateRelation);
+    Date.now = () => jst(16, 59);
+    await paint();
+    assert.equal(box.hidden, false, "受付中はかんたんホームに出す");
+    assert.equal(button.textContent, "今日あいてる病院");
+    Date.now = () => jst(17);
+    await paint();
+    assert.equal(box.hidden, true, "受付終了後はかんたんホームでも隠す");
   } finally {
     Date.now = realNow;
   }
@@ -952,7 +969,6 @@ assert.ok(poiSource.includes("dutyHeadingChildren"), "見出しの組み立て�
 assert.ok(poiSource.includes("dutyDowColorClass(dateKey)"),
   "見出しの曜日の字に色クラスが付いていない");
 assert.ok(!pageHtml.includes('id="duty-block"'), "検索結果から当番医ブロックを撤去する");
-const simpleSource = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
 assert.ok(simpleSource.includes("明日あいてる病院"),
   "かんたんモードに前日のボタン文言が無い");
 assert.ok(simpleSource.includes("paintSimpleDutyButton"),

@@ -1340,29 +1340,18 @@ function renderSimpleReturnDetail() {
 // かんたんホームの当番医ボタンの表示と文言。対象日（/api/duty が
 // 返した date）が今日なら「今日あいてる病院」、明日なら「明日
 // あいてる病院」。それ以外の日は出さない（かんたんモードは物を
-// 増やさない）。当日は判定だけですぐ出し、前日は取得できてから出す。
-function paintSimpleDutyButton() {
+// 増やさない）。当日分は全施設の受付が終わったら隠す。
+async function paintSimpleDutyButton() {
   const dutyBox = $("simple-duty");
   if (!dutyBox) return;
-  if (isDutyDay()) {
-    $("simple-duty-open").textContent = "今日あいてる病院";
-    dutyBox.hidden = false;
+  const duty = await loadDutyData().catch(() => null);
+  if (!dutyInShowWindow(duty?.date) || dutyReceptionEnded(duty)) {
+    dutyBox.hidden = true;
     return;
   }
-  loadDutyData().then(duty => {
-    // 通常モードのブロックと同じゲート（今日か明日だけ出す）。
-    if (!dutyInShowWindow(duty?.date)) {
-      dutyBox.hidden = true;
-      return;
-    }
-    $("simple-duty-open").textContent =
-      dutyDateRelation(duty?.date) === "today" ? "今日あいてる病院" : "明日あいてる病院";
-    dutyBox.hidden = false;
-  }).catch(() => { dutyBox.hidden = true; });
-  // 当日分は、全部の受付が終わっていたら出さない（通常モードの入口と同じ）。
-  loadDutyData().then(duty => {
-    if (dutyReceptionEnded(duty)) dutyBox.hidden = true;
-  }).catch(() => {});
+  $("simple-duty-open").textContent =
+    dutyDateRelation(duty.date) === "today" ? "今日あいてる病院" : "明日あいてる病院";
+  dutyBox.hidden = false;
 }
 
 // かんたんモードの当番医一覧。大きなボタンの一覧だけを出し、座標が
