@@ -361,6 +361,7 @@ function stopPage(target) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="busdoko-data-version" content="${escapeHtml(data.version)}">
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(description)}">
 <link rel="canonical" href="${url}">
@@ -447,6 +448,7 @@ ${rows.join("\n")}
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="busdoko-data-version" content="${escapeHtml(data.version)}">
 <title>熊本のバス停一覧 | くまもとバスどこ？</title>
 <meta name="description" content="熊本のバス停を読み方から探して、各停留所の時刻表やバスがあと何分で来るかを確認できます。">
 <link rel="canonical" href="${origin}/stop/">
