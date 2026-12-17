@@ -425,14 +425,16 @@ function kickTripMap() {
 
 function ensureTripMap() {
   if (!tripMapPromise) {
-    tripMapPromise = (async () => {
+    const pending = (async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
         const results = await getJson("./trip-map.json", { timeoutMs: 12000 }).catch(() => null);
         if (adoptTripMap(results)) return results;
         if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 3000));
       }
+      if (tripMapPromise === pending) tripMapPromise = null;
       return null;
     })();
+    tripMapPromise = pending;
   }
   return tripMapPromise;
 }
@@ -473,7 +475,7 @@ function onRouteInfoReady() {
 function ensureRouteInfo() {
   if (routeInfoReady) return null;
   if (!routeInfoPromise) {
-    routeInfoPromise = (async () => {
+    const pending = (async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
         const results = await getJson("./stops-routes.json", { timeoutMs: 12000 }).catch(() => null);
         if (adoptRouteInfo(results)) {
@@ -487,8 +489,10 @@ function ensureRouteInfo() {
         onRouteInfoReady();
         return true;
       }
+      if (routeInfoPromise === pending) routeInfoPromise = null;
       return null;
     })();
+    routeInfoPromise = pending;
   }
   return routeInfoPromise;
 }
@@ -547,14 +551,16 @@ function adoptRouteMap(results) {
 
 function ensureRouteMap() {
   if (!routeMapPromise) {
-    routeMapPromise = (async () => {
+    const pending = (async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
         const results = await getJson("./route-map.json", { timeoutMs: 12000 }).catch(() => null);
         if (adoptRouteMap(results)) return results;
         if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 3000));
       }
+      if (routeMapPromise === pending) routeMapPromise = null;
       return null;
     })();
+    routeMapPromise = pending;
   }
   return routeMapPromise;
 }

@@ -242,10 +242,6 @@ function stopNameButton(stop, label, action) {
   return node;
 }
 
-function groupKey(stop) {
-  return [stop.name, stop.pf ?? "", stop.agency].join("\n");
-}
-
 function filterLabel(value, labels) {
   return value === undefined ? undefined : labels[value] ?? value;
 }
