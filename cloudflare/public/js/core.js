@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 422;
+const APP_VERSION = 423;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -524,7 +524,7 @@ async function createHandoffCode(dests, homeStop = null) {
 
 // 番号の受け取り。成功したら { ok: true, dests, home }、失敗したら
 // { ok: false, reason } を返す（reason は expired / not_found /
-// limited / error）。保存そのものは呼び出し側が applyDestLink で
+// used / limited / error）。保存そのものは呼び出し側が applyDestLink で
 // 行う（リンク取り込みと後処理を揃えるため）。
 async function claimHandoffCode(code) {
   let response;
@@ -698,7 +698,7 @@ const clock = new Intl.DateTimeFormat("ja-JP", {
 });
 const timeText = seconds => clock.format(seconds * 1000);
 let data, tripMap = [], routeMap = [], fares = {}, stopsById, stopsByName, stopsByLabel, stopSearch;
-// lite または復旧用の時刻表が読み込まれたか。
+// 時刻表（lite・本体・復旧用のいずれか）が読み込まれたか。
 let fullLoaded = false;
 let fullLoadFailed = false;
 // 遅延読み込みの状態。trip-map / route-map は発車案内が使えるように
@@ -988,7 +988,7 @@ function initPrivacyVeil() {
     if (!veilImg) return;
     let pool = veilVariants;
     if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      pool = veilVariants.filter(v => v.cls !== "v-anim");
+      pool = veilVariants.filter(v => v.cls !== "v-wave");
     }
     const v = pool[Math.floor(Math.random() * pool.length)];
     veilImg.src = v.src;

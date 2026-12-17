@@ -120,6 +120,7 @@ if (!guideSeen()) {
 
 async function finishStartupSplash() {
   const splash = document.querySelector(".startup-splash");
+  if (!splash) return;
   const [timeout] = splash.getAnimations();
   if (!timeout) return;
   await timeout.ready;
@@ -249,7 +250,7 @@ async function start() {
     const routeResults = await ensureRouteMap().then(refreshWithMappings);
     if (!failed && !routeResults) {
       $("status").hidden = false;
-      $("status").textContent = "便の照合データを取得できませんでした。";
+      $("status").textContent = "路線の対応データを取得できませんでした。";
     }
   } catch {
     fail();
