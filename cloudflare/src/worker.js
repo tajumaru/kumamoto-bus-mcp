@@ -1280,6 +1280,8 @@ export async function encryptPayload(payload, p256dh, auth) {
   return new Uint8Array([...header, ...cipher]);
 }
 
+class ExpiredPushSubscription extends Error {}
+
 export async function sendPush(subscription, payload, env, fetcher = fetch) {
   const jwt = await createVapidJwt(subscription.endpoint, env);
   const body = await encryptPayload(payload, subscription.keys.p256dh, subscription.keys.auth);
@@ -1294,7 +1296,9 @@ export async function sendPush(subscription, payload, env, fetcher = fetch) {
     body,
   });
   if (!response.ok && response.status !== 201) {
-    throw new Error(`push サービスが HTTP ${response.status} を返しました`);
+    const message = `push サービスが HTTP ${response.status} を返しました`;
+    if (response.status === 404 || response.status === 410) throw new ExpiredPushSubscription(message);
+    throw new Error(message);
   }
   return response.status;
 }
@@ -1483,11 +1487,20 @@ export class PushStore {
     const key = await this.keyFor(endpoint);
     const record = await this.state.storage.get(key)
       ?? { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, stops: [] };
+    const registered = testSent => Response.json({
+      ok: true, testSent, stops: record.stops.length,
+      retainedStops: record.stops.map(({ name, id }) => ({ name: name ?? null, id: id ?? null })),
+    });
+    const requestId = stop.kind !== "daily" && typeof body.requestId === "string"
+      && body.requestId.length <= 128 ? body.requestId : null;
+    if (requestId && (record.stops.some(s => s.requestId === requestId)
+      || record.replacedIds?.includes(requestId))) return registered(false);
     record.keys = { p256dh: keys.p256dh, auth: keys.auth };
     // ワンショット購読: バス停が同じ再登録は「次のバス」の付け替え
     // （古い対象は捨てる）。行き先ラベルや RT 照合キーは任意で、
     // 形が合うものだけ長さを区切って取り込む。
     const entry = { name: stop.name ?? undefined, id: stop.id ?? undefined };
+    if (requestId) entry.requestId = requestId;
     if (stop.kind === "daily") {
       // 毎日購読: 今後7日分の発車エポック（ミリ秒）を先頭から消費する。
       // 形が合うものだけ昇順・重複なし・最大7件に整えて取り込み、
@@ -1533,6 +1546,8 @@ export class PushStore {
     record.stops = (record.stops ?? []).filter(
       s => JSON.stringify({ name: s.name ?? null, id: s.id ?? null }) !== label);
     record.stops.push(entry);
+    // 同じ停留所の付け替え後に古い再送が届いても戻さない。履歴は購読ごとに直近20件まで。
+    if (replaced?.requestId) record.replacedIds = [...(record.replacedIds ?? []), replaced.requestId].slice(-20);
     if (record.stops.length > 20) record.stops = record.stops.slice(-20);
     record.updatedAt = Date.now();
     await this.state.storage.put(key, record);
@@ -1546,12 +1561,15 @@ export class PushStore {
           body: "通知を登録しました。対象のバスが近づいたらお知らせします。",
         }), this.env);
         testSent = true;
-      } catch { /* 送信失敗でも登録自体は有効。testSent:false で伝える */ }
+      } catch (error) {
+        if (error instanceof ExpiredPushSubscription) {
+          await this.state.storage.delete(key);
+          return Response.json({ ok: false, testSent: false, stops: 0, retainedStops: [] }, { status: 410 });
+        }
+        // 一時的な送信失敗なら登録を残す。
+      }
     }
-    return Response.json({
-      ok: true, testSent, stops: record.stops.length,
-      retainedStops: record.stops.map(({ name, id }) => ({ name: name ?? null, id: id ?? null })),
-    });
+    return registered(testSent);
   }
 
   async unsubscribe(body) {
@@ -1621,7 +1639,7 @@ export class PushStore {
               result.sent++;
               changed = true;
             } catch (error) {
-              if (/HTTP (404|410)/.test(error.message)) { dead = true; break; }
+              if (error instanceof ExpiredPushSubscription) { dead = true; break; }
             }
           }
           kept.push(watch);
@@ -1642,7 +1660,7 @@ export class PushStore {
           } catch (error) {
             // 購読そのものが消えている（404/410）なら記録ごと捨てる。
             // 一時的な失敗は未送信のまま残し、次の分に再試行する。
-            if (/HTTP (404|410)/.test(error.message)) { dead = true; break; }
+            if (error instanceof ExpiredPushSubscription) { dead = true; break; }
           }
         }
         kept.push(watch);
