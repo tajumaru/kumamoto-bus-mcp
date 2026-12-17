@@ -26,6 +26,12 @@
   .spot dt { flex: 0 0 5.5em; color: #6b6252; font-weight: bold; }
   .spot dd { margin: 0; }
   .spot .note { margin: .45rem 0 0; color: #6b6252; font-size: .9rem; }
+  .fare-table { width: 100%; border-collapse: collapse; font-size: .95rem; line-height: 1.55; }
+  .fare-table th, .fare-table td { border: 1px solid #ddd6c8; padding: .45rem .5rem; text-align: left; vertical-align: top; }
+  .fare-table thead th { background: #f4f1ea; color: #6b6252; font-size: .85rem; }
+  .fare-table th.kind { width: 21%; white-space: nowrap; }
+  .fare-table td.cap { width: 29%; font-weight: bold; }
+  .fare-table td.memo { font-size: .88rem; }
 
   footer { position: relative; max-width: 42rem; margin: 0 auto 2.8rem; height: 3.8rem;
     background: linear-gradient(180deg, #8fd0f0 0, #8fd0f0 .55rem, #004b93 .55rem, #004b93 100%);
@@ -50,6 +56,7 @@
   @media (prefers-reduced-motion: reduce) { .road::before { animation: none; } }
   .footer-logo { position: absolute; left: 50%; top: calc(50% + .28rem); transform: translate(-50%, -50%); height: 2.1rem; width: auto; }
 
+.nobr { white-space: nowrap; }
 </style>
 <header>くまもとバスどこ？<small lang="en">KUMAMOTO BUSUDOKO</small></header>
 <main>
@@ -77,14 +84,18 @@
 
 <section class="spot">
   <strong>券種と上限額</strong>
-  <dl>
-    <div class="row"><dt>大人</dt><dd>登録した運賃額を基準とする金額式。具体的な上限額はまだ発表されていません</dd></div>
-    <div class="row"><dt>学生</dt><dd>中学生以上の学生向け。大人と同じく、具体的な上限額はまだ発表されていません</dd></div>
-    <div class="row"><dt>小児</dt><dd>月額3,000円が上限の全線フリー（予定）</dd></div>
-    <div class="row"><dt>シニア</dt><dd>70歳以上。月額7,200円が上限の全線フリー（予定）</dd></div>
-    <div class="row"><dt>障がい者</dt><dd>月額5,040円が上限の全線フリー（予定）</dd></div>
-  </dl>
-  <p class="note">大人・学生の上限額について、公式FAQでは「従来の1か月定期券と同等の割引水準を予定」とだけ案内されています。</p>
+  <table class="fare-table">
+    <thead>
+      <tr><th class="kind">券種</th><th>月額上限</th><th>備考</th></tr>
+    </thead>
+    <tbody>
+      <tr><th class="kind">大人</th><td class="cap">まだ発表されていません</td><td class="memo">登録した運賃額を基準とする金額式。公式FAQでは「従来の1か月定期券と同等の割引水準を予定」と案内されています</td></tr>
+      <tr><th class="kind">学生</th><td class="cap">まだ発表されていません</td><td class="memo">中学生以上の学生向け。公式FAQでは「従来の1か月定期券と同等の割引水準を予定」と案内されています</td></tr>
+      <tr><th class="kind">小児</th><td class="cap"><span class="nobr">月額3,000円</span></td><td class="memo">全線フリー（予定）</td></tr>
+      <tr><th class="kind">シニア</th><td class="cap"><span class="nobr">月額7,200円</span></td><td class="memo">70歳以上。全線フリー（予定）</td></tr>
+      <tr><th class="kind">障がい者</th><td class="cap"><span class="nobr">月額5,040円</span></td><td class="memo">全線フリー（予定）</td></tr>
+    </tbody>
+  </table>
 </section>
 
 <section class="spot">
