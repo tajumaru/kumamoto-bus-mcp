@@ -15,7 +15,7 @@ import { readFile } from "node:fs/promises";
 import {
   parseMedicalDutyHtml, parseDentalDutyHtml, fetchDutyDoctors, parseMedicalDetailHtml,
   parseMedicalScheduleHtml, dutyMedicalPhonesMissing,
-  dutyFacilityRecord, dutyFacilityChanged,
+  dutyFacilityRecord, dutyFacilityChanged, geocodeDutyAddress,
 } from "../src/worker.js";
 import worker from "../src/worker.js";
 
@@ -1139,6 +1139,17 @@ try {
   globalThis.fetch = originalFetch;
   if (originalCaches === undefined) delete globalThis.caches;
   else globalThis.caches = originalCaches;
+}
+
+{
+  const fetcher = async () => Response.json([
+    { properties: { title: "熊本市中央区新大江1-12-160" }, geometry: { coordinates: [130.71, 32.71] } },
+    { properties: { title: "熊本市　中央区新大江１-12-16" }, geometry: { coordinates: [130.72, 32.72] } },
+  ]);
+  assert.deepEqual(await geocodeDutyAddress(fetcher, "熊本市中央区新大江1-12-16"),
+    { lat: 32.72, lon: 130.72 });
+  assert.deepEqual(await geocodeDutyAddress(fetcher, "熊本市中央区新大江1-12"),
+    { lat: 32.71, lon: 130.71 });
 }
 
 console.log("test-duty: ok");

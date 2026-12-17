@@ -200,7 +200,7 @@ export function decodeFeed(input, type) {
   return result;
 }
 
-export async function loadFeed(slug, type, fetcher = fetch) {
+export async function loadFeed(slug, type, fetcher = fetch, budgetMs = 10000) {
   // The serving side has more than one copy of these files and they
   // are not equally fresh: the Worker can be handed a snapshot over
   // an hour old (running buses then look finished and lose their
@@ -208,24 +208,46 @@ export async function loadFeed(slug, type, fetcher = fetch) {
   // feed header carries its own timestamp, so freshness is checkable:
   // retry while the snapshot is stale and keep the freshest copy.
   const url = `https://km.bus-vision.jp/realtime/${slug}_${feeds[type]}.bin?t=${Date.now()}`;
-  let lastError;
+  const deadline = Date.now() + budgetMs;
+  let lastError = new Error("Feed timeout");
   let best = null;
+  async function readFeed(signal) {
+    const response = await fetcher(url, {
+      signal,
+      headers: { "Cache-Control": "no-cache" },
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return decodeFeed(await response.arrayBuffer(), type);
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    const controller = new AbortController();
+    let timer;
+    // 本文の読み込みも含め、1回8秒、全試行で10秒まで待つ。
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error("Feed timeout"));
+        controller.abort();
+      }, Math.min(8000, remaining));
+    });
     try {
-      const response = await fetcher(url, {
-        signal: AbortSignal.timeout(8000),
-        headers: { "Cache-Control": "no-cache" },
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const entries = decodeFeed(await response.arrayBuffer(), type);
+      const entries = await Promise.race([readFeed(controller.signal), timeout]);
       if (!best || (entries.timestamp ?? 0) > (best.timestamp ?? 0)) best = entries;
       if (entries.timestamp && Date.now() / 1000 - entries.timestamp <= 120) return entries;
     } catch (error) {
       lastError = error;
+      if (controller.signal.aborted && remaining <= 8000) break;
+    } finally {
+      clearTimeout(timer);
     }
   }
   if (best) return best;
   throw new Error(`${slug}/${feeds[type]}: ${lastError.message}`, { cause: lastError });
+}
+
+function alertKey(entry) {
+  return `${(entry.header ?? "").trim()}\n${(entry.description ?? "").trim()}`;
 }
 
 // generatedAt はこのスナップショットを組み立てた時刻、feedAt は
@@ -248,7 +270,7 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
     if (type !== "alerts" && Number.isFinite(ts) && ts > 0 && (feedAt === null || ts > feedAt)) feedAt = ts;
     if (type === "alerts") {
       for (const entry of entries) {
-        const key = `${(entry.header ?? "").trim()}\n${(entry.description ?? "").trim()}`;
+        const key = alertKey(entry);
         // route_id は末尾の日付あり・なしの揺れがあるので落として揃え、
         // 事業者 slug を前置して data 側の ID と突き合わせられる形にする
         // （バス停は data 側が "slug:stop_id" 形式なので同じ前置で一致する）。
@@ -288,8 +310,11 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
         // （レビュー第5弾・高1）。
         const delayAt = entry.at ?? ts;
         if (Number.isFinite(delayAt) && delayAt > 0) trip.delayAt = delayAt;
-      } else if (Number.isFinite(entry.vehicle.lat) && Number.isFinite(entry.vehicle.lon)) {
-        trip.vehicle = entry.vehicle;
+      } else {
+        const { lat, lon, seq } = entry.vehicle;
+        const hasPosition = Number.isFinite(lat) && Number.isFinite(lon);
+        if (!hasPosition && !Number.isFinite(seq)) continue;
+        trip.vehicle = hasPosition ? entry.vehicle : { ...entry.vehicle, lat: null, lon: null };
         if (Number.isFinite(ts) && ts > 0) {
           trip.vehicleAt = ts;
           // 車両だけが届く便は、車両フィードの時刻を予測の時刻とする。
@@ -325,7 +350,21 @@ export function mergeWithPrevious(fresh, previous) {
     trips ??= { ...fresh.trips };
     trips[id] = { ...trip, lastSeen };
   }
-  return trips ? { ...fresh, trips } : fresh;
+  let alerts = null;
+  if (previous.alerts?.length && fresh.generatedAt - previous.generatedAt <= 150) {
+    const seen = new Set(fresh.alerts.map(alertKey));
+    for (const alert of previous.alerts) {
+      const key = alertKey(alert);
+      if (seen.has(key)) continue;
+      // 連続して欠けても、引き継ぐたびに期限を延ばさない。
+      const lastSeen = alert.lastSeen ?? previous.generatedAt;
+      if (fresh.generatedAt - lastSeen > 150) continue;
+      alerts ??= [...fresh.alerts];
+      alerts.push({ ...alert, lastSeen });
+      seen.add(key);
+    }
+  }
+  return trips || alerts ? { ...fresh, trips: trips ?? fresh.trips, alerts: alerts ?? fresh.alerts } : fresh;
 }
 
 // --- 遅れの傾向 ---
@@ -2173,7 +2212,12 @@ export async function geocodeDutyAddress(fetcher, address) {
       { headers: dutyFetchHeaders });
     if (!response?.ok) return null;
     const results = await response.json();
-    const coordinates = results?.[0]?.geometry?.coordinates;
+    if (!Array.isArray(results)) return null;
+    const normalize = value => value.normalize("NFKC").replace(/\s+/g, "");
+    const target = normalize(address);
+    const match = results.find(item => typeof item?.properties?.title === "string"
+      && normalize(item.properties.title) === target);
+    const coordinates = (match ?? results[0])?.geometry?.coordinates;
     if (!Array.isArray(coordinates)) return null;
     const [lon, lat] = coordinates;
     return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
