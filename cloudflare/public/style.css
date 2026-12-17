@@ -72,12 +72,15 @@
     width: auto;
     height: 30px;
   }
-  .temp-row { display: flex; align-items: baseline; gap: .7rem; margin: .2rem 1rem 0; }
+  .temp-row { display: flex; align-items: baseline; gap: .5rem; margin: .2rem 1rem 0; }
   .temp-line {
     margin: 0;
     color: #cfc7ab;
     font-size: 12.5px;
     line-height: 1.4;
+    /* 折り返す時は区切り（全角スペース）でのみ折る。（熊本市）等の
+       塊の途中で割らない（2026-12-17 実機指摘）。 */
+    word-break: keep-all;
   }
   #weather-line { color: #cfc7ab; font-size: 12.5px; text-decoration: none; white-space: nowrap; }
   body.simple-mode .temp-line { display: none; }
