@@ -810,7 +810,7 @@ const {
     const clearStatusError = () => {};
     const paintHomeSettings = () => {};
     ${sliceBetween(coreSource, "function button(", "\n}\n")}
-    ${sliceBetween(coreSource, "function selectBottomTab", 'addEventListener("click", () => openSettingsView());')}
+    ${coreSource.slice(coreSource.indexOf("function selectBottomTab"))}
     ${sliceBetween(poiSource, "const dutySources", "];")}
     ${sliceBetween(poiSource, "const dutySubjectFilters", "];")}
     ${sliceBetween(poiSource, "function dutyHeadingChildren", "\n}\n")}
