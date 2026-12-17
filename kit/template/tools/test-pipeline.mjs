@@ -10,7 +10,7 @@
 // （build-fares.py）は対応表の新しい形式 {"version","entries"} を
 // 一覧として直接読んでいた（Codex レビュー第4弾・高1）。
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -88,7 +88,7 @@ try {
   await mkdir(tools, { recursive: true });
   await mkdir(pub, { recursive: true });
   await mkdir(pylib, { recursive: true });
-  for (const name of ["export-data.py", "add-yomi.py", "build-trip-map.py",
+  for (const name of ["gtfs_inputs.py", "export-data.py", "add-yomi.py", "build-trip-map.py",
                       "build-fares.py", "build-lite.mjs"]) {
     await cp(join(toolsDir, name), join(tools, name));
   }
@@ -158,6 +158,44 @@ try {
 
   const chunk = JSON.parse(await readFile(join(pub, "times-chunks", "times-0.json"), "utf8"));
   assert.equal(chunk.version, data.version, "分割ファイルの版が一致する");
+
+  const zip = join(gtfs, slugs[0] + ".zip");
+  await cp(zip, join(gtfs, "unknown.zip"));
+  const warning = run("python3", ["-c", `
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from gtfs_inputs import check_feeds
+sys.stderr = sys.stdout
+check_feeds(Path(sys.argv[2]))
+`, tools, gtfs]);
+  assert.match(warning, /unknown\.zip/);
+  run("python3", ["-c", `
+import sys
+from zipfile import ZipFile
+with ZipFile(sys.argv[1]) as archive:
+    files = {n: archive.read(n) for n in archive.namelist() if n != "calendar_dates.txt"}
+with ZipFile(sys.argv[1], "w") as archive:
+    for n, data in files.items():
+        archive.writestr(n, data)
+`, zip]);
+  const generate = (script, args, feed) => {
+    const result = spawnSync("python3", [join(tools, script), ...args], { env, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stderr.split("\n").some(line => line.startsWith("::warning::")
+      && line.includes(feed) && line.includes("calendar_dates.txt") && line.includes("例外日なし")), result.stderr);
+  };
+  generate("export-data.py", [gtfs], slugs[0] + ".zip");
+  const withoutDates = await readJson("data.json");
+  assert.equal(withoutDates.trips.length, data.trips.length - 1, "追加日だけの便が1便減る");
+  for (const group of withoutDates.groups.filter(g => g.slug === slugs[0])) {
+    assert.deepEqual(group.add, []);
+    assert.deepEqual(group.rem, []);
+  }
+  run("node", [join(tools, "build-lite.mjs")]);
+  for (const script of ["build-trip-map.py", "build-fares.py"]) {
+    generate(script, [gtfs], slugs[0] + ".zip");
+  }
 
   console.log("test-pipeline: OK（小さな入力から一式を再生成でき、版番号が全ファイルで一致する）");
 } finally {

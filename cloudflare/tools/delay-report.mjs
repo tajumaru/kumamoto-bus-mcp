@@ -30,13 +30,7 @@ const BASE_URL = "https://norukuma.com";
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const SAMPLES_PATH = process.env.BUSDOKO_SAMPLES_PATH ?? join(ROOT, "data", "samples.jsonl");
 
-const AGENCY_NAMES = {
-  dentetsu: "熊本電鉄バス",
-  kumabus: "熊本バス",
-  sankobus: "産交バス",
-  toshibus: "熊本都市バス",
-};
-const AGENCY_ORDER = ["dentetsu", "kumabus", "sankobus", "toshibus"];
+import { AGENCY_NAMES, AGENCY_ORDER } from "./agencies.mjs";
 
 // Worker の trends と同じ条件
 const TREND_MIN_DAYS = 5;

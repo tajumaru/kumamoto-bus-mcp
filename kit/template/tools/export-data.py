@@ -45,7 +45,8 @@ from collections import defaultdict
 from pathlib import Path
 from zipfile import ZipFile
 
-FEEDS = (__GTFS_SLUGS__)  # 出現順に使う走査の順
+from gtfs_inputs import FEEDS, check_feeds
+
 WEEK = "monday tuesday wednesday thursday friday saturday sunday".split()
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -73,6 +74,7 @@ def minutes(value):
 
 
 def main(directory, output):
+    check_feeds(directory)
     archives = {slug: ZipFile(directory / (slug + ".zip")) for slug in FEEDS}
     try:
         feeds = {}

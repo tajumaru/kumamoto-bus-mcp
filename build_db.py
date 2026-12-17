@@ -4,7 +4,9 @@ import csv
 import io
 import os
 import sqlite3
+import sys
 import tempfile
+import warnings
 import unicodedata
 from pathlib import Path
 from zipfile import ZipFile
@@ -52,7 +54,11 @@ def records(archive, table):
     try:
         source = archive.open(f"{table}.txt")
     except KeyError:
-        if table in {"calendar", "calendar_dates", "feed_info", "translations"}:
+        if table == "calendar_dates":
+            print(f"::warning::【警告】{archive.filename}: calendar_dates.txt がありません。"
+                  "例外日なしで生成を続行します。", file=sys.stderr)
+            return
+        if table in {"calendar", "feed_info", "translations"}:
             return
         raise
     with io.TextIOWrapper(source, encoding="utf-8-sig", newline="") as stream:
@@ -95,6 +101,9 @@ def import_feed(db, directory, slug):
 
 
 def build(directory, output):
+    for path in sorted(directory.glob("*.zip")):
+        if path.stem not in FEEDS and path.stem != "shiden":
+            warnings.warn(f"未登録の事業者の可能性があります。対象外: {path}")
     fd, temporary = tempfile.mkstemp(dir=output.parent, prefix=".bus-", suffix=".sqlite")
     os.close(fd)
     try:

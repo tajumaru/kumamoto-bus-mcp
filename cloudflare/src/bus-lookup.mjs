@@ -112,6 +112,7 @@ function running(group, day) {
 
 // 内閣府の祝日・休日（振替休日・国民の休日を含む）。収録年を延ばす際に更新する。
 // https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html
+// tools/build-holidays.mjs で生成
 const holidays = new Set([
   "20250101", "20250113", "20250211", "20250223", "20250224", "20250320",
   "20250429", "20250503", "20250504", "20250505", "20250506", "20250721",
