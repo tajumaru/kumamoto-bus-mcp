@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 411;
+const APP_VERSION = 412;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -935,20 +935,24 @@ function listItem(parent, ...contents) {
 
 // 配色は熊本城ブラック固定（:root の変数がその配色）。切り替えは持たない。
 const fontKey = "kumamoto-bus-font";
-const fontToggles = document.querySelectorAll("[data-font-toggle]");
+let fontToggles = [];
 function applyFont(size) {
   document.documentElement.dataset.font = size;
   for (const fontToggle of fontToggles) {
     const large = size === "large";
     fontToggle.setAttribute("aria-pressed", String(large));
-    fontToggle.querySelector(".display-state").textContent = large ? "大きい" : "標準";
+    const state = fontToggle.querySelector(".display-state");
+    if (state) state.textContent = large ? "大きい" : "標準";
   }
   try { localStorage.setItem(fontKey, size); } catch { /* 保存できない環境では切り替えだけ行う */ }
 }
-for (const fontToggle of fontToggles) {
-  fontToggle.addEventListener("click", () => applyFont(document.documentElement.dataset.font === "large" ? "normal" : "large"));
-}
-applyFont(document.documentElement.dataset.font || "normal");
+try {
+  fontToggles = document.querySelectorAll("[data-font-toggle]");
+  for (const fontToggle of fontToggles) {
+    fontToggle.addEventListener("click", () => applyFont(document.documentElement.dataset.font === "large" ? "normal" : "large"));
+  }
+  applyFont(document.documentElement.dataset.font || "normal");
+} catch (error) { console.warn("font", error); }
 
 // のぞき見防止カバー。画面の描画や更新には触れず、上に重ねるだけ。
 function initPrivacyVeil() {
@@ -957,6 +961,7 @@ function initPrivacyVeil() {
   const toggle = $("veil-toggle");
   const time = $("veil-time");
   const qr = $("simple-qr");
+  if (!toggle || !time || !qr) return;
   const key = "kumamoto-bus-veil";
   let on = false;
   let sec = 60;
@@ -1002,7 +1007,8 @@ function initPrivacyVeil() {
   }
   function paint() {
     toggle.setAttribute("aria-pressed", String(on));
-    toggle.querySelector(".display-state").textContent = on ? "オン" : "オフ";
+    const state = toggle.querySelector(".display-state");
+    if (state) state.textContent = on ? "オン" : "オフ";
     time.value = String(sec);
     restart();
   }
@@ -1047,31 +1053,37 @@ function initPrivacyVeil() {
   }).observe(qr, { attributeFilter: ["hidden"], attributeOldValue: true });
   paint();
 }
-initPrivacyVeil();
+try {
+  initPrivacyVeil();
+} catch (error) { console.warn("privacy-veil", error); }
 
 const romajiKey = "kumamoto-bus-romaji";
-const romajiToggles = document.querySelectorAll("[data-romaji-toggle]");
+let romajiToggles = [];
 let romajiOn = false;
 function applyRomaji(on) {
   romajiOn = on;
   document.documentElement.dataset.romaji = on ? "on" : "off";
   for (const romajiToggle of romajiToggles) {
     romajiToggle.setAttribute("aria-pressed", String(on));
-    romajiToggle.querySelector(".display-state").textContent = on ? "オン" : "オフ";
+    const state = romajiToggle.querySelector(".display-state");
+    if (state) state.textContent = on ? "オン" : "オフ";
   }
   try { localStorage.setItem(romajiKey, on ? "on" : "off"); } catch { /* 保存できない環境では切り替えだけ行う */ }
 }
-for (const romajiToggle of romajiToggles) {
-  romajiToggle.addEventListener("click", () => {
-    applyRomaji(!romajiOn);
-    // 表示中の各欄を描き直して、その場でローマ字の有無を切り替える。
-    renderUsual();
-    if (lastStopSearch) renderStopResults(lastStopSearch.query, lastStopSearch.limit);
-    if (selection) renderDepartures();
-    if (activeBus) updateDetails();
-  });
-}
-applyRomaji(document.documentElement.dataset.romaji === "on");
+try {
+  romajiToggles = document.querySelectorAll("[data-romaji-toggle]");
+  for (const romajiToggle of romajiToggles) {
+    romajiToggle.addEventListener("click", () => {
+      applyRomaji(!romajiOn);
+      // 表示中の各欄を描き直して、その場でローマ字の有無を切り替える。
+      renderUsual();
+      if (lastStopSearch) renderStopResults(lastStopSearch.query, lastStopSearch.limit);
+      if (selection) renderDepartures();
+      if (activeBus) updateDetails();
+    });
+  }
+  applyRomaji(document.documentElement.dataset.romaji === "on");
+} catch (error) { console.warn("romaji", error); }
 
 function selectBottomTab(tab) {
   for (const current of $("bottom-bar").querySelectorAll("[aria-current]")) {
@@ -1092,7 +1104,13 @@ function leaveReturnView() {
   restore();
 }
 
+const bottomViews = ["settings-view", "my-route-view", "favorites-view", "duty-view", "create-view"];
+function hasBottomViews() {
+  return $("home-view") && bottomViews.every(id => $(id));
+}
+
 function openBottomView(viewId, tabId, focusId) {
+  if (!bottomViews.includes(viewId) || !hasBottomViews() || !$("bottom-bar") || !$(tabId) || !$(focusId)) return;
   leaveReturnView();
   if (!$("home-view").hidden) homeScrollTop = window.scrollY;
   $("home-view").hidden = true;
@@ -1122,15 +1140,16 @@ function showHomeView() {
   // 前に落とすのは、表示中のホームでホームボタンが押された時も通常表示に
   // 戻すため（returnHome はこの後に gohome を付け直す）。
   leaveReturnView();
-  if (!$("home-view").hidden) return false;
+  if (!hasBottomViews() || !$("home-view").hidden) return false;
+  const favorites = $("place-favs");
+  if (favorites && favorites.parentNode === $("favorites-view") && !$("home-place-favs")) return false;
   $("duty-view").hidden = true;
   $("settings-view").hidden = true;
   if (!$("my-route-view").hidden) resetMyRouteForm();
   $("my-route-view").hidden = true;
   $("favorites-view").hidden = true;
   $("create-view").hidden = true;
-  const favorites = $("place-favs");
-  if (favorites.parentNode === $("favorites-view")) $("home-place-favs").append(favorites);
+  if (favorites && favorites.parentNode === $("favorites-view")) $("home-place-favs").append(favorites);
   $("home-view").hidden = false;
   return true;
 }
@@ -1138,7 +1157,7 @@ function showHomeView() {
 // 各ボタンの処理より先に止め、破棄が選ばれた時だけ元の操作を再開する。
 let pendingMyRouteExit = null;
 function guardMyRouteExit(event) {
-  if ($("my-route-view").hidden || !myRouteFrom) return;
+  if (!$("my-route-view") || $("my-route-view").hidden || !myRouteFrom) return;
   event.stopImmediatePropagation();
   if (pendingMyRouteExit) return;
   pendingMyRouteExit = event.currentTarget;
@@ -1161,34 +1180,36 @@ function closeMyRouteConfirm(discard) {
   }
 }
 
-for (const id of ["my-route-cancel", "bottom-home", "bottom-favorites", "bottom-create",
-  "bottom-return", "bottom-qr", "bottom-settings-button"]) {
-  $(id)?.addEventListener("click", guardMyRouteExit, true);
-}
-$("my-route-continue")?.addEventListener("click", () => closeMyRouteConfirm(false));
-$("my-route-discard")?.addEventListener("click", () => closeMyRouteConfirm(true));
+try {
+  for (const id of ["my-route-cancel", "bottom-home", "bottom-favorites", "bottom-create",
+    "bottom-return", "bottom-qr", "bottom-settings-button"]) {
+    $(id)?.addEventListener("click", guardMyRouteExit, true);
+  }
+  $("my-route-continue")?.addEventListener("click", () => closeMyRouteConfirm(false));
+  $("my-route-discard")?.addEventListener("click", () => closeMyRouteConfirm(true));
 
-$("bottom-home")?.addEventListener("click", () => {
-  if (simpleMode) return applySimpleMode(true, false);
-  selectBottomTab($("bottom-home"));
-  if (showHomeView()) {
-    window.scrollTo({ top: homeScrollTop });
-    return;
-  }
-  const itinerary = $("itinerary");
-  const detail = $("itin-detail");
-  if ((itinerary && !itinerary.hidden) || (detail && !detail.hidden)) {
-    if (currentItinerary?.item.fromMyRoute) {
-      if (itinerary) itinerary.hidden = true;
-      if (detail) detail.hidden = true;
-      window.scrollTo({ top: 0 });
-    } else {
-      $("itinerary-back")?.click();
+  $("bottom-home")?.addEventListener("click", () => {
+    if (simpleMode) return applySimpleMode(true, false);
+    selectBottomTab($("bottom-home"));
+    if (showHomeView()) {
+      window.scrollTo({ top: homeScrollTop });
+      return;
     }
-  } else {
-    window.scrollTo({ top: 0 });
-  }
-});
+    const itinerary = $("itinerary");
+    const detail = $("itin-detail");
+    if ((itinerary && !itinerary.hidden) || (detail && !detail.hidden)) {
+      if (currentItinerary?.item.fromMyRoute) {
+        if (itinerary) itinerary.hidden = true;
+        if (detail) detail.hidden = true;
+        window.scrollTo({ top: 0 });
+      } else {
+        $("itinerary-back")?.click();
+      }
+    } else {
+      window.scrollTo({ top: 0 });
+    }
+  });
+} catch (error) { console.warn("bottom-bar", error); }
 
 function openFavoritesView() {
   $("favorites-view").append($("place-favs"));
@@ -1202,6 +1223,8 @@ function openFavoritesView() {
   }
 }
 
-$("bottom-favorites")?.addEventListener("click", openFavoritesView);
+try {
+  $("bottom-favorites")?.addEventListener("click", openFavoritesView);
 
-$("bottom-settings-button")?.addEventListener("click", () => openSettingsView());
+  $("bottom-settings-button")?.addEventListener("click", () => openSettingsView());
+} catch (error) { console.warn("bottom-bar", error); }
