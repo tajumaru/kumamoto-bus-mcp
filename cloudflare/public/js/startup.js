@@ -194,8 +194,8 @@ async function start() {
     // lite で起動した時は、路線情報と緯度経度を裏で読み始める
     // （検索は lite だけで使える。発車表示は ensureStopDepartures
     // 側でも到着を待つ）。
-    if (!routeInfoReady) void ensureRouteInfo().catch(fail);
-    if (!geoReady) void ensureGeo().catch(fail);
+    if (!routeInfoReady) void ensureRouteInfo();
+    if (!geoReady) void ensureGeo();
     // 要素の有効化は、画面側にその要素がある時だけ行う。更新の途中で
     // 画面が古い版のままだと、新しい版で足した要素（place-voice-button
     // 等）が無く、ここで例外が出て起動が fullLoaded の手前で止まって
@@ -208,7 +208,7 @@ async function start() {
     showDataPeriod();
     paintServiceType();
     renderPlaceFavorites();
-    void finishStartupSplash().catch(fail);
+    void finishStartupSplash();
     if (!timetableChunks) buildTripIndexes();
     fullLoaded = true;
     renderRouteResults();
@@ -217,7 +217,7 @@ async function start() {
     renderUsual();
     renderSimpleViews();
     if (selection) renderDepartures();
-    void initPush().catch(fail);
+    void initPush();
     const params = new URLSearchParams(location.search);
     // 共有リンクの読み取り：無い項目・空の項目は「指定なし（undefined）」
     // にそろえる。null や空文字が残ると、絞り込み条件として働いて
@@ -228,8 +228,8 @@ async function start() {
     // バス詳細の共有リンク（?bus=…）なら、そのバスの詳細を復元して
     // 開く。復元できない時は、選択済みのバス停の発車一覧が落とし先
     // になる（restoreSharedBus 側で一言添える）。
-    if (selection) void restoreSharedBus(params).catch(fail);
-    if (!selection) void refreshRealtime().catch(fail);
+    if (selection) void restoreSharedBus(params);
+    if (!selection) void refreshRealtime();
     syncRtPolling();
     // 1秒周期で状態文を描き直しつつ、取得周期（詳細30秒／それ以外60秒）
     // の切り替えもここで追従させる。裏画面では取得自体が止まる
@@ -243,7 +243,7 @@ async function start() {
     // 読み始める。trip-map は発車表示を初めて開く時まで読み始めない
     // （kickTripMap）。fares はここでも読まない（詳細画面で読む）。
     const refreshWithMappings = results => {
-      if (results) void refreshRealtime().catch(fail);
+      if (results) void refreshRealtime();
       return results;
     };
     const routeResults = await ensureRouteMap().then(refreshWithMappings);
