@@ -280,6 +280,34 @@ for (const kind of ["direct", "transfer"]) {
   assert.equal(result.direction, undefined);
 }
 
+// 保存した JSON からチップを再描画し、選び直した行き先で図の表示条件を検証する。
+for (const flag of [true, undefined, false, "true"]) {
+  const destination = new Function("place", `
+    ${["placeFavoriteEntry", "savePlaceFavorites", "renderPlaceFavorites"]
+      .map(name => readFunction(places, name)).join("\n")}
+    const placeLabelOf = p => p.name;
+    const placeFavKey = "favorites", data = {}, showHomeView = () => false;
+    let saved, click, selected;
+    const localStorage = { setItem(key, value) { saved = value; } };
+    const $ = () => ({ replaceChildren() {}, append() {} });
+    const element = () => ({});
+    const button = (name, handler) => {
+      click = handler;
+      return { classList: { add() {} } };
+    };
+    const showNearby = (place, options) => { selected = { place, ...options }; };
+    let placeFavorites = [placeFavoriteEntry(place)];
+    savePlaceFavorites();
+    placeFavorites = JSON.parse(saved);
+    renderPlaceFavorites();
+    click();
+    return selected;
+  `)({ ...facility, publicFacility: flag });
+  assert.equal(destination.place.publicFacility, flag === true ? true : undefined);
+  const result = await renderDiagram({ destination });
+  assert.deepEqual(result.urls, flag === true ? [expectedPublicUrl] : []);
+}
+
 const samePoint = await renderDiagram({
   destination: { ...publicDestination, place: { ...facility, lat: a[0], lon: a[1] } },
 });

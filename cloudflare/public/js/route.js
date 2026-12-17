@@ -837,6 +837,7 @@ async function searchItineraryReturn(startAt) {
   if (!currentItinerary || !itineraryReturnView) return;
   const legs = itineraryReturnLegs();
   if (!legs) return;
+  const now = Date.now() / 1000;
   const itinerary = currentItinerary;
   const generation = ++returnSearchGeneration;
   const isCurrent = () => generation === returnSearchGeneration
@@ -879,14 +880,13 @@ async function searchItineraryReturn(startAt) {
     status.textContent = "";
     return;
   }
-  const now = Date.now() / 1000;
   if (!cards.length) {
     // いまから探す形で便が無い時は、行き方検索と同じく終バスの
     // 次善策パネルを出す（明日の始発がある行き方だけ）。
     if (startAt <= now) {
       const panel = await lastBusPanel(
         [{ originName: fromName, destinationIds: destination.wideIds }],
-        destination, isCurrent);
+        destination, isCurrent, now, routeOriginPoint(fromTram ?? { name: fromName }));
       if (!isCurrent()) return;
       if (panel) {
         box.append(panel);
@@ -904,7 +904,7 @@ async function searchItineraryReturn(startAt) {
   if (startAt <= now && cardsStartTomorrow(cards, now)) {
     lastBus = await lastBusPanel(
       [{ originName: fromName, destinationIds: destination.wideIds }],
-      destination, isCurrent);
+      destination, isCurrent, now, routeOriginPoint(fromTram ?? { name: fromName }));
     if (!isCurrent()) return;
   }
   if (lastBus) box.append(lastBus);
@@ -2135,12 +2135,12 @@ function routeTramDisplay(cards, enabled) {
 
 // 出発地の座標。現在地の時は GPS の座標、バス停名で選んだ時は
 // そのバス停（同名の先頭）の座標を使う。
-function routeOriginPoint() {
-  if (!routeOrigin) return null;
-  if (Number.isFinite(routeOrigin.lat) && Number.isFinite(routeOrigin.lon)) {
-    return { lat: routeOrigin.lat, lon: routeOrigin.lon };
+function routeOriginPoint(source = routeOrigin) {
+  if (!source) return null;
+  if (Number.isFinite(source.lat) && Number.isFinite(source.lon)) {
+    return { lat: source.lat, lon: source.lon };
   }
-  for (const id of stopsByName.get(routeOrigin.name) ?? []) {
+  for (const id of stopsByName.get(source.name) ?? []) {
     const stop = stopsById.get(id);
     if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
       return { lat: stop.lat, lon: stop.lon };
@@ -2250,8 +2250,7 @@ function firstDirectDeparture(originName, destinationIds, from, until) {
 // 乗り換えは transferOptions の対象が「起点から3時間以内」の便だけ
 // なので、明日の始発がもっと遅い便でも拾えるよう、3時間ずつ窓を
 // ずらしながら探す（最初に見つかった窓の便が最も早い乗り換え）。
-async function firstBusTomorrow(originName, destinationIds, isCurrent) {
-  const now = Date.now() / 1000;
+async function firstBusTomorrow(originName, destinationIds, isCurrent, now) {
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
   const from = midnight + daySeconds;
   const until = from + daySeconds;
@@ -2275,10 +2274,10 @@ async function firstBusTomorrow(originName, destinationIds, isCurrent) {
 // 組み合わせ）では出さない。徒歩・タクシーは出発地と行き先の座標が
 // 分かる時だけ添える（徒歩カードの「歩いた方が早い」表示とは別物で、
 // こちらは距離が長くても出す）。
-async function lastBusPanel(attempts, destination, isCurrent) {
+async function lastBusPanel(attempts, destination, isCurrent, now, origin = routeOriginPoint()) {
   let first = null;
   for (const attempt of attempts) {
-    first = await firstBusTomorrow(attempt.originName, attempt.destinationIds, isCurrent);
+    first = await firstBusTomorrow(attempt.originName, attempt.destinationIds, isCurrent, now);
     if (!isCurrent()) return null;
     if (first) { first.originName = attempt.originName; break; }
   }
@@ -2294,7 +2293,6 @@ async function lastBusPanel(attempts, destination, isCurrent) {
   hero.append(heroMain);
   hero.append(element("div", routeLineLabel(first.route, first.head), "lastbus-hero-route"));
   panel.append(hero);
-  const origin = routeOriginPoint();
   const place = destination?.place;
   const placeLat = Number(place?.lat);
   const placeLon = Number(place?.lon);
@@ -2553,7 +2551,7 @@ async function renderRouteResults(refreshBusTimes = true) {
     // で便が無い時は、今日の便が終わった可能性が高い。明日の始発が
     // ある行き方なら、次善策パネル（始発・徒歩・タクシー）を出す。
     if (deadline === null && searchFrom <= now) {
-      const panel = await lastBusPanel(attempts, destination, isCurrent);
+      const panel = await lastBusPanel(attempts, destination, isCurrent, now);
       if (!isCurrent()) return;
       if (panel) { box.append(panel); return; }
     }
@@ -2570,7 +2568,7 @@ async function renderRouteResults(refreshBusTimes = true) {
   // 徒歩カードは重ねない。
   let lastBus = null;
   if (deadline === null && searchFrom <= now && cardsStartTomorrow(cards, now)) {
-    lastBus = await lastBusPanel(attempts, destination, isCurrent);
+    lastBus = await lastBusPanel(attempts, destination, isCurrent, now);
     if (!isCurrent()) return;
   }
   if (lastBus) box.append(lastBus);
