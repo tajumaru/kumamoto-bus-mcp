@@ -406,13 +406,14 @@ function updateDetails() {
     // 車両位置が予測イベントの現在位置と大きくずれている時は、
     // 古い位置なので地図にも出さない。
     const gpsAt = vehicleCallPosition(activeBus, live);
-    if (live.trip?.vehicle && gpsAt >= 0 && (at < 0 || Math.abs(gpsAt - at) <= 3)) {
-      const { lat, lon } = live.trip.vehicle;
+    const { lat, lon } = live.trip?.vehicle ?? {};
+    if (Number.isFinite(lat) && Number.isFinite(lon) && gpsAt >= 0
+        && (at < 0 || Math.abs(gpsAt - at) <= 3)) {
       vehicleLayer = L.circleMarker([lat, lon], {
         radius: 9, color: "#fff", weight: 2, fillColor: "#b7481d", fillOpacity: 1,
       }).addTo(map).bindTooltip("バス", { permanent: true, direction: "top", offset: [0, -9], className: "stop-label" });
     } else if (at >= 0) {
-      // GPS が古くて使えない時は、運行イベントから割り出した
+      // GPS 座標がない時や古い時は、運行イベントから割り出した
       // 現在の停留所の位置に推定として印を出す。
       const stop = data.stops[calls[at][0]];
       if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
