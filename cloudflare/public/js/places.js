@@ -22,6 +22,20 @@ function nearestMapPickStop(stops, lat, lon) {
 const mapPickFacilityRadius = 300;
 const mapPickFacilityLimit = 6;
 
+function nearestMapPickFacility(entries, lat, lon, radius) {
+  let nearest = null;
+  let bestDistance = Infinity;
+  for (const entry of entries || []) {
+    if (!entry || !Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) continue;
+    const distance = distanceMeters(lat, lon, entry);
+    if (distance <= radius && distance < bestDistance) {
+      nearest = entry;
+      bestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
 function nearbyMapPickFacilities(entries, lat, lon) {
   const found = [];
   for (const entry of entries ?? []) {
@@ -474,7 +488,7 @@ async function openMapPick(trigger, previous, onPick) {
     if (dragging) return;
     const { lat, lng } = marker.getLatLng();
     const nearest = nearestMapPickStop(data?.stops ?? [], lat, lng);
-    // 施設ピンで選んだ時は、ピンの位置がその施設と一致している間だけ
+    // タップや吸着で選んだ施設とピンの位置が一致している間だけ
     // 施設を行き先にする。ピンを動かせば通常の「地図で選んだ場所」に戻る。
     const facility = pickedFacility && pickedFacility.lat === lat && pickedFacility.lon === lng
       ? pickedFacility : null;
@@ -496,6 +510,12 @@ async function openMapPick(trigger, previous, onPick) {
   };
   let mapChanged = false;
   const markChanged = () => { mapChanged = true; };
+  const snapToFacility = ({ lat, lng }) => {
+    const entry = nearestMapPickFacility(facilityEntries, lat, lng, 50);
+    if (!entry) return false;
+    pickFacility(entry);
+    return true;
+  };
   const movePin = event => {
     const fromFacility = facilityClick && event.originalEvent === facilityClick;
     facilityClick = undefined;
@@ -503,7 +523,7 @@ async function openMapPick(trigger, previous, onPick) {
     closeClusterSheet();
     markChanged();
     pickedFacility = null;
-    marker.setLatLng(event.latlng);
+    if (!snapToFacility(event.latlng)) marker.setLatLng(event.latlng);
   };
   marker.on("dragstart", () => {
     dragging = true;
@@ -513,7 +533,7 @@ async function openMapPick(trigger, previous, onPick) {
     pickedFacility = null;
   }).on("move", updateNearest).on("dragend", () => {
     dragging = false;
-    updateNearest();
+    if (!snapToFacility(marker.getLatLng())) updateNearest();
   });
   placeMap.on("click", movePin).on("movestart", markChanged);
   pick.cleanup = () => {

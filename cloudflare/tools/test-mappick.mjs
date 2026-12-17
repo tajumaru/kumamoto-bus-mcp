@@ -7,8 +7,8 @@ const poiSource = await readFile(new URL("../public/js/poi.js", import.meta.url)
 const partsStart = poiSource.indexOf("function placeLabelParts");
 const placeLabelPartsSource =
   poiSource.slice(partsStart, poiSource.indexOf("\n}\n", partsStart) + 3);
-const [nearestMapPickStop, nearbyMapPickFacilities, clusteredMapPickFacilities] = runInNewContext(
-  source + "\n;[nearestMapPickStop, nearbyMapPickFacilities, clusteredMapPickFacilities]", {
+const [nearestMapPickStop, nearestMapPickFacility, nearbyMapPickFacilities, clusteredMapPickFacilities] = runInNewContext(
+  source + "\n;[nearestMapPickStop, nearestMapPickFacility, nearbyMapPickFacilities, clusteredMapPickFacilities]", {
     $: () => ({ addEventListener() {} }),
     document: { addEventListener() {} },
   });
@@ -32,6 +32,17 @@ console.log("test-mappick: OK（最寄り順・直線距離・座標欠損・同
 // --- 地図ピッカーの施設ピン（300m以内・近い順・最大6件） ---
 // 緯度 0.001° ≒ 111m として、中心 (32.8, 130.70) からの距離で組む。
 const facility = (name, dLat) => ({ name, lat: 32.8 + dLat, lon: 130.70 });
+const inside = facility("49m", 49 / 111195);
+const outside = facility("51m", 51 / 111195);
+const closer = facility("10m", 10 / 111195);
+const snap = entries => nearestMapPickFacility(entries, 32.8, 130.70, 50);
+assert.equal(snap([inside]), inside);
+assert.equal(snap([outside]), null);
+assert.equal(snap([inside, closer]), closer);
+assert.equal(snap(null), null);
+assert.equal(snap([null, inside, { ...inside }]), inside);
+assert.equal(nearestMapPickFacility([inside], 32.8, 130.70, 40), null);
+
 const entries = [
   facility("遠い", 0.0028),      // 約311m：半径の外
   facility("近い", 0.0005),      // 約56m
@@ -216,8 +227,12 @@ const assertPickerLayers = facilityNames => {
   );
 };
 
+const freeTap = { lat: tap.lat, lng: 130.704 };
 await openPicker();
 map.fire("click", { latlng: tap, originalEvent: {} });
+assert.equal(map.layers[1].layers[0].getLatLng().lng, shop.lon);
+assertBar("降りるバス停（候補）：東");
+map.fire("click", { latlng: freeTap, originalEvent: {} });
 assertBar("降りるバス停（候補）：西");
 assertPickerLayers(["施設"]);
 
@@ -232,19 +247,25 @@ dragged.fire("dragend");
 assertBar("降りるバス停（候補）：東");
 assertPickerLayers([]);
 assert.equal($("place-map-confirm").disabled, false);
-map.fire("click", { latlng: tap, originalEvent: {} });
+map.fire("click", { latlng: freeTap, originalEvent: {} });
 
 const facilityPin = map.layers[1].layers[1].layers[0];
 const originalEvent = {};
 facilityPin.fire("click", { originalEvent });
-map.fire("click", { latlng: tap, originalEvent });
+map.fire("click", { latlng: freeTap, originalEvent });
 assertBar("降りるバス停（候補）：東");
 assertPickerLayers(["施設"]);
-map.fire("click", { latlng: tap, originalEvent: {} });
+map.fire("click", { latlng: freeTap, originalEvent: {} });
 assertBar("降りるバス停（候補）：西");
 facilityPin.fire("click", { originalEvent: {} });
 assertBar("降りるバス停（候補）：東");
 console.log("test-mappick: OK（バー全文・施設タップの伝播・地図レイヤー）");
+
+dragged.fire("dragstart");
+dragged.setLatLng([tap.lat, tap.lng]);
+assert.equal(dragged.getLatLng().lng, tap.lng);
+dragged.fire("dragend");
+assert.equal(dragged.getLatLng().lng, shop.lon);
 
 function confirmPicker() {
   $("nearby").children = ["前回の周辺バス停"];
@@ -297,7 +318,7 @@ const shopD = { name: "店D", lat: tap.lat + 0.002, lon: 130.7050 };
 poiEntries = [shopD, shopC, shopB, shopA];
 
 await openPicker();
-map.fire("click", { latlng: tap, originalEvent: {} });
+map.fire("click", { latlng: freeTap, originalEvent: {} });
 // 300m以内のピンは近い順に4件すべて出る。
 const clusterPins = map.layers[1].layers[1].layers;
 assert.equal(clusterPins.length, 4);
@@ -318,13 +339,13 @@ assert.equal(head.children[0].text, "この近くのお店");
 assert.deepEqual(list.children.map(row => row.children[0].text), ["店A", "店B", "店C 駅前店"]);
 const dists = list.children.map(row => Number(row.children[1].text.replace(/[^0-9]/g, "")));
 assert.ok(dists[0] <= dists[1] && dists[1] <= dists[2]);
-// シートが出ている間、ピンは tap の位置のまま（店Aへ飛ばない）。
-assert.deepEqual([mainPin.getLatLng().lat, mainPin.getLatLng().lng], [tap.lat, tap.lng]);
+// シートが出ている間、ピンは freeTap の位置のまま（店Aへ飛ばない）。
+assert.deepEqual([mainPin.getLatLng().lat, mainPin.getLatLng().lng], [freeTap.lat, freeTap.lng]);
 
 // 「閉じる」で畳む（選ばない）。ピンは動かない。
 head.children[1].click({});
 assert.equal(extra.hidden, true);
-assert.deepEqual([mainPin.getLatLng().lat, mainPin.getLatLng().lng], [tap.lat, tap.lng]);
+assert.deepEqual([mainPin.getLatLng().lat, mainPin.getLatLng().lng], [freeTap.lat, freeTap.lng]);
 
 // もう一度開いて店Cの行を選ぶ → ピンが店Cへ移り、シートは畳む。
 clusterPins[0].fire("click", { originalEvent: {} });
