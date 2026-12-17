@@ -1055,6 +1055,13 @@
   .radar-legend-title { margin: 0 0 .3rem; font-size: .8rem; font-weight: 700; }
   .radar-legend-bar { width: 8.5rem; height: .55rem; border-radius: 999px; background: linear-gradient(90deg, #8fd0f5, #2e9bff, #37d67a, #f7e733, #f79c33, #e93a2e); }
   .radar-legend-scale { display: flex; justify-content: space-between; margin: .2rem 0 0; font-size: .72rem; color: var(--muted); }
+  /* 詳細の地図の凡例（右下の小さいカード、Leaflet コントロール）。
+     印は実際のピンと同じ .map-pin-stop を使い、色・形を一致させる。
+     カードの上でも地図を掴めるようクリックは通す。 */
+  .map-stop-legend { padding: .45rem .6rem; border-radius: .5rem; background: rgba(251, 249, 243, .94); box-shadow: 0 2px 8px rgba(38, 36, 31, .3); pointer-events: none; }
+  .map-stop-legend-row { display: flex; align-items: center; gap: .45rem; font-size: .78rem; line-height: 1.45; }
+  .map-stop-legend-row + .map-stop-legend-row { margin-top: .15rem; }
+  .map-stop-legend-pin { flex: 0 0 1.45rem; display: flex; align-items: center; justify-content: center; }
   #place-map-pick-bar { margin-top: .65rem; }
   /* 「降りるバス停」バーは常に1行分の高さに固定する。長いバス停名で
      2行に折り返すと下のボタンが上下に動いて画面がチラつくため、
