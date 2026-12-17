@@ -1054,7 +1054,7 @@ function busMatchesHead(bus, key) {
   if (String(bus.head) === key) return true;
   const targetName = data.heads[key];
   if (!targetName || !data.trips) return false;
-  const calls = data.trips[bus.trip];
+  const calls = data.trips[bus.index];
   if (!calls) return false;
   const boardIndex = calls.findIndex(([stopIdx]) => data.stops[stopIdx] && data.stops[stopIdx].id === bus.stopId);
   if (boardIndex < 0) return false;
