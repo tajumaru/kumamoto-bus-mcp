@@ -50,12 +50,22 @@ export class DelayRecordStore {
       await this.sampling;
       return new Response(null, { status: 204 });
     }
-    if (request.method !== "GET" || url.pathname !== "/summary") {
+    if (request.method !== "GET" || !["/summary", "/detail"].includes(url.pathname)) {
       return new Response(null, { status: 404 });
     }
     const date = url.searchParams.get("date") ?? "";
     if (!/^\d{8}$/.test(date) || jstDate(midnight(date)) !== date) {
       return new Response("集計日は YYYYMMDD で指定してください", { status: 400 });
+    }
+    if (url.pathname === "/detail") {
+      const trips = (url.searchParams.get("trips") ?? "").split(",");
+      if (trips.length > 50 || trips.some(id => !id.trim())) {
+        return new Response("便を1〜50件指定してください", { status: 400 });
+      }
+      const placeholders = trips.map(() => "?").join(",");
+      const rows = this.sql.exec(`SELECT trip_id AS tripId, stop_id AS stopId, max_delay AS maxDelaySec
+        FROM obs WHERE date = ? AND trip_id IN (${placeholders})`, date, ...trips).toArray();
+      return Response.json({ date, rows }, { headers: { "Cache-Control": "no-store" } });
     }
     const [summary] = this.sql.exec(`SELECT COUNT(*) AS obsRows, COUNT(DISTINCT trip_id) AS trips,
       MAX(max_delay) AS maxDelaySec FROM obs WHERE date = ?`, date).toArray();

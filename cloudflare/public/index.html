@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="410">
+<meta name="busdoko-app-version" content="411">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -537,6 +537,7 @@ function splashIsDay(now) {
       </div>
     </div>
     <div class="row" id="detail-back-row" hidden><button type="button" id="detail-back-itinerary">行き方に戻る</button></div>
+    <button type="button" id="detail-record" hidden>遅れの記録を出す</button>
     <p id="detail-fare" class="muted" hidden></p>
     <p id="detail-trend" class="muted" hidden></p>
     <p id="detail-status" class="muted" hidden></p>
@@ -629,6 +630,23 @@ function splashIsDay(now) {
       <li><a href="/stop/">停留所の一覧を見る →</a></li>
     </ul>
   </section>
+</main>
+<main id="delay-record-view" aria-labelledby="delay-record-title" hidden>
+  <h2 id="delay-record-title" tabindex="-1">遅れの記録</h2>
+  <section>
+    <label>日付<select id="record-day"></select></label>
+    <p>乗るバス停　<strong id="record-from"></strong></p>
+    <label>降りるバス停<select id="record-to"></select></label>
+    <label>定刻<select id="record-time"></select></label>
+    <p class="muted">選んだ定刻の前後30分以内に出発予定の便を調べます。</p>
+    <div class="row">
+      <button type="button" id="record-run">記録を出す</button>
+      <button type="button" id="record-back">戻る</button>
+    </div>
+    <p id="record-status" role="status"></p>
+  </section>
+  <article id="record-sheet" aria-live="polite" hidden></article>
+  <button type="button" id="record-print" hidden>印刷・PDF保存</button>
 </main>
 <main id="duty-view" aria-labelledby="duty-title" hidden>
   <h2 id="duty-title" class="duty-heading" tabindex="-1"></h2>

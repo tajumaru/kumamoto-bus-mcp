@@ -691,6 +691,9 @@ async function showBus(bus) {
   $("detail-title").focus();
   // 運賃データは詳細画面を開いたこの時点で初めて読み始める。
   void ensureFares();
+  const recordButton = $("detail-record");
+  recordButton.hidden = simpleMode;
+  recordButton.onclick = () => openDelayRecord(targetStopIds({ stopId: bus.stopId }), bus);
   renderDetailFare(bus);
   renderDetailTrend(bus);
   $("detail-status").hidden = true;
@@ -709,3 +712,185 @@ async function showBus(bus) {
   refreshRealtime();
 }
 
+
+// 乗車位置を時刻でも照合し、循環路線で乗る前の停車を含めない。
+function recordDepartures(schedule, ids, day, runs) {
+  const departures = [];
+  for (const id of ids) {
+    for (const [group, rows] of Object.entries(schedule.times[id] ?? {})) {
+      if (!runs(schedule.groups[group], day)) continue;
+      for (const [minutes, , , index] of rows) {
+        const calls = schedule.trips[index];
+        const start = calls.findIndex(([stop, time]) => schedule.stops[stop].id === id && time === minutes);
+        if (start >= 0 && start < calls.length - 1) {
+          departures.push({ minutes, index, stops: calls.slice(start).map(([stop]) => schedule.stops[stop]) });
+        }
+      }
+    }
+  }
+  return departures;
+}
+
+function recordSegments(departures, destination, minutes, keys) {
+  const segments = new Map();
+  for (const departure of departures) {
+    if (Math.abs(departure.minutes - minutes) > 30) continue;
+    const end = departure.stops.findIndex((stop, i) => i > 0 && stop.name === destination);
+    if (end < 0) continue;
+    for (const [tripId] of keys[departure.index] ?? []) {
+      const ids = segments.get(tripId) ?? new Set();
+      for (const stop of departure.stops.slice(0, end + 1)) ids.add(stop.id);
+      segments.set(tripId, ids);
+    }
+  }
+  return segments;
+}
+
+function recordMaximum(segments, rows) {
+  let max = null;
+  for (const row of rows) {
+    if (segments.get(row.tripId)?.has(row.stopId)) {
+      max = Math.max(max ?? 0, row.maxDelaySec);
+    }
+  }
+  return max;
+}
+
+function recordMinutes(seconds) {
+  return Math.round(seconds / 60);
+}
+
+async function fetchRecordMaximum(date, segments) {
+  const ids = [...segments.keys()];
+  let max = null;
+  for (let i = 0; i < ids.length; i += 50) {
+    const query = new URLSearchParams({ date, trips: ids.slice(i, i + 50).join(",") });
+    const response = await fetch("/api/delay-record?" + query);
+    if (!response.ok) throw new Error("記録の取得に失敗");
+    const result = await response.json();
+    if (result.date !== date || !Array.isArray(result.rows)) throw new Error("記録の形式が不正");
+    const value = recordMaximum(segments, result.rows);
+    if (value !== null) max = Math.max(max ?? 0, value);
+  }
+  return max;
+}
+
+function renderRecordSheet(date, from, to, time, seconds) {
+  const sheet = $("record-sheet");
+  const issued = new Date().toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" });
+  const day = Number(date.slice(4, 6)) + "月" + Number(date.slice(6)) + "日";
+  sheet.replaceChildren(
+    element("h2", "遅れの記録"),
+    element("p", `${day}、${from}（バス停）から${to}（バス停）の区間では、定刻${time}ごろの時間帯に、最大で約${recordMinutes(seconds)}分の遅れが観測されました。`),
+    element("p", "観測方法　『くまもとバスどこ？』が公開リアルタイム情報を5分ごとに独自に記録"),
+    element("p", "発行日時　" + issued + "（日本時間）"),
+    element("small", "この記録は、公開されているバスのリアルタイム情報を『くまもとバスどこ？』が独自に記録したものです。バス事業者が発行する遅延証明書ではありません。提出先によっては受け付けられない場合があります。")
+  );
+  sheet.hidden = false;
+  $("record-print").hidden = false;
+}
+
+const recordGuard = makeGenerationGuard();
+
+async function openDelayRecord(ids, bus) {
+  if (simpleMode) return;
+  const date = $("record-day");
+  const to = $("record-to");
+  const time = $("record-time");
+  const run = $("record-run");
+  const status = $("record-status");
+  const from = stopsById.get(bus ? bus.stopId : ids[0]).name;
+  const today = Math.floor((Date.now() / 1000 + jst) / daySeconds) * daySeconds - jst;
+  const calls = bus && data.trips[bus.index];
+  const target = bus ? alightTargetOf(bus) : -1;
+  const preferred = bus && data.stops[calls[target > bus.position ? target : calls.length - 1][0]].name;
+  let departures = [];
+
+  function reset() {
+    $("record-sheet").hidden = $("record-print").hidden = true;
+    status.textContent = "";
+    run.disabled = !time.value;
+    return recordGuard.next();
+  }
+
+  function updateTimes(initial) {
+    const minutes = new Set();
+    for (const dep of departures) {
+      if (dep.stops.some((stop, i) => i > 0 && stop.name === to.value)) minutes.add(dep.minutes);
+    }
+    time.replaceChildren();
+    for (const m of [...minutes].sort((a, b) => a - b)) {
+      time.add(new Option(Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0"), String(m)));
+    }
+    if (minutes.has(initial)) time.value = String(initial);
+    reset();
+    if (!time.value && !departures.length) status.textContent = "この日に運行する直通便がありません。";
+  }
+
+  function updateDay(destination, minutes) {
+    departures = recordDepartures(data, ids, serviceDayFromKey(date.value), runsOn);
+    const names = new Set();
+    for (const dep of departures) {
+      for (const stop of dep.stops.slice(1)) names.add(stop.name);
+    }
+    to.replaceChildren(new Option("選んでください", ""));
+    for (const name of [...names].sort(new Intl.Collator("ja").compare)) to.add(new Option(name, name));
+    if (names.has(destination)) to.value = destination;
+    updateTimes(minutes);
+  }
+
+  openBottomView("delay-record-view", "bottom-home", "delay-record-title");
+  $("record-from").textContent = from;
+  $("record-back").onclick = () => {
+    showHomeView();
+    window.scrollTo({ top: homeScrollTop });
+  };
+  $("record-print").onclick = () => window.print();
+  date.replaceChildren();
+  for (let i = 0; i <= 30; i++) {
+    const { key } = serviceDay(today - i * daySeconds);
+    date.add(new Option(key.slice(0, 4) + "/" + key.slice(4, 6) + "/" + key.slice(6), key));
+    if (bus && key === bus.day.key) date.value = key;
+  }
+  date.disabled = true;
+  to.replaceChildren();
+  time.replaceChildren();
+  const token = reset();
+  status.textContent = "時刻表を読み込んでいます…";
+  try {
+    const pending = ensureStopDepartures(ids);
+    if (pending && !await pending) throw new Error("時刻表の取得に失敗");
+    if (!recordGuard.isCurrent(token)) return;
+    if (bus && date.value === bus.day.key) {
+      updateDay(preferred, calls[bus.position][1]);
+    } else {
+      updateDay();
+      if (bus) status.textContent = "この便の日付は対象外です。日付と区間を選んでください。";
+    }
+  } catch {
+    if (recordGuard.isCurrent(token)) status.textContent = "時刻表を読み込めませんでした。";
+    return;
+  }
+  date.disabled = false;
+  date.onchange = () => updateDay(to.value);
+  to.onchange = () => updateTimes();
+  time.onchange = reset;
+  run.onclick = async () => {
+    const request = reset();
+    run.disabled = true;
+    status.textContent = "記録を調べています…";
+    try {
+      if (!await ensureTripMap()) throw new Error("便の照合に失敗");
+      if (!recordGuard.isCurrent(request)) return;
+      const segments = recordSegments(departures, to.value, Number(time.value), tripMap);
+      const seconds = await fetchRecordMaximum(date.value, segments);
+      if (!recordGuard.isCurrent(request)) return;
+      status.textContent = seconds === null ? "記録がありません" : "";
+      if (seconds !== null) renderRecordSheet(date.value, from, to.value, time.selectedOptions[0].text, seconds);
+    } catch {
+      if (recordGuard.isCurrent(request)) status.textContent = "記録を取得できませんでした。再度お試しください。";
+    } finally {
+      if (recordGuard.isCurrent(request)) run.disabled = false;
+    }
+  };
+}

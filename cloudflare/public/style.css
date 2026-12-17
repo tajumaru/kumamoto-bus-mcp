@@ -1544,6 +1544,7 @@
   }
   body:not(.simple-mode):has(#home-view.gohome:not([hidden])) > header,
   body:not(.simple-mode):has(#duty-view:not([hidden])) > header,
+  body:not(.simple-mode):has(#delay-record-view:not([hidden])) > header,
   body:not(.simple-mode):has(#settings-view:not([hidden])) > header,
   body:not(.simple-mode):has(#create-view:not([hidden])) > header,
   body:not(.simple-mode):has(#my-route-view:not([hidden])) > header,
@@ -1717,4 +1718,26 @@
   }
   @media (prefers-reduced-motion: reduce) {
     #privacy-veil > img { animation: none; }
+  }
+
+  body.simple-mode #delay-record-view { display: none !important; }
+  #delay-record-view { padding-bottom: var(--bottom-bar-space); }
+  #delay-record-view label { display: block; margin-block: .85rem; }
+  #delay-record-view select { display: block; width: 100%; margin-top: .3rem; min-height: 44px; font: inherit; }
+  #record-sheet { background: var(--surface); border: 1px solid var(--ink); padding: 1.3rem; margin: 1rem 0; line-height: 1.8; }
+  #record-sheet h2 { text-align: center; }
+  #record-sheet small { display: block; border-top: 1px solid var(--line); padding-top: 1rem; }
+  @media print {
+    html:has(#delay-record-view:not([hidden]) #record-sheet:not([hidden])) {
+      background: white !important;
+    }
+    body:has(#delay-record-view:not([hidden]) #record-sheet:not([hidden])) > :not(#delay-record-view),
+    #delay-record-view:has(#record-sheet:not([hidden])) > :not(#record-sheet) { display: none !important; }
+    body:has(#delay-record-view:not([hidden]) #record-sheet:not([hidden])),
+    #delay-record-view, #record-sheet, #record-sheet * {
+      background: white !important; color: black !important; border-color: black !important;
+    }
+    body:has(#delay-record-view:not([hidden]) #record-sheet:not([hidden])),
+    #delay-record-view { min-height: 0 !important; padding: 0 !important; }
+    #record-sheet { break-inside: avoid; font-size: 12pt; padding: 12mm; }
   }

@@ -1479,6 +1479,9 @@ function renderDepartures() {
   });
   modeToggle.setAttribute("aria-pressed", String(fulldayMode));
   subActions.append(modeToggle);
+  if (!selection.ids && targetIds.length) {
+    subActions.append(button("遅れの記録", () => openDelayRecord(targetIds)));
+  }
   actions.append(subActions);
   const filters = element("div", undefined, "filters");
   const pool = fullday ? fullday.buses : matches;
