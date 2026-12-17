@@ -54,9 +54,9 @@ const data = {
 const stopsById = new Map(data.stops.map(stop => [stop.id, stop]));
 const env = factory(data, stopsById);
 
-const busAmakusa1 = { head: 0, trip: 0, stopId: "t1" }; // 天草行き・1のりば
-const busKiyama2 = { head: 1, trip: 1, stopId: "t2" };  // 木山行き・2のりば
-const busAmakusa2 = { head: 0, trip: 2, stopId: "t2" }; // 天草行き・2のりば（水道町経由）
+const busAmakusa1 = { head: 0, index: 0, stopId: "t1" }; // 天草行き・1のりば
+const busKiyama2 = { head: 1, index: 1, stopId: "t2" };  // 木山行き・2のりば
+const busAmakusa2 = { head: 0, index: 2, stopId: "t2" }; // 天草行き・2のりば（水道町経由）
 const buses = [busAmakusa1, busKiyama2, busAmakusa2];
 const headKeys = ["0", "1", "2"];
 const pfKeys = ["1", "2"];
@@ -64,7 +64,7 @@ const pfKeys = ["1", "2"];
 // --- のりばは便から引く ---
 assert.equal(env.busPlatform(busAmakusa1), "1");
 assert.equal(env.busPlatform(busKiyama2), "2");
-assert.equal(env.busPlatform({ head: 0, trip: 0, stopId: "unknown" }), "",
+assert.equal(env.busPlatform({ head: 0, index: 0, stopId: "unknown" }), "",
   "バス停が引けない便は pf なし（空文字）");
 
 // --- 行き先 → 有効なのりば ---

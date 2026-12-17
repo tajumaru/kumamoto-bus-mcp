@@ -148,9 +148,9 @@ function makeEnv(data) {
     times: {}, routes: [], heads: ["桜町バスターミナル", "水道町", "別の終点"], groups: [everyday],
   };
   const env = makeEnv(data);
-  const throughBus = { head: 0, trip: 0, stopId: "s0" };
-  const directBus = { head: 1, trip: 0, stopId: "s0" };
-  const otherBus = { head: 2, trip: 1, stopId: "s0" };
+  const throughBus = { head: 0, index: 0, stopId: "s0" };
+  const directBus = { head: 1, index: 0, stopId: "s0" };
+  const otherBus = { head: 2, index: 1, stopId: "s0" };
   env.setHeadFilter(null);
   assert.equal(env.busMatchesHeadFilter(otherBus), true, "絞り込みなしでは全部残る");
   env.setHeadFilter("1"); // 水道町で絞る
