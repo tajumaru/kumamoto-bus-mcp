@@ -413,7 +413,7 @@ async function openMapPick(trigger, previous, onPick) {
     extra.replaceChildren();
     const sheet = element("div", undefined, "mappick-sheet");
     const head = element("div", undefined, "mappick-sheet-head");
-    head.append(element("p", "この近くのお店", "mappick-sheet-title"));
+    head.append(element("p", "この近くの施設", "mappick-sheet-title"));
     const closeButton = element("button", "閉じる", "mappick-sheet-close");
     closeButton.type = "button";
     closeButton.addEventListener("click", closeClusterSheet);
@@ -706,13 +706,13 @@ async function openDutyMap(mapItems) {
 // から開く。バッチから開いた時はその避難所を中心に出す）。当番医の地図と同じ
 // モーダル・同じ地図インスタンスを使い回し、レイヤーだけ差し
 // 替える。ピンは緑の丸に白い家形（避難所と一目で分かる形）。
-// 開設中の一覧では開始時刻と混雑を、指定の一覧では種別を
+// 開設中の避難所だけを対象に、開始時刻と混雑を
 // ポップアップに出す。現在地も当番医の地図と同じ流儀で重ねる。
 function shelterPinIcon() {
   return pinIcon("map-pin-shelter", 26);
 }
 
-async function openShelterMap(mapItems, mode, focusItem = null) {
+async function openShelterMap(mapItems, focusItem = null) {
   const targets = (mapItems ?? []).filter(item =>
     item && Number.isFinite(item.lat) && Number.isFinite(item.lon));
   if (!targets.length) return;
