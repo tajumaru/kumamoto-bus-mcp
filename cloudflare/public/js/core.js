@@ -1104,13 +1104,9 @@ function leaveReturnView() {
   restore();
 }
 
-const bottomViews = ["settings-view", "my-route-view", "favorites-view", "duty-view", "create-view"];
-function hasBottomViews() {
-  return $("home-view") && bottomViews.every(id => $(id));
-}
-
 function openBottomView(viewId, tabId, focusId) {
-  if (!bottomViews.includes(viewId) || !hasBottomViews() || !$("bottom-bar") || !$(tabId) || !$(focusId)) return;
+  const viewIds = ["settings-view", "my-route-view", "favorites-view", "duty-view", "create-view"];
+  if (!viewIds.includes(viewId) || !$("home-view") || !viewIds.every(id => $(id)) || !$("bottom-bar") || !$(tabId) || !$(focusId)) return;
   leaveReturnView();
   if (!$("home-view").hidden) homeScrollTop = window.scrollY;
   $("home-view").hidden = true;
@@ -1140,7 +1136,7 @@ function showHomeView() {
   // 前に落とすのは、表示中のホームでホームボタンが押された時も通常表示に
   // 戻すため（returnHome はこの後に gohome を付け直す）。
   leaveReturnView();
-  if (!hasBottomViews() || !$("home-view").hidden) return false;
+  if (!$("home-view") || !$("settings-view") || !$("my-route-view") || !$("favorites-view") || !$("duty-view") || !$("create-view") || !$("home-view").hidden) return false;
   const favorites = $("place-favs");
   if (favorites && favorites.parentNode === $("favorites-view") && !$("home-place-favs")) return false;
   $("duty-view").hidden = true;
