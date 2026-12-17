@@ -841,9 +841,9 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
     ${sliceBetween(poiSource, "async function categoryWordPlaces", "\n}\n")}
     ${sliceBetween(poiSource, "async function searchPoiCategory", "\n}\n")}
     const dowChars = [..."月火水木金土日"];
-    return { paintDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode: () => { simpleMode = true; } };`,
+    return { dutyEntryNode, paintDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode: () => { simpleMode = true; } };`,
   );
-  const { paintDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode } = factory(
+  const { dutyEntryNode, paintDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode } = factory(
     id, window, { body: { classList: { contains: () => false } }, addEventListener() {} }, (tag, text, className) => Object.assign(node(), { tag, text, className }),
     async () => {
       if (!payload) throw new Error("取得失敗");
@@ -886,6 +886,10 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
     const card = list.children[0];
     assert.equal(list.children.length, 1);
     assert.equal(card.children[0].children[0].children[0].text, hospital.name);
+    for (const address of ["", undefined, "熊本市"]) {
+      const simpleCard = dutyEntryNode({ ...hospital, address }, null, null, true);
+      assert.equal(simpleCard.children[1].text, address ? "内・9:00~17:00・熊本市" : "内・9:00~17:00");
+    }
     const home = () => id("bottom-home").listeners.click({ currentTarget: id("bottom-home") });
     home();
     assert.equal(id("duty-view").hidden, true);
