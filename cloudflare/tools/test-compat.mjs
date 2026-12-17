@@ -16,14 +16,15 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
-// 段階3: 本体スクリプトは public/js/ へ分割した。検査対象は index.html と、
-// <script src> の読み込み順に連結した JS 全文とする（検査の総量は分割前と同じ）。
-const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
-const scriptParts = [];
-for (const match of pageHtml.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/script>/g)) {
-  scriptParts.push(await readFile(new URL(`../public/js/${match[1]}.js`, import.meta.url), "utf8"));
-}
-assert.ok(scriptParts.length > 0, "分割した JS が index.html から参照されていない");
+import { publicScripts } from "./public-js.mjs";
+
+// 遅延読み込みの JS も対象にする。
+const root = new URL("../", import.meta.url);
+const pageHtml = await readFile(new URL("public/index.html", root), "utf8");
+assert.match(pageHtml, /<script src="\/js\//);
+const scripts = await publicScripts(root);
+assert.ok(scripts.length > 0);
+const scriptParts = await Promise.all(scripts.map(path => readFile(new URL(path, root), "utf8")));
 const html = pageHtml + "\n" + scriptParts.join("\n");
 // 段階2でスタイルは public/style.css へ分離した。CSS の検査はそちらを見る。
 const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
