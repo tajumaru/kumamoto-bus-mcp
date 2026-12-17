@@ -204,9 +204,9 @@ const poiCategories = ["hospital", "supermarket", "convenience", "pharmacy", "st
   "hotel", "onsen", "sightseeing", "airport", "public", "cinema", "museum", "park",
   "sports", "worship", "cemetery", "community", "postoffice", "market",
   "bank", "diy", "electronics", "books",
-  "dentist", "drugstore", "clothes", "variety", "bakery"];
+  "dentist", "drugstore", "clothes", "variety", "bakery", "company"];
 assert.deepEqual(Object.keys(poi).sort(), [...poiCategories].sort(),
-  "poi.json のキーは31カテゴリちょうど（チップ8＋名前検索専用23）");
+  "poi.json のキーは32カテゴリちょうど（チップ8＋名前検索専用24）");
 // カテゴリごとの下限。商業施設（mall）は県内のモール・デパート自体が
 // 少ないため、他のカテゴリより低く置く。名前検索専用のカテゴリも
 // 実績の半分程度に置き、「生成が壊れて空になった」ことを検出する。
@@ -216,7 +216,7 @@ const poiMinimums = { hospital: 30, supermarket: 30, convenience: 30, pharmacy: 
   museum: 80, park: 100, sports: 50, worship: 300, cemetery: 10, community: 500,
   postoffice: 300, market: 5,
   bank: 30, diy: 20, electronics: 10, books: 10,
-  dentist: 25, drugstore: 20, clothes: 25, variety: 15, bakery: 20 };
+  dentist: 25, drugstore: 20, clothes: 25, variety: 15, bakery: 20, company: 10 };
 let poiTotal = 0;
 for (const category of poiCategories) {
   const entries = poi[category];
@@ -261,6 +261,8 @@ for (const [category, landmark] of [
   ["public", "熊本中央警察署"],
   ["public", "熊本市消防局健軍消防署"],
   ["bank", "日本政策金融公庫 熊本支店"],
+  ["company", "株式会社RKKCS"],
+  ["company", "株式会社熊本計算センター"],
 ]) {
   assert.ok(poi[category].some(([name]) => name === landmark),
     `poi.${category} に ${landmark} がある`);
