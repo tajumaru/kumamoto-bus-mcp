@@ -66,6 +66,7 @@ function buildShareText(info) {
 // 画面表示と同じ currentTrip / eventPosition / estimate で出す。
 function shareInfoFor(bus) {
   const calls = data.trips[bus.index];
+  if (!calls?.length) return;
   const live = currentTrip(bus);
   const target = alightTargetOf(bus);
   const [routeName] = String(data.routes[bus.route]).split("：");
@@ -107,7 +108,9 @@ function shareInfoFor(bus) {
 async function shareBusStatus() {
   if (!activeBus) return;
   const status = $(simpleMode ? "simple-share-status" : "share-status");
-  await shareTextOrCopy(buildShareText(shareInfoFor(activeBus)), status);
+  const info = shareInfoFor(activeBus);
+  if (!info) return;
+  await shareTextOrCopy(buildShareText(info), status);
 }
 
 // --- バス詳細の共有リンク（?bus=…）を開いた側の復元 ---
@@ -282,11 +285,12 @@ function toggleRouteFold() {
 
 function updateDetails() {
   if (!activeBus) return;
+  const calls = data.trips[activeBus.index];
+  if (!calls?.length) return;
   renderDetailTrend(activeBus);
   const list = $("route-list");
   list.replaceChildren();
   const live = currentTrip(activeBus);
-  const calls = data.trips[activeBus.index];
   // 「乗ってから約○分」の起点は、乗車バス停の予測時刻（遅れ込み）。
   const boardingCall = estimate(activeBus, activeBus.position, false, live);
   const at = eventPosition(activeBus, live);

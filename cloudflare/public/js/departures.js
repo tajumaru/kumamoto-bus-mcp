@@ -238,6 +238,10 @@ function unconfirmedDeparture(bus, now) {
     && !vehiclePassedStop(bus);
 }
 
+function keepDeparture(bus, now) {
+  return bus.predicted >= now || unconfirmedDeparture(bus, now);
+}
+
 function targetStopIds(target) {
   const anchor = target.stopId ? stopsById.get(target.stopId) : undefined;
   return target.ids ?? (anchor ? stopsByLabel.get(groupKey(anchor)) ?? [target.stopId]
@@ -1808,8 +1812,11 @@ function renderFullday(fullday, last, first, now, generation, target) {
     .sort((a, b) => a.scheduled - b.scheduled || a.predicted - b.predicted);
   // 遅れで発車順が変わるため、予測時刻が最も早い便を選ぶ。同時刻なら定刻順の先頭を残す。
   let nextBus;
+  const remaining = new Set();
   for (const bus of rows) {
-    if (bus.predicted >= now && (!nextBus || bus.predicted < nextBus.predicted)) {
+    if (!keepDeparture(bus, now)) continue;
+    remaining.add(bus);
+    if (!nextBus || bus.predicted < nextBus.predicted) {
       nextBus = bus;
     }
   }
@@ -1840,7 +1847,7 @@ function renderFullday(fullday, last, first, now, generation, target) {
     }
     card.append(row);
     if (cardVia) card.append(element("small", `経由：${cardVia}`, "muted"));
-    if (bus.predicted < now) card.classList.add("fd-passed");
+    if (!remaining.has(bus)) card.classList.add("fd-passed");
     if (cardStopDiffers(bus)) {
       const cardStop = stopsById.get(bus.stopId);
       if (cardStop) card.append(element("p", stopLabel(cardStop), "muted"));

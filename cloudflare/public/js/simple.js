@@ -526,7 +526,7 @@ function renderSimpleDepartures() {
   status.textContent = "";
   const now = Date.now() / 1000;
   const { matches, midnight } = matchingBuses(selection, now);
-  const upcoming = matches.filter(bus => bus.predicted >= now)
+  const upcoming = matches.filter(bus => keepDeparture(bus, now))
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
   if (!upcoming.length) {
     // 行った証拠がまだ無い便があれば、終わったとは言わない。
