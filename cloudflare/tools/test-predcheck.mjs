@@ -267,6 +267,10 @@ function restartStore() {
   env.PREDCHECK_STORE = binding(request => store.fetch(request));
 }
 const reportUrl = new URL(`https://norukuma.com/api/predcheck?date=${date}`);
+const routeStore = new PredcheckStore({ storage }, env);
+for (const [method, url] of [["PUT", reportUrl], ["GET", new URL(`/sample?date=${date}`, reportUrl)]]) {
+  assert.equal((await routeStore.fetch(new Request(url, { method }))).status, 404);
+}
 const getReport = async () => (await worker.fetch(new Request(reportUrl), env, {})).text();
 async function tick(time, snapshotTrips = {}) {
   at = time;

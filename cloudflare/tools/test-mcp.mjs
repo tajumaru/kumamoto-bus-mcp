@@ -44,6 +44,13 @@ const broken = await run('/mcp', { method: 'POST', body: '{' });
 const parseError = await broken.json();
 assert.equal(parseError.id, null);
 assert.equal(parseError.error.code, -32700);
+const unreadable = await run('/mcp', {
+  method: 'POST', duplex: 'half',
+  body: new ReadableStream({ pull(controller) { controller.error(new Error('read failed')); } }),
+});
+const readError = await unreadable.json();
+assert.equal(readError.id, null);
+assert.equal(readError.error.code, -32603);
 assert.equal((await (await post({ method: 'ping', id: 1 })).json()).error.code, -32600);
 assert.equal((await rpc('unknown')).error.code, -32601);
 assert.equal((await rpc('tools/call', { name: 'unknown', arguments: {} })).error.code, -32602);
@@ -317,13 +324,18 @@ assert.equal(paths.length, 7);
 update.stops = { 1: { dep: morning + 3720 } };
 assert.match(await query('next_buses'), /予定 2027-01-07 .*遅れ不明/);
 update.delayDate = '20270106';
-assert.match(await query('next_buses'), /120秒遅れ.*\n予定 2027-01-07 .*遅れ不明/);
+assert.match(await query('next_buses'), /2分遅れ.*\n予定 2027-01-07 .*遅れ不明/);
 update.stops[1] = { arr: morning + 3720, delay: 120 };
 assert.deepEqual((await query('next_buses')).split('\n'), expectedNext);
 delete update.stops;
 const filtered = async () => (await query('next_buses', { destination: 'a:2' })).split('\n')[0];
 const unknown = expectedNext[0].replace(' 見込み', ' → 終点 (a:2) 見込み');
-assert.match(await filtered(), /→ 終点 .*見込み 2027-01-06 08:02:00 あと62分 120秒遅れ/);
+assert.match(await filtered(), /→ 終点 .*見込み 2027-01-06 08:02:00 あと62分 2分遅れ/);
+for (const [delay, status] of [[-90, '2分早い'], [-59, '59秒早着'], [0, '定刻'], [59, '59秒遅れ'], [60, '1分遅れ']]) {
+  update.delay = delay;
+  assert.ok((await filtered()).includes(status + '（運行情報'), status);
+}
+update.delay = 120;
 stale = true;
 assert.equal(await filtered(), unknown);
 stale = false;

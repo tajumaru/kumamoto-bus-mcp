@@ -211,8 +211,11 @@ function prediction(rt, bus, now) {
     const at = event?.dep ?? (bus.scheduled + (delay ?? NaN));
     if (Number.isFinite(at)) {
       const seconds = at - bus.scheduled;
-      return { at, status: (seconds === 0 ? '定刻' : Math.abs(seconds) + '秒' + (seconds > 0 ? '遅れ' : '早着')) +
-        '（運行情報 ' + timestamp(live.delayAt) + '）' };
+      const length = Math.abs(seconds);
+      let status = '定刻';
+      if (length >= 60) status = Math.round(length / 60) + '分' + (seconds > 0 ? '遅れ' : '早い');
+      else if (length > 0) status = length + '秒' + (seconds > 0 ? '遅れ' : '早着');
+      return { at, status: status + '（運行情報 ' + timestamp(live.delayAt) + '）' };
     }
   }
   return { at: bus.scheduled, status: '遅れ不明' };

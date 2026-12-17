@@ -2837,8 +2837,8 @@ export default {
     return stub.fetch(request);
   },
 
-  // 毎分の Cron: PushStore に未送信の購読を走査させ、発車10分前に
-  // 入った対象へ通知を送る。判定と送信は PushStore 側にある。
+  // 毎分の Cron: PushStore に未送信の購読を走査させ、購読ごとの通知時刻
+  // （発車の5・10・15分前、未指定時は10分前）に達した対象へ通知を送る。
   async scheduled(event, env, ctx) {
     if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 0) {
       const store = env.PREDCHECK_STORE.get(env.PREDCHECK_STORE.idFromName("global"));
