@@ -331,7 +331,7 @@ export async function lookup(env, url, name, args, now) {
     }
     const calls = trips[trip];
     const position = calls?.findIndex(([i, t]) => i === stop.index && t === minute);
-    if (position === -1 || (targets && !calls)) throw new Error('missing call');
+    if (position === -1 || (targets && !calls)) continue;
     const drop = targets && alight(calls, position, targets, origins, times, group, trip);
     if (targets && !drop) continue;
     for (const day of row.service) {

@@ -47,6 +47,13 @@ const take = (at, trips, extra = {}) => {
 const byKind = (kind) => records.filter((row) => row.kind === kind);
 
 const actual = scheduledDep + 120;
+const old = actual - 1801;
+take(actual, { "bus:normal": { ...trip(actual, old, 3), vehicleAt: actual, lastSeen: old } });
+assert.equal(byKind("final").length, 0);
+take(actual, { "bus:normal": { ...trip(actual, actual, 3), vehicleAt: old } });
+assert.equal(byKind("final")[0].evidence, "vehicle");
+records = [];
+
 const forecasts = [
   [900, 180],
   [900, -60],
@@ -297,6 +304,29 @@ try {
   assert.match(collected, /配信に現れなかった便と停留所 5件/);
   assert.match(collected, /\| 5分未満（直前） \| 0\.0分 \| 0\.0% \| 1 \|/);
   assert.equal((await worker.fetch(new Request(reportUrl, { method: "POST" }), env, {})).status, 405);
+
+  let reads = 0;
+  let mapVersion = version;
+  const store = new PredcheckStore({ storage }, {
+    ...env,
+    ASSETS: { fetch: async request => {
+      reads++;
+      return Response.json(new URL(request.url).pathname === "/predcheck-timetable.json"
+        ? timetable : { ...tripMap, version: mapVersion });
+    } },
+  });
+  await store.collect();
+  assert.equal(reads, 2);
+  at += 599;
+  await store.collect();
+  assert.equal(reads, 2);
+  at += 1;
+  mapVersion = "different";
+  await assert.rejects(store.collect(), /版が一致しません/);
+  assert.equal(reads, 4);
+  mapVersion = version;
+  await store.collect();
+  assert.equal(reads, 6);
 } finally {
   Date.now = realNow;
   db.close();

@@ -251,6 +251,15 @@ assert.deepEqual((await query('next_buses')).split('\n'), expectedNext);
 assert.deepEqual((await query('direct_routes', { destination: 'a:2' })).split('\n'),
   expectedNext.map(row => row.split(' 見込み')[0] + ' → 終点 (a:2)'));
 
+// 先発便の停車順に乗車バス停がなくても、後続便は返す。
+const mixed = structuredClone(files);
+mixed['/stops-lite.json'].tripCount = 2;
+mixed['/times-chunks/times-0.json'].times['a:1'][0].unshift([450, 0, 0, 1]);
+mixed['/trips-chunks/trips-0.json'].trips[1] = [[1, 470]];
+const mixedEnv = { ASSETS: { fetch: req => Response.json(mixed[new URL(req.url).pathname]) } };
+assert.equal(await lookup(mixedEnv, base, 'direct_routes', { stop: 'a:1', destination: 'a:2' }, morning),
+  await query('direct_routes', { destination: 'a:2' }));
+
 // 07:00〜12:06の307便を逆順で収録。3ページの境界と7時台の両端も照合する。
 const timetable = structuredClone(files);
 const minutes = Array.from({ length: 307 }, (_, i) => 420 + i);
