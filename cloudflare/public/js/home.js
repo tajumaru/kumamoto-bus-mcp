@@ -1358,10 +1358,11 @@ function appendStopCard(box, name, now, editing = false, move = null, onOpen = (
     return;
   }
   const { matches, midnight } = matchingBuses({ stopName: name }, now);
-  const upcoming = matches.filter(bus => bus.predicted >= now)
+  const remaining = matches.filter(bus => keepDeparture(bus, now));
+  const upcoming = remaining
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
   // 終バス警告：今日の残り便が終バスだけ、または最後の便まで30分以内なら出す。
-  const todayRemaining = matches.filter(bus => bus.day.start <= midnight && bus.predicted >= now);
+  const todayRemaining = remaining.filter(bus => bus.day.start <= midnight);
   if (todayRemaining.length) {
     const last = lastDepartures(todayRemaining);
     const onlyLastLeft = todayRemaining.every(bus => isLastDeparture(bus, last));
@@ -1431,7 +1432,7 @@ function appendLineCard(box, favorite, now, editing = false, move = null) {
     return;
   }
   const { matches, midnight } = matchingBuses(favorite, now);
-  const upcoming = matches.filter(bus => bus.predicted >= now)
+  const upcoming = matches.filter(bus => keepDeparture(bus, now))
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
   if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
   for (const bus of upcoming) {
@@ -2195,7 +2196,7 @@ function paintNearbyHomeCard(name) {
     return;
   }
   const { matches, midnight } = matchingBuses({ stopName: name }, now);
-  const next = matches.filter(bus => bus.predicted >= now)
+  const next = matches.filter(bus => keepDeparture(bus, now))
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled)[0];
   if (!next) {
     card.append(element("p", "本日の残りの便はありません。", "muted"));

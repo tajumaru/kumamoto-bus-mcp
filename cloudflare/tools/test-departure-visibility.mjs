@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import vm from "node:vm";
+
+const read = name => readFile(new URL(`../public/js/${name}.js`, import.meta.url), "utf8");
+const [departures, home, simple, detail] = await Promise.all(
+  ["departures", "home", "simple", "detail"].map(read));
+function fn(source, name) {
+  const start = source.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, name);
+  return source.slice(start, source.indexOf("\n}", start) + 2);
+}
+
+const scheduled = 36000;
+const bus = { scheduled, predicted: scheduled, day: { start: 0 }, index: 0, route: 0, head: 0 };
+let now, passed;
+const nodes = new Map();
+function element(tag, label, classes = "") {
+  const node = {
+    classList: new Set(classes.split(" ")), append() {}, replaceChildren() {},
+    addEventListener() {}, setAttribute() {},
+  };
+  if (tag === "time" || classes) nodes.set(classes || tag, node);
+  return node;
+}
+const context = vm.createContext({
+  Date: { now: () => now * 1000 }, vehiclePassedStop: () => passed,
+  matchingBuses: () => ({ matches: [bus], midnight: 0 }),
+  data: { trips: [], routes: ["A"], heads: ["駅"] }, activeBus: bus,
+  daySeconds: 86400, selection: {}, stopsById: new Map(), stopsByName: new Map(),
+  fullLoaded: true, fullLoadFailed: false, expressOnly: false, platformFilter: null,
+  element, $: () => element(), document: { createDocumentFragment: element },
+  stopNameButton: () => element(), stopLabel: String, targetStopIds: () => [],
+  ensureStopDeparturesFirst() {}, scheduleRestLoad() {}, kickTripMap() {},
+  lastDepartures() {}, isLastDeparture: () => true, simplePositionText() {},
+  nextDayPrefix: () => "", timeText: String, countdownText: String,
+  busMatchesHeadFilter: () => true, groupBusesByDirection: () => [],
+  routeParts: () => ({}), appendServiceBadges() {}, cardStopDiffers() {}, clickableCard() {},
+});
+vm.runInContext([
+  departures.slice(departures.indexOf("const UNCONFIRMED_DEPARTURE_WINDOW_SEC"),
+    departures.indexOf("function targetStopIds(")),
+  fn(departures, "renderFullday"), fn(home, "appendStopCard"), fn(home, "appendLineCard"),
+  fn(home, "paintNearbyHomeCard"), fn(simple, "renderSimpleDepartures"),
+  fn(detail, "updateDetails"), fn(detail, "shareInfoFor"),
+].join("\n"), context);
+
+for (const [minutes, evidence, visible] of [[30, false, true], [61, false, false], [30, true, false]]) {
+  now = scheduled + minutes * 60;
+  passed = evidence;
+  const scenario = `${minutes}分後・通過証拠${passed}`;
+  for (const render of [
+    () => context.appendStopCard(element(), "駅", now, true),
+    () => context.appendLineCard(element(), bus, now),
+    () => context.paintNearbyHomeCard("駅"),
+  ]) {
+    nodes.clear();
+    render();
+    assert.equal(nodes.has("time"), visible, `${scenario} ${render}`);
+  }
+  nodes.clear();
+  context.renderSimpleDepartures();
+  assert.equal(nodes.has("simple-bus"), visible, scenario);
+  assert.equal(nodes.has("simple-none"), !visible, scenario);
+  nodes.clear();
+  context.renderFullday({ buses: [bus] }, null, null, now);
+  const classes = nodes.get("bus fd-card").classList;
+  assert.equal(classes.has("fd-passed"), !visible, scenario);
+  assert.equal(classes.has("fd-next"), visible, scenario);
+}
+
+// 描画・共有の依存関数を用意しなくても、停車順が無ければ手前で戻る。
+assert.doesNotThrow(() => context.updateDetails());
+assert.equal(context.shareInfoFor(bus), undefined);
+console.log("test-departure-visibility: OK");
