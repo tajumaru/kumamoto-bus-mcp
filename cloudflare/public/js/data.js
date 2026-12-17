@@ -741,7 +741,7 @@ function checkDataUpdate() {
   $("data-update").hidden = false;
 }
 
-$("data-update-close").addEventListener("click", () => {
+$("data-update-close")?.addEventListener("click", () => {
   $("data-update").hidden = true;
 });
 

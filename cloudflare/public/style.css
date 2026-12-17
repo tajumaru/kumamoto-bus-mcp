@@ -1717,4 +1717,5 @@
   }
   @media (prefers-reduced-motion: reduce) {
     #privacy-veil > img { animation: none; }
+    #privacy-veil > img.v-wave { animation: none; }
   }

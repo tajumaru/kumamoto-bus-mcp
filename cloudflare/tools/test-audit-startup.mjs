@@ -45,6 +45,11 @@ app.openBottomView("settings-view", "bottom-settings-button", "settings-title");
 assert.equal(home.hidden, false);
 
 const startup = await readFile(new URL("../public/js/startup.js", import.meta.url), "utf8");
+const splashSource = startup.slice(startup.indexOf("async function finishStartupSplash()"), startup.indexOf("function showStartFailure()"));
+await runInNewContext(splashSource + "\nfinishStartupSplash()", {
+  document: { querySelector: () => null },
+});
+
 const source = startup.slice(startup.indexOf("async function start()"), startup.indexOf("function pageVersionMismatch"));
 for (const failure of ["data", "render", "push", "map", "both", "empty", "none"]) {
   let failures = 0;
@@ -77,7 +82,7 @@ for (const failure of ["data", "render", "push", "map", "both", "empty", "none"]
     await Promise.resolve();
   }
   assert.equal(failures, ["data", "render", "map", "both"].includes(failure) ? 1 : 0, failure);
-  if (failure === "empty") assert.equal(status.textContent, "便の照合データを取得できませんでした。");
+  if (failure === "empty") assert.equal(status.textContent, "路線の対応データを取得できませんでした。");
   if (failure === "push") assert.equal(status.textContent, undefined);
 }
 console.log("初期化・画面切り替え・起動失敗の回帰テスト通過");
