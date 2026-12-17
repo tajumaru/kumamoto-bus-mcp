@@ -270,14 +270,12 @@ function isCurrentMapRequest(bus, request) {
 async function loadMap(bus, request) {
   const leafletReady = await ensureLeaflet();
   if (!isCurrentMapRequest(bus, request)) return false;
-  if (!leafletReady) {
-    $("detail-status").hidden = false;
-    $("detail-status").textContent = "地図を読み込めませんでした。";
-    return false;
-  }
+  if (!leafletReady) return false;
   await ensureGeo();
   if (!isCurrentMapRequest(bus, request)) return false;
-  const points = data.trips[bus.index].map(([index]) => data.stops[index])
+  const trip = data.trips?.[bus.index];
+  if (!trip?.length) return false;
+  const points = trip.map(([index]) => data.stops[index])
     .filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
     .map(stop => [stop.lat, stop.lon]);
   if (!points.length) return false;
@@ -358,9 +356,23 @@ $("map-toggle").addEventListener("click", async () => {
     const request = new AbortController();
     routeRequest = request;
     const bus = activeBus;
-    const loaded = await loadMap(bus, request);
+    let loaded;
+    try {
+      loaded = await loadMap(bus, request);
+    } catch {
+      loaded = false;
+    }
     if (!isCurrentMapRequest(bus, request)) return;
-    if (!loaded) { mapBusIndex = null; return; }
+    const status = $("detail-status");
+    const failure = "地図を読み込めませんでした。";
+    if (!loaded) {
+      mapBusIndex = null;
+      mapEl.hidden = true;
+      status.textContent = failure;
+      status.hidden = false;
+      return;
+    }
+    if (status.textContent === failure) status.hidden = true;
   }
   mapEl.hidden = false;
   // 雨雲ボタンを出す（各地図を開く側で揃える）。

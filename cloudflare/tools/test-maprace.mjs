@@ -18,11 +18,12 @@ const makeToggle = new Function("loadMap", `
     addEventListener: (_, handler) => { click = handler; },
     setAttribute: (name, value) => attributes.set(name, value),
   };
-  const $ = id => id === "map" ? mapEl : toggle;
+  const status = { hidden: true };
+  const $ = id => id === "map" ? mapEl : id === "detail-status" ? status : toggle;
   ${currentRequest}
   ${toggleSource}
   return {
-    click, mapEl, attributes,
+    click, mapEl, attributes, status,
     switchBus() {
       routeRequest.abort();
       activeBus = { index: 1 };
@@ -65,6 +66,25 @@ const makeToggle = new Function("loadMap", `
   assert.equal(env.mapEl.hidden, false);
   assert.equal(env.attributes.get("aria-expanded"), "true");
   assert.equal(loads, 2, "読み込み済みの地図は再取得しない");
+}
+
+{
+  let loads = 0;
+  const env = makeToggle(async () => {
+    if (++loads === 1) {
+      env.mapEl.hidden = false;
+      throw new Error("地図の初期化に失敗");
+    }
+    return true;
+  });
+  await env.click();
+  assert.equal(env.mapEl.hidden, true);
+  assert.equal(env.status.hidden, false);
+  assert.equal(env.status.textContent, "地図を読み込めませんでした。");
+  await env.click();
+  assert.equal(loads, 2, "例外の後は同じ便でも再試行する");
+  assert.equal(env.mapEl.hidden, false);
+  assert.equal(env.status.hidden, true);
 }
 
 const distanceSource = mapSource.slice(
