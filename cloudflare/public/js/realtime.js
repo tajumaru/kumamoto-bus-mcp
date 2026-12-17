@@ -125,8 +125,10 @@ async function refreshRealtime(routeTripIds = []) {
   if (document.hidden) return;
   const keys = currentRtKeys(routeTripIds);
   const queries = [];
-  for (let offset = 0; offset < keys.length; offset += 300) {
-    queries.push(`?trips=${keys.slice(offset, offset + 300).map(encodeURIComponent).join(",")}`);
+  // src/worker.js の filterData と遅れ傾向の取得上限に合わせる。
+  const batchSize = 300;
+  for (let offset = 0; offset < keys.length; offset += batchSize) {
+    queries.push(`?trips=${keys.slice(offset, offset + batchSize).map(encodeURIComponent).join(",")}`);
   }
   if (!queries.length) queries.push("?alerts=1");
   const query = queries.join("&");
@@ -152,7 +154,12 @@ async function refreshRealtime(routeTripIds = []) {
       if (responses.some(part => !part.ok)) throw new Error();
       const [fresh, ...rest] = await Promise.all(responses.map(part => part.json()));
       if (generation !== rtGeneration) return;
-      for (const part of rest) Object.assign(fresh.trips, part.trips);
+      for (const part of rest) {
+        Object.assign(fresh.trips, part.trips);
+        for (const field of ["trends", "trendProgress"]) {
+          if (part[field]) fresh[field] = Object.assign(fresh[field] || {}, part[field]);
+        }
+      }
       if (keys.length) smoothRealtime(fresh, keys);
       realtime = fresh;
       rtEtag = queries.length === 1 ? response.headers.get("ETag") : null;

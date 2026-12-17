@@ -733,6 +733,7 @@ export class RtStore {
     // 傾向の期限は、返すスナップショットの日付を「今日」として測る
     // （運行しなくなった便の古い観測を期限切れにするため）。
     const todayKey = trendDateKey(data.generatedAt ?? Math.floor(Date.now() / 1000));
+    // public/js/realtime.js の refreshRealtime の batchSize と同じ上限。
     for (const id of wanted.split(",").filter(Boolean).slice(0, 300)) {
       const record = await this.trendRecord(id);
       const display = trendForDisplay(record, todayKey);
@@ -1984,6 +1985,7 @@ async function filterData(data, url, loadSankoTimetable) {
   }
   const wanted = url.searchParams.get("trips");
   if (!wanted) return data;
+  // public/js/realtime.js の refreshRealtime の batchSize と同じ上限。
   const keys = new Set(wanted.split(",").filter(Boolean).slice(0, 300));
   if (!keys.size) return data;
   const trips = {};
