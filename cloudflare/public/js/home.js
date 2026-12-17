@@ -15,14 +15,25 @@ function loadFavorites() {
 }
 
 function favoriteSelection(entry) {
+  function resolveName(names, name) {
+    const index = names?.indexOf(name) ?? -1;
+    if (index >= 0) return String(index);
+    // busesAtStop は添字と名称の両方を照合する。数字だけの旧名称も区別する。
+    let missing = "missing:" + name;
+    while (names?.includes(missing)) missing = "missing:" + missing;
+    return missing;
+  }
+
   if (typeof entry === "string") {
     return stopsById.has(entry) ? { stopId: entry } : { stopName: entry };
   }
   if (!entry || typeof entry !== "object") return {};
   return {
     stopId: entry.sid ?? entry.stopId ?? entry.stop_id ?? entry.stop?.id ?? entry.id,
-    route: (entry.rid ?? entry.route ?? entry.routeIndex ?? entry.route_id ?? entry.routeId)?.toString(),
-    head: (entry.hid ?? entry.head ?? entry.headIndex ?? entry.headsign ?? entry.destination)?.toString(),
+    route: entry.rname !== undefined ? resolveName(data?.routes, entry.rname) :
+      (entry.rid ?? entry.route ?? entry.routeIndex ?? entry.route_id ?? entry.routeId)?.toString(),
+    head: entry.hname !== undefined ? resolveName(data?.heads, entry.hname) :
+      (entry.hid ?? entry.head ?? entry.headIndex ?? entry.headsign ?? entry.destination)?.toString(),
   };
 }
 
@@ -30,20 +41,55 @@ function sameFavorite(a, b) {
   return a.stopId === b.stopId && a.stopName === b.stopName && a.route === b.route && a.head === b.head;
 }
 
-function saveFavorites() {
-  localStorage.setItem(favoriteKey, JSON.stringify(favorites));
+function saveFavorites(entries = favorites) {
+  localStorage.setItem(favoriteKey, JSON.stringify(entries));
   localStorage.removeItem("favorites");
   localStorage.removeItem("busFavorites");
+}
+
+function namedLineFavorite(entry) {
+  if (entry?.t !== "line" || entry.rname !== undefined || entry.hname !== undefined) return entry;
+  const { sid, rid, hid } = entry;
+  if (rid == null && hid == null) return entry;
+  const named = { t: "line", sid };
+  if (rid != null) {
+    named.rname = data?.routes?.[rid];
+    if (typeof named.rname !== "string") return entry;
+  }
+  if (hid != null) {
+    named.hname = data?.heads?.[hid];
+    if (typeof named.hname !== "string") return entry;
+  }
+  return named;
+}
+
+let lineFavoritesMigrated = false;
+function migrateLineFavorites() {
+  if (lineFavoritesMigrated || !data?.routes?.length || !data?.heads?.length) return;
+  lineFavoritesMigrated = true;
+  try {
+    const next = favorites.map(namedLineFavorite);
+    if (next.some((entry, i) => entry !== favorites[i])) {
+      saveFavorites(next);
+      favorites = next;
+    }
+  } catch {
+    // 保存できない端末では従来の添字のまま使う。
+  }
 }
 
 function toggleFavorite(target) {
   if (favorites.some(entry => sameFavorite(favoriteSelection(entry), target))) {
     favorites = favorites.filter(entry => !sameFavorite(favoriteSelection(entry), target));
   } else {
-    favorites.push(target.route === undefined ? target.stopName ?? target.stopId :
-      { t: "line", sid: target.stopId, rid: Number(target.route), hid: Number(target.head) });
-    // ☆ を付けたバス停は当然出す：自動学習の削除記録があれば外す。
-    if (target.route === undefined) {
+    const line = { t: "line", sid: target.stopId };
+    if (target.route != null && target.route !== "") line.rid = Number(target.route);
+    if (target.head != null && target.head !== "") line.hid = Number(target.head);
+    if (line.rid !== undefined || line.hid !== undefined) {
+      favorites.push(namedLineFavorite(line));
+    } else {
+      favorites.push(target.stopName ?? target.stopId);
+      // ☆ を付けたバス停は当然出す：自動学習の削除記録があれば外す。
       const name = target.stopName ?? (target.stopId ? stopsById.get(target.stopId)?.name : undefined);
       if (name) unhideUsual(name);
     }
@@ -1707,6 +1753,7 @@ function showHomePlaceEditor(box, home = null) {
 }
 
 function renderUsual() {
+  migrateLineFavorites();
   if ($("my-route-cards")) renderFavoritesView();
   const section = $("usual-section");
   if (!section) return;

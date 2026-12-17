@@ -187,4 +187,67 @@ assert.ok(html.includes("headIcons.append(speechBtn)"),
 assert.ok(!html.includes('subActions.append(button(speechSpeaking'),
   "読み上げの文字ボタンが操作行に残っている");
 
-console.log("test-stopview: OK（指摘 #1・#3・#9 の条件を確認）");
+
+// 路線お気に入りは実際の保存・再読込を経て busesAtStop に渡す。
+{
+  const data = {
+    stops: [{ id: "s1", name: "駅前", pf: "", agency: "a" }],
+    trips: [[[0, 600]], [[0, 700]], [[0, 800]]],
+    times: { s1: { 0: [[600, 0, 0, 0], [700, 1, 0, 1], [800, 0, 1, 2]] } },
+    groups: [everyday],
+  };
+  const day = { start, key: "20260101", weekday: 3 };
+  const env = makeEnv(data);
+  const open = new Function("data", "localStorage", `
+    const renderDepartures = () => {}, renderUsual = () => {};
+    ${html.slice(html.indexOf("const favoriteKey ="), html.indexOf("function favoriteIconButton("))}
+    ${sliceFunction("favoriteOrderId")}
+    return { toggleFavorite, migrateLineFavorites, favoriteSelection, favoriteOrderId, entries: () => favorites };
+  `);
+  let saved = "[]";
+  let writes = 0;
+  const storage = {
+    getItem: key => key === "kumamoto-bus-favs-v1" ? saved : null,
+    setItem(key, value) { saved = value; writes++; },
+    removeItem() {},
+  };
+  let api;
+  const matches = entry => env.busesAtStop("s1", api.favoriteSelection(entry), [day]).map(bus => bus.index);
+  const named = { t: "line", sid: "s1", rname: "R0", hname: "H0" };
+  const old = { t: "line", sid: "s1", rid: 0, hid: 0 };
+  const invalid = { ...old, hid: 99 };
+  saved = JSON.stringify([old, invalid]);
+  api = open(data, storage);
+  api.migrateLineFavorites();
+  assert.equal(writes, 0);
+  assert.equal(matches(named).length, 0, "名称一覧の読み込み前は一致しない");
+  data.routes = ["R0", "R1"];
+  data.heads = ["H0", "H1"];
+  const blocked = open(data, { ...storage, setItem() { throw new Error("quota"); } });
+  blocked.migrateLineFavorites();
+  assert.deepEqual(blocked.entries(), [old, invalid]);
+  api.migrateLineFavorites();
+  api.migrateLineFavorites();
+  assert.equal(writes, 1);
+  assert.deepEqual(JSON.parse(saved), [named, invalid]);
+  assert.deepEqual(matches(api.entries()[0]), [0]);
+  assert.equal(api.favoriteOrderId(old), api.favoriteOrderId(named));
+
+  saved = "[]";
+  api = open(data, storage);
+  api.toggleFavorite({ stopId: "s1", route: "0", head: "0" });
+  api.toggleFavorite({ stopId: "s1", route: "0" });
+  api.toggleFavorite({ stopId: "s1", head: "0" });
+  api.toggleFavorite({ stopId: "s1", route: "0", head: "99" });
+  assert.deepEqual(JSON.parse(saved), [named, { t: "line", sid: "s1", rname: "R0" },
+    { t: "line", sid: "s1", hname: "H0" }, invalid]);
+  data.routes.reverse();
+  data.heads.reverse();
+  data.times.s1[0] = [[600, 1, 1, 0], [700, 0, 1, 1], [800, 1, 0, 2]];
+  api = open(data, storage);
+  assert.deepEqual(api.entries().map(matches), [[0], [0, 2], [0, 1], []]);
+  for (const filter of [{ rname: "0" }, { hname: "1" }, { rname: "" }, { hname: "廃止" }]) {
+    assert.deepEqual(matches({ t: "line", sid: "s1", ...filter }), []);
+  }
+}
+console.log("test-stopview: OK（指摘 #1・#3・#9 と路線お気に入りを確認）");
