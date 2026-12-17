@@ -1,15 +1,57 @@
 "use strict";
 const favoriteKey = "kumamoto-bus-favs-v1";
-let favorites = loadFavorites();
+const savedLists = new Map();
+let favorites = rememberList(favoriteKey, loadFavorites());
 
-function loadFavorites() {
+// 回数などをその場で更新しても、読み込み時点の値を比較できるようにする。
+function rememberList(key, entries) {
+  savedLists.set(key, JSON.stringify(entries));
+  return entries;
+}
+
+function readList(key) {
+  const raw = localStorage.getItem(key);
+  try {
+    const list = JSON.parse(raw);
+    return Array.isArray(list) ? list : [];
+  } catch { return []; }
+}
+
+// 前回このタブで見た一覧からの変更だけを、保存直前の一覧に反映する。
+function saveList(key, entries, {
+  same = (a, b) => a === b,
+  update = (item, old, latest) => old === undefined ? latest : item,
+  finish = list => list,
+} = {}) {
+  const snapshot = savedLists.get(key);
+  let current = key === favoriteKey ? loadFavorites(true) : readList(key);
+  if (key !== favoriteKey && key !== usualKey) current = current.filter(item => typeof item === "string");
+  const changed = JSON.stringify(current) !== snapshot;
+  let merged = entries;
+  if (changed) {
+    const base = JSON.parse(snapshot);
+    const removed = base.filter(old => !entries.some(item => same(old, item)));
+    merged = current.filter(item => !removed.some(old => same(old, item)));
+    for (const item of entries) {
+      const old = base.find(entry => same(entry, item));
+      if (JSON.stringify(old) === JSON.stringify(item)) continue;
+      const index = merged.findIndex(entry => same(entry, item));
+      if (index >= 0) merged[index] = update(item, old, merged[index]);
+      else if (old === undefined) merged.push(item);
+    }
+  }
+  const result = finish(merged, changed);
+  localStorage.setItem(key, JSON.stringify(result));
+  return rememberList(key, result);
+}
+
+function loadFavorites(strict = false) {
   const result = [];
   const keys = [favoriteKey, "favorites", "busFavorites"];
   for (const key of keys) {
-    try {
-      const saved = JSON.parse(localStorage.getItem(key));
-      if (Array.isArray(saved)) result.push(...saved);
-    } catch {}
+    try { result.push(...readList(key)); } catch (error) {
+      if (strict) throw error;
+    }
   }
   return result;
 }
@@ -42,7 +84,13 @@ function sameFavorite(a, b) {
 }
 
 function saveFavorites(entries = favorites) {
-  localStorage.setItem(favoriteKey, JSON.stringify(entries));
+  const same = (a, b) => {
+    if (a?.t === "my-route" || b?.t === "my-route") {
+      return a?.t === b?.t && favoriteOrderId(a) === favoriteOrderId(b);
+    }
+    return sameFavorite(favoriteSelection(a), favoriteSelection(b));
+  };
+  favorites = saveList(favoriteKey, entries, { same });
   localStorage.removeItem("favorites");
   localStorage.removeItem("busFavorites");
 }
@@ -71,7 +119,6 @@ function migrateLineFavorites() {
     const next = favorites.map(namedLineFavorite);
     if (next.some((entry, i) => entry !== favorites[i])) {
       saveFavorites(next);
-      favorites = next;
     }
   } catch {
     // 保存できない端末では従来の添字のまま使う。
@@ -313,6 +360,7 @@ let usualStops = (() => {
     return Array.isArray(saved) ? saved.filter(e => e && typeof e.name === "string") : [];
   } catch { return []; }
 })();
+rememberList(usualKey, usualStops);
 
 function recordUsual(target) {
   const name = target.stopName ?? (target.stopId ? stopsById.get(target.stopId)?.name : undefined);
@@ -324,9 +372,22 @@ function recordUsual(target) {
   } else {
     usualStops.push({ name, count: 1, last: Date.now() });
   }
-  usualStops.sort((a, b) => (b.count - a.count) || (b.last - a.last));
-  usualStops = usualStops.slice(0, 8);
-  try { localStorage.setItem(usualKey, JSON.stringify(usualStops)); } catch {}
+  saveUsualStops();
+}
+
+function saveUsualStops() {
+  const rank = list => list.sort((a, b) => (b.count - a.count) || (b.last - a.last)).slice(0, 8);
+  try {
+    usualStops = saveList(usualKey, usualStops, {
+      same: (a, b) => a?.name === b?.name,
+      update(item, old, latest) {
+        // 同じバス停を別タブでも開いた場合は、このタブで増えた回数だけ足す。
+        const delta = item.count - (old ? old.count ?? 1 : 0);
+        return { ...latest, count: (latest.count ?? 1) + delta, last: Math.max(item.last, latest.last ?? 0) };
+      },
+      finish: list => rank(list.filter(e => typeof e?.name === "string")),
+    });
+  } catch { usualStops = rank(usualStops); }
 }
 
 // 自動学習分の表示順。編集モードで手動で並べ替えた順序を名前の列で
@@ -356,9 +417,10 @@ let usualHidden = (() => {
     return Array.isArray(saved) ? saved.filter(name => typeof name === "string") : [];
   } catch { return []; }
 })();
+rememberList(usualHiddenKey, usualHidden);
 
 function saveUsualHidden() {
-  try { localStorage.setItem(usualHiddenKey, JSON.stringify(usualHidden)); } catch {}
+  try { usualHidden = saveList(usualHiddenKey, usualHidden); } catch {}
 }
 
 function isUsualHidden(name) {
@@ -426,17 +488,19 @@ let recentStops = (() => {
     return Array.isArray(saved) ? saved.filter(name => typeof name === "string") : [];
   } catch { return []; }
 })();
+rememberList(recentKey, recentStops);
 
 function recordRecent(target) {
   const name = target.stopName ?? (target.stopId ? stopsById.get(target.stopId)?.name : undefined);
   if (!name || !stopsByName.has(name)) return;
-  recentStops = [name, ...recentStops.filter(entry => entry !== name)].slice(0, 5);
-  try { localStorage.setItem(recentKey, JSON.stringify(recentStops)); } catch {}
+  const prepend = list => [name, ...list.filter(entry => entry !== name)].slice(0, 5);
+  try { recentStops = saveList(recentKey, recentStops, { finish: prepend }); }
+  catch { recentStops = prepend(recentStops); }
 }
 
 function clearRecentStops() {
   recentStops = [];
-  try { localStorage.removeItem(recentKey); } catch {}
+  try { recentStops = saveList(recentKey, recentStops); } catch {}
   renderRecentStops();
 }
 
@@ -694,6 +758,7 @@ let favOrder = (() => {
     return Array.isArray(saved) ? saved.filter(id => typeof id === "string") : [];
   } catch { return []; }
 })();
+rememberList(favOrderKey, favOrder);
 let favOrderEditing = false;
 
 function favoriteOrderId(entry) {
@@ -752,7 +817,16 @@ function moveFavoriteCard(cards, index, delta) {
   // 表示されていないお気に入り（上限で隠れた分など）の順序は後ろに残す。
   for (const id of favOrder) if (!ids.includes(id)) ids.push(id);
   favOrder = ids;
-  try { localStorage.setItem(favOrderKey, JSON.stringify(favOrder)); } catch {}
+  try {
+    favOrder = saveList(favOrderKey, ids, { finish(list, changed) {
+      if (!changed) return ids;
+      // 別タブの並びを保ち、今回入れ替えた2枚だけを動かす。
+      const first = list.indexOf(ids[Math.min(index, target)]);
+      const second = list.indexOf(ids[Math.max(index, target)]);
+      if (second >= 0 && first > second) [list[first], list[second]] = [list[second], list[first]];
+      return list;
+    } });
+  } catch {}
   renderUsual();
 }
 
@@ -800,7 +874,7 @@ function removeFavoriteCard(card) {
     favorites = favorites.filter(entry => !sameFavorite(favoriteSelection(entry), card.favorite));
   }
   favOrder = favOrder.filter(id => id !== card.id);
-  try { localStorage.setItem(favOrderKey, JSON.stringify(favOrder)); } catch {}
+  try { favOrder = saveList(favOrderKey, favOrder); } catch {}
   if (card.kind !== "my-route") {
     try { saveFavorites(); } catch {}
   }
@@ -1353,7 +1427,7 @@ $("my-route-save")?.addEventListener("click", () => {
 
 function removeUsual(name) {
   usualStops = usualStops.filter(e => e.name !== name);
-  try { localStorage.setItem(usualKey, JSON.stringify(usualStops)); } catch {}
+  saveUsualStops();
   usualOrder = usualOrder.filter(entryName => entryName !== name);
   saveUsualOrder();
   // 消したバス停は自動学習で再び出さないよう、削除の記録を残す。

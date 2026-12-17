@@ -237,4 +237,32 @@ assert.deepEqual(env6.currentTrip(bus), {},
 realtime6.trips["rt-trip-1"] = { vehicle: { lat: 32.8, lon: 130.7 }, feedAt: nowSec };
 assert.ok(env6.currentTrip(bus).trip, "車両位置だけの便は feedAt で判断する");
 
+// 301件目以降の便にも、遅れ傾向と集計途中の日数を表示できること。
+const refresh = new Function("fetch", `
+  const fullLoaded = true, fullLoadFailed = false, document = { hidden: false };
+  const currentRtKeys = ids => ids, timeoutSignal = () => null;
+  const renderRealtime = () => {}, smoothRealtime = () => {};
+  let rtFetchMark = {}, rtGeneration = 0, rtRetryTimer = null, rtRetryArmed = false;
+  let rtEtag = null, rtState, realtime;
+  async ${sliceFunction("refreshRealtime")}
+  return async ids => { await refreshRealtime(ids); return realtime; };
+`);
+for (const emptyFirst of [false, true]) {
+  const sizes = [];
+  const run = refresh(async url => {
+    const ids = url.split("=")[1].split(",");
+    sizes.push(ids.length);
+    const body = { trips: { [ids[0]]: {} } };
+    if (!emptyFirst || sizes.length > 1) {
+      body.trends = { [ids[0]]: { days: 7 } };
+      body.trendProgress = { [ids[1]]: { days: 2 } };
+    }
+    return { ok: true, headers: new Headers(), json: async () => body };
+  });
+  const merged = await run(Array.from({ length: 302 }, (_, i) => "t" + i));
+  assert.deepEqual(sizes, [300, 2]);
+  assert.deepEqual(Object.keys(merged.trips), ["t0", "t300"]);
+  assert.deepEqual(Object.keys(merged.trends), emptyFirst ? ["t300"] : ["t0", "t300"]);
+  assert.deepEqual(Object.keys(merged.trendProgress), emptyFirst ? ["t301"] : ["t1", "t301"]);
+}
 console.log("test-realtime OK");
