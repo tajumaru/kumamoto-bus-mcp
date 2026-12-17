@@ -10,7 +10,7 @@
 // （build-fares.py）は対応表の新しい形式 {"version","entries"} を
 // 一覧として直接読んでいた（Codex レビュー第4弾・高1）。
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import { tmpdir } from "node:os";
@@ -258,11 +258,38 @@ with ZipFile(sys.argv[1], "w") as archive:
     for n, data in files.items():
         archive.writestr(n, data)
 `, zip]);
-  for (const script of ["export-data.py", "build-trip-map.py", "build-fares.py"]) {
-    assert.throws(() => run("python3", [join(tools, script), gtfs]), /calendar_dates\.txt/);
+  const generate = (script, args, feed) => {
+    const result = spawnSync("python3", [join(tools, script), ...args], { env, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stderr.split("\n").some(line => line.startsWith("::warning::")
+      && line.includes(feed) && line.includes("calendar_dates.txt") && line.includes("例外日なし")), result.stderr);
+  };
+  generate("export-data.py", [gtfs], slugs[0] + ".zip");
+  const withoutDates = await readJson("data.json");
+  assert.equal(withoutDates.trips.length, data.trips.length - 1, "追加日だけの便が1便減る");
+  for (const group of withoutDates.groups.filter(g => g.slug === slugs[0])) {
+    assert.deepEqual(group.add, []);
+    assert.deepEqual(group.rem, []);
   }
-  assert.throws(() => run("python3", [join(tools, "export-data.py"), "--tram", zip, join(pub, "tram.json")]),
-    /calendar_dates\.txt/);
+  run("node", [join(tools, "build-lite.mjs")]);
+  for (const script of ["build-trip-map.py", "build-fares.py"]) {
+    generate(script, [gtfs], slugs[0] + ".zip");
+  }
+
+  const tram = join(gtfs, "shiden.zip");
+  run("python3", ["-c", `
+import sys
+from zipfile import ZipFile
+with ZipFile(sys.argv[1]) as bus, ZipFile(sys.argv[2], "w") as archive:
+    for name in ("calendar", "stops", "trips", "stop_times"):
+        archive.writestr(name + ".txt", bus.read(name + ".txt"))
+    archive.writestr("feed_info.txt", "feed_start_date,feed_end_date\\n20260101,20270131")
+    archive.writestr("routes.txt", "route_id,route_long_name,route_color\\nR1,市電,000000")
+    archive.writestr("fare_attributes.txt", "fare_id,price,currency_type\\nF1,200,JPY")
+    archive.writestr("fare_rules.txt", "fare_id\\nF1")
+`, zip, tram]);
+  generate("export-data.py", ["--tram", tram, join(pub, "tram.json")], "shiden.zip");
+  assert.equal((await readJson("tram.json")).trips.length, 1);
 
   console.log("test-pipeline: OK（小さな入力から一式を再生成でき、版番号が全ファイルで一致する）");
 } finally {

@@ -47,7 +47,7 @@ from collections import defaultdict
 from pathlib import Path
 from zipfile import ZipFile
 
-from gtfs_inputs import FEEDS, check_feeds, require_dates
+from gtfs_inputs import FEEDS, check_feeds, warn_missing_dates
 
 from seasonal_closures import apply_closures, load_closures
 
@@ -88,7 +88,8 @@ def export_tram(feed, output):
         return hour * 3600 + minute * 60 + second
 
     with ZipFile(feed) as archive:
-        require_dates(archive)
+        warn_missing_dates(archive)
+        has_dates = "calendar_dates.txt" in archive.namelist()
         info, = read(archive, "feed_info")
         groups = {}
         for row in read(archive, "calendar"):
@@ -117,7 +118,9 @@ def export_tram(feed, output):
             calls[row["trip_id"]].append((int(row["stop_sequence"]), call))
         trips = [[group_indices[row["service_id"]], route_indices[row["route_id"]], row["trip_headsign"],
                   [call for _, call in sorted(calls[row["trip_id"]])]]
-                 for row in read(archive, "trips")]
+                 for row in read(archive, "trips")
+                 # 例外表がなければ、追加日だけで走る市電の便には運行日がない。
+                 if row["service_id"] in group_indices or has_dates]
         payload = dict(start=info["feed_start_date"], end=info["feed_end_date"],
                        fare=tram_flat_fare(archive), stops=stops, routes=list(routes.values()),
                        groups=list(groups.values()), trips=trips)

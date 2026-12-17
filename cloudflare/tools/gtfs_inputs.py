@@ -5,9 +5,10 @@ from zipfile import ZipFile
 FEEDS = ("kumabus", "toshibus", "sankobus", "dentetsu")
 
 
-def require_dates(archive):
+def warn_missing_dates(archive):
     if "calendar_dates.txt" not in archive.namelist():
-        raise ValueError(f"{archive.filename}: calendar_dates.txt がありません")
+        print(f"::warning::【警告】{archive.filename}: calendar_dates.txt がありません。"
+              "例外日なしで生成を続行します。", file=sys.stderr)
 
 
 def check_feeds(directory):
@@ -16,4 +17,4 @@ def check_feeds(directory):
             print(f"警告: 未登録の事業者の可能性があります。対象外: {path}", file=sys.stderr)
     for slug in FEEDS:
         with ZipFile(directory / (slug + ".zip")) as archive:
-            require_dates(archive)
+            warn_missing_dates(archive)

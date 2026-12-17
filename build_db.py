@@ -4,6 +4,7 @@ import csv
 import io
 import os
 import sqlite3
+import sys
 import tempfile
 import warnings
 import unicodedata
@@ -53,6 +54,10 @@ def records(archive, table):
     try:
         source = archive.open(f"{table}.txt")
     except KeyError:
+        if table == "calendar_dates":
+            print(f"::warning::【警告】{archive.filename}: calendar_dates.txt がありません。"
+                  "例外日なしで生成を続行します。", file=sys.stderr)
+            return
         if table in {"calendar", "feed_info", "translations"}:
             return
         raise

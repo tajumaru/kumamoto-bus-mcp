@@ -16,15 +16,15 @@ assert.deepEqual({ ...runInNewContext("(" + literal + ")") }, { ...AGENCY_NAMES,
 
 const names = execFileSync("python3", ["-B", "-c", `
 import json, build_db
-from io import BytesIO
+from contextlib import redirect_stderr
+from io import BytesIO, StringIO
 from zipfile import ZipFile
-with ZipFile(BytesIO(), "w") as archive:
-    try:
-        list(build_db.records(archive, "calendar_dates"))
-    except KeyError as error:
-        assert "calendar_dates.txt" in str(error)
-    else:
-        raise AssertionError("calendar_dates.txt")
+stderr = StringIO()
+with ZipFile(BytesIO(), "w") as archive, redirect_stderr(stderr):
+    archive.filename = "dentetsu.zip"
+    assert list(build_db.records(archive, "calendar_dates")) == []
+assert stderr.getvalue().startswith("::warning::")
+assert "dentetsu.zip" in stderr.getvalue() and "calendar_dates.txt" in stderr.getvalue()
 print(json.dumps(build_db.FEEDS))
 `], { cwd: new URL("../../", import.meta.url) });
 assert.deepEqual(JSON.parse(names), { ...AGENCY_NAMES, sankobus: "九州産交バス・産交バス" });

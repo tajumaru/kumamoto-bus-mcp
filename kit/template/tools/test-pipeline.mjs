@@ -10,7 +10,7 @@
 // （build-fares.py）は対応表の新しい形式 {"version","entries"} を
 // 一覧として直接読んでいた（Codex レビュー第4弾・高1）。
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -179,8 +179,22 @@ with ZipFile(sys.argv[1], "w") as archive:
     for n, data in files.items():
         archive.writestr(n, data)
 `, zip]);
-  for (const script of ["export-data.py", "build-trip-map.py", "build-fares.py"]) {
-    assert.throws(() => run("python3", [join(tools, script), gtfs]), /calendar_dates\.txt/);
+  const generate = (script, args, feed) => {
+    const result = spawnSync("python3", [join(tools, script), ...args], { env, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stderr.split("\n").some(line => line.startsWith("::warning::")
+      && line.includes(feed) && line.includes("calendar_dates.txt") && line.includes("例外日なし")), result.stderr);
+  };
+  generate("export-data.py", [gtfs], slugs[0] + ".zip");
+  const withoutDates = await readJson("data.json");
+  assert.equal(withoutDates.trips.length, data.trips.length - 1, "追加日だけの便が1便減る");
+  for (const group of withoutDates.groups.filter(g => g.slug === slugs[0])) {
+    assert.deepEqual(group.add, []);
+    assert.deepEqual(group.rem, []);
+  }
+  run("node", [join(tools, "build-lite.mjs")]);
+  for (const script of ["build-trip-map.py", "build-fares.py"]) {
+    generate(script, [gtfs], slugs[0] + ".zip");
   }
 
   console.log("test-pipeline: OK（小さな入力から一式を再生成でき、版番号が全ファイルで一致する）");
