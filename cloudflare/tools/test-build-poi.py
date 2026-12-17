@@ -68,6 +68,17 @@ class SalonAddressTest(unittest.TestCase):
 
 
 class GenerationTest(unittest.TestCase):
+    @patch.object(poi, "in_extra_places_area", return_value=True)
+    def test_company_places(self, _inside):
+        places = {category: {} for category in poi.CATEGORIES}
+        poi.add_extra_places(places)
+        entries = poi.dedupe_by_name(poi.dedupe(sorted(places["company"].values())))
+        self.assertEqual(len(entries), 20)
+        # 同じJR熊本白川ビルに入る2社もそれぞれ検索できるように残す。
+        self.assertEqual({entry[0] for entry in entries if entry[1:3] == [32.7910, 130.6899]},
+                         {"株式会社RKKCS", "株式会社西日本エグゼック"})
+
+
     def test_boundary_failure(self):
         with patch.object(poi.urllib.request, "urlopen", side_effect=OSError):
             with self.assertRaises(RuntimeError):
@@ -79,6 +90,8 @@ class GenerationTest(unittest.TestCase):
     def run_generation(self, salons, remove_variety=False):
         def populate(elements, places):
             for category in places:
+                if category == "company":
+                    continue  # 手動追加のみ
                 count = salons if category == "salon" else 1500
                 places[category].update({(str(i),): [str(i), 32.8, 130.7] for i in range(count)})
 

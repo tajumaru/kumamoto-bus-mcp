@@ -44,6 +44,7 @@
   キーを足すだけで名前検索に載る。チップは index.html の data-poi と
   poi.js の poiCategories が決めるので、そちらに足さなければ画面の
   カテゴリボタンは増えない）：
+    company:     求人のあるIT企業（EXTRA_PLACES のみ）
     hotel:       tourism=hotel / motel / hostel / guest_house /
                  apartment / chalet（旅館・民宿を含む宿泊施設）
     onsen:       amenity=public_bath（温泉・銭湯・スーパー銭湯）＋
@@ -233,7 +234,7 @@ CATEGORIES = ["hospital", "supermarket", "convenience", "pharmacy", "station", "
               "hotel", "onsen", "sightseeing", "airport", "public", "cinema", "museum", "park",
               "sports", "worship", "cemetery", "community", "postoffice", "market",
               "bank", "diy", "electronics", "books",
-              "dentist", "drugstore", "clothes", "variety", "bakery"]
+              "dentist", "drugstore", "clothes", "variety", "bakery", "company"]
 # 現行の収録数と手動追加数。通常の増減を許しつつ、約2割を超える減少を検出する。
 STRICT_CATEGORIES = {
     "hospital": (240, 12), "supermarket": (144, 0), "convenience": (460, 0),
@@ -462,6 +463,27 @@ EXTRA_PLACES = [
     ("sightseeing", "くまモンスクエア", 32.8018121, 130.712455),
     ("sightseeing", "くまモンビレッジ", 32.800516, 130.7038347),
     ("sightseeing", "くまモンポート八代", 32.5276359, 130.5388809),
+    # 求人のある熊本のIT企業20社。出典: candidates.md（2026-12-17調査）
+    ("company", "株式会社RKKCS", 32.7910, 130.6899),
+    ("company", "株式会社熊本計算センター", 32.7946, 130.7301),
+    ("company", "株式会社KIS", 32.7665, 130.7166),
+    ("company", "株式会社システムフォレスト", 32.7822, 130.7063),
+    ("company", "株式会社九州ソフタス", 32.7895, 130.6903),
+    ("company", "株式会社ソフトウエアビジョン", 32.7916, 130.6912),
+    ("company", "株式会社S・T・K", 32.7880, 130.7549),
+    ("company", "株式会社アクセント", 32.7805, 130.6588),
+    ("company", "株式会社ナトーコンピュータ", 32.7912, 130.7557),
+    ("company", "株式会社アドバンティブ", 32.8211, 130.8406),
+    ("company", "アワーズ・インフォメーション・システム株式会社", 32.7432, 130.7381),
+    ("company", "株式会社Lbose（エルボーズ）", 32.8010, 130.7131),
+    ("company", "ソーイ株式会社", 32.7998, 130.7082),
+    ("company", "株式会社サイバーレコード", 32.7777, 130.7048),
+    ("company", "株式会社電盛社", 32.7844, 130.6975),
+    ("company", "アルサーガパートナーズ株式会社", 32.7987, 130.7062),
+    ("company", "株式会社西日本エグゼック", 32.7910, 130.6899),
+    ("company", "株式会社NEXUS", 32.7631, 130.6947),
+    ("company", "株式会社MICHIRU", 32.8014, 130.7130),
+    ("company", "株式会社ベアールートシステム", 32.7946, 130.6952),
 ]
 
 # 読みの生成はバス停と同じ add-yomi.py の to_yomi を使う（上書き辞書も
