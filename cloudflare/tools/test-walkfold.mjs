@@ -108,6 +108,25 @@ const tail = "カードを押すと、選んだ行き方の案内が開きます
     "市電込みで畳む時は注記・出典も入れ物の中");
 }
 
+// 500m 圏外の降車停も、降車後の徒歩を含めて全徒歩と比べる。
+{
+  const walkCard = new Function("element", "button", "distanceMeters", `
+    const routeOrigin = { geo: true };
+    const routeOriginPoint = () => ({ lat: 32.8, lon: 130.7 });
+    const routeDestination = { place: { lat: 32.81, lon: 130.7 }, walkByName: new Map() };
+    const placeShortLabel = () => ({ main: "目的地" });
+    const stopsByName = new Map([["降車停", [1]]]);
+    const stopsById = new Map([[1, { lat: 32.801, lon: 130.7 }]]);
+    ${sliceFunction("destWalkMinutes")}
+    ${sliceFunction("walkCard")}
+    return walkCard;
+  `)(fakeElement, fakeButton, (lat, lon, point) => point.lat === 32.801 ? 1489 : 1600);
+  const bus = { arrStopName: "降車停", arr: 60 };
+  assert.equal(walkCard(0, [bus])?.className, "walk-card",
+    "全徒歩20分と乗車1分＋降車後徒歩19分が同着なら徒歩カードを出す");
+  assert.equal(walkCard(0, [{ ...bus, arr: 59 }]), null, "バスが1秒早ければ出さない");
+}
+
 // --- 配線：畳む条件は徒歩カードの有無だけ（新しい閾値を作らない） ---
 {
   const start = routeJs.indexOf("async function renderRouteResults");

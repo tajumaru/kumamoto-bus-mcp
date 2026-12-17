@@ -2176,8 +2176,8 @@ function walkCard(now, cards) {
       earliestBus = Math.min(earliestBus, card.total);
       continue;
     }
-    const stopDistance = routeDestination.walkByName.get(card.arrStopName);
-    const tail = stopDistance === undefined ? 0 : stopDistance / 80 * 60;
+    const tailMinutes = destWalkMinutes(card.arrStopName, routeDestination);
+    const tail = tailMinutes === undefined ? 0 : tailMinutes * 60;
     earliestBus = Math.min(earliestBus, card.arr + tail);
   }
   if (!Number.isFinite(earliestBus) || walkArrival > earliestBus) return null;
