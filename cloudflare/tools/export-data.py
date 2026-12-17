@@ -47,9 +47,10 @@ from collections import defaultdict
 from pathlib import Path
 from zipfile import ZipFile
 
+from gtfs_inputs import FEEDS, check_feeds, require_dates
+
 from seasonal_closures import apply_closures, load_closures
 
-FEEDS = ("kumabus", "toshibus", "sankobus", "dentetsu")  # 出現順に使う走査の順
 WEEK = "monday tuesday wednesday thursday friday saturday sunday".split()
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -87,6 +88,7 @@ def export_tram(feed, output):
         return hour * 3600 + minute * 60 + second
 
     with ZipFile(feed) as archive:
+        require_dates(archive)
         info, = read(archive, "feed_info")
         groups = {}
         for row in read(archive, "calendar"):
@@ -124,6 +126,7 @@ def export_tram(feed, output):
 
 
 def main(directory, output):
+    check_feeds(directory)
     closures = load_closures()
     archives = {slug: ZipFile(directory / (slug + ".zip")) for slug in FEEDS}
     try:

@@ -88,7 +88,7 @@ try {
   await mkdir(tools, { recursive: true });
   await mkdir(pub, { recursive: true });
   await mkdir(pylib, { recursive: true });
-  for (const name of ["export-data.py", "add-yomi.py", "build-trip-map.py",
+  for (const name of ["gtfs_inputs.py", "export-data.py", "add-yomi.py", "build-trip-map.py",
                       "build-fares.py", "build-lite.mjs"]) {
     await cp(join(toolsDir, name), join(tools, name));
   }
@@ -158,6 +158,30 @@ try {
 
   const chunk = JSON.parse(await readFile(join(pub, "times-chunks", "times-0.json"), "utf8"));
   assert.equal(chunk.version, data.version, "分割ファイルの版が一致する");
+
+  const zip = join(gtfs, slugs[0] + ".zip");
+  await cp(zip, join(gtfs, "unknown.zip"));
+  const warning = run("python3", ["-c", `
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from gtfs_inputs import check_feeds
+sys.stderr = sys.stdout
+check_feeds(Path(sys.argv[2]))
+`, tools, gtfs]);
+  assert.match(warning, /unknown\.zip/);
+  run("python3", ["-c", `
+import sys
+from zipfile import ZipFile
+with ZipFile(sys.argv[1]) as archive:
+    files = {n: archive.read(n) for n in archive.namelist() if n != "calendar_dates.txt"}
+with ZipFile(sys.argv[1], "w") as archive:
+    for n, data in files.items():
+        archive.writestr(n, data)
+`, zip]);
+  for (const script of ["export-data.py", "build-trip-map.py", "build-fares.py"]) {
+    assert.throws(() => run("python3", [join(tools, script), gtfs]), /calendar_dates\.txt/);
+  }
 
   console.log("test-pipeline: OK（小さな入力から一式を再生成でき、版番号が全ファイルで一致する）");
 } finally {
