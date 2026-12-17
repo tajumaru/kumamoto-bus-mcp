@@ -773,7 +773,7 @@ const {
   }
   const ids = [
     "duty-entry", "duty-entry-label", "duty-view", "duty-title", "duty-view-list",
-    "create-view", "create-title",
+    "create-view", "create-title", "delay-record-view",
     "home-view", "settings-view", "settings-title", "bottom-bar", "bottom-home",
     "my-route-view", "my-route-title", "favorites-view", "favorites-title", "home-place-favs", "place-favs", "bottom-favorites",
     "bottom-settings-button", "place-query", "place-status", "places",
@@ -785,6 +785,7 @@ const {
     [id("bottom-home"), id("bottom-settings-button")].filter(tab => tab.attributes["aria-current"]);
   id("duty-view").hidden = true;
   id("create-view").hidden = true;
+  id("delay-record-view").hidden = true;
   id("settings-view").hidden = true;
   id("my-route-view").hidden = true;
   id("favorites-view").hidden = true;
