@@ -355,6 +355,7 @@ const nightline = eventsJson.events?.[1];
   const renderers = new Function("$", "element", "button", "readCurrents", "localStorage",
     "eventDirectionsButton", "openEventDirections", "lockBodyScroll", "unlockBodyScroll", "openEventTrip", [
     "let nightBusOpener = null;",
+    "let eventListOpen = false; function updateNoticeShelf() {}",
     "const eventOpenById = {};",
     "const eventDismissKey = 'dismissed';",
     homeSource.match(/^const eventDismissedInMemory = .*;$/m)[0],
@@ -499,7 +500,9 @@ const nightline = eventsJson.events?.[1];
   now = Date.parse("2026-12-14T15:00:00+09:00");
   definition = eventsJson.events.filter(e => e.style === "christmas");
   paint();
-  assert.equal(normal.children.length, definition.length);
+  assert.equal(normal.children.length, 1);
+  normal.children[0].click();
+  assert.equal(normal.children.length, definition.length + 1);
 }
 
 // --- 配線と文言 ---

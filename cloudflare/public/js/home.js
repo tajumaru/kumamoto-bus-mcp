@@ -1836,6 +1836,10 @@ function bousaiSpeechText() {
   return bousaiSpeechSentence(bousaiVisibleWarnings(bousaiData));
 }
 
+function updateNoticeShelf() {
+  $("notice-shelf").hidden = $("bousai-banner").hidden && $("alerts").hidden && $("event-pop").hidden;
+}
+
 // 通常モードの帯：一番深刻な1件を大きく、残りは「ほか ○○・○○」。
 // 全体が気象庁公式へのリンクで、下に避難情報ポータルへの小さな
 // リンクを置く。
@@ -1845,6 +1849,7 @@ function paintBousaiBanner() {
   const warnings = bousaiVisibleWarnings(bousaiData);
   if (!warnings.length) {
     box.hidden = true;
+    updateNoticeShelf();
     box.replaceChildren();
     return;
   }
@@ -1869,6 +1874,7 @@ function paintBousaiBanner() {
   portal.rel = "noopener";
   box.append(portal);
   box.hidden = false;
+  updateNoticeShelf();
 }
 
 // かんたんモードの帯の出し分け：出ているのが注意報だけの時は
@@ -2537,6 +2543,8 @@ async function loadKansui() {
 
 // 通常モードの入口：帯・避難所の入口の下に独立したカードを置く
 // （帯の中には入れない。帯全体が気象庁へのリンクのため）。
+let kansuiOpen = false;
+
 function paintKansuiEntry() {
   const entry = $("kansui-entry");
   if (!entry) return;
@@ -2548,7 +2556,15 @@ function paintKansuiEntry() {
   }
   entry.replaceChildren();
   const card = element("div", undefined, "kansui-entry-card");
-  card.append(element("p", "⚠ 冠水に注意の場所", "kansui-entry-title"));
+  const toggle = button(`⚠ 冠水に注意の場所（熊本市内 ${spots.length}件）`, () => {
+    kansuiOpen = !kansuiOpen;
+    card.hidden = !kansuiOpen;
+    toggle.setAttribute("aria-expanded", String(kansuiOpen));
+  });
+  toggle.classList.add("notice-toggle");
+  toggle.setAttribute("aria-expanded", String(kansuiOpen));
+  entry.append(toggle);
+  card.hidden = !kansuiOpen;
   card.append(element("p",
     "大雨のときに水が溜まりやすい場所（アンダーパスなど）です。いま冠水している、という情報ではありません。",
     "kansui-note-text"));
@@ -3038,9 +3054,8 @@ function prepareEventPop(box, currents, openKey = false) {
   return true;
 }
 
-// 通常モードのポップ：帯・避難所・冠水の入口の下に小さなカードを
-// 置く。条件を外れたら消える。条件を満たすイベントは定義順に
-// 並べて出す。
+let eventListOpen = false;
+
 function paintEventPop() {
   const box = $("event-pop");
   if (!box) return;
@@ -3050,17 +3065,26 @@ function paintEventPop() {
   const openKey = currents
     .filter(({ event }) => event.kind === "notice")
     .map(({ event }) => event.style === "matchday" ? eventDetailsOpen(event) : eventIsOpen(event));
+  if (currents.length > 1) openKey.push(eventListOpen);
   if (!prepareEventPop(box, currents, openKey)) return;
-  if (!currents.length) {
-    box.hidden = true;
-    return;
+  box.hidden = !currents.length;
+  updateNoticeShelf();
+  if (currents.length > 1) {
+    const toggle = button(`お知らせ ${currents.length}件`, () => {
+      eventListOpen = !eventListOpen;
+      paintEventPop();
+      box.firstElementChild?.focus();
+    });
+    toggle.classList.add("notice-toggle");
+    toggle.setAttribute("aria-expanded", String(eventListOpen));
+    box.append(toggle);
+    if (!eventListOpen) return;
   }
   for (const { event, parts } of currents) {
     box.append(event.kind === "notice"
       ? (event.style === "matchday" ? eventMatchdayCard(event, parts) : eventNoticeCard(event, parts))
       : eventTripCard(event, parts));
   }
-  box.hidden = false;
 }
 
 // イベント定義にチームカラー等の差し色（accent）があれば、カードに
