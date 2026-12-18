@@ -8,13 +8,13 @@ function tramDayValid(tram, day) {
 function tramTransferLinks(tram) {
   if (tramLinkCache?.tram === tram && tramLinkCache.stops === stopsById) return tramLinkCache.links;
   const links = tram.stops.map(stop => {
-    const nearby = new Map();
+    const walksByBusId = new Map();
     for (const busStop of stopsById.values()) {
       if (busStop.name !== stop.name &&
           (Math.abs(stop.lat - busStop.lat) > 0.0032 || !(distanceMeters(stop.lat, stop.lon, busStop) <= 350))) continue;
-      nearby.set(busStop.id, transferWalkMinutes(stop, busStop));
+      walksByBusId.set(busStop.id, transferWalkMinutes(stop, busStop));
     }
-    return nearby;
+    return walksByBusId;
   });
   tramLinkCache = { tram, stops: stopsById, links };
   return links;
@@ -24,10 +24,10 @@ function tramTransferLinks(tram) {
 function tramEndpointWalks(tram, point, stopIds, radius) {
   const names = new Set([...stopIds].map(id => stopsById.get(id)?.name));
   const walks = new Map();
-  for (const [idx, stop] of tram.stops.entries()) {
+  for (const [tramStopIndex, stop] of tram.stops.entries()) {
     const distance = point ? distanceMeters(point.lat, point.lon, stop) : Infinity;
     if (distance <= radius || names.has(stop.name)) {
-      walks.set(idx, Number.isFinite(distance) ? Math.max(1, Math.ceil(distance / 80)) : 0);
+      walks.set(tramStopIndex, Number.isFinite(distance) ? Math.max(1, Math.ceil(distance / 80)) : 0);
     }
   }
   return walks;
@@ -50,6 +50,19 @@ function tramRides(tram, days, boardStops, from, until, visit) {
   }
 }
 
+function collectBusDepartures(rows, id, departures, day, from, until, routes) {
+  // 運行情報がある便は前後30分まで候補に残し、後で予測時刻を確認する。
+  for (const [minutes, route, head, index] of departures) {
+    if (routes && !routes.has(route)) continue;
+    const scheduled = day.start + minutes * 60;
+    if (scheduled + 1800 < from || scheduled - 1800 > until) continue;
+    const live = currentTrip({ index, day });
+    const buffer = live.trip ? 1800 : 0;
+    if (scheduled + buffer < from || scheduled - buffer > until) continue;
+    rows.push({ id, minutes, route, head, index, day, live, scheduled });
+  }
+}
+
 async function tramSearchBusBoards(ids, days, from, until, routes) {
   const pending = ensureTimesForStops(ids);
   if (pending && !await pending) return [];
@@ -58,15 +71,7 @@ async function tramSearchBusBoards(ids, days, from, until, routes) {
     for (const [group, departures] of Object.entries(data.times[id] ?? {})) {
       for (const day of days) {
         if (!runsOn(data.groups[group], day)) continue;
-        for (const [minutes, route, head, index] of departures) {
-          if (routes && !routes.has(route)) continue;
-          const scheduled = day.start + minutes * 60;
-          if (scheduled + 1800 < from || scheduled - 1800 > until) continue;
-          const live = currentTrip({ index, day });
-          const buffer = live.trip ? 1800 : 0;
-          if (scheduled + buffer < from || scheduled - buffer > until) continue;
-          rows.push({ id, minutes, route, head, index, day, live, scheduled });
-        }
+        collectBusDepartures(rows, id, departures, day, from, until, routes);
       }
     }
   }
@@ -136,6 +141,111 @@ function tramItineraryCard(firstRide, originWalk, last, firstEnd, transferWalk, 
     arrStopName: end.place.name, kind, candidate, node };
 }
 
+function appendTramOption(optionsByKey, key, option) {
+  if (!optionsByKey.has(key)) optionsByKey.set(key, []);
+  optionsByKey.get(key).push(option);
+}
+
+function recordDirectTram(direct, ride, walk, last) {
+  // 同じ便に複数の電停から乗れても、同じ車両で表示枠を埋めない。
+  const byDay = direct.get(ride.calls) ?? new Map();
+  const previous = byDay.get(ride.start);
+  if (!previous || last.total < previous.last.total ||
+      (last.total === previous.last.total && walk < previous.walk)) {
+    byDay.set(ride.start, { first: ride, walk, last });
+    direct.set(ride.calls, byDay);
+  }
+}
+
+function tramTransferBusIds(transferTramStops, links, routes) {
+  const busTransferIds = new Set();
+  for (const stop of transferTramStops) {
+    for (const id of links[stop].keys()) busTransferIds.add(id);
+  }
+  return [...busTransferIds].filter(id => !routes ||
+    [...(routesAtStops([id]) ?? [])].some(route => routes.has(route)));
+}
+
+function firstTramConnectionIndex(candidates, earliest) {
+  let low = 0;
+  let high = candidates.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (candidates[middle].ride.dep < earliest) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+// 乗り換えに間に合う便の範囲だけを見て、到着が最も早い便を選ぶ。
+function recordTramConnection(journeys, first, walk, end, candidates, transferWalk) {
+  if (!candidates) return;
+  const earliest = end.arr + transferWalk * 60;
+  const latest = end.arr + 3600;
+  let best = null;
+  for (let i = firstTramConnectionIndex(candidates, earliest); i < candidates.length; i++) {
+    const last = candidates[i];
+    if (last.ride.dep > latest) break;
+    if (first.tram && last.ride.tram && first.route === last.ride.route) continue;
+    if (!best || last.total < best.total) best = last;
+  }
+  if (!best) return;
+  const key = JSON.stringify([Boolean(first.tram), first.route, end.place.name,
+    Boolean(best.ride.tram), best.ride.route, best.ride.head]);
+  const previous = journeys.get(key);
+  if (!previous || best.total < previous.last.total ||
+      (best.total === previous.last.total && first.dep > previous.first.dep)) {
+    journeys.set(key, { first, walk, last: best, end, transferWalk });
+  }
+}
+
+function connectBusToTram(firstBusRides, busStartWalk, links, tramFinishesByStop, lastDepartureLimit, journeys) {
+  const tramStopsByBusId = new Map();
+  for (const [tramStopIndex] of tramFinishesByStop) {
+    for (const [id, walk] of links[tramStopIndex]) {
+      appendTramOption(tramStopsByBusId, id, [tramStopIndex, walk]);
+    }
+  }
+  for (const first of firstBusRides) {
+    for (let pos = first.pos + 1; pos < first.calls.length; pos++) {
+      const toTram = tramStopsByBusId.get(data.stops[first.calls[pos][0]].id);
+      if (!toTram) continue;
+      const end = tramRideAlight(first, pos);
+      if (!end || end.arr > lastDepartureLimit) continue;
+      for (const [tramStopIndex, walk] of toTram) {
+        recordTramConnection(journeys, first, busStartWalk, end, tramFinishesByStop.get(tramStopIndex), walk);
+      }
+    }
+  }
+}
+
+function connectFromTram(tram, firstTramRides, tramOriginWalks, links, busFinishesByStop, tramFinishesByStop, transferLimit, journeys) {
+  const tramStopsByName = new Map();
+  for (const tramStopIndex of tramFinishesByStop.keys()) {
+    const name = tram.stops[tramStopIndex].name;
+    appendTramOption(tramStopsByName, name, tramStopIndex);
+  }
+  for (const first of firstTramRides) {
+    const walk = tramOriginWalks.get(first.stop);
+    for (let pos = first.pos + 1; pos < first.calls.length; pos++) {
+      const end = tramRideAlight(first, pos);
+      if (!end || end.arr > transferLimit) continue;
+      for (const [id, minutes] of links[end.stop]) recordTramConnection(journeys, first, walk, end, busFinishesByStop.get(id), minutes);
+      for (const tramStopIndex of tramStopsByName.get(end.place.name) ?? []) {
+        recordTramConnection(journeys, first, walk, end, tramFinishesByStop.get(tramStopIndex), transferWalkMinutes(end.place, tram.stops[tramStopIndex]));
+      }
+    }
+  }
+}
+
+function selectTramJourneys(direct, journeys) {
+  const compare = (a, b) => a.last.total - b.last.total || b.first.dep - a.first.dep;
+  const directCards = [...direct.values()].flatMap(byDay => [...byDay.values()]).sort(compare).slice(0, 5);
+  const transferCards = [...journeys.values()].filter(journey => !directCards.some(option =>
+    option.first.dep >= journey.first.dep && option.last.total <= journey.last.total));
+  return [...directCards, ...transferCards.sort(compare).slice(0, 5)];
+}
+
 export async function collectTramCards(tram, originName, destinationIds, now, deadline, marks, destination, isCurrent, originPoint) {
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
   // 有効期間外の検索と、期限内から期限外へはみ出す深夜便を除く。
@@ -147,49 +257,38 @@ export async function collectTramCards(tram, originName, destinationIds, now, de
     ? Math.min(limit, tramDays[tramDays.length - 1].start + daySeconds - 1) : limit;
   const originIds = stopsByName.get(originName) ?? [];
   const originStop = stopsById.get(originIds[0]);
-  const tramStarts = tramEndpointWalks(tram, originPoint ?? originStop, originPoint ? [] : originIds, originPoint ? 500 : 350);
-  const tramEnds = tramEndpointWalks(tram, destination?.place, destination?.place ? [] : destinationIds, 500);
-  if (!tramStarts.size && !tramEnds.size) return [];
+  const tramOriginWalks = tramEndpointWalks(tram, originPoint ?? originStop, originPoint ? [] : originIds, originPoint ? 500 : 350);
+  const tramDestinationWalks = tramEndpointWalks(tram, destination?.place, destination?.place ? [] : destinationIds, 500);
+  if (!tramOriginWalks.size && !tramDestinationWalks.size) return [];
   const links = tramTransferLinks(tram);
   const busStartWalk = marks.walkOriginMinutes ?? 0;
-  const busEnds = new Map([...destinationIds].map(id => [id, destWalkMinutes(stopsById.get(id)?.name, destination) ?? 0]));
-  const firstUntil = deadline ?? now + 3 * 3600;
-  const lastUntil = Math.min(limit, firstUntil + 2 * 3600);
+  const busDestinationWalks = new Map([...destinationIds].map(id => [id, destWalkMinutes(stopsById.get(id)?.name, destination) ?? 0]));
+  const firstDepartureLimit = deadline ?? now + 3 * 3600;
+  const lastDepartureLimit = Math.min(limit, firstDepartureLimit + 2 * 3600);
   const direct = new Map();
   const journeys = new Map();
-  const better = (total, dep, old) => !old || total < old.last.total || (total === old.last.total && dep > old.first.dep);
-  const tramLast = new Map();
-  const busLast = new Map();
-  const tramFirst = [];
-  const addLast = (map, ride, ends) => {
+  const tramFinishesByStop = new Map();
+  const busFinishesByStop = new Map();
+  const firstTramRides = [];
+  const indexFinish = (map, ride, ends) => {
     const last = tramRideFinish(ride, ends, ride.tram ? tramLimit : limit);
     if (!last) return;
-    if (!map.has(ride.stop)) map.set(ride.stop, []);
-    map.get(ride.stop).push(last);
+    appendTramOption(map, ride.stop, last);
   };
-  if (tramEnds.size) {
+  if (tramDestinationWalks.size) {
     const tramBoards = new Set(links.keys());
-    tramRides(tram, tramDays, tramBoards, now, Math.min(lastUntil, tramLimit), ride => addLast(tramLast, ride, tramEnds));
+    tramRides(tram, tramDays, tramBoards, now, Math.min(lastDepartureLimit, tramLimit), ride => indexFinish(tramFinishesByStop, ride, tramDestinationWalks));
   }
   const transferTramStops = new Set();
-  if (tramStarts.size) {
-    tramRides(tram, tramDays, tramStarts, now, tramLimit, ride => {
-      const walk = tramStarts.get(ride.stop);
+  if (tramOriginWalks.size) {
+    tramRides(tram, tramDays, tramOriginWalks, now, tramLimit, ride => {
+      const walk = tramOriginWalks.get(ride.stop);
       if (ride.dep < now + walk * 60) return;
-      const last = tramRideFinish(ride, tramEnds, tramLimit);
-      if (last) {
-        // 同じ便に複数の電停から乗れても、同じ車両で表示枠を埋めない。
-        const byDay = direct.get(ride.calls) ?? new Map();
-        const previous = byDay.get(ride.start);
-        if (!previous || last.total < previous.last.total ||
-            (last.total === previous.last.total && walk < previous.walk)) {
-          byDay.set(ride.start, { first: ride, walk, last });
-          direct.set(ride.calls, byDay);
-        }
-      }
-      if (ride.dep > firstUntil) return;
-      tramFirst.push(ride);
-      if (!busEnds.size) return;
+      const last = tramRideFinish(ride, tramDestinationWalks, tramLimit);
+      if (last) recordDirectTram(direct, ride, walk, last);
+      if (ride.dep > firstDepartureLimit) return;
+      firstTramRides.push(ride);
+      if (!busDestinationWalks.size) return;
       for (let pos = ride.pos + 1; pos < ride.calls.length; pos++) {
         const [stop, , , flags] = ride.calls[pos];
         if (flags & 2) continue;
@@ -197,91 +296,23 @@ export async function collectTramCards(tram, originName, destinationIds, now, de
       }
     });
   }
-  const busFirst = tramLast.size
-    ? await tramSearchBusBoards(originIds, days, now + busStartWalk * 60, firstUntil, null) : [];
+  const firstBusRides = tramFinishesByStop.size
+    ? await tramSearchBusBoards(originIds, days, now + busStartWalk * 60, firstDepartureLimit, null) : [];
   if (!isCurrent()) return [];
   if (transferTramStops.size) {
     const routes = routesAtStops(destinationIds);
-    const busTransferIds = new Set();
-    for (const stop of transferTramStops) {
-      for (const id of links[stop].keys()) busTransferIds.add(id);
-    }
-    const boardIds = [...busTransferIds].filter(id => !routes ||
-      [...(routesAtStops([id]) ?? [])].some(route => routes.has(route)));
-    for (const ride of await tramSearchBusBoards(boardIds, days, now, lastUntil, routes)) {
-      addLast(busLast, ride, busEnds);
+    const boardIds = tramTransferBusIds(transferTramStops, links, routes);
+    for (const ride of await tramSearchBusBoards(boardIds, days, now, lastDepartureLimit, routes)) {
+      indexFinish(busFinishesByStop, ride, busDestinationWalks);
     }
     if (!isCurrent()) return [];
   }
-  for (const map of [tramLast, busLast]) {
+  for (const map of [tramFinishesByStop, busFinishesByStop]) {
     for (const options of map.values()) options.sort((a, b) => a.ride.dep - b.ride.dep);
   }
-  // 乗り換えに間に合う便の範囲だけを見て、到着が最も早い便を選ぶ。
-  const connect = (first, walk, end, candidates, transferWalk) => {
-    if (!candidates) return;
-    const earliest = end.arr + transferWalk * 60;
-    const latest = end.arr + 3600;
-    let low = 0;
-    let high = candidates.length;
-    while (low < high) {
-      const middle = (low + high) >>> 1;
-      if (candidates[middle].ride.dep < earliest) low = middle + 1;
-      else high = middle;
-    }
-    let best = null;
-    for (let i = low; i < candidates.length; i++) {
-      const last = candidates[i];
-      if (last.ride.dep > latest) break;
-      if (first.tram && last.ride.tram && first.route === last.ride.route) continue;
-      if (!best || last.total < best.total) best = last;
-    }
-    if (!best) return;
-    const key = JSON.stringify([Boolean(first.tram), first.route, end.place.name,
-      Boolean(best.ride.tram), best.ride.route, best.ride.head]);
-    if (better(best.total, first.dep, journeys.get(key))) {
-      journeys.set(key, { first, walk, last: best, end, transferWalk });
-    }
-  };
-  const tramByBus = new Map();
-  for (const [idx] of tramLast) {
-    for (const [id, walk] of links[idx]) {
-      if (!tramByBus.has(id)) tramByBus.set(id, []);
-      tramByBus.get(id).push([idx, walk]);
-    }
-  }
-  for (const first of busFirst) {
-    for (let pos = first.pos + 1; pos < first.calls.length; pos++) {
-      const toTram = tramByBus.get(data.stops[first.calls[pos][0]].id);
-      if (!toTram) continue;
-      const end = tramRideAlight(first, pos);
-      if (!end || end.arr > lastUntil) continue;
-      for (const [idx, walk] of toTram) {
-        connect(first, busStartWalk, end, tramLast.get(idx), walk);
-      }
-    }
-  }
-  const tramByName = new Map();
-  for (const idx of tramLast.keys()) {
-    const name = tram.stops[idx].name;
-    if (!tramByName.has(name)) tramByName.set(name, []);
-    tramByName.get(name).push(idx);
-  }
-  for (const first of tramFirst) {
-    const walk = tramStarts.get(first.stop);
-    for (let pos = first.pos + 1; pos < first.calls.length; pos++) {
-      const end = tramRideAlight(first, pos);
-      if (!end || end.arr > Math.min(lastUntil, tramLimit)) continue;
-      for (const [id, minutes] of links[end.stop]) connect(first, walk, end, busLast.get(id), minutes);
-      for (const idx of tramByName.get(end.place.name) ?? []) {
-        connect(first, walk, end, tramLast.get(idx), transferWalkMinutes(end.place, tram.stops[idx]));
-      }
-    }
-  }
-  const compare = (a, b) => a.last.total - b.last.total || b.first.dep - a.first.dep;
-  const directCards = [...direct.values()].flatMap(byDay => [...byDay.values()]).sort(compare).slice(0, 5);
-  const transferCards = [...journeys.values()].filter(journey => !directCards.some(option =>
-    option.first.dep >= journey.first.dep && option.last.total <= journey.last.total));
-  return [...directCards, ...transferCards.sort(compare).slice(0, 5)].map(({ first, walk, last, end, transferWalk }) =>
+  connectBusToTram(firstBusRides, busStartWalk, links, tramFinishesByStop, lastDepartureLimit, journeys);
+  connectFromTram(tram, firstTramRides, tramOriginWalks, links, busFinishesByStop, tramFinishesByStop, Math.min(lastDepartureLimit, tramLimit), journeys);
+  return selectTramJourneys(direct, journeys).map(({ first, walk, last, end, transferWalk }) =>
     tramItineraryCard(first, walk, last, end, transferWalk, destination, now,
       originPoint ?? (first.tram ? originStop : null)));
 }
