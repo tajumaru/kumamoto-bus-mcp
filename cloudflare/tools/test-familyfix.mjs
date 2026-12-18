@@ -66,8 +66,8 @@ function sliceFunction(name) {
     { name: "桜町バスターミナル", lat: 32.8, lon: 130.7, fromHome: false },
     "行き先ごとの指定が優先されない");
 
-  // 表示：既定は「（自宅のバス停）」付き、変える導線がある。
-  assert.ok(simpleJs.includes("乗るバス停：${board.name}（自宅のバス停）"), "既定の乗るバス停の表示が無い");
+  // 表示と送信に同じ実効値を使う。
+  assert.ok(simpleJs.includes('乗るバス停：${board ? board.name : "まだ"}'));
   assert.ok(simpleJs.includes("自宅のバス停にもどす"), "探し直しから既定へ戻す導線が無い");
   assert.ok(simpleJs.includes("familyBoardEditIndex"), "探し直し中の状態を持っていない");
   // リンク作成は実効値で組み立てる（画面表示と中身を揃える）。
@@ -79,10 +79,9 @@ function sliceFunction(name) {
 {
   const modal = pageHtml.slice(pageHtml.indexOf('id="create-view"'), pageHtml.indexOf('id="create-view"') + 4000);
   const steps = [
-    "① 行き先をさがして、追加する",
-    "② 自宅のバス停（任意）",
-    "③ 相手の画面に出る名前を決める",
-    "④ 渡す準備をする",
+    "1/3　行き先をえらぶ",
+    "2/3　ボタンの名前",
+    "3/3　渡す",
   ];
   let lastAt = -1;
   for (const step of steps) {

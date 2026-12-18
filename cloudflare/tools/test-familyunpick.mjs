@@ -1,8 +1,4 @@
-// 家族が用意する画面：2点の固定テスト（本人の指摘・要望 2026-12-08）。
-// 1) 検索結果の「解除」ボタンを押すと解除できる（今までは
-//    下の「ボタンに入れた行き先」まで行って✕を押すしかなかった）。
-//    解除は即時で、ボタンは「追加」に戻る。下の一覧・「つぎへ」の
-//    有効条件は renderFamilyPicked の再描画で連動する。
+// 行全体で追加し、一覧の×で外す。追加済みの候補は重複追加できない。
 // 2) バス停候補リスト（.family-board-results）の間延び対策：
 //    行は1行のコンパクトな形（44px確保）、リスト全体は高さ上限＋
 //    リスト内スクロール。
@@ -18,7 +14,7 @@ function sliceFunction(name) {
   return simpleJs.slice(start, simpleJs.indexOf("\n}\n", start) + 3);
 }
 
-// --- 1) 「解除」ボタンの解除（実挙動） ---
+// --- 1) 追加と解除（実挙動） ---
 function makeNode(tag, text, cls) {
   const node = {
     tag, textContent: text ?? "", children: [], listeners: {}, attrs: {},
@@ -39,22 +35,24 @@ function makeNode(tag, text, cls) {
 
 function makeHarness() {
   const box = makeNode("div");
-  const status = makeNode("p");
-  const $ = id => (id === "family-results" ? box : status);
+  const nodes = {};
+  const $ = id => (id === "family-results" ? box : nodes[id] ??= makeNode("div"));
   const elementStub = (tag, text, cls) => makeNode(tag, text, cls);
   const distanceMeters = (lat, lon, p) => {
     const dy = (Number(p.lat) - lat) * 111320;
     const dx = (Number(p.lon) - lon) * 111320 * Math.cos((lat * Math.PI) / 180);
     return Math.hypot(dx, dy);
   };
-  let pickedRenderCount = 0;
+
   const factory = new Function(
     "$", "element", "distanceMeters", "placeLabelOf", "nearestStopNameWide",
-    "SIMPLE_DESTS_MAX", "renderFamilyPicked",
+    "SIMPLE_DESTS_MAX", "familyRemoveButton",
     "let familyPicked = [];\nlet familyResults = [];\nlet familyResultsOpen = false;\n" +
     "const familyResultLimit = 5;\nconst data = null;\n" +
     sliceFunction("familySamePlace") +
     sliceFunction("familyPickedIndex") +
+    "const familySearchGuard = { invalidate() {} };"+
+    sliceFunction("renderFamilyPicked") +
     sliceFunction("renderFamilyResults") +
     "return { renderFamilyResults, setResults(r) { familyResults = r; }, " +
     "pickedCount() { return familyPicked.length; } };",
@@ -62,43 +60,41 @@ function makeHarness() {
   const api = factory(
     $, elementStub, distanceMeters,
     place => place.name || "", () => null, 3,
-    () => { pickedRenderCount += 1; },
+    (label, click) => ({ label, click }),
   );
-  return { api, box, pickedRenderCount: () => pickedRenderCount };
+  return { api, box, nodes };
 }
 
 {
-  const { api, box, pickedRenderCount } = makeHarness();
+  const { api, box, nodes } = makeHarness();
   const place = { name: "市民体育館前", lat: 32.81, lon: 130.76 };
   api.setResults([place]);
   api.renderFamilyResults();
-  const buttonOf = () => box.children[0].children[1];
-
-  let btn = buttonOf();
-  assert.equal(btn.textContent, "追加", "未追加の候補は「追加」");
-  assert.equal(btn.disabled, false, "「追加」は押せる");
-
-  btn.click();
-  assert.equal(api.pickedCount(), 1, "押すと行き先に入る");
-  assert.ok(pickedRenderCount() >= 1, "下の一覧も描き直される");
-
-  btn = buttonOf();
-  assert.equal(btn.textContent, "解除", "追加済みは押すと外せることを示す");
-  assert.equal(btn.disabled, false, "「解除」も押せる（解除できる）");
-  assert.ok(btn.classes.has("family-add-picked"), "追加済みの見た目の印が付く");
-  assert.ok((btn.attrs["aria-label"] || "").includes("外す"), "解除の意味が aria-label にある");
-
-  btn.click();
-  assert.equal(api.pickedCount(), 0, "「解除」を押すと解除される");
-  btn = buttonOf();
-  assert.equal(btn.textContent, "追加", "解除後は「追加」に戻る");
+  const row = box.children[0];
+  assert.equal(row.tag, "button");
+  assert.equal(row.disabled, false);
+  row.click();
+  assert.equal(api.pickedCount(), 1);
+  assert.equal(box.children.length, 0);
+  assert.equal(nodes["family-search"].hidden, true);
+  assert.equal(nodes["family-to-names"].disabled, false);
+  api.setResults([place]);
+  api.renderFamilyResults();
+  const picked = box.children[0];
+  assert.ok(picked.classes.has("family-add-picked"));
+  assert.equal(picked.children[1].textContent, "追加済み");
+  assert.equal(picked.disabled, true);
+  picked.click();
+  assert.equal(api.pickedCount(), 1);
+  const remove = nodes["family-picked"].children[0].children[2];
+  assert.match(remove.label, /外す/);
+  remove.click();
+  assert.equal(api.pickedCount(), 0);
+  assert.equal(box.children[0].disabled, false);
+  assert.equal(nodes["family-to-names"].disabled, true);
+  assert.equal(nodes["family-search"].hidden, false);
 }
-
-// --- 配線の固定（文字列） ---
-assert.ok(!simpleJs.includes("btn.disabled = picked"),
-  "「解除」ボタンが無効化されたままになっている");
-assert.ok(styleCss.includes(".family-add-btn.family-add-picked"),
-  "追加済みボタンの見た目が style.css に無い");
+assert.ok(styleCss.includes(".family-result.family-add-picked"));
 
 // --- 2) バス停候補リストの間延び対策（文字列） ---
 {
@@ -111,4 +107,4 @@ assert.ok(styleCss.includes(".family-add-btn.family-add-picked"),
   assert.ok(btnRule.includes("text-overflow: ellipsis"), "長いバス停名が1行で省略されない");
 }
 
-console.log("test-familyunpick: OK（「解除」を押すと解除・候補リストはコンパクト＋高さ上限）");
+console.log("test-familyunpick: OK（行全体で追加・一覧の×で解除・候補リストはコンパクト＋高さ上限）");

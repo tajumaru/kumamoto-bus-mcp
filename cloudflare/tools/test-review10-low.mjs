@@ -53,6 +53,7 @@ function element(tag, textContent, className) {
     addEventListener(type, cb) { listeners.set(type, cb); },
     input() { listeners.get("input")(); },
     click() { if (!this.disabled) return listeners.get("click")(); },
+    querySelector() { return { focus() {} }; },
     querySelectorAll(selector) {
       return children.flatMap(child => [
         ...(child.className?.split(" ").includes(selector.slice(1)) ? [child] : []),
@@ -85,6 +86,7 @@ function element(tag, textContent, className) {
     ...["family-to-names", "family-back", "family-prepare-handoff", "family-make-code"].map(handler),
     `
     const document = { createElement: element };
+    const qrMatrixForText = () => null;
     const data = {};
     const familySearchIconSvg = "", familyNearPinSvg = "";
     const currentPosition = () => locations.shift().promise;
@@ -110,6 +112,9 @@ function element(tag, textContent, className) {
 
   family.open();
   pickDestination();
+  const editBoard = () => $("family-names").querySelectorAll(".family-board-clear")[0].click();
+  assert.equal(nearby(), undefined);
+  editBoard();
   const firstLocation = deferred();
   locations.push(firstLocation);
   const firstSearch = nearby().click();
@@ -128,6 +133,7 @@ function element(tag, textContent, className) {
   secondLocation.resolve({ stops: [{ name: "古い検索結果" }] });
   await secondSearch;
   assert.deepEqual(results(), []);
+  editBoard();
   assert.equal(nearby().disabled, false);
 
   await $("family-prepare-handoff").click();

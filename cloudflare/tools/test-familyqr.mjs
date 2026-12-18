@@ -212,8 +212,8 @@ assert.ok(!qrJs.includes("XMLHttpRequest"), "qr.js が通信している");
     "qr.js が core.js の後・simple.js の前に読み込まれていない");
   assert.ok(swJs.includes('"/js/qr.js"'), "SW の先読みに qr.js が無い");
   assert.ok(pageHtml.includes('id="family-qr-canvas"'), "QR の canvas が無い");
-  assert.ok(simpleJs.includes('$("family-show-qr").addEventListener("click"'),
-    "「QRを見せる」の配線が無い");
+  assert.ok(!pageHtml.includes("family-show-qr"));
+  assert.match(simpleJs, /family-prepare-handoff[^]*?await buildDestLinkUrl[^]*?drawFamilyQr\(qr\);/);
   assert.ok(simpleJs.includes("function drawFamilyQr"), "QR の描画が無い");
   assert.ok(simpleJs.includes("qrMatrixForText(familyQrUrl)"),
     "QR の中身が作った URL になっていない");
