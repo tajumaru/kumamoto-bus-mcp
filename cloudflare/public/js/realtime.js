@@ -11,10 +11,18 @@ function recentRtDeparture(bus, now) {
 }
 
 function currentRtKeys(routeTripIds = []) {
-  const keys = new Set();
-  const delayedKeys = new Set();
-  const recentKeys = new Set();
+  const tripIds = new Set();
+  const unconfirmedIds = new Set();
+  const recentIds = new Set();
   const now = Date.now() / 1000;
+
+  function addTripIds(destination, tripIndex) {
+    for (const [tripId] of tripMap[tripIndex] ?? []) destination.add(tripId);
+  }
+  function addBusTripIds(destination, buses) {
+    for (const bus of buses) addTripIds(destination, bus.index);
+  }
+
   // 詳細を開いている便は、乗車バス停を発車した後も取得対象に残す。
   // 通常の収集では発車してしばらくすると対象から外れ、詳細の
   // 「今ここ」と降車アラームの判定が
@@ -22,50 +30,46 @@ function currentRtKeys(routeTripIds = []) {
   // られる側にも回らない。smoothRealtime の補完も取得対象の便だけを
   // 残すため、ここに入れば応答から一時的に消えても表示が続く。
   if (activeBus) {
-    for (const [id] of tripMap[activeBus.index] ?? []) keys.add(id);
+    addTripIds(tripIds, activeBus.index);
   }
   // 行き方案内を開いている間は、案内の最初のバスも取得対象に残す
   // （案内の「今ここ」を定期更新するため。監査第6弾・A3）。
   if (itineraryLiveTripIndex !== null && !$("itinerary").hidden) {
-    for (const [id] of tripMap[itineraryLiveTripIndex] ?? []) keys.add(id);
+    addTripIds(tripIds, itineraryLiveTripIndex);
   }
-  const collect = (target, limit, filter = () => true, selected = false) => {
+  const collectTargetTrips = (target, limit, filter = () => true, includeAllUnconfirmed = false) => {
     // キー収集は次の数便だけを見るので、先行分で足りる。全便分まで
     // 即読みすると、バス停を開いた直後（自動で「いつものバス停」に
     // 記録される）に裏読み込みが一斉に走る（軽量化その2）。残りは
     // ホームのカード側が後追いで読み、届けば次の収集から反映される。
     if (ensureStopDeparturesFirst(targetStopIds(target) ?? [])) return;
     const { matches } = matchingBuses(target, now);
-    const delayed = matches.filter(bus => unconfirmedDeparture(bus, now) && filter(bus))
+    const unconfirmed = matches.filter(bus => unconfirmedDeparture(bus, now) && filter(bus))
       .sort((a, b) => a.scheduled - b.scheduled);
-    for (const bus of selected ? delayed : delayed.slice(0, limit)) {
-      for (const [id] of tripMap[bus.index] ?? []) delayedKeys.add(id);
-    }
+    addBusTripIds(unconfirmedIds, includeAllUnconfirmed ? unconfirmed : unconfirmed.slice(0, limit));
     const upcoming = matches.filter(bus => bus.predicted >= now && filter(bus))
       .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, limit);
-    for (const bus of upcoming) {
-      for (const [id] of tripMap[bus.index] ?? []) keys.add(id);
-    }
+    addBusTripIds(tripIds, upcoming);
     const recent = matches.filter(bus => bus.live && bus.predicted < now && recentRtDeparture(bus, now) && filter(bus))
       .sort((a, b) => b.scheduled - a.scheduled).slice(0, limit);
-    for (const bus of recent) {
-      for (const [id] of tripMap[bus.index] ?? []) recentKeys.add(id);
-    }
+    addBusTripIds(recentIds, recent);
   };
-  const pinned = [...keys];
+
+  const pinnedIds = [...tripIds];
   // かんたんモードの発車一覧は高速・特急・空港の絞り込みを使わない。
-  if (selection) collect(selection, 16, bus => !expressOnly || simpleMode || routeBadge(bus), true);
-  const required = new Set([...pinned, ...delayedKeys]);
-  for (const bus of myRouteRealtimeBuses(now)) {
-    for (const [id] of tripMap[bus.index] ?? []) required.add(id);
+  if (selection) {
+    const matchesExpressFilter = bus => !expressOnly || simpleMode || routeBadge(bus);
+    collectTargetTrips(selection, 16, matchesExpressFilter, true);
   }
+  const requiredIds = new Set([...pinnedIds, ...unconfirmedIds]);
+  addBusTripIds(requiredIds, myRouteRealtimeBuses(now));
   // トップの「いつものバス停」のカウントダウンにも実データを渡す。
-  if (data) for (const name of usualNames()) collect({ stopName: name }, 4);
-  if (data) for (const favorite of lineFavorites()) collect(favorite, 4);
-  for (const id of recentKeys) keys.add(id);
+  if (data) for (const name of usualNames()) collectTargetTrips({ stopName: name }, 4);
+  if (data) for (const favorite of lineFavorites()) collectTargetTrips(favorite, 4);
+  for (const id of recentIds) tripIds.add(id);
   // 選択中の未確認便が300 IDを超えた場合は複数のリクエストで取得する。
-  return [...new Set([...required, ...delayedKeys, ...routeTripIds, ...keys])]
-    .slice(0, Math.max(300, required.size));
+  return [...new Set([...requiredIds, ...unconfirmedIds, ...routeTripIds, ...tripIds])]
+    .slice(0, Math.max(300, requiredIds.size));
 }
 
 function routesAtStops(ids) {
@@ -124,13 +128,7 @@ async function refreshRealtime(routeTripIds = []) {
   if (!fullLoaded || fullLoadFailed) return;
   if (document.hidden) return;
   const keys = currentRtKeys(routeTripIds);
-  const queries = [];
-  // src/worker.js の filterData と遅れ傾向の取得上限に合わせる。
-  const batchSize = 300;
-  for (let offset = 0; offset < keys.length; offset += batchSize) {
-    queries.push(`?trips=${keys.slice(offset, offset + batchSize).map(encodeURIComponent).join(",")}`);
-  }
-  if (!queries.length) queries.push("?alerts=1");
+  const queries = buildQueries(keys);
   const query = queries.join("&");
   if (rtFetchMark.query === query && (rtFetchMark.inFlight || Date.now() - rtFetchMark.at < 2000)) {
     renderRealtime();
@@ -154,12 +152,7 @@ async function refreshRealtime(routeTripIds = []) {
       if (responses.some(part => !part.ok)) throw new Error();
       const [fresh, ...rest] = await Promise.all(responses.map(part => part.json()));
       if (generation !== rtGeneration) return;
-      for (const part of rest) {
-        Object.assign(fresh.trips, part.trips);
-        for (const field of ["trends", "trendProgress"]) {
-          if (part[field]) fresh[field] = Object.assign(fresh[field] || {}, part[field]);
-        }
-      }
+      mergeBatches(fresh, rest);
       if (keys.length) smoothRealtime(fresh, keys);
       realtime = fresh;
       rtEtag = queries.length === 1 ? response.headers.get("ETag") : null;
@@ -181,6 +174,27 @@ async function refreshRealtime(routeTripIds = []) {
   }
   if (generation !== rtGeneration) return;
   renderRealtime();
+
+  function buildQueries(keys) {
+    if (!keys.length) return ["?alerts=1"];
+    const batches = [];
+    // src/worker.js の filterData と遅れ傾向の取得上限に合わせる。
+    const batchSize = 300;
+    for (let offset = 0; offset < keys.length; offset += batchSize) {
+      const batch = keys.slice(offset, offset + batchSize);
+      batches.push(`?trips=${batch.map(encodeURIComponent).join(",")}`);
+    }
+    return batches;
+  }
+
+  function mergeBatches(firstBatch, remainingBatches) {
+    for (const batch of remainingBatches) {
+      Object.assign(firstBatch.trips, batch.trips);
+      for (const field of ["trends", "trendProgress"]) {
+        if (batch[field]) firstBatch[field] = Object.assign(firstBatch[field] || {}, batch[field]);
+      }
+    }
+  }
 }
 
 // 終バス後の「静かな時間帯」かどうか。監視対象（選択中のバス停・
@@ -314,16 +328,14 @@ function renderAlertsBanner(banner, alerts) {
   banner.replaceChildren(element("h2", "運行情報"));
   // 同じ見出しの項目は1つにまとめる（会社ごとに同じ題で来ることがある。
   // 2026-12-16 本人指示「バスの遅れにつきましては、まとめれるなら」）。
-  const groups = [];
   const byHeader = new Map();
   for (const alert of ordered) {
     const header = alert.header || "お知らせ";
-    if (!byHeader.has(header)) { const g = []; byHeader.set(header, g); groups.push(g); }
+    if (!byHeader.has(header)) byHeader.set(header, []);
     byHeader.get(header).push(alert);
   }
-  for (const group of groups) {
+  for (const [header, group] of byHeader) {
     const box = element("details", undefined, "alert");
-    const header = group[0].header || "お知らせ";
     const key = JSON.stringify([header, group.map(alert => alert.description || "").sort()]);
     box.dataset.key = key;
     const summary = element("summary", header);
@@ -332,6 +344,7 @@ function renderAlertsBanner(banner, alerts) {
     for (const alert of group) {
       if (alert.description) box.append(element("p", alert.description));
     }
+    // まとめる前の単独項目のキーでも開閉状態を引き継ぐ。
     if (openKeys.has(key) || group.some(alert =>
       openKeys.has(JSON.stringify([alert.header || "", alert.description || ""])))) box.open = true;
     banner.append(box);
