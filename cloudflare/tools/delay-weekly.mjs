@@ -2,6 +2,7 @@ import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createCanvas, GlobalFonts, loadImage } from "@napi-rs/canvas";
+import { hasCityStop } from "./kumamoto-city.mjs";
 
 const publicDir = new URL("../public/", import.meta.url);
 const json = async path => JSON.parse(await readFile(path, "utf8"));
@@ -19,7 +20,6 @@ function excluded(route, head) {
   // 天草・高森・空港リムジン、特急・産交、指定の広域路線を除外。
   // K4-2 は熊本駅〜阿蘇くまもと空港の空港行き特急便なので、向きを問わず
   // 除外する（空港発・熊本駅行きも同じ便の復路で、市内の便ではない）。
-  // 行政界や他の系統での追加除外はしない。
   const label = route.split("：")[0];
   return ["AM", "TM", "あまぽ", "AP-1", "AP-2", "AP-3"].includes(label)
     || /^(特急|産交)/.test(label)
@@ -43,7 +43,7 @@ async function select(candidates) {
     }
   }
   const stops = new Map(data.stops.map(stop => [stop.id, stop.name]));
-  let winner, removed = 0, unresolved = 0;
+  let winner, removed = 0, outside = 0, unresolved = 0;
   for (const { tripId, stopId, date, maxDelaySec } of candidates) {
     const index = indices.get(tripId);
     const info = routes.get(index);
@@ -51,16 +51,21 @@ async function select(candidates) {
       removed++;
       continue;
     }
-    const [origin, minutes] = data.trips[index]?.[0] ?? [];
+    const trip = data.trips[index];
+    const [origin, minutes] = trip?.[0] ?? [];
     const from = data.stops[origin]?.name, to = stops.get(stopId);
     if (!info?.route || !from || !to || !Number.isInteger(minutes)) {
       unresolved++;
       continue;
     }
+    if (!hasCityStop(trip, data.stops)) {
+      outside++;
+      continue;
+    }
     const time = Math.floor(minutes / 60) + "時" + String(minutes % 60).padStart(2, "0") + "分 発";
     winner ??= { date, from, to, time, seconds: maxDelaySec };
   }
-  console.log(`候補 ${candidates.length}件、長距離等の除外 ${removed}件、時刻表で解決できない便 ${unresolved}件`);
+  console.log(`候補 ${candidates.length}件、長距離等の除外 ${removed}件、市内に停留所が無い便 ${outside}件、時刻表で解決できない便 ${unresolved}件`);
   return winner;
 }
 
