@@ -1,1 +1,1 @@
-{"dependencies":{"undici":"^8.14.1"},"description":"画面テスト用のローカル Worker 起動役（run-worker.mjs）が使う依存だけを持つ","name":"screen-check-tools","private":true,"type":"module"}
+{"dependencies":{"playwright-core":"^1.66.1","undici":"^8.14.1"},"description":"画面テストとローカル Worker に必要なパッケージ","name":"screen-check-tools","private":true,"type":"module"}

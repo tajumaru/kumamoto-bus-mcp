@@ -7,12 +7,12 @@ BusDoko 本体の画面テスト一式は `busdoko/` フォルダに入ってい
 
 ## 前提（この環境のものを使います）
 
-- **playwright-core**: `~/workspace/tools/n8n/node_modules/playwright-core`（このVMの n8n 用のものを使い回します。リポジトリには入れません）
+- **playwright-core**: `~/workspace/tools/n8n/node_modules/playwright-core` を優先し、無ければこのフォルダに入れたものを使います
 - **Chromium**: `~/.cache/ms-playwright/` 配下のもの（無ければ playwright の既定解決）
 - **Node**: `run-worker.mjs` が `node:sqlite` を使うため Node 22 以上
-- `run-worker.mjs` の依存（undici）だけは、このフォルダで `npm install` して入れます（`node_modules/` はコミットしません。busdoko の run-all が初回だけ自動で実行します）
+- undici と playwright-core は、このフォルダで `npm install` して入れます（`node_modules/` はコミットしません。busdoko の run-all が初回だけ自動で実行します）
 
-リポジトリの CI には組み込んでいません。手元とリリース前チェック用です。
+`cloudflare/` 以下を変更する PR ごとに、GitHub Actions が BusDoko の画面テストを自動実行します。PR の `screen-check` で合否を確認できます。
 
 ## 使い方
 
