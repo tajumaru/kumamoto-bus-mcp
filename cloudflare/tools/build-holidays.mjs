@@ -1,9 +1,10 @@
 // node tools/build-holidays.mjs [--check]
-// 現行制度の対象年のみ。春分・秋分は内閣府の公表日（月日）を使用。
+// 現行制度の対象年のみ。2027年までの春分・秋分は内閣府の公表日（月日）を使用。
 // https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html
 import { readFile, writeFile } from "node:fs/promises";
 
-const equinoxes = new Map([[2025, [20, 23]], [2026, [20, 23]], [2027, [21, 23]]]);
+// 2028年の春分・秋分は推算。2027年2月の内閣府の公表後に確認し、違えば差し替える。
+const equinoxes = new Map([[2025, [20, 23]], [2026, [20, 23]], [2027, [21, 23]], [2028, [20, 22]]]);
 const day = 86400000;
 function holidays(year) {
   const [spring, autumn] = equinoxes.get(year);
@@ -30,10 +31,17 @@ function holidays(year) {
     new Date(ms).toISOString().slice(0, 10).replaceAll("-", ""));
 }
 
+// test-generation.mjs からも --check で両表の収録期限を検証する。
+const nextYear = Number(new Intl.DateTimeFormat("en", {
+  year: "numeric", timeZone: "Asia/Tokyo",
+}).format(new Date())) + 1;
 for (const [path, name, last] of [
-  ["../public/js/departures.js", "jpHolidays", 2027],
-  ["../src/bus-lookup.mjs", "holidays", 2027],
+  ["../public/js/departures.js", "jpHolidays", 2028],
+  ["../src/bus-lookup.mjs", "holidays", 2028],
 ]) {
+  if (process.argv.includes("--check") && last < nextYear) {
+    throw new Error(path + " の祝日表を" + nextYear + "年末まで更新してください");
+  }
   const file = new URL(path, import.meta.url);
   const source = await readFile(file, "utf8");
   const start = source.indexOf("const " + name + " = new Set([");
