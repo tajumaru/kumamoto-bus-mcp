@@ -51,6 +51,50 @@ await runInNewContext(splashSource + "\nfinishStartupSplash()", {
 });
 
 const source = startup.slice(startup.indexOf("async function start()"), startup.indexOf("function pageVersionMismatch"));
+const versionCheck = startup.slice(startup.indexOf("function pageVersionMismatch"), startup.indexOf("if (!reloadForVersion) start();") + "if (!reloadForVersion) start();".length);
+const versionKey = "kumamoto-bus-version-reload";
+function checkVersion(page, marker, missing) {
+  const events = [];
+  const notice = { hidden: true };
+  let click;
+  const elements = {
+    "version-notice": notice,
+    "version-reload": { addEventListener(type, listener) { if (type === "click") click = listener; } },
+  };
+  delete elements[missing];
+  runInNewContext(versionCheck, {
+    APP_VERSION: 2,
+    document: {
+      querySelector: selector => selector === 'meta[name="busdoko-app-version"]' ? { content: page } : null,
+      getElementById: id => elements[id],
+    },
+    sessionStorage: {
+      getItem(key) {
+        if (marker === "blocked") throw new Error("保存不可");
+        return key === versionKey ? marker : null;
+      },
+      setItem: (key, value) => events.push(["set", key, value]),
+      removeItem: key => events.push(["remove", key]),
+    },
+    location: { reload: () => events.push("reload") },
+    start: () => events.push("start"),
+  });
+  return { hidden: notice.hidden, events, click };
+}
+const normal = { hidden: true, events: ["start"], click: undefined };
+assert.deepEqual(checkVersion("2", "2"), normal);
+assert.deepEqual(checkVersion("1", null), {
+  hidden: true, events: [["set", versionKey, "2"], "reload"], click: undefined,
+});
+const retry = checkVersion("1", "2");
+assert.equal(retry.hidden, false);
+assert.deepEqual(retry.events, ["start"]);
+retry.click();
+assert.deepEqual(retry.events, ["start", ["remove", versionKey], "reload"]);
+assert.deepEqual(checkVersion("1", "blocked"), normal);
+assert.deepEqual(checkVersion("1", "2", "version-notice"), normal);
+assert.deepEqual(checkVersion("1", "2", "version-reload"), normal);
+
 for (const failure of ["data", "render", "push", "map", "both", "empty", "none"]) {
   let failures = 0;
   const noop = () => {};

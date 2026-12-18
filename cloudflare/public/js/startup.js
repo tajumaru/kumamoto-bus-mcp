@@ -261,12 +261,21 @@ async function start() {
 // 版をそろえる。SW の更新が画面の読み込み途中に有効化されると、
 // 古い画面＋新しい JS（またはその逆）が混ざることがある。読み直せば
 // 新しい SW の管理下で画面も取り直され、版がそろう。読み直しても
-// そろわない場合はそのまま起動する（要素側の防御があるので、版の
-// 混在そのものでは致命傷にならない）。
+// そろわない場合は読み直しを案内し、起動は続ける。
 function pageVersionMismatch() {
   const meta = document.querySelector('meta[name="busdoko-app-version"]');
   const pageVersion = meta ? Number(meta.content) : NaN;
   return pageVersion !== APP_VERSION;
+}
+function showVersionNotice(key) {
+  const notice = document.getElementById("version-notice");
+  const button = document.getElementById("version-reload");
+  if (!notice || !button) return;
+  button.addEventListener("click", () => {
+    try { sessionStorage.removeItem(key); } catch { /* 削除できなくても読み直す */ }
+    location.reload();
+  });
+  notice.hidden = false;
 }
 let reloadForVersion = false;
 if (pageVersionMismatch()) {
@@ -276,6 +285,8 @@ if (pageVersionMismatch()) {
       sessionStorage.setItem(key, String(APP_VERSION));
       reloadForVersion = true;
       location.reload();
+    } else {
+      showVersionNotice(key);
     }
   } catch { /* 保存できない環境では読み直さずに起動する */ }
 }
