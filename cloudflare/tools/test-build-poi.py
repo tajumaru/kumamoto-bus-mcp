@@ -3,10 +3,30 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from check_poi_coords import find_overlaps
+
 spec = importlib.util.spec_from_file_location(
     "build_poi", Path(__file__).with_name("build-poi.py"))
 poi = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(poi)
+
+
+class CoordinateOverlapTest(unittest.TestCase):
+    def test_different_names_across_categories(self):
+        places = {"park": [["東公園", 32.8, 130.7]],
+                  "salon": [["美容室", 32.8, 130.7, "東店", "よみ", "住所"]]}
+        self.assertEqual(find_overlaps(places), {
+            (32.8, 130.7): [("東公園", "park"), ("美容室東店", "salon")]})
+
+    def test_same_name_across_categories(self):
+        places = {"park": [["熊本城", 32.8, 130.7]],
+                  "sightseeing": [["熊本城", 32.8, 130.7, "", "くまもとじょう"]]}
+        self.assertEqual(find_overlaps(places), {})
+
+    def test_distinct_coordinates(self):
+        places = {"park": [["東公園", 32.8, 130.7], ["西公園", 32.8, 130.69999],
+                           ["北公園", 32.80001, 130.7]]}
+        self.assertEqual(find_overlaps(places), {})
 
 
 class SalonAddressTest(unittest.TestCase):
