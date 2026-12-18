@@ -70,6 +70,27 @@ function addStopLegend() {
   legend.addTo(map);
 }
 
+function mapBoardingStopIds() {
+  const boardingIds = new Set([activeBus.stopId]);
+  if (selection) {
+    const anchor = selection.stopId ? stopsById.get(selection.stopId) : undefined;
+    const ids = selection.ids ?? (anchor ? stopsByLabel.get(groupKey(anchor)) ?? [selection.stopId]
+      : stopsByName.get(selection.stopName));
+    for (const id of ids ?? []) boardingIds.add(id);
+  }
+  return boardingIds;
+}
+
+function createRouteStopMarker(stop, variant) {
+  const marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon(variant) });
+  if (variant === "boarding" || variant === "end") {
+    const offsetY = variant === "boarding" ? -13 : -11;
+    marker.bindTooltip(element("span", stop.name),
+      { permanent: true, direction: "top", offset: [0, offsetY], className: "stop-label" });
+  }
+  return marker;
+}
+
 // 経由する停留所を地図にピンで出す。線だけでは「どの停留所を
 // 通って、自分の乗る停留所がどこか」が分からないため。
 // 通過済み（車両の現在位置 at 以前）は色を落としたうえに小さい中抜きの
@@ -81,34 +102,17 @@ function drawStopMarkers(calls, at, live) {
   routeStopsLayer?.remove();
   routeStopsLayer = undefined;
   if (!map || !routeLine) return;
-  const boardingIds = new Set([activeBus.stopId]);
-  if (selection) {
-    const anchor = selection.stopId ? stopsById.get(selection.stopId) : undefined;
-    const ids = selection.ids ?? (anchor ? stopsByLabel.get(groupKey(anchor)) ?? [selection.stopId]
-      : stopsByName.get(selection.stopName));
-    for (const id of ids ?? []) boardingIds.add(id);
-  }
+  const boardingIds = mapBoardingStopIds();
   const group = L.layerGroup();
-  for (const [position, [index]] of calls.entries()) {
-    const stop = data.stops[index];
-    if (!stop || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) continue;
+  for (const [position, [stopIndex]] of calls.entries()) {
+    const stop = mapStopWithCoordinates(stopIndex);
+    if (!stop) continue;
     const boarding = boardingIds.has(stop.id);
     const terminus = position === calls.length - 1;
-    const passed = !boarding && at >= 0 && position <= at;
-    let marker;
-    if (boarding) {
-      marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon("boarding") });
-      marker.bindTooltip(element("span", stop.name),
-        { permanent: true, direction: "top", offset: [0, -13], className: "stop-label" });
-    } else if (terminus) {
-      marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon("end") });
-      marker.bindTooltip(element("span", stop.name),
-        { permanent: true, direction: "top", offset: [0, -11], className: "stop-label" });
-    } else if (passed) {
-      marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon("passed") });
-    } else {
-      marker = L.marker([stop.lat, stop.lon], { icon: stopPinIcon("") });
-    }
+    const passed = at >= 0 && position <= at;
+    // 乗車停留所が終点や通過済みでも、乗車ピンを優先する。
+    const variant = boarding ? "boarding" : terminus ? "end" : passed ? "passed" : "";
+    const marker = createRouteStopMarker(stop, variant);
     const call = estimate(activeBus, position, false, live);
     const popup = element("div");
     popup.append(element("strong", stop.name), element("br"),
@@ -128,6 +132,33 @@ function pointDistanceMeters([lat1, lon1], [lat2, lon2]) {
   return 12742000 * Math.asin(Math.min(1, Math.sqrt(distance)));
 }
 
+function mapStopWithCoordinates(stopIndex) {
+  const stop = data.stops[stopIndex];
+  return stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon) ? stop : null;
+}
+
+function nearestRoutePointIndex(points, stop, startIndex) {
+  let nearestIndex = -1;
+  let bestSquaredDistance = Infinity;
+  for (let index = startIndex; index < points.length; index++) {
+    const [lat, lon] = points[index];
+    const squaredDistance = (lat - stop.lat) ** 2 + (lon - stop.lon) ** 2;
+    if (squaredDistance < bestSquaredDistance) {
+      bestSquaredDistance = squaredDistance;
+      nearestIndex = index;
+    }
+  }
+  return nearestIndex;
+}
+
+function cumulativeRouteMeters(points) {
+  const meters = [0];
+  for (let index = 1; index < points.length; index++) {
+    meters.push(meters[index - 1] + pointDistanceMeters(points[index - 1], points[index]));
+  }
+  return meters;
+}
+
 // バスの現在位置（calls の from 番目）から乗車停留所（to 番目）までの
 // 残り距離（m）を、ルート線の形状に沿って累積して測る。
 // 地図のルート線（OSRM の道路形状。取得前は停留所列そのもの）が
@@ -136,10 +167,7 @@ function pointDistanceMeters([lat1, lon1], [lat2, lon2]) {
 // 座標が足りない・対応が取れない時は null（表示を出さない）。
 function remainingDistanceMeters(calls, from, to) {
   if (!calls || from < 0 || to <= from || to >= calls.length) return null;
-  const stopAt = position => {
-    const stop = data.stops[calls[position][0]];
-    return stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon) ? stop : null;
-  };
+  const stopAt = position => mapStopWithCoordinates(calls[position][0]);
   if (!stopAt(from) || !stopAt(to)) return null;
   if (!(routeLatLngs?.length >= 2 && mapBusIndex === activeBus?.index)) {
     // ルート線が無い時は、間の停留所座標を順に結んだ線で測る。
@@ -157,29 +185,18 @@ function remainingDistanceMeters(calls, from, to) {
   // たどって対応付ける。同じ停留所に2回停まる便（循環・往復）でも、
   // 序盤の出現ではなく停車順どおりの到達点を拾うため。
   const points = routeLatLngs;
-  const prefix = [0];
-  for (let i = 0; i + 1 < points.length; i++) {
-    prefix.push(prefix[i] + pointDistanceMeters(points[i], points[i + 1]));
-  }
-  const nearestFrom = (stop, fromIndex) => {
-    let best = Infinity, index = -1;
-    for (let i = fromIndex; i < points.length; i++) {
-      const distance = (points[i][0] - stop.lat) ** 2 + (points[i][1] - stop.lon) ** 2;
-      if (distance < best) { best = distance; index = i; }
-    }
-    return index;
-  };
-  let cursor = nearestFrom(stopAt(from), 0);
+  const metersAtPoint = cumulativeRouteMeters(points);
+  let cursor = nearestRoutePointIndex(points, stopAt(from), 0);
   if (cursor < 0) return null;
-  const startMeters = prefix[cursor];
+  const startMeters = metersAtPoint[cursor];
   for (let position = from + 1; position <= to; position++) {
     const stop = stopAt(position);
     if (!stop) return null;
-    const next = nearestFrom(stop, cursor);
+    const next = nearestRoutePointIndex(points, stop, cursor);
     if (next < 0) return null;
     cursor = next;
   }
-  const meters = prefix[cursor] - startMeters;
+  const meters = metersAtPoint[cursor] - startMeters;
   return meters > 0 ? { meters, road: routeFollowsRoad } : null;
 }
 
@@ -196,14 +213,8 @@ function applyRouteSplit(at, calls) {
   if (!routeLine || !routeLatLngs?.length) return;
   let split = 0;
   if (at > 0 && calls?.length) {
-    const stop = data.stops[calls[Math.min(at, calls.length - 1)][0]];
-    if (stop && Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
-      let best = Infinity;
-      for (const [index, [lat, lon]] of routeLatLngs.entries()) {
-        const distance = (lat - stop.lat) ** 2 + (lon - stop.lon) ** 2;
-        if (distance < best) { best = distance; split = index; }
-      }
-    }
+    const stop = mapStopWithCoordinates(calls[Math.min(at, calls.length - 1)][0]);
+    if (stop) split = Math.max(0, nearestRoutePointIndex(routeLatLngs, stop, 0));
   }
   routePassedLine?.setLatLngs(split > 0 ? routeLatLngs.slice(0, split + 1) : []);
   routeLine.setLatLngs(routeLatLngs.slice(split));
@@ -268,18 +279,7 @@ function isCurrentMapRequest(bus, request) {
     mapBusIndex === bus.index && activeBus?.index === bus.index;
 }
 
-async function loadMap(bus, request) {
-  const leafletReady = await ensureLeaflet();
-  if (!isCurrentMapRequest(bus, request)) return false;
-  if (!leafletReady) return false;
-  await ensureGeo();
-  if (!isCurrentMapRequest(bus, request)) return false;
-  const trip = data.trips?.[bus.index];
-  if (!trip?.length) return false;
-  const points = trip.map(([index]) => data.stops[index])
-    .filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
-    .map(stop => [stop.lat, stop.lon]);
-  if (!points.length) return false;
+function showRouteMap() {
   $("map").hidden = false;
   if (!map) {
     map = L.map("map");
@@ -295,6 +295,13 @@ async function loadMap(bus, request) {
     }).addTo(map);
     addStopLegend();
   }
+}
+
+function fitRouteBounds(bounds) {
+  map.fitBounds(bounds, { padding: [25, 25], maxZoom: 16 });
+}
+
+function drawInitialRoute(points) {
   removeRoute();
   routeLatLngs = points;
   // 地図の道路色（赤・緑・紫）に埋もれないよう、白い縁取りを下に敷き、
@@ -303,10 +310,27 @@ async function loadMap(bus, request) {
   routePassedLine = L.polyline([], { color: "#8a8a8a", weight: 5 }).addTo(map);
   routeLine = L.polyline(points, { color: "#0b5fff", weight: 5 }).addTo(map);
   map.invalidateSize();
-  map.fitBounds(routeLine.getBounds(), { padding: [25, 25], maxZoom: 16 });
+  fitRouteBounds(routeLine.getBounds());
   updateDetails();
+}
+
+async function loadMap(bus, request) {
+  const leafletReady = await ensureLeaflet();
+  if (!isCurrentMapRequest(bus, request)) return false;
+  if (!leafletReady) return false;
+  await ensureGeo();
+  if (!isCurrentMapRequest(bus, request)) return false;
+  const trip = data.trips?.[bus.index];
+  if (!trip?.length) return false;
+  const points = trip.map(([index]) => data.stops[index])
+    .filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
+    .map(stop => [stop.lat, stop.lon]);
+  if (!points.length) return false;
+  showRouteMap();
+  drawInitialRoute(points);
   showMyLocation(request);
   if (points.length < 2) return true;
+  // Leaflet は緯度・経度、OSRM は経度・緯度の順。
   const coordinates = points.map(([lat, lon]) => `${lon},${lat}`).join(";");
   try {
     const response = await fetch(
@@ -323,7 +347,7 @@ async function loadMap(bus, request) {
     routeFollowsRoad = true;
     routeCasing?.setLatLngs(geometryLatLngs);
     updateDetails();
-    map.fitBounds(L.latLngBounds(geometryLatLngs), { padding: [25, 25], maxZoom: 16 });
+    fitRouteBounds(L.latLngBounds(geometryLatLngs));
   } catch {
     if (isCurrentMapRequest(bus, request)) {
       $("detail-status").hidden = false;
