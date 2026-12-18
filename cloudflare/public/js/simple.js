@@ -1100,7 +1100,7 @@ function renderSimpleVoice() {
     const now = Date.now() / 1000;
     if (!directs.length && !transfers.length) {
       busesBox.append(element("p",
-        returning ? "帰りのバスは、今日はもうなかよ。" : "今日はもう、行くバスはなかよ。",
+        returning ? "帰りのバスは、今日はもうなかよ。" : "今日の残りのバスはなかよ。",
         "simple-none"));
     }
     // 便ごとに最後の降り場を特定する。自宅の座標は経路検索に渡さない。
