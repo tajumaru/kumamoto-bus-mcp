@@ -2,8 +2,8 @@
 // 帯（.led）自体の背景色の両方を見る。対象は
 // public/js/departures.js の jpHolidays / dowColorClass /
 // paintServiceType と public/style.css の .dow-* / .led.dow-* ルール。
-// 祝日表は 2025〜2027年分（振替休日・国民の休日を含む）で、
-// 内閣府の公表内容と一致すること、色の優先順位（祝日＞土曜）を守る。
+// 祝日表は 2025〜2028年分（振替休日・国民の休日を含む）で、
+// 2028年の春分・秋分は推算。色の優先順位（祝日＞土曜）を守る。
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -34,8 +34,11 @@ const { jpHolidays, dowColorClass, bandTypeLabel } = factory();
   assert.equal(y2025.length, 19, `2025年の祝日は19日: ${y2025.length}`);
   assert.equal(y2026.length, 18, `2026年の祝日は18日: ${y2026.length}`);
   assert.equal(y2027.length, 17, `2027年の祝日は17日: ${y2027.length}`);
-  assert.equal(jpHolidays.size, 54, "収録は2025〜2027年分だけ");
-  for (const key of jpHolidays) assert.match(key, /^202[567]\d{4}$/, `日付キーの形: ${key}`);
+  const y2028 = [...jpHolidays].filter(key => key.startsWith("2028"));
+  assert.equal(y2028.length, 16, "2028年は振替休日・国民の休日なし");
+  assert.deepEqual(y2028.filter(key => key.startsWith("202809")), ["20280918", "20280922"]);
+  assert.equal(jpHolidays.size, 70, "収録は2025〜2028年分だけ");
+  for (const key of jpHolidays) assert.match(key, /^202[5-8]\d{4}$/, `日付キーの形: ${key}`);
 }
 
 // --- 振替休日・国民の休日が入っている ---
@@ -96,4 +99,4 @@ assert.match(style, /\.led\s*\{[^}]*background:\s*linear-gradient\(180deg, #1717
 assert.match(style, /\.led\.dow-sat\s*\{\s*background:\s*linear-gradient\(180deg, #[0-9a-f]{6}, #[0-9a-f]{6}\);/i, "土曜の帯は青い背景");
 assert.match(style, /\.led\.dow-sun, \.led\.dow-holiday\s*\{\s*background:\s*linear-gradient\(180deg, #[0-9a-f]{6}, #[0-9a-f]{6}\);/i, "日曜・祝日の帯は赤い背景");
 
-console.log("test-dowcolor: OK（祝日表54日・色判定・帯の背景・CSS）");
+console.log(`test-dowcolor: OK（祝日表${jpHolidays.size}日・色判定・帯の背景・CSS）`);
