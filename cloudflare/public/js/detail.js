@@ -53,9 +53,16 @@ function buildShareText(info) {
     if (info.alightName && info.stopsToAlight === 0) {
       lines.push(`「${info.alightName}」に着きました。`);
     } else if (info.alightName && !alightPassed) {
-      lines.push(`「${info.alightName}」に${info.alightTime}ごろ着きます${info.delayMin ? `（${info.delayMin}分遅れ）` : ""}。`);
+      const note = info.delayMin ? `（${info.delayMin}分遅れ）`
+        : info.earlyMin ? `（${info.earlyMin}分早い）` : "";
+      lines.push(`「${info.alightName}」に${info.alightTime}ごろ着きます${note}。`);
     } else if (!info.alightName && info.delayMin) {
       lines.push(`${info.delayMin}分ほど遅れています。`);
+    } else if (!info.alightName && info.earlyMin) {
+      lines.push(`定刻より${info.earlyMin}分早いです。`);
+    }
+    if (lines.length === 1) {
+      lines.push(info.onTime ? "定刻通りです。" : "運行情報が届いています。");
     }
   }
   lines.push(`Kumamoto BusDoko ${info.url ?? SHARE_URL}`);
@@ -76,7 +83,7 @@ function shareInfoFor(bus) {
     url: busShareUrl(bus),
     live: Boolean(live.trip),
     nowName: null, stopsToAlight: null, stopsToBoarding: null,
-    alightName: null, alightTime: null, delayMin: null,
+    alightName: null, alightTime: null, delayMin: null, earlyMin: null, onTime: false,
     departName: null, departTime: null,
   };
   if (!info.live) {
@@ -94,9 +101,11 @@ function shareInfoFor(bus) {
     info.stopsToBoarding = bus.position - at;
     if (target >= 0) info.stopsToAlight = target - at;
   }
-  const delayEstimate = estimate(bus, target >= 0 ? target : bus.position, false, live);
-  if (delayEstimate.delay != null && delayEstimate.delay >= 60) {
-    info.delayMin = Math.round(delayEstimate.delay / 60);
+  const { delay } = estimate(bus, target >= 0 ? target : bus.position, false, live);
+  if (Number.isFinite(delay)) {
+    if (delay >= 60) info.delayMin = Math.round(delay / 60);
+    else if (delay <= -60) info.earlyMin = Math.round(-delay / 60);
+    else info.onTime = true;
   }
   if (target >= 0) {
     info.alightName = data.stops[calls[target][0]].name;
