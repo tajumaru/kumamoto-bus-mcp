@@ -17,12 +17,14 @@ async function weekly({ input, from, to }) {
 
 function excluded(route, head) {
   // 天草・高森・空港リムジン、特急・産交、指定の広域路線を除外。
-  // K4-2 は空港行きだけ。行政界や他の系統での追加除外はしない。
+  // K4-2 は熊本駅〜阿蘇くまもと空港の空港行き特急便なので、向きを問わず
+  // 除外する（空港発・熊本駅行きも同じ便の復路で、市内の便ではない）。
+  // 行政界や他の系統での追加除外はしない。
   const label = route.split("：")[0];
   return ["AM", "TM", "あまぽ", "AP-1", "AP-2", "AP-3"].includes(label)
     || /^(特急|産交)/.test(label)
     || /福岡|西鉄天神|高速道路|大分|別府|由布院|天草産交|空港直行便/.test(route)
-    || (label === "K4-2" && (/空港$/.test(route) || /空港/.test(head)));
+    || label === "K4-2";
 }
 
 async function select(candidates) {
