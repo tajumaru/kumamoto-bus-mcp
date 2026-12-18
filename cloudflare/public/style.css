@@ -1668,7 +1668,7 @@
      2026-12-14「赤部分はいらない」）。帰り方だけに絞る。
      行き先の入力（検索・地図・声・カテゴリ）も、行き先が自宅に
      決まっているので出さない（同日の追加の指摘）。 */
-  #home-view.gohome > :is(#stop-search-section, #duty-entry, #bousai-banner, .major-stops, #shelter-entry, #shelter-panel, #kansui-entry, #event-pop, #alerts, #usual-section, #guide-card, #install-guide, #data-update) { display: none; }
+  #home-view.gohome > :is(#stop-search-section, #duty-entry, #notice-shelf, .major-stops, #usual-section, #guide-card, #install-guide, #data-update) { display: none; }
   /* 「入力を消す」も隠す：行き先（自宅）を消すと、入力欄が無い
      この画面では何もできなくなる（本人の指摘 2026-12-14）。 */
   #home-view.gohome :is(#route-reset, #place-form, #place-map-pick, #place-voice-status, .route-voice-row, #route-voice-status, .poi-cats-label, .poi-cats) { display: none; }
@@ -1719,3 +1719,21 @@
     #privacy-veil > img { animation: none; }
     #privacy-veil > img.v-wave { animation: none; }
   }
+
+  #notice-shelf { background: transparent; padding: 0; }
+  #notice-shelf > :is(#bousai-banner, #shelter-entry, #shelter-panel, #kansui-entry) {
+    margin-bottom: 0; border-radius: 0;
+  }
+  #notice-shelf > #bousai-banner { border-radius: 1rem 1rem 0 0; }
+  #notice-shelf > :is(#bousai-banner, #shelter-entry, #shelter-panel, #kansui-entry):not(:has(~ :is(#shelter-entry, #shelter-panel, #kansui-entry):not([hidden]))) {
+    border-bottom-left-radius: 1rem; border-bottom-right-radius: 1rem; margin-bottom: 1rem;
+  }
+  button.notice-toggle {
+    display: flex; align-items: center; justify-content: space-between;
+    width: 100%; min-height: 44px; padding: .55rem .75rem; font-weight: 700;
+    background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+  }
+  #kansui-entry .notice-toggle { background: transparent; border: 0; }
+  .notice-toggle::after { content: "＋"; }
+  .notice-toggle[aria-expanded="true"]::after { content: "−"; }
+  #event-pop .notice-toggle + .event-pop-card { margin-top: .7rem; }

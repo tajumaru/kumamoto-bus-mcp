@@ -310,6 +310,7 @@ function renderAlertsBanner(banner, alerts) {
     .filter(box => box.open).map(box => box.dataset.key));
   alertsBannerSignature = signature;
   banner.hidden = !ordered.length;
+  updateNoticeShelf();
   banner.replaceChildren(element("h2", "運行情報"));
   // 同じ見出しの項目は1つにまとめる（会社ごとに同じ題で来ることがある。
   // 2026-12-16 本人指示「バスの遅れにつきましては、まとめれるなら」）。

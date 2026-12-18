@@ -916,6 +916,13 @@ async function searchPoiCategory(key) {
   }
 }
 
+const poiCatsToggle = $("poi-cats-toggle");
+poiCatsToggle.addEventListener("click", () => {
+  const chips = $("poi-cats");
+  chips.hidden = !chips.hidden;
+  poiCatsToggle.setAttribute("aria-expanded", String(!chips.hidden));
+});
+
 for (const chip of document.querySelectorAll("[data-poi]")) {
   chip.addEventListener("click", () => searchPoiCategory(chip.dataset.poi));
 }
