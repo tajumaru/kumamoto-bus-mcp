@@ -65,6 +65,25 @@ function check(info, expectedLines, label) {
   assert.ok(!/NaN|undefined|null/.test(text), `${label}: 壊れた文字列が混ざっていない`);
 }
 
+// 現在地が不明な便で、秒単位の運行情報から共有文までを確認する。
+const liveInfo = new Function("delay", "target", `
+  const data = { trips: [[[0]]], routes: ["H1-1/W1-1"], heads: ["小峯営業所"], stops: [{ name: "水道町" }] };
+  const currentTrip = () => ({ trip: {} }), eventPosition = () => -1;
+  const alightTargetOf = () => target, busShareUrl = () => null;
+  const estimate = () => ({ delay }), timeText = () => "18:42";
+  ${sliceFunction("shareInfoFor")}
+  return shareInfoFor({ index: 0, position: 0, route: 0, head: 0 });
+`);
+const heading = "H1-1/W1-1 小峯営業所行きのバス";
+for (const seconds of [-59, 0, 59]) {
+  check(liveInfo(seconds, -1), [heading, "定刻通りです。"], `時刻差${seconds}秒`);
+}
+check(liveInfo(null, -1), [heading, "運行情報が届いています。"], "遅れ不明は定刻と断定しない");
+check(liveInfo(60, -1), [heading, "1分ほど遅れています。"], "遅れの境界");
+check(liveInfo(-60, -1), [heading, "定刻より1分早いです。"], "早発の境界");
+check(liveInfo(-90, 0), [heading, "「水道町」に18:42ごろ着きます（2分早い）。"], "早着は四捨五入");
+check(liveInfo(-59, 0), [heading, "「水道町」に18:42ごろ着きます。"], "到着見込みに定刻の文を足さない");
+
 // --- 位置あり＋降車設定あり＋遅れあり ---
 check(
   { nowName: "交通局前", stopsToAlight: 3, stopsToBoarding: -4, alightName: "水道町", alightTime: "18:42", delayMin: 5 },
@@ -261,11 +280,11 @@ checkItin("walk", {
   transferName: "須屋西", transferIds: ["y"],
 }, { arr1: at(22, 20), total: at(22, 23), walkMinutes: 3, distance: 240 },
 { name: "菊南病院" }, [
-  "上保田窪 → 菊南病院 の行き方",
+  "上保田窪 → 行き先 の行き方",
   "21:58 上保田窪 発（H1-1 ／ 桜町バスターミナル行き）",
   "22:20 須屋西で降りる",
-  "菊南病院まで徒歩 約3分（約240m）",
-  "22:23 菊南病院 着",
+  "行き先まで徒歩 約3分（約240m）",
+  "22:23 行き先 着",
   "所要 約25分",
 ], "降りて歩く形も目的地への到着で締める");
 
@@ -279,4 +298,4 @@ assert.ok(sliceFunction("shareItinerary").includes("buildItineraryShareText("),
 assert.ok(sliceFunction("shareItinerary").includes("shareTextOrCopy("),
   "shareItinerary が共通の共有の流れを使っていない");
 
-console.log("test-share: OK（共有文章 9 パターン＋旅程の共有文章 4 パターン）");
+console.log("test-share: OK（共有文章 17 パターン＋旅程の共有文章 4 パターン）");

@@ -660,7 +660,8 @@ const ITINERARY_SHARE_URL = "https://norukuma.com";
 // なる形で、受け取った人が「何時にどこに着くか」を読めるようにする。
 function buildItineraryShareText(kind, item, walk, now) {
   const place = itineraryDestinationOf(item)?.place;
-  const destName = place ? placeShortLabel(place).main : item.arrStopName ?? "行き先";
+  const destName = kind === "walk" ? "行き先"
+    : place ? placeShortLabel(place).main : item.arrStopName ?? "行き先";
   const steps = itineraryGuideSteps(kind, item, walk, now);
   const lines = [`${item.originName} → ${destName} の行き方`];
   // 画面のタイムラインと揃え、日付の印は日が変わる行にだけ付ける。
@@ -680,7 +681,7 @@ function buildItineraryShareText(kind, item, walk, now) {
     } else if (kind === "walk" && step.alightName) {
       // 「降りて歩く」形の降車行：徒歩の内訳を次の行に分ける。
       lines.push(`${prefix}${step.head}`);
-      lines.push(step.sub.replace("行き先", destName));
+      lines.push(step.sub);
     } else {
       lines.push(`${prefix}${step.head}`);
     }
