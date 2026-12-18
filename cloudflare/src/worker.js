@@ -2822,7 +2822,7 @@ export default {
     if (requestUrl.pathname === "/api/delay-record") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       const store = env.DELAY_RECORD_STORE.get(env.DELAY_RECORD_STORE.idFromName("global"));
-      requestUrl.pathname = "/summary";
+      requestUrl.pathname = requestUrl.searchParams.has("trips") ? "/detail" : "/summary";
       return store.fetch(new Request(requestUrl));
     }
     if (requestUrl.pathname === "/api/predcheck") {

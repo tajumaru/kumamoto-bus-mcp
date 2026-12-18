@@ -213,6 +213,11 @@ GTFS-RT の復号は手書きの protobuf リーダー（`Reader` / `decodeFeed`
 - 便ごと: `trip.feedAt`（その予測を出したフィードの時刻）、`trip.delayAt`（遅れ予測自体の更新時刻＝TripUpdate の時刻、無ければ便フィードのヘッダー時刻）。**遅れの鮮度は delayAt で測り、車両位置の時刻で延命しない**。時刻の取れない遅れ予測は delayAt が付かず、画面・通知とも定刻に倒れる。
 - 端末側: `predictionsLive` は便ごとの feedAt（無ければ generatedAt）で判定する。
 
+### 遅れの記録
+
+- `/api/delay-record?date=YYYYMMDD` は日別集計を返す。`trips` に便IDをカンマ区切りで1〜50件指定すると、指定日の便・停留所別の最大秒数を返す。
+- 通常モードの発車一覧と便の詳細から開く。`detail.js` が運行日と停車順を照合し、乗車定刻の前後30分以内の便を50件ずつ調べる。乗降両端を含む最大秒数を分に四捨五入し、印刷時は記録票だけを残す。
+
 ### 遅れ傾向（学習）
 
 - 取り込みのたびに便ごとの遅れサンプル（便全体の delay、無ければ停留所ごとの中央値）を日別バケットに蓄積する。記録は `d:<便ID>` に `{ days: { "YYYYMMDD": { sum, n } } }`、キーは RT の便ID（`slug:tripId`、日付を含まないため毎日同じ便が同じキーに貯まる）。
@@ -277,6 +282,7 @@ Service Worker（`public/sw.js`）は stale-while-revalidate で、キャッシ�
 | test-page | index.html の構文と必須 id の存在、script の読み込み順 |
 | test-sw | sw.js の構文とキャッシュ名（期待版数の固定を含む）・Push 受け口 |
 | test-rtstore | RtStore の取り込みと永続化（5分に1回の絞り、失敗時の継続） |
+| test-delayrecord / test-delayrecordview | 遅れの記録の保存・照会、区間と時間帯の抽出・最大値・分換算 |
 | test-trend | 遅れ傾向の蓄積・集計・表示条件 |
 | test-trendnote | 遅れ傾向の表示文（カード短文／詳細の根拠つき文／記録中） |
 | test-push / test-push-send | Web Push の暗号・VAPID 署名／定期送信の判定（◯分前・遅れ推定） |

@@ -71,13 +71,14 @@ class Control extends EventTarget {
 const ids = [...items.map(([, id]) => id), "itinerary", "itin-detail", "itinerary-back",
   "route-results", "stop-query", "stop-results", "place-favs", "bottom-favorites-status",
   "home-view", "home-place-favs", "my-route-view", "my-route-title", "favorites-view", "favorites-title", "place-query", "settings-view", "settings-title", "settings-home-title", "duty-view", "duty-title", "create-view", "create-title",
-  "family-step1", "family-step2", "home-place-modal", "route-panel", "bottom-bar"];
+  "delay-record-view", "family-step1", "family-step2", "home-place-modal", "route-panel", "bottom-bar"];
 ids.push("places", "nearby", "nearby-heading", "place-status", "place-actions", "route-reset",
   "route-origin-query", "route-origin-results", "route-origin-label", "route-origin-status",
   "route-origin-selected", "route-origin-form", "arrive-by-time", "time-day-today", "time-day-tomorrow");
 const elements = new Map(ids.map(id => [id, new Control()]));
 const $ = id => elements.get(id);
 $("my-route-view").hidden = true;
+$("delay-record-view").hidden = true;
 $("home-view").hidden = false;
 $("home-place-favs").append($("place-favs"));
 $("bottom-favorites-status").textContent = emptyMessage;
