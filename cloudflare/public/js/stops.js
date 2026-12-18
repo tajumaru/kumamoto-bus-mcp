@@ -65,8 +65,8 @@ function selectStop(target, updateUrl = true) {
     history.replaceState(null, "", sharePath(target));
     // 候補から選んだら、検索欄にも選んだバス停名を入れて候補を
     // 閉じる（打った読みのまま残ると、選べていないように見える）。
-    const picked = stopsById.get(target.stopId) ?? stopsById.get(stopsByName.get(target.stopName)?.[0]);
-    $("stop-query").value = picked ? picked.name : (target.stopName ?? $("stop-query").value);
+    const selectedStop = stopsById.get(target.stopId) ?? stopsById.get(stopsByName.get(target.stopName)?.[0]);
+    $("stop-query").value = selectedStop ? selectedStop.name : (target.stopName ?? $("stop-query").value);
     $("stop-results").replaceChildren();
     lastStopSearch = null;
   }
@@ -84,15 +84,15 @@ function selectStop(target, updateUrl = true) {
 // 番号でないもの（経由の "→" 連結や日本語ラベル）は対象外。
 function buildRouteCodeIndex() {
   routeCodeIndex = new Map();
-  data.routes.forEach((raw, route) => {
-    const head = String(raw).split("：")[0];
-    if (head.includes("→")) return;
-    for (const label of head.split("/")) {
+  data.routes.forEach((routeLabel, routeIndex) => {
+    const codePart = String(routeLabel).split("：")[0];
+    if (codePart.includes("→")) return;
+    for (const label of codePart.split("/")) {
       const code = label.trim();
       if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(code)) continue;
       const key = code.toLowerCase().replace(/-/g, "");
       if (!routeCodeIndex.has(key)) routeCodeIndex.set(key, { label: code, routes: new Set() });
-      routeCodeIndex.get(key).routes.add(route);
+      routeCodeIndex.get(key).routes.add(routeIndex);
     }
   });
 }
@@ -116,13 +116,13 @@ function matchRouteCodes(query) {
 
 // 指定した路線の集合が停まるバス停を、同名は1つにまとめて返す。
 function stopsForRoutes(routes) {
-  const seen = new Set();
+  const seenNames = new Set();
   const stops = [];
   data.stops.forEach((stop, index) => {
-    const passing = stopRoutes[index];
-    if (!passing || ![...passing].some(route => routes.has(route))) return;
-    if (seen.has(stop.name)) return;
-    seen.add(stop.name);
+    const routesAtStop = stopRoutes[index];
+    if (!routesAtStop || ![...routesAtStop].some(route => routes.has(route))) return;
+    if (seenNames.has(stop.name)) return;
+    seenNames.add(stop.name);
     stops.push(stop);
   });
   return stops;
@@ -153,22 +153,26 @@ function priorityStopNames() {
   return names;
 }
 
-function renderStopResults(query, limit) {
-  lastStopSearch = { query, limit };
+function stopNameQuery(query) {
   // ローマ字だけの入力（2文字以上）は、かなに直して名前・読み検索に当てる。
   // 路線番号検索は元の文字列で照合する。変換できない語（JASM など名前側に
   // 英字を含むもの）は元の文字列のまま検索する。
   const kanaQuery = /^[a-z][a-z\s-]*$/.test(query) && query.replace(/[\s-]/g, "").length >= 2
     ? romajiToKana(query) : null;
-  const nameQuery = kanaQuery ? normalize(kanaQuery) : query;
-  const list = $("stop-results");
-  list.replaceChildren();
+  return kanaQuery ? normalize(kanaQuery) : query;
+}
+
+function appendStopResult(list, stop) {
+  listItem(list, stopNameButton(stop, stop.name, () => selectStop({ stopName: stop.name })));
+}
+
+function appendRouteStopResults(list, query, limit) {
   let shown = 0;
   let total = 0;
-  const routeNames = new Set();
+  const routeStopNames = new Set();
   const codeMatches = matchRouteCodes(query);
   // 番号が複数当たった時は、1つの番号が枠を使い切らないよう番号ごとに上限を分ける。
-  const perGroup = codeMatches.length > 1 ? Math.max(3, Math.floor(limit / codeMatches.length)) : limit;
+  const limitPerCode = codeMatches.length > 1 ? Math.max(3, Math.floor(limit / codeMatches.length)) : limit;
   for (const entry of codeMatches) {
     const stops = stopsForRoutes(entry.routes);
     if (!stops.length) continue;
@@ -176,27 +180,41 @@ function renderStopResults(query, limit) {
     if (shown < limit) listItem(list, element("span", `${entry.label} のバス停`, "route-heading"));
     let groupShown = 0;
     for (const stop of stops) {
-      routeNames.add(stop.name);
-      if (shown >= limit || groupShown >= perGroup) continue;
-      listItem(list, stopNameButton(stop, stop.name, () => selectStop({ stopName: stop.name })));
+      // 表示上限を超えた候補も名前検索との重複から除く。
+      routeStopNames.add(stop.name);
+      if (shown >= limit || groupShown >= limitPerCode) continue;
+      appendStopResult(list, stop);
       shown++;
       groupShown++;
     }
   }
+  return { shown, total, routeStopNames };
+}
+
+function matchingStopsByName(nameQuery, routeStopNames) {
   const priority = priorityStopNames();
   const results = stopSearch.filter(({ search }) => search.includes(nameQuery))
     .map(entry => ({ entry, tier: stopMatchTier(entry, nameQuery) }))
     .sort((a, b) => (a.tier - b.tier) ||
       (Number(priority.has(b.entry.stop.name)) - Number(priority.has(a.entry.stop.name))));
-  const grouped = [...new Map(results.map(({ entry }) => [entry.stop.name, entry.stop])).values()]
-    .filter(stop => !routeNames.has(stop.name));
-  total += grouped.length;
-  for (const stop of grouped) {
+  return [...new Map(results.map(({ entry }) => [entry.stop.name, entry.stop])).values()]
+    .filter(stop => !routeStopNames.has(stop.name));
+}
+
+function renderStopResults(query, limit) {
+  lastStopSearch = { query, limit };
+  const nameQuery = stopNameQuery(query);
+  const list = $("stop-results");
+  list.replaceChildren();
+  const routeResults = appendRouteStopResults(list, query, limit);
+  const nameMatches = matchingStopsByName(nameQuery, routeResults.routeStopNames);
+  let shown = routeResults.shown;
+  for (const stop of nameMatches) {
     if (shown >= limit) break;
-    listItem(list, stopNameButton(stop, stop.name, () => selectStop({ stopName: stop.name })));
+    appendStopResult(list, stop);
     shown++;
   }
-  return total;
+  return routeResults.total + nameMatches.length;
 }
 
 $("stop-form").addEventListener("submit", event => {
@@ -326,8 +344,39 @@ const locateNearbyGuard = makeGenerationGuard();
 // 「現在地を更新」用）。onSettled は成否によらず終わりに1回呼ぶ
 // （呼び出し側のボタンの状態を戻すため）。
 function locateNearbyStops(fresh, onSettled) {
-  const gen = locateNearbyGuard.next();
-  const target = selection;
+  function findNearbyStops({ latitude, longitude }) {
+    const byDistance = data.stops.filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
+      .map(stop => ({ stop, distance: distanceMeters(latitude, longitude, stop) }))
+      .sort((a, b) => a.distance - b.distance);
+    const seenNames = new Set();
+    const closestByName = [];
+    for (const item of byDistance) {
+      if (seenNames.has(item.stop.name)) continue;
+      seenNames.add(item.stop.name);
+      closestByName.push(item);
+      if (closestByName.length >= 4) break;
+    }
+    // 最寄り2件は800mを超えていても残す。
+    return closestByName.filter((item, index) => item.distance <= 800 || index < 2);
+  }
+
+  function nearbyStopSelection(nearbyStops) {
+    const idsForStop = stop => stopsByName.get(stop.name) ?? [stop.id];
+    const distances = {};
+    for (const { stop, distance } of nearbyStops) {
+      const rounded = distance >= 100 ? Math.round(distance / 10) * 10 : Math.round(distance);
+      for (const id of idsForStop(stop)) distances[id] = rounded;
+    }
+    return {
+      stopName: "現在地付近のバス停",
+      ids: nearbyStops.flatMap(({ stop }) => idsForStop(stop)),
+      distances,
+    };
+  }
+
+  const generation = locateNearbyGuard.next();
+  const initialSelection = selection;
+  const isStale = () => !locateNearbyGuard.isCurrent(generation) || selection !== initialSelection;
   if (!data) { onSettled?.(); return; }
   const status = $("geo-status");
   status.hidden = false;
@@ -339,45 +388,24 @@ function locateNearbyStops(fresh, onSettled) {
   }
   status.textContent = "現在地を探しています…";
   navigator.geolocation.getCurrentPosition(position => {
-    if (!locateNearbyGuard.isCurrent(gen) || selection !== target) {
+    if (isStale()) {
       onSettled?.();
       return;
     }
-    const { latitude, longitude } = position.coords;
-    const nearest = data.stops.filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
-      .map(stop => ({ stop, distance: distanceMeters(latitude, longitude, stop) }))
-      .sort((a, b) => a.distance - b.distance);
-    const seen = new Set();
-    const picked = [];
-    for (const item of nearest) {
-      if (seen.has(item.stop.name)) continue;
-      seen.add(item.stop.name);
-      picked.push(item);
-      if (picked.length >= 4) break;
-    }
-    const near = picked.filter((item, index) => item.distance <= 800 || index < 2);
-    if (!near.length) {
+    const nearbyStops = findNearbyStops(position.coords);
+    if (!nearbyStops.length) {
       showStatusError(status, "近くにバス停が見つかりませんでした。バス停名からも探せます。", true);
       onSettled?.();
       return;
     }
     status.hidden = true;
-    const distances = {};
-    for (const { stop, distance } of near) {
-      const rounded = distance >= 100 ? Math.round(distance / 10) * 10 : Math.round(distance);
-      for (const id of stopsByName.get(stop.name) ?? [stop.id]) distances[id] = rounded;
-    }
-    selectStop({
-      stopName: "現在地付近のバス停",
-      ids: near.flatMap(({ stop }) => stopsByName.get(stop.name) ?? [stop.id]),
-      distances,
-    }, false);
+    selectStop(nearbyStopSelection(nearbyStops), false);
     // 結果はボタンから離れた下のセクションに出るので、見出しが見える
     // 位置まで滑らかにスクロールして「何が起きたか」を伝える。
     $("stop-title").scrollIntoView({ behavior: "smooth", block: "start" });
     onSettled?.();
   }, error => {
-    if (!locateNearbyGuard.isCurrent(gen) || selection !== target) {
+    if (isStale()) {
       onSettled?.();
       return;
     }
