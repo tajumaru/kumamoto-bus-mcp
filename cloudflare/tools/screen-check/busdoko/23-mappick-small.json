@@ -1,0 +1,60 @@
+{
+ "out_dir": "out/23-mappick-small",
+ "steps": [
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+45000;while(Date.now()<t){const e=document.querySelector('#stop-query');if(e&&!e.disabled)return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{for(const s of['#data-update-close','#guide-close','#install-guide-close']){const b=document.querySelector(s);if(b&&b.checkVisibility())b.click();}return true;})()"
+  },
+  {
+   "action": "click",
+   "selector": "#place-map-pick"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+20000;while(Date.now()<t){const m=document.querySelector('#place-map-modal');if(m&&!m.hidden)return true;await new Promise(r=>setTimeout(r,400));}return false;})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+30000;while(Date.now()<t){if(document.querySelector('#place-map .leaflet-pane'))return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "click",
+   "selector": "#place-map",
+   "timeout": 10000
+  },
+  {
+   "action": "wait",
+   "ms": 1500
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(()=>{const b=document.querySelector('#place-map-confirm');const r=b.getBoundingClientRect();return !b.disabled&&r.height>=44&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth&&[r.top+5,r.top+r.height/2,r.bottom-5].every(y=>document.elementFromPoint(r.left+r.width/2,y)===b);})()"
+  },
+  {
+   "action": "shot",
+   "name": "map-pick-small"
+  },
+  {
+   "action": "click",
+   "selector": "#place-map-confirm"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(()=>document.querySelector('#place-map-modal')?.hidden===true)()"
+  }
+ ],
+ "url": "http://127.0.0.1:8787/",
+ "viewport": {
+  "width": 375,
+  "height": 667
+ }
+}

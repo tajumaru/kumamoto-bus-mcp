@@ -80,11 +80,11 @@ await sleep(50);
 assert.equal(timedCombined.aborted, true);
 
 // --- CSS のフォールバック（dvh は Safari 15.4+） ---
-const vhBox = css.indexOf("max-height: 94vh;");
-const dvhBox = css.indexOf("max-height: 94dvh;");
+const vhBox = css.indexOf("max-height: min(100%, 94vh);");
+const dvhBox = css.indexOf("max-height: min(100%, 94dvh);");
 assert.ok(vhBox >= 0 && dvhBox > vhBox, "地図モーダルの max-height に vh フォールバックが無い");
-const vhMap = css.indexOf("min(68vh, 34rem)");
-const dvhMap = css.indexOf("min(68dvh, 34rem)");
-assert.ok(vhMap >= 0 && dvhMap > vhMap, "地図の高さに vh フォールバックが無い");
+const vhExtra = css.indexOf("max-height: 25vh;");
+const dvhExtra = css.indexOf("max-height: 25dvh;");
+assert.ok(vhExtra >= 0 && dvhExtra > vhExtra, "施設一覧の max-height に vh フォールバックが無い");
 
 console.log("test-compat: ok");
