@@ -37,4 +37,20 @@ assert.equal(await fetchRecordMaximum("20261217", many), 120);
 assert.deepEqual(requests, [50, 1]);
 many.set("error", new Set());
 await assert.rejects(fetchRecordMaximum("20261217", many));
+// Canvas に渡す値を確認する。フォントや画像の読み込みは不要。
+const labels = [];
+const context = new Proxy({
+  fillText: text => labels.push(text),
+  measureText: text => ({ width: text.length * 32 }),
+  createRadialGradient: () => ({ addColorStop() {} }),
+}, { get: (target, key) => target[key] || (() => {}) });
+const canvas = { getContext: () => context };
+const draw = new Function("document", functions + "return recordImageCanvas;")({
+  createElement: () => canvas,
+});
+draw({ date: "20261218", from: "競輪場前", to: "東水前寺", time: "7:05", seconds: 150 }, null);
+assert.deepEqual([canvas.width, canvas.height], [2480, 1680]);
+for (const label of ["2026年12月18日（金）", "競輪場前 → 東水前寺", "7時05分 発", "約3分"]) {
+  assert.ok(labels.includes(label), label);
+}
 console.log("delay record view tests passed");

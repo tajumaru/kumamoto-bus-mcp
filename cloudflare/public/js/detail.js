@@ -780,6 +780,154 @@ async function fetchRecordMaximum(date, segments) {
   return max;
 }
 
+let lastRecordImage = null;
+let recordImageFont;
+
+async function recordImageLoadFont() {
+  try {
+    const face = new FontFace("YomogiRecord", "url(/fonts/yomogi-subset.woff2)");
+    document.fonts.add(await face.load());
+  } catch {
+    // 読み込めない環境では sans-serif で描く。
+  }
+}
+
+function recordImagePaper(ctx) {
+  ctx.fillStyle = "#f7f4ec";
+  ctx.fillRect(0, 0, 1240, 840);
+  // 濃淡のあるにじみに、細かな紙の粒を重ねる。
+  for (let i = 0; i < 1800; i++) {
+    const x = Math.random() * 1240, y = Math.random() * 840;
+    const r = 5 + Math.random() * 29;
+    const stain = ctx.createRadialGradient(x, y, 0, x, y, r);
+    stain.addColorStop(0, "rgba(90,90,90,.025)");
+    stain.addColorStop(1, "rgba(90,90,90,0)");
+    ctx.fillStyle = stain;
+    ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  ctx.fillStyle = "rgba(70,70,70,.08)";
+  for (let i = 0; i < 50000; i++) {
+    ctx.fillRect(Math.random() * 1240, Math.random() * 840, Math.random() * 1.5, 0.8);
+  }
+  for (const [margin, width] of [[41, 3], [55, 1.5]]) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = "#3f3f3f";
+    ctx.strokeRect(margin, margin, 1240 - margin * 2, 840 - margin * 2);
+    ctx.strokeStyle = "rgba(63,63,63,.28)";
+    ctx.strokeRect(margin + 1, margin - 1, 1240 - margin * 2, 840 - margin * 2);
+  }
+}
+
+function recordImageCanvas({ date, from, to, time, seconds }, bear) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 2480;
+  canvas.height = 1680;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(2, 2);
+  recordImagePaper(ctx);
+  ctx.textBaseline = "middle";
+  function font(size, bold) {
+    ctx.font = (bold ? "bold " : "") + size + "px YomogiRecord, sans-serif";
+  }
+  function line(text, x, y, size, width = 800, bold = false) {
+    font(size, bold);
+    ctx.fillText(text, x, y, width);
+  }
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#333";
+  Array.from("遅れの記録").forEach((ch, i) => line(ch, 620 + (i - 2) * 77, 165, 58, 80, true));
+  ctx.fillStyle = "#666";
+  line("くまもとバスどこ？ の観測にもとづく記録", 620, 220, 21);
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#333";
+  line("日　付", 135, 295, 26);
+  line("区　間", 135, 360, 26);
+  line("定　刻", 135, 420, 26);
+  line("観測された", 135, 485, 26);
+  line("最大の遅れ", 135, 530, 26);
+  const year = Number(date.slice(0, 4)), month = Number(date.slice(4, 6)), day = Number(date.slice(6));
+  const weekday = "日月火水木金土"[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+  line(`${year}年${month}月${day}日（${weekday}）`, 350, 295, 27);
+  const route = from + " → " + to;
+  let size = 32;
+  font(size, true);
+  while (size > 24 && ctx.measureText(route).width > 530) font(--size, true);
+  ctx.fillText(route, 350, 350, 530);
+  const [hour, minute] = time.split(":");
+  line(`${hour}時${minute}分 発`, 350, 420, 27, 210);
+  line("右の印のとおり", 350, 485, 26, 204);
+
+  ctx.fillStyle = "#666";
+  line("この記録は、バスの位置情報をもとに観測された遅れを", 135, 590, 17, 425);
+  line("まとめたものです。バス会社が発行する遅延証明書ではありません。", 135, 620, 17, 560);
+  ctx.fillStyle = "#333";
+  line("発行　くまもとバスどこ？", 135, 710, 22);
+  line("norukuma.com", 135, 745, 20);
+  // 素材の上下の余白を除き、のるくまの足元を発行欄に合わせる。
+  if (bear) ctx.drawImage(bear, 90, 220, 340, 570, 945, 415, 185, 310);
+
+  // 長い区間名が印の右上まで延びる場合は、印を少し下げる。
+  font(size, true);
+  ctx.translate(745, ctx.measureText(route).width > 360 ? 495 : 475);
+  ctx.rotate(-8 * Math.PI / 180);
+  ctx.beginPath();
+  ctx.moveTo(-158, -105);
+  ctx.arcTo(170, -105, 170, 105, 12);
+  ctx.arcTo(170, 105, -170, 105, 12);
+  ctx.arcTo(-170, 105, -170, -105, 12);
+  ctx.arcTo(-170, -105, 170, -105, 12);
+  ctx.closePath();
+  ctx.fillStyle = "#f7f4ec";
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = ctx.fillStyle = "#444";
+  ctx.stroke();
+  ctx.textAlign = "center";
+  line("最大の遅れ", 0, -48, 42);
+  line(`約${recordMinutes(seconds)}分`, 0, 34, 76, 310, true);
+  return canvas;
+}
+
+async function recordImageSave(record) {
+  const bear = new Promise(resolve => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => resolve(null);
+    image.src = "/record-norukuma.webp";
+  });
+  const [image] = await Promise.all([bear, recordImageFont]);
+  const canvas = recordImageCanvas(record, image);
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+  if (!blob) throw new Error("PNG の生成に失敗");
+  if (record !== lastRecordImage) return;
+  const name = "delay-record.png";
+  try {
+    if (navigator.canShare) {
+      const files = [new File([blob], name, { type: blob.type })];
+      if (navigator.canShare({ files })) {
+        await navigator.share({ files });
+        return;
+      }
+    }
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    // ファイル共有に失敗した場合はダウンロードを試す。
+  }
+  const link = document.createElement("a");
+  if (!("download" in link)) throw new Error("ダウンロード非対応");
+  const url = URL.createObjectURL(blob);
+  try {
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+}
+
 function renderRecordSheet(date, from, to, time, seconds) {
   const sheet = $("record-sheet");
   const issued = new Date().toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" });
@@ -792,7 +940,9 @@ function renderRecordSheet(date, from, to, time, seconds) {
     element("small", "この記録は、公開されているバスのリアルタイム情報を『くまもとバスどこ？』が独自に記録したものです。バス事業者が発行する遅延証明書ではありません。提出先によっては受け付けられない場合があります。")
   );
   sheet.hidden = false;
-  $("record-print").hidden = false;
+  lastRecordImage = { date, from, to, time, seconds };
+  if (!recordImageFont) recordImageFont = recordImageLoadFont();
+  $("record-print").hidden = $("record-image").hidden = false;
 }
 
 const recordGuard = makeGenerationGuard();
@@ -812,7 +962,8 @@ async function openDelayRecord(ids, bus) {
   let departures = [];
 
   function reset() {
-    $("record-sheet").hidden = $("record-print").hidden = true;
+    $("record-sheet").hidden = $("record-print").hidden = $("record-image").hidden = true;
+    lastRecordImage = null;
     status.textContent = "";
     run.disabled = !time.value;
     return recordGuard.next();
@@ -851,6 +1002,20 @@ async function openDelayRecord(ids, bus) {
     window.scrollTo({ top: homeScrollTop });
   };
   $("record-print").onclick = () => window.print();
+  const imageButton = $("record-image");
+  imageButton.onclick = async () => {
+    const record = lastRecordImage;
+    if (!record) return;
+    imageButton.disabled = true;
+    status.textContent = "";
+    try {
+      await recordImageSave(record);
+    } catch {
+      if (record === lastRecordImage) status.textContent = "画像を保存できませんでした";
+    } finally {
+      imageButton.disabled = false;
+    }
+  };
   date.replaceChildren();
   for (let i = 0; i <= 30; i++) {
     const { key } = serviceDay(today - i * daySeconds);
