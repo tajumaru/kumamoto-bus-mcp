@@ -2819,10 +2819,11 @@ export default {
       const stub = env.HANDOFF_STORE.get(env.HANDOFF_STORE.idFromName("global"));
       return stub.fetch(request);
     }
-    if (requestUrl.pathname === "/api/delay-record") {
+    if (requestUrl.pathname === "/api/delay-record" || requestUrl.pathname === "/api/delay-record/weekly") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       const store = env.DELAY_RECORD_STORE.get(env.DELAY_RECORD_STORE.idFromName("global"));
-      requestUrl.pathname = requestUrl.searchParams.has("trips") ? "/detail" : "/summary";
+      requestUrl.pathname = requestUrl.pathname.endsWith("/weekly") ? "/weekly"
+        : requestUrl.searchParams.has("trips") ? "/detail" : "/summary";
       return store.fetch(new Request(requestUrl));
     }
     if (requestUrl.pathname === "/api/predcheck") {

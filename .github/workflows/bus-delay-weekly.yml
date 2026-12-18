@@ -1,0 +1,119 @@
+name: bus-delay-weekly
+
+on:
+  schedule:
+    - cron: "30 0 * * 5" # 毎週金曜 09:30 JST
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 開始日（YYYYMMDD、JST）
+        type: string
+      to:
+        description: 終了日（YYYYMMDD、JST）
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: bus-delay-weekly
+  cancel-in-progress: false
+
+jobs:
+  weekly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      TZ: Asia/Tokyo
+      GH_TOKEN: ${{ github.token }}
+      OUT: cloudflare/analysis/delay-weekly
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: 集計期間と回数を決める
+        env:
+          START: ${{ inputs.from }}
+          END: ${{ inputs.to }}
+        run: |
+          # 手動実行でも直近の完了した金〜木を既定にする。
+          end=${END:-$(date -d "$(( ($(date +%u) + 2) % 7 + 1 )) days ago" +%Y%m%d)}
+          [[ $end =~ ^[0-9]{8}$ ]]
+          start=${START:-$(date -d "$end -6 days" +%Y%m%d)}
+          [[ $start =~ ^[0-9]{8}$ ]]
+          period="$(date -d "$start" +%-m月%-d日)〜$(date -d "$end" +%-m月%-d日)"
+          note=""
+          if count=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=closed&per_page=100" |
+            jq -s '[.[][] | select(.merged_at and (.title | startswith("今週の遅れ 第")))] | length'); then
+            number=$((count + 1))
+          else
+            number=1
+            note="マージ済みの回数を取得できず、第1回としています。"
+          fi
+          {
+            echo "FROM=$start"
+            echo "TO=$end"
+            echo "PERIOD=$period"
+            echo "NUMBER=$number"
+            echo "NOTE=$note"
+          } >> "$GITHUB_ENV"
+      - name: 本番の記録と Yomogi を取得
+        run: |
+          curl -fsSL --retry 3 "https://kumamoto-bus.tajumaru.workers.dev/api/delay-record/weekly?from=$FROM&to=$TO" -o "$RUNNER_TEMP/weekly.json"
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/google/fonts/main/ofl/yomogi/Yomogi-Regular.ttf -o "$RUNNER_TEMP/Yomogi.ttf"
+          npm ci --prefix cloudflare
+      - name: 記録票と下書きを生成
+        id: generate
+        run: |
+          status=0
+          FONT_PATH="$RUNNER_TEMP/Yomogi.ttf" node cloudflare/tools/delay-weekly.mjs \
+            --input "$RUNNER_TEMP/weekly.json" --out "$OUT" --number "$NUMBER" > "$RUNNER_TEMP/counts" || status=$?
+          cat "$RUNNER_TEMP/counts"
+          case "$status" in
+            0) echo "found=true" >> "$GITHUB_OUTPUT" ;;
+            2) grep -qx '対象なし' "$RUNNER_TEMP/counts"
+               echo "found=false" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$status" ;;
+          esac
+      - name: 本人確認用の PR を作成
+        if: steps.generate.outputs.found == 'true'
+        run: |
+          branch="delay-weekly/$TO"
+          title="今週の遅れ 第${NUMBER}回（$PERIOD）"
+          {
+            echo "Threads 投稿前に画像と文面をご確認ください。自動投稿はありません。"
+            echo "$NOTE"
+            echo
+            cat "$RUNNER_TEMP/counts"
+            echo
+            echo "画像：$OUT/$TO.png"
+            echo
+            cat "$OUT/$TO.md"
+          } > "$RUNNER_TEMP/body.md"
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$OUT/$TO.png" "$OUT/$TO.md"
+          git commit -m "$title"
+          git push origin "$branch"
+          gh pr create --head "$branch" --base "${{ github.event.repository.default_branch }}" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+      - name: 対象なしを記録
+        if: steps.generate.outputs.found == 'false'
+        run: |
+          title="今週の遅れ（$PERIOD）：今週は無し"
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" |
+            jq -r --arg title "$title" '.[] | select(.title == $title and (has("pull_request") | not)) | .number')
+          if [[ -z "$existing" ]]; then
+            gh issue create --title "$title" --body-file "$RUNNER_TEMP/counts"
+          fi
+      - name: 失敗を通知
+        if: failure()
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "今週の遅れ：生成に失敗" \
+            --body "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
