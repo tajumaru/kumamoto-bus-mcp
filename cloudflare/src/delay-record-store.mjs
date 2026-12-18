@@ -50,6 +50,23 @@ export class DelayRecordStore {
       await this.sampling;
       return new Response(null, { status: 204 });
     }
+    if (request.method === "GET" && url.pathname === "/weekly") {
+      const from = url.searchParams.get("from");
+      const to = url.searchParams.get("to");
+      if (![from, to].every(day => /^\d{8}$/.test(day) && jstDate(midnight(day)) === day)
+          || from > to || midnight(to) - midnight(from) > 30 * 86400) {
+        return new Response("YYYYMMDD で31日以内の期間を指定してください", { status: 400 });
+      }
+      const candidates = this.sql.exec(`WITH peaks AS (
+        SELECT date, trip_id, MAX(max_delay) AS peak FROM obs
+        WHERE date BETWEEN ? AND ? GROUP BY date, trip_id
+        ORDER BY peak DESC, date, trip_id LIMIT 50
+      )
+      SELECT date, trip_id AS tripId, MIN(stop_id) AS stopId, peak AS maxDelaySec
+      FROM peaks JOIN obs USING (date, trip_id) WHERE max_delay = peak
+      GROUP BY date, trip_id, peak ORDER BY peak DESC, date, trip_id`, from, to).toArray();
+      return Response.json({ from, to, candidates }, { headers: { "Cache-Control": "no-store" } });
+    }
     if (request.method !== "GET" || !["/summary", "/detail"].includes(url.pathname)) {
       return new Response(null, { status: 404 });
     }

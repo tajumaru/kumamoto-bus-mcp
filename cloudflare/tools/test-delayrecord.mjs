@@ -93,6 +93,25 @@ try {
   await tick(now);
   assert.deepEqual(await summary(date), { date, obsRows: 0, trips: 0, maxDelaySec: null, coverage: [] });
   assert.deepEqual((await summary("20270115")).coverage, [{ hour: 0, samples: 1 }]);
+
+  for (const query of ["", "from=20261201", "from=20260229&to=20260301",
+    "from=20261202&to=20261201", "from=20261201&to=20270101"]) {
+    assert.equal((await get("/weekly?" + query)).status, 400);
+  }
+  assert.equal((await worker.fetch(new Request("https://norukuma.com/api/delay-record/weekly",
+    { method: "POST" }), env, {})).status, 405);
+  db.exec(`INSERT INTO obs VALUES ('20261201','x','a',60), ('20261201','x','c',180),
+    ('20261201','x','b',180), ('20261231','x','a',120), ('20270101','y','a',240)`);
+  assert.deepEqual(await (await get("/weekly?from=20261201&to=20261231")).json(), {
+    from: "20261201", to: "20261231", candidates: [
+      { date: "20261201", tripId: "x", stopId: "b", maxDelaySec: 180 },
+      { date: "20261231", tripId: "x", stopId: "a", maxDelaySec: 120 },
+    ],
+  });
+  for (let i = 0; i < 51; i++) storage.sql.exec("INSERT INTO obs VALUES (?, ?, ?, ?)", date, String(i), "a", 60 + i);
+  const { candidates } = await (await get(`/weekly?from=${date}&to=${date}`)).json();
+  assert.equal(candidates.length, 50);
+  assert.equal(candidates.at(-1).maxDelaySec, 61);
 } finally {
   Date.now = realNow;
   db.close();
