@@ -542,7 +542,12 @@ async function openMapPick(trigger, previous, onPick) {
     if (!snapToFacility(marker.getLatLng())) updateNearest();
   });
   placeMap.on("click", movePin).on("movestart", markChanged);
+  // 施設一覧の開閉でも地図の高さが変わるので、Leaflet の表示範囲を更新する。
+  const resize = typeof ResizeObserver === "function"
+    ? new ResizeObserver(() => placeMap.invalidateSize()) : null;
+  resize?.observe($("place-map"));
   pick.cleanup = () => {
+    resize?.disconnect();
     placeMap.off("click", movePin).off("movestart", markChanged);
     group.remove();
   };
