@@ -1088,42 +1088,36 @@
      「検索」ボタン）を使う。入力の文字サイズだけ iOS の自動拡大を
      避けるため 1rem に固定する。 */
   #family-query { font-size: 1rem; }
-  .family-result { display: flex; align-items: center; gap: .6rem; background: white; border: 1px solid var(--line); border-radius: .7rem; padding: .7rem .8rem; margin: .5rem 0; }
+  .family-result { display: flex; width: 100%; text-align: left; color: inherit; align-items: center; gap: .6rem; background: white; border: 1px solid var(--line); border-radius: .7rem; padding: .2rem .65rem; margin: .2rem 0; min-height: 44px; line-height: 1.2; }
   .family-result-texts { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
   .family-result-name { font-weight: 800; font-size: 1.02rem; }
   .family-result-sub { color: var(--muted); font-size: .88rem; margin-top: .1rem; }
   .family-result.family-folded { display: none; }
   .family-more { width: 100%; background: transparent; border: 1.5px dashed #c6bfa8; border-radius: .7rem; color: var(--muted); font-weight: 600; text-align: center; box-shadow: none; padding: .55rem .7rem; margin: .2rem 0 .4rem; }
-  .family-add-btn { flex: none; font-weight: 800; padding: .55rem .9rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
-  .family-add-btn:disabled { background: var(--warn); color: var(--muted); border-color: var(--line); }
-  .family-add-btn.family-add-picked { min-width: 44px; min-height: 44px; }
   .family-picked-row { display: flex; align-items: center; gap: .6rem; background: var(--warn); border-radius: .7rem; padding: .65rem .8rem; margin: .45rem 0; }
   .family-picked-num { flex: none; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--primary); color: var(--primary-ink); font-weight: 800; display: grid; place-items: center; font-size: .95rem; }
   .family-picked-name { flex: 1 1 auto; font-weight: 800; }
   .family-remove-icon { color: var(--alert); }
-  .family-slot-note { border: 1.5px dashed #c9c2ae; border-radius: .7rem; padding: .65rem .8rem; color: var(--muted); margin: .45rem 0; }
+  .family-result.family-add-picked { background: var(--warn); color: var(--muted); }
   .family-primary { display: block; width: 100%; font-size: 1.05rem; font-weight: 800; padding: .85rem 1rem; border-radius: .8rem; margin-top: .9rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
   /* 無効時は opacity で薄めない（黒地＋クリーム文字が背景に溶けて
-     文字が読めなくなるため）。family-add-btn と同じく、地と文字の色を
+     文字が読めなくなるため）。地と文字の色を
      直接変えて「ボタンと分かる・文字は読める・押せる時より弱い」形に
      する（--warn 地に --muted 文字でコントラスト約4.6:1）。 */
   .family-primary:disabled { background: var(--warn); color: var(--muted); border-color: var(--line); }
   /* 濃い地のボタンは、重ねても地を明るくしない（クリーム文字が
      ベージュ地に溶けて読めなくなるため）。 */
-  .return-search-btn:hover, .family-add-btn:hover:not(:disabled), .family-primary:hover:not(:disabled) { background: var(--primary); }
+  .return-search-btn:hover, .family-primary:hover:not(:disabled) { background: var(--primary); }
   .family-name-block { background: white; border: 1px solid var(--line); border-radius: .7rem; padding: .7rem .8rem; margin: .55rem 0; }
-  .family-name-place { color: var(--muted); margin: 0 0 .45rem; }
   .family-name-input { width: 100%; box-sizing: border-box; font-size: 1.05rem; font-weight: 700; padding: .6rem .7rem; }
-  #family-handoff-options { background: var(--warn); border-radius: .7rem; padding: .8rem; margin-top: .9rem; }
   /* QRで渡す：中身はリンクと同じだが、文字列は画面に出さず
      QRコードとして大きく出す。白地に黒で、余白（クワイエット
      ゾーン）ごと canvas に描く。 */
-  #family-qr-box { text-align: center; margin-top: .8rem; }
-  .family-qr-canvas { width: min(72vw, 280px); height: auto; image-rendering: pixelated; background: white; border-radius: .5rem; }
+  #family-qr-box { text-align: center; margin-top: .25rem; }
+  .family-qr-canvas { width: min(62vw, 27vh, 260px); height: auto; image-rendering: pixelated; background: white; border-radius: .5rem; }
   /* 番号で渡す：渡し方の箱の中に置く。番号は大きく出し、電話でも
      伝え間違えない形にする。有効期限（10分）は番号のすぐ上に
      明記する。 */
-  .family-code-area { margin-top: 1rem; border-top: 1px dashed var(--line); padding-top: .8rem; }
   .family-code-btn { display: block; width: 100%; font-weight: 800; font-size: 1.05rem; padding: .85rem 1rem; border-radius: .8rem; }
   .family-code-btn:disabled { background: var(--warn); color: var(--muted); border-color: var(--line); }
   .family-code-label { font-weight: 800; margin: .8rem 0 .2rem; text-align: center; }
@@ -1131,7 +1125,6 @@
   .family-back-btn { display: block; width: 100%; font-weight: 800; padding: .7rem 1rem; border-radius: .8rem; margin-top: .9rem; }
   /* 乗るバス停の欄（名前決めの各欄の下、任意）。 */
   .family-board { margin-top: .7rem; border-top: 1px dashed var(--line); padding-top: .6rem; }
-  .family-board-label { color: var(--muted); margin: 0 0 .45rem; }
   /* バス停探しも通常フォームと同じ .bar で組み、「近くのバス停」は
      通常フォームの補助ピル（地図から選ぶ）と同じ全幅ピルにして
      バーの下に置く（2026-12-08 統一）。 */
@@ -1555,6 +1548,8 @@
   body:has(#favorites-view:not([hidden])) > header,
   body:not(.simple-mode):has(#my-route-view:not([hidden])) footer,
   body:has(#favorites-view:not([hidden])) footer,
+  body:has(#create-view:not([hidden])) footer,
+  body:has(#create-view:not([hidden])) .road,
   body:not(.simple-mode):has(#my-route-view:not([hidden])) .road,
   body:has(#favorites-view:not([hidden])) .road { display: none; }
   #settings-view button { display: block; width: 100%; min-height: 44px; }
@@ -1599,6 +1594,27 @@
      他の画面と同じページ切り替えにした（2026-12-14）。箱は
      ページの中のカードとして出す（高さ制限と影は付けない）。 */
   #create-view .family-box { width: auto; max-height: none; overflow: visible; box-shadow: none; }
+  #create-view .family-heading { margin: .6rem 0 .25rem; }
+  #create-view .family-note { font-size: .9rem; line-height: 1.45; }
+  #family-home { padding: .4rem .65rem; background: var(--warn); border-radius: .7rem; }
+  #create-view .family-board { margin-top: .35rem; padding-top: .35rem; }
+  #create-view .family-board-picked { min-width: 0; overflow-wrap: anywhere; font-size: .92rem; }
+  #create-view .family-board-head .family-board-clear { flex: none; white-space: nowrap; color: inherit; background: white; border: 1px solid var(--muted); border-radius: 2rem; padding: .4rem .7rem; }
+  #create-view .family-back-btn { background: transparent; border: 0; box-shadow: none; margin-top: .3rem; padding: .45rem; font-size: .9rem; }
+  #family-handoff-options .family-note { font-size: .83rem; line-height: 1.4; margin: .25rem 0; }
+  #family-edit + p { margin: 0; text-align: center; }
+  #family-make-code { padding: .55rem; }
+  #create-view .family-heading:focus { outline: none; }
+  /* 初期候補5件や行き先3件のときも、検索と編集の操作領域を確保する。 */
+  .family-box:has(#family-step1:not([hidden]) .family-result) > .family-title,
+  #family-step1:has(.family-result) > .family-note:first-of-type,
+  .family-box:has(#family-step2:not([hidden]) .family-name-block:nth-child(3)) > .family-title { display: none; }
+  #family-step1:has(.family-result) .family-heading,
+  #family-step2:has(.family-name-block:nth-child(3)) .family-heading { margin-top: 0; }
+  #family-step1:has(.family-result) .family-primary,
+  #family-step2:has(.family-name-block:nth-child(3)) .family-primary { margin-top: .3rem; padding: .6rem; }
+  #family-step2:has(.family-name-block:nth-child(3)) .family-name-block { padding: .25rem .5rem; margin: .3rem 0; }
+  #family-step2:has(.family-name-block:nth-child(3)) .family-board { margin: .15rem 0 0; padding: 0; border: 0; }
   #settings-home-edit::before {
     content: "";
     display: inline-block;

@@ -604,7 +604,7 @@ for (const id of [
   "bottom-create", "create-view", "create-title", "family-step1", "family-step2",
   "family-form", "family-query", "family-status", "family-results", "family-picked",
   "family-to-names", "family-names", "family-prepare-handoff", "family-handoff-options",
-  "family-show-qr", "family-qr-box", "family-qr-canvas", "family-qr-status", "family-back",
+  "family-edit", "family-qr-box", "family-qr-canvas", "family-qr-status", "family-back",
   "family-home", "family-names-note",
 ]) {
   assert.ok(pageHtml.includes(`id="${id}"`), `id="${id}" が index.html にない`);
@@ -618,8 +618,8 @@ assert.ok(!pageHtml.includes('id="family-line"'), "LINEで送るボタンが残�
 assert.ok(!pageHtml.includes('id="family-copy"'), "リンクのコピーボタンが残っている");
 assert.ok(!pageHtml.includes("LINEで送る"), "「LINEで送る」の文言が残っている");
 assert.ok(!simpleJs.includes("https://line.me/R/msg/text/?"), "LINE送信の配線が残っている");
-assert.ok(pageHtml.includes('id="family-show-qr"'), "「QRを見せる」ボタンがない");
-assert.ok(pageHtml.includes("QRを見せる"), "「QRを見せる」の文言がない");
+assert.ok(!pageHtml.includes("QRを見せる"));
+assert.ok(pageHtml.includes("渡す画面へ"));
 assert.ok(simpleJs.includes("qrMatrixForText(familyQrUrl)"),
   "QR の中身がリンクと同じ URL になっていない");
 // かんたんホームでは行きたい場所が いつものバス停より上に出る。
@@ -647,7 +647,7 @@ assert.ok(simpleJs.includes("SIMPLE_DESTS_MAX"), "家族画面の上限が共通
 // 乗るバス停（任意）：家族側で探して決め、リンクに同梱し、本人側は
 // 決めてあればそこから乗る。
 assert.ok(simpleJs.includes("familySearchBoardStops"), "家族画面の乗るバス停検索がない");
-assert.ok(simpleJs.includes("乗るバス停を決める（任意）"), "乗るバス停の欄がない");
+assert.ok(simpleJs.includes("乗るバス停："), "乗るバス停の欄がない");
 assert.ok(simpleJs.includes("boardName: board.name"), "リンクに乗るバス停が入っていない");
 assert.ok(simpleJs.includes("familyBoardFor(dest)"), "リンクの乗るバス停が実効値（自宅のバス停の既定を含む）で組み立てられていない");
 assert.ok(simpleJs.includes("dest.boardName ?? null"), "ボタン押下で乗るバス停が渡っていない");

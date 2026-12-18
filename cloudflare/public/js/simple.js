@@ -1480,6 +1480,7 @@ let familyCodeTimer = null;
 // 検索結果と「探したか」は欄の描き直しで戻せるよう控える。
 let familyHomeStop = null; // { name, lat, lon }
 let familyHomeResults = [];
+let familyHomeEditing = false;
 let familyHomeSearched = false;
 // 近くのバス停で現在地が取れなかった時の案内（結果欄に出す）。
 let familyHomeNote = "";
@@ -1489,8 +1490,7 @@ let familyBoardResults = [];
 let familyBoardIndex = -1;
 // 近くのバス停で現在地が取れなかった時の案内（結果欄に出す）。
 let familyBoardNote = "";
-// 「変える」を押して乗るバス停を探し直し中の行き先の番号。自宅の
-// バス停が既定になっている欄でだけ使う（-1 は探し直し中でない）。
+// 「変える」で検索欄を開いた行き先の番号。-1 ならすべて閉じている。
 let familyBoardEditIndex = -1;
 
 // 家族画面の非同期処理の世代管理（共通部品 core.js の
@@ -1587,36 +1587,29 @@ function renderFamilyResults() {
   box.replaceChildren();
   familyResults.forEach((place, index) => {
     const name = place.name || placeLabelOf(place);
-    const row = element("div", undefined, "family-result");
+    const row = element("button", undefined, "family-result");
+    row.type = "button";
     // 6件目以降は畳む（行き先検索の候補と同じ形）。開いた状態は
     // familyResultsOpen で持ち、描き直しでも保つ。
     if (index >= familyResultLimit && !familyResultsOpen) {
       row.classList.add("family-folded");
     }
-    const texts = element("div", undefined, "family-result-texts");
+    const texts = element("span", undefined, "family-result-texts");
     texts.append(element("span", name, "family-result-name"));
     const nearest = data ? nearestStopNameWide(Number(place.lat), Number(place.lon)) : null;
     if (nearest) texts.append(element("span", `最寄り：${nearest}`, "family-result-sub"));
     row.append(texts);
     const picked = familyPickedIndex({ name, lat: place.lat, lon: place.lon }) >= 0;
-    const btn = element("button", picked ? "解除" : "追加", "family-add-btn");
-    btn.type = "button";
+    row.disabled = picked;
     if (picked) {
-      // 追加済みの候補は、同じボタンを押すと外せる。
-      btn.classList.add("family-add-picked");
-      btn.setAttribute("aria-label", `${name}をボタンから外す`);
+      row.classList.add("family-add-picked");
+      row.append(element("span", "追加済み"));
     }
-    btn.addEventListener("click", () => {
+    row.addEventListener("click", () => {
       const lat = Number(place.lat);
       const lon = Number(place.lon);
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
-      const pickedIndex = familyPickedIndex({ name, lat, lon });
-      if (pickedIndex >= 0) {
-        familyPicked.splice(pickedIndex, 1);
-        renderFamilyResults();
-        renderFamilyPicked();
-        return;
-      }
+      if (familyPickedIndex({ name, lat, lon }) >= 0) return;
       if (familyPicked.length >= SIMPLE_DESTS_MAX) {
         const status = $("family-status");
         status.textContent = "ボタンは3つまでです。先にどれかを外してください。";
@@ -1624,10 +1617,14 @@ function renderFamilyResults() {
         return;
       }
       familyPicked.push({ name, lat, lon });
+      familySearchGuard.invalidate();
+      familyResults = [];
+      $("family-query").value = "";
+      $("family-status").hidden = true;
+      $("family-search").hidden = true;
       renderFamilyResults();
       renderFamilyPicked();
     });
-    row.append(btn);
     box.append(row);
   });
   // 候補が多い時は、残りを「ほかの候補を見る」に畳む（行き先検索
@@ -1663,16 +1660,17 @@ function renderFamilyPicked() {
     row.append(remove);
     box.append(row);
   });
-  if (familyPicked.length < SIMPLE_DESTS_MAX) {
-    box.append(element("p", `${familyPicked.length + 1}つ目は、まだ入れられます`, "family-slot-note"));
-  }
+  if (!familyPicked.length) $("family-search").hidden = false;
+  const remaining = SIMPLE_DESTS_MAX - familyPicked.length;
+  const more = $("family-more-dests");
+  more.hidden = !$("family-search").hidden || !remaining;
+  more.textContent = `＋ ほかの行き先を入れる（あと${remaining}つまで）`;
   // 「つぎへ」は行き先が1件以上ある時だけ押せる（本人の決定
   // 2026-12-08：行き先がないと次へは押せない。自宅のバス停が入って
   // いても、行き先0件なら押せない）。
   $("family-to-names").disabled = !familyPicked.length;
 }
 
-// 自宅のバス停の欄（任意）。決めてあれば名前と「やめる」を、無ければ
 // バス停探しの検索欄（自宅のバス停・乗るバス停で共用）。見た目は
 // 通常の「行き先から探す」と同じ丸いバー（虫眼鏡＋入力＋バー内の
 // 「検索」ボタン）に揃え、「近くのバス停」は通常フォームの補助
@@ -1734,28 +1732,39 @@ function familyStopSearchForm({ placeholder, ariaLabel, onSearch, onNearby, befo
   return wrap;
 }
 
-// バス停名の検索欄を出す。検索は乗るバス停と同じ索引（familySearch-
-// BoardStops）を使う。行き先が0件でも、この欄だけで次へ進める。
+// 自宅のバス停は「入れる」「変える」を押したときだけ探せる。
 function renderFamilyHome() {
   const box = $("family-home");
   if (!box) return;
   box.replaceChildren();
-  if (familyHomeStop) {
-    const wrap = element("div", undefined, "family-board");
-    const head = element("div", undefined, "family-board-head");
-    head.append(element("p", `自宅のバス停：${familyHomeStop.name}`, "family-board-picked"));
-    head.append(familyRemoveButton("自宅のバス停をやめる", () => {
-      familyHomeStop = null;
-      familyHomeResults = [];
-      familyHomeSearched = false;
-      familyHomeNote = "";
-      renderFamilyHome();
-      renderFamilyPicked();
-    }));
-    wrap.append(head);
-    box.append(wrap);
-    return;
+  const head = element("div", undefined, "family-board-head");
+  const label = familyHomeStop ? `自宅のバス停：${familyHomeStop.name}` : "自宅のバス停（任意）：まだ";
+  head.append(element("p", label, "family-board-picked"));
+  const toggle = element("button", familyHomeEditing ? "閉じる" : familyHomeStop ? "変える" : "入れる", "family-board-clear");
+  toggle.type = "button";
+  toggle.setAttribute("aria-expanded", String(familyHomeEditing));
+  toggle.addEventListener("click", () => {
+    familyHomeNearbyGuard.invalidate();
+    familyHomeEditing = !familyHomeEditing;
+    familyHomeSearched = false;
+    renderFamilyHome();
+  });
+  head.append(toggle);
+  box.append(head);
+  if (!familyHomeEditing) return;
+  function setHome(stop) {
+    familyCollectLabels();
+    invalidateFamilyHandoff();
+    familyHomeNearbyGuard.invalidate();
+    familyHomeStop = stop;
+    familyHomeEditing = false;
+    familyHomeResults = [];
+    familyHomeSearched = false;
+    familyHomeNote = "";
+    renderFamilyHome();
+    renderFamilyNames();
   }
+  if (familyHomeStop) head.append(familyRemoveButton("自宅のバス停をやめる", () => setHome(null)));
   const form = familyStopSearchForm({
     placeholder: "例：帯山中学前",
     ariaLabel: "自宅のバス停の名前",
@@ -1783,12 +1792,7 @@ function renderFamilyHome() {
         const pick = element("button", familyStopButtonLabel(stop), "family-board-result-btn");
         pick.type = "button";
         pick.addEventListener("click", () => {
-          familyHomeStop = { name: stop.name, lat: stop.lat, lon: stop.lon };
-          familyHomeResults = [];
-          familyHomeSearched = false;
-          familyHomeNote = "";
-          renderFamilyHome();
-          renderFamilyPicked();
+          setHome({ name: stop.name, lat: stop.lat, lon: stop.lon });
         });
         results.append(pick);
       }
@@ -1880,47 +1884,38 @@ function familyBoardFor(dest) {
 
 // 乗るバス停の欄（行き先ごと、任意）。決めてあれば（自宅のバス停が
 // 既定の時を含む）名前を出し、変えたい時だけ探し直せる形にする。
-// どちらも無ければ検索欄を出す。欄を描き直す前にボタン名の入力を
-// 写し取る（familyCollectLabels）ので、探したり決めたりしても
-// 名前は消えない。
 function renderFamilyBoard(dest, index) {
   const wrap = element("div", undefined, "family-board");
   const board = familyBoardFor(dest);
-  if (board && familyBoardEditIndex !== index) {
-    const head = element("div", undefined, "family-board-head");
-    head.append(element("p",
-      board.fromHome
-        ? `乗るバス停：${board.name}（自宅のバス停）`
-        : `乗るバス停：${board.name}`,
-      "family-board-picked"));
-    const onAction = () => {
-      invalidateFamilyHandoff();
-      familyCollectLabels();
-      if (board.fromHome) {
-        // 既定（自宅のバス停）から探し直す。
-        familyBoardEditIndex = index;
-      } else {
-        delete dest.boardName;
-        delete dest.boardLat;
-        delete dest.boardLon;
-        familyBoardEditIndex = -1;
-      }
-      familyBoardIndex = -1;
-      familyBoardResults = [];
-      renderFamilyNames();
-    };
-    if (board.fromHome) {
-      const action = element("button", "変える", "family-board-clear");
-      action.type = "button";
-      action.addEventListener("click", onAction);
-      head.append(action);
-    } else {
-      head.append(familyRemoveButton(`乗るバス停（${board.name}）をやめる`, onAction));
-    }
-    wrap.append(head);
-    return wrap;
+  const editing = familyBoardEditIndex === index;
+  const head = element("div", undefined, "family-board-head");
+  head.append(element("p", `乗るバス停：${board ? board.name : "まだ"}`, "family-board-picked"));
+  function changeBoard(next) {
+    familyBoardNearbyGuard.invalidate();
+    invalidateFamilyHandoff();
+    familyCollectLabels();
+    familyBoardEditIndex = next;
+    familyBoardIndex = -1;
+    familyBoardResults = [];
+    renderFamilyNames();
   }
-  wrap.append(element("p", "乗るバス停を決める（任意）", "family-board-label"));
+  const action = element("button", "変える", "family-board-clear");
+  action.type = "button";
+  if (editing) action.textContent = "閉じる";
+  action.setAttribute("aria-expanded", String(editing));
+  action.addEventListener("click", () => changeBoard(editing ? -1 : index));
+  head.append(action);
+  wrap.append(head);
+  if (!editing) return wrap;
+  function clearBoard() {
+    delete dest.boardName;
+    delete dest.boardLat;
+    delete dest.boardLon;
+    changeBoard(-1);
+  }
+  if (board && !familyHomeStop) {
+    head.append(familyRemoveButton(`乗るバス停（${board.name}）をやめる`, clearBoard));
+  }
   const form = familyStopSearchForm({
     placeholder: "例：桜町バスターミナル",
     ariaLabel: `${dest.name}へ乗るバス停の名前`,
@@ -1960,8 +1955,7 @@ function renderFamilyBoard(dest, index) {
           invalidateFamilyHandoff();
           familyCollectLabels();
           if (familyHomeStop && familySamePlace(stop, familyHomeStop)) {
-            // 自宅のバス停そのものを選んだら、既定の扱いに戻す
-            // （表示も「（自宅のバス停）」付きに揃える）。
+            // 自宅のバス停そのものを選んだら、既定の扱いに戻す。
             delete dest.boardName;
             delete dest.boardLat;
             delete dest.boardLon;
@@ -1987,13 +1981,7 @@ function renderFamilyBoard(dest, index) {
     // 探し直しをやめて、既定（自宅のバス停）に戻す。
     const back = element("button", "自宅のバス停にもどす", "family-board-clear");
     back.type = "button";
-    back.addEventListener("click", () => {
-      familyCollectLabels();
-      familyBoardEditIndex = -1;
-      familyBoardIndex = -1;
-      familyBoardResults = [];
-      renderFamilyNames();
-    });
+    back.addEventListener("click", clearBoard);
     wrap.append(back);
   }
   return wrap;
@@ -2018,17 +2006,13 @@ function invalidateFamilyHandoff() {
 
 // 名前決めの入力欄を描く。前回入力した名前（dest.label）があれば
 // それを初期値にし、無ければ「（場所名）へ行く」を提案する。
-// 各欄の下には乗るバス停の欄（任意）も付ける。自宅のバス停を決めて
-// あれば、先頭にその確認を出す（名前決めの対象ではない）。
+// 各欄の下には乗るバス停の欄（任意）も付ける。自宅のバス停は
+// 別の欄で扱う。
 function renderFamilyNames() {
   const box = $("family-names");
   box.replaceChildren();
-  if (familyHomeStop) {
-    box.append(element("p", `自宅のバス停：${familyHomeStop.name}`, "family-name-place"));
-  }
   familyPicked.forEach((dest, index) => {
     const block = element("div", undefined, "family-name-block");
-    block.append(element("p", `行き先：${dest.name}`, "family-name-place"));
     const input = document.createElement("input");
     input.type = "text";
     input.className = "family-name-input";
@@ -2064,6 +2048,7 @@ function clearFamilyInputs() {
   familyResults = [];
   familyResultsOpen = false;
   familyHomeStop = null;
+  familyHomeEditing = false;
   familyHomeResults = [];
   familyHomeSearched = false;
   familyHomeNote = "";
@@ -2162,14 +2147,22 @@ $("family-form").addEventListener("submit", event => {
   }
   void familySearchPlaces(query);
 });
+$("family-more-dests").addEventListener("click", () => {
+  $("family-more-dests").hidden = true;
+  $("family-search").hidden = false;
+  $("family-query").focus();
+});
 $("family-to-names").addEventListener("click", () => {
   if (!familyPicked.length) return;
   familyBoardIndex = -1;
   familyBoardEditIndex = -1;
   familyBoardResults = [];
   renderFamilyNames();
+  familyHomeEditing = false;
+  renderFamilyHome();
   $("family-step1").hidden = true;
   $("family-step2").hidden = false;
+  $("family-step2").querySelector(".family-heading").focus();
   $("family-handoff-options").hidden = true;
 });
 $("family-back").addEventListener("click", () => {
@@ -2179,7 +2172,13 @@ $("family-back").addEventListener("click", () => {
   invalidateFamilyHandoff();
   familyBoardNearbyGuard.invalidate();
   $("family-step2").hidden = true;
+  familyHomeNearbyGuard.invalidate();
   $("family-step1").hidden = false;
+  $("family-step1").querySelector(".family-heading").focus();
+});
+$("family-edit").addEventListener("click", () => {
+  invalidateFamilyHandoff();
+  $("family-to-names").click();
 });
 $("family-prepare-handoff").addEventListener("click", async () => {
   familyCollectLabels();
@@ -2207,16 +2206,12 @@ $("family-prepare-handoff").addEventListener("click", async () => {
   familySentDests = dests;
   familySentHome = sentHome;
   familyQrUrl = qrUrl;
-  if (!familyQrUrl) return;
-  // 用意した QR と番号の表示枠を開く。
+  familyHomeNearbyGuard.invalidate();
+  familyBoardNearbyGuard.invalidate();
+  $("family-step2").hidden = true;
   $("family-handoff-options").hidden = false;
-  $("family-qr-box").hidden = true;
-  // 番号で渡すのは行き先がある時だけ（自宅だけの時は出さない）。
+  $("family-handoff-options").querySelector(".family-heading").focus();
   $("family-code-area").hidden = !dests.length;
-});
-// QRを見せる：中身はリンクと同じ URL。生成は端末の中だけで行い
-// （qr.js）、サーバーには送らない。読み取り側も従来の #d= を使う。
-$("family-show-qr").addEventListener("click", () => {
   const status = $("family-qr-status");
   const qr = familyQrUrl ? qrMatrixForText(familyQrUrl) : null;
   if (!qr) {

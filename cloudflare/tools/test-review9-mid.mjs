@@ -169,6 +169,7 @@ function makeDollar() {
         addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); },
         replaceChildren() {},
         setAttribute() {},
+        querySelector: () => ({ focus() {} }),
         querySelectorAll: () => slots,
         slots,
       });
@@ -192,6 +193,7 @@ function makeSimpleHarness(overrides = {}) {
     "searchLocalPlaces", "familyLocateNearbyStops", "familySearchBoardStops",
     `
     const applyCalls = [];
+    const qrMatrixForText = () => null;
     let destImportNotice = null; let homeImportNotice = null; let lineImportNotice = false;
     const simpleMode = true; let simpleView = "qr";
     let simpleDestNotice = null; let simpleHomeNotice = null; let simpleLineNotice = false;
@@ -218,7 +220,7 @@ function makeSimpleHarness(overrides = {}) {
       "let familyPicked", "let familyResults", "let familyResultsOpen",
       "let familyQrUrl", "let familySentDests", "let familySentHome",
       "let familyCodeExpiresAt", "let familyCodeTimer",
-      "let familyHomeStop", "let familyHomeResults", "let familyHomeSearched",
+      "let familyHomeStop", "let familyHomeEditing", "let familyHomeResults", "let familyHomeSearched",
       "let familyHomeNote", "let familyBoardResults", "let familyBoardIndex",
       "let familyBoardEditIndex", "let familyBoardNote",
       "const familyFormGuard", "const familySearchGuard",
@@ -242,6 +244,7 @@ function makeSimpleHarness(overrides = {}) {
       state: () => ({ familyPicked, familyResults, familyQrUrl, familySentDests,
         familyCodeExpiresAt, familyBoardIndex, familyBoardResults, simpleCodeDigits }),
       setPicked(v) { familyPicked = v; },
+      editBoard(index) { familyBoardEditIndex = index; },
       setSent(d, h) { familySentDests = d; familySentHome = h; familyQrUrl = "https://norukuma.com/#d=prep"; },
       resetFamilyForm, familySearchPlaces, renderFamilyBoard,
       openSimpleCodePanel, closeSimpleCodePanel, submitSimpleCode,
@@ -384,6 +387,7 @@ const destTwo = { name: "別の行き先", lat: 32.8, lon: 130.7, label: "買い
   const dLoc = deferred();
   const h = makeSimpleHarness({ familyLocateNearbyStops: () => dLoc.promise });
   h.api.setPicked([destOne]);
+  h.api.editBoard(0);
   const wrap = h.api.renderFamilyBoard(destOne, 0);
   const nearBtn = wrap.children[1].children[1];
   const pNear = nearBtn.listeners.click[0]();
@@ -400,6 +404,7 @@ const destTwo = { name: "別の行き先", lat: 32.8, lon: 130.7, label: "買い
   const stop = { name: "近くのバス停", lat: 32.8, lon: 130.7 };
   const h = makeSimpleHarness({ familyLocateNearbyStops: async () => [stop] });
   h.api.setPicked([destOne]);
+  h.api.editBoard(0);
   const wrap = h.api.renderFamilyBoard(destOne, 0);
   await wrap.children[1].children[1].listeners.click[0]();
   const s = h.api.state();

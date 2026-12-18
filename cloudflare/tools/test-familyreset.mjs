@@ -62,6 +62,7 @@ function makeHarness() {
     "let familyQrUrl = 'https://norukuma.com/#d=old';\n" +
     "let familyHomeStop = { name: '保田窪', lat: 32.81, lon: 130.75 };\n" +
     "let familyHomeResults = [{ name: '保田窪', lat: 32.81, lon: 130.75 }];\n" +
+    "let familyHomeEditing = true;\n" +
     "let familyHomeSearched = true;\n" +
     "let familyBoardResults = [{ name: '桜町バスターミナル', lat: 32.8, lon: 130.7 }];\n" +
     "let familyBoardIndex = 0;\n" +
@@ -80,7 +81,7 @@ function makeHarness() {
     sliceFunction("resetFamilyCode") +
     sliceFunction("invalidateFamilyHandoff") +
     sliceFunction("resetFamilyForm") +
-    "return { clearFamilyInputs, resetFamilyForm, state: () => ({ familyPicked, familyResults, familyQrUrl, familyHomeStop, familyHomeResults, familyHomeSearched, familyBoardResults, familyBoardIndex, familyCodeExpiresAt }) };",
+    "return { clearFamilyInputs, resetFamilyForm, state: () => ({ familyPicked, familyResults, familyQrUrl, familyHomeStop, familyHomeEditing, familyHomeResults, familyHomeSearched, familyBoardResults, familyBoardIndex, familyCodeExpiresAt }) };",
   );
   const api = factory(
     $,
@@ -99,6 +100,7 @@ function makeHarness() {
   assert.deepEqual(s.familyResults, [], "検索結果が残っている");
   assert.equal(s.familyQrUrl, "", "作ったリンクが残っている");
   assert.equal(s.familyHomeStop, null, "自宅のバス停が残っている");
+  assert.equal(s.familyHomeEditing, false);
   assert.deepEqual(s.familyHomeResults, [], "自宅の検索結果が残っている");
   assert.equal(s.familyHomeSearched, false, "自宅の検索済み印が残っている");
   assert.deepEqual(s.familyBoardResults, [], "乗るバス停の検索結果が残っている");
