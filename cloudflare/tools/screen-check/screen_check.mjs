@@ -80,6 +80,17 @@ try {
     args: ["--no-sandbox"],
   });
   const page = await browser.newPage({ viewport });
+  if (config.clock_start) await page.clock.install({ time: new Date(config.clock_start) });
+  if (config.mock_push_key) {
+    // initPush は鍵を受け取った直後に一度だけ登録を調べる。
+    // 即時応答で初回の Service Worker 登録を追い越さないようにする。
+    await page.route("**/api/push/key", async route => {
+      const registered = await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration()),
+        null, { timeout: 15000 }).catch(() => null);
+      if (!registered) return route.abort();
+      await route.fulfill({ json: { enabled: true, publicKey: "screen-test-only" } });
+    });
+  }
   await page.goto(url, { waitUntil: "load", timeout: 30000 });
 
   for (let i = 0; i < steps.length; i++) {
