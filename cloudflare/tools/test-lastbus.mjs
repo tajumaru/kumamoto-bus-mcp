@@ -145,4 +145,48 @@ function makeEnv(tripList, timeMap) {
   assert.ok(heroTimeRule.includes("font-size: 2.3rem"), "始発の時刻は大きく出す");
 }
 
+// 行きの出発地は帰りの目的地と同じ。そこを原点にすると距離が 0 になる。
+for (const mode of ["bus", "tram", "unknown"]) {
+  const lines = [];
+  const search = new Function("stops", "mode", "lines", "start", "assert", `
+    ${taxiSource}
+    ${["routeOriginPoint", "distanceMeters", "taxiFareEstimate"].map(sliceFunction).join("\n")}
+    async ${sliceFunction("lastBusPanel")}
+    async ${sliceFunction("searchItineraryReturn")}
+    const routeOrigin = stops[0];
+    const stopsByName = new Map([["目的地", ["d"]]]);
+    const stopsById = new Map(mode === "bus" ? [["d", stops[1]]] : []);
+    const ride2 = mode === "tram" ? { tram: { stops: [stops[1]] }, calls: [[0]], to: 0 } : null;
+    const currentItinerary = { item: { ride2 } }, itineraryReturnView = {};
+    let returnSearchGeneration = 0;
+    const itineraryReturnLegs = () => ({ fromName: "目的地", toName: "出発地" });
+    const itineraryReturnDestination = () => ({ ids: new Set(), wideIds: new Set(), place: stops[0] });
+    // 候補探索中に日付が変わっても、検索開始時点の翌日を探す。
+    async ${sliceFunction("firstBusTomorrow")}
+    const jst = 9 * 3600, daySeconds = 86400, fullLoadFailed = false;
+    let clock = start + daySeconds - 1;
+    const Date = { now: () => clock * 1000 };
+    const collectRouteCards = async () => { clock += 2; return []; };
+    const ensureStopDepartures = () => null;
+    const firstDirectDeparture = (name, ids, from) => {
+      assert.equal(from, start + daySeconds);
+      return { dep: from };
+    };
+    const timeText = String, routeLineLabel = String;
+    const $ = () => ({ replaceChildren() {}, append() {} });
+    const element = (tag, text, cls) => {
+      if (cls === "lastbus-sub" || cls === "lastbus-hero-from") lines.push(text);
+      return $();
+    };
+    return searchItineraryReturn;
+  `)(stops, mode, lines, start, assert);
+  await search(0);
+  assert.equal(lines[0], "目的地 発");
+  if (mode === "unknown") assert.equal(lines.length, 1);
+  else {
+    assert.match(lines[1], /約1\.1km・徒歩 約14分/);
+    assert.match(lines[2], /約800円/);
+  }
+}
+
 console.log("test-lastbus: ok");

@@ -120,6 +120,7 @@ if (!guideSeen()) {
 
 async function finishStartupSplash() {
   const splash = document.querySelector(".startup-splash");
+  if (!splash) return;
   const [timeout] = splash.getAnimations();
   if (!timeout) return;
   await timeout.ready;
@@ -148,98 +149,111 @@ async function start() {
     try { void loadDutyData().catch(() => {}); } catch {}
   }
 
-  let lite = null;
+  let failed = false;
+  let statusTimer;
+  function fail() {
+    if (failed) return;
+    failed = true;
+    if (statusTimer !== undefined) clearInterval(statusTimer);
+    showStartFailure();
+  }
+
   try {
-    lite = await getJson("./stops-lite.json");
-  } catch { lite = null; }
-  if (validLiteData(lite)) {
-    data = lite;
-    timetableChunks = { times: new Map(), trips: new Map() };
-    data.times = {};
-    data.trips = [];
-    data.routes = [];
-    data.heads = [];
-    data.groups = [];
-    stopRoutes = [];
-    routeInfoReady = false;
-    geoReady = false;
-    routeInfoPromise = null;
-    geoPromise = null;
-  } else {
-    let full = null;
+    let lite = null;
     try {
-      full = await getJson("./data.json");
-    } catch { full = null; }
-    if (!validFullData(full)) full = await fetchRecoveryTimetable();
-    if (!full) {
-      showStartFailure();
-      return;
+      lite = await getJson("./stops-lite.json");
+    } catch { lite = null; }
+    if (validLiteData(lite)) {
+      data = lite;
+      timetableChunks = { times: new Map(), trips: new Map() };
+      data.times = {};
+      data.trips = [];
+      data.routes = [];
+      data.heads = [];
+      data.groups = [];
+      stopRoutes = [];
+      routeInfoReady = false;
+      geoReady = false;
+      routeInfoPromise = null;
+      geoPromise = null;
+    } else {
+      let full = null;
+      try {
+        full = await getJson("./data.json");
+      } catch { full = null; }
+      if (!validFullData(full)) full = await fetchRecoveryTimetable();
+      if (!full) {
+        fail();
+        return;
+      }
+      data = full;
+      routeInfoReady = true;
+      geoReady = true;
     }
-    data = full;
-    routeInfoReady = true;
-    geoReady = true;
-  }
-  buildStopIndexes();
-  buildRouteCodeIndex();
-  // lite で起動した時は、路線情報と緯度経度を裏で読み始める
-  // （検索は lite だけで使える。発車表示は ensureStopDepartures
-  // 側でも到着を待つ）。
-  if (!routeInfoReady) void ensureRouteInfo();
-  if (!geoReady) void ensureGeo();
-  // 要素の有効化は、画面側にその要素がある時だけ行う。更新の途中で
-  // 画面が古い版のままだと、新しい版で足した要素（place-voice-button
-  // 等）が無く、ここで例外が出て起動が fullLoaded の手前で止まって
-  // しまう（行き方検索が「読み込んでいます…」のまま固まった実例）。
-  for (const id of ["simple-stop-voice-button", "stop-query", "voice-button", "place-query", "place-voice-button", "route-voice-button", "geo-button"]) {
-    const input = $(id);
-    if (input) input.disabled = false;
-  }
-  renderRecentStops();
-  showDataPeriod();
-  paintServiceType();
-  renderPlaceFavorites();
-  void finishStartupSplash();
-  if (!timetableChunks) buildTripIndexes();
-  fullLoaded = true;
-  renderRouteResults();
-  checkDataUpdate();
-  $("status").hidden = true;
-  renderUsual();
-  renderSimpleViews();
-  if (selection) renderDepartures();
-  void initPush();
-  const params = new URLSearchParams(location.search);
-  // 共有リンクの読み取り：無い項目・空の項目は「指定なし（undefined）」
-  // にそろえる。null や空文字が残ると、絞り込み条件として働いて
-  // 全便が外れてしまうため。
-  const linkParam = key => params.get(key) || undefined;
-  selectStop({ stopId: linkParam("stop"), stopName: linkParam("name"), route: linkParam("route"),
-    head: linkParam("head") }, false);
-  // バス詳細の共有リンク（?bus=…）なら、そのバスの詳細を復元して
-  // 開く。復元できない時は、選択済みのバス停の発車一覧が落とし先
-  // になる（restoreSharedBus 側で一言添える）。
-  if (selection) void restoreSharedBus(params);
-  if (!selection) void refreshRealtime();
-  syncRtPolling();
-  // 1秒周期で状態文を描き直しつつ、取得周期（詳細30秒／それ以外60秒）
-  // の切り替えもここで追従させる。裏画面では取得自体が止まる
-  // （refreshRealtime の document.hidden 判定）ため、張り替えだけが
-  // 回っていても電池への影響はない。
-  setInterval(() => {
-    paintRtStatus();
+    buildStopIndexes();
+    buildRouteCodeIndex();
+    // lite で起動した時は、路線情報と緯度経度を裏で読み始める
+    // （検索は lite だけで使える。発車表示は ensureStopDepartures
+    // 側でも到着を待つ）。
+    if (!routeInfoReady) void ensureRouteInfo();
+    if (!geoReady) void ensureGeo();
+    // 要素の有効化は、画面側にその要素がある時だけ行う。更新の途中で
+    // 画面が古い版のままだと、新しい版で足した要素（place-voice-button
+    // 等）が無く、ここで例外が出て起動が fullLoaded の手前で止まって
+    // しまう（行き方検索が「読み込んでいます…」のまま固まった実例）。
+    for (const id of ["simple-stop-voice-button", "stop-query", "voice-button", "place-query", "place-voice-button", "route-voice-button", "geo-button"]) {
+      const input = $(id);
+      if (input) input.disabled = false;
+    }
+    renderRecentStops();
+    showDataPeriod();
+    paintServiceType();
+    renderPlaceFavorites();
+    void finishStartupSplash();
+    if (!timetableChunks) buildTripIndexes();
+    fullLoaded = true;
+    renderRouteResults();
+    checkDataUpdate();
+    $("status").hidden = true;
+    renderUsual();
+    renderSimpleViews();
+    if (selection) renderDepartures();
+    void initPush();
+    const params = new URLSearchParams(location.search);
+    // 共有リンクの読み取り：無い項目・空の項目は「指定なし（undefined）」
+    // にそろえる。null や空文字が残ると、絞り込み条件として働いて
+    // 全便が外れてしまうため。
+    const linkParam = key => params.get(key) || undefined;
+    selectStop({ stopId: linkParam("stop"), stopName: linkParam("name"), route: linkParam("route"),
+      head: linkParam("head") }, false);
+    // バス詳細の共有リンク（?bus=…）なら、そのバスの詳細を復元して
+    // 開く。復元できない時は、選択済みのバス停の発車一覧が落とし先
+    // になる（restoreSharedBus 側で一言添える）。
+    if (selection) void restoreSharedBus(params);
+    if (!selection) void refreshRealtime();
     syncRtPolling();
-  }, 1000);
-  // route-map（アラートと路線の対応づけ）は小さいので、この時点で
-  // 読み始める。trip-map は発車表示を初めて開く時まで読み始めない
-  // （kickTripMap）。fares はここでも読まない（詳細画面で読む）。
-  const refreshWithMappings = results => {
-    if (results) void refreshRealtime();
-    return results;
-  };
-  const routeResults = await ensureRouteMap().then(refreshWithMappings);
-  if (!routeResults) {
-    $("status").hidden = false;
-    $("status").textContent = "便の照合データを取得できませんでした。";
+    // 1秒周期で状態文を描き直しつつ、取得周期（詳細30秒／それ以外60秒）
+    // の切り替えもここで追従させる。裏画面では取得自体が止まる
+    // （refreshRealtime の document.hidden 判定）ため、張り替えだけが
+    // 回っていても電池への影響はない。
+    statusTimer = setInterval(() => {
+      paintRtStatus();
+      syncRtPolling();
+    }, 1000);
+    // route-map（アラートと路線の対応づけ）は小さいので、この時点で
+    // 読み始める。trip-map は発車表示を初めて開く時まで読み始めない
+    // （kickTripMap）。fares はここでも読まない（詳細画面で読む）。
+    const refreshWithMappings = results => {
+      if (results) void refreshRealtime();
+      return results;
+    };
+    const routeResults = await ensureRouteMap().then(refreshWithMappings);
+    if (!failed && !routeResults) {
+      $("status").hidden = false;
+      $("status").textContent = "路線の対応データを取得できませんでした。";
+    }
+  } catch {
+    fail();
   }
 }
 
@@ -286,11 +300,13 @@ if (!reloadForVersion) start();
       hideTimer = setTimeout(() => { toTop.hidden = true; }, 2500);
     }
   };
-  window.addEventListener("scroll", syncToTop, { passive: true });
-  document.addEventListener("focusin", syncToTop);
-  document.addEventListener("focusout", syncToTop);
-  syncToTop();
-  toTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+  if (toTop) {
+    window.addEventListener("scroll", syncToTop, { passive: true });
+    document.addEventListener("focusin", syncToTop);
+    document.addEventListener("focusout", syncToTop);
+    syncToTop();
+    toTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+  }
 }
 
 // 帯（.led）の追従時の細さ：帯自体は CSS の position: sticky で上端に残る。

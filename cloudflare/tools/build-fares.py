@@ -47,8 +47,9 @@ from collections import defaultdict
 from pathlib import Path
 from zipfile import ZipFile
 
+from gtfs_inputs import FEEDS, check_feeds
+
 ROOT = Path(__file__).resolve().parents[1]
-SLUGS = ("kumabus", "toshibus", "sankobus", "dentetsu")
 CONFLICT = -1
 
 
@@ -144,6 +145,7 @@ def verified_flat_fares(feeds):
 
 
 def main(directory):
+    check_feeds(directory)
     data = json.loads((ROOT / "public/data.json").read_text())
     # route-map.json は {"version": ..., "entries": [...]} の形。
     # 一覧は entries から取り出し、版が時刻表と一致する時だけ使う
@@ -153,7 +155,7 @@ def main(directory):
         raise SystemExit("route-map.json の版が data.json と一致しません"
                          "（build-trip-map.py を先に実行してください）")
     route_map = route_map_file["entries"]
-    feeds = {slug: feed_tables(directory, slug) for slug in SLUGS}
+    feeds = {slug: feed_tables(directory, slug) for slug in FEEDS}
 
     # ゾーン通し番号（slug:zone_id のソート順で固定する）
     zone_keys = sorted({slug + ":" + zone

@@ -49,6 +49,12 @@ try {
 }
 assert.deepEqual((await readdir(new URL("stop/", publicDir))).sort(), [...stops.map(({ slug }) => slug), "index.html", "stop-board.js"].sort());
 const source = JSON.parse(await read("data.json"));
+assert.ok(typeof source.version === "string" && source.version.length > 0);
+for (const [index, path] of files.entries()) {
+  if (!path.endsWith(".html")) continue;
+  const versions = original[index].split("\n").filter(line => line.includes('name="busdoko-data-version"'));
+  assert.deepEqual(versions, [`<meta name="busdoko-data-version" content="${source.version}">`], path);
+}
 const tripMap = JSON.parse(await read("trip-map.json"));
 for (const [index, { slug, name, yomi, lat, lon }] of stops.entries()) {
   const page = original[index];

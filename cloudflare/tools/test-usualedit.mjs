@@ -164,6 +164,13 @@ const factory2 = new Function(
   'const usualHiddenKey = "kumamoto-bus-usual-hidden";\n' +
   'const favOrderKey = "kumamoto-bus-fav-order";\n' +
   "const usualDisplayMinCount = 2;\n" +
+  "const savedLists = new Map();\n" +
+  `${sliceFunction("rememberList")}\n` +
+  `${sliceFunction("readList")}\n` +
+  `${sliceFunction("saveList")}\n` +
+  `${sliceFunction("loadFavorites")}\n` +
+  `${sliceFunction("saveUsualStops")}\n` +
+  "for (const key of [favoriteKey, usualKey, usualHiddenKey, favOrderKey]) rememberList(key, []);\n" +
   "let favorites = [];\n" +
   "let usualStops = [];\n" +
   "let usualOrder = [];\n" +
@@ -188,11 +195,11 @@ const factory2 = new Function(
   `${sliceFunction("removeUsual")}\n` +
   `${sliceFunction("removeFavoriteCard")}\n` +
   "return {\n" +
-  "  setFavorites(v) { favorites = v; },\n" +
+  "  setFavorites(v) { favorites = rememberList(favoriteKey, v); localStorage.setItem(favoriteKey, JSON.stringify(v)); },\n" +
   "  getFavorites: () => favorites.slice(),\n" +
-  "  setStops(v) { usualStops = v; },\n" +
+  "  setStops(v) { usualStops = rememberList(usualKey, v); localStorage.setItem(usualKey, JSON.stringify(v)); },\n" +
   "  getStops: () => usualStops.slice(),\n" +
-  "  setFavOrder(v) { favOrder = v; },\n" +
+  "  setFavOrder(v) { favOrder = rememberList(favOrderKey, v); localStorage.setItem(favOrderKey, JSON.stringify(v)); },\n" +
   "  getFavOrder: () => favOrder.slice(),\n" +
   "  getHidden: () => usualHidden.slice(),\n" +
   "  toggleFavorite, recordUsual, usualNames, removeUsual, removeFavoriteCard,\n" +

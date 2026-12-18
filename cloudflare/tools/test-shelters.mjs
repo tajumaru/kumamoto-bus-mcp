@@ -201,7 +201,7 @@ assert.ok(placesSource.includes("async function openShelterMap"), "避難所の�
 // 各カードの地図バッチ：押すと、その避難所を中心に地図が開く。
 assert.ok(homeSource.includes("shelter-map-icon-btn"), "避難所カードに地図バッチがない");
 assert.ok(homeSource.includes("を地図で見る"), "地図バッチの aria-label（○○を地図で見る）がない");
-assert.ok(homeSource.includes("openShelterMap(shelterMapItems(sorted, model), model.mode, item)"),
+assert.ok(homeSource.includes("openShelterMap(shelterMapItems(sorted), item)"),
   "地図バッチが対象の避難所を渡して地図を開いていない");
 assert.ok(placesSource.includes("focusItem = null"), "openShelterMap が中心の避難所を受け取っていない");
 assert.ok(placesSource.includes("placeMap.setView([focus.lat, focus.lon], 16)"),

@@ -107,6 +107,7 @@ const generationGuard = fn(core, "makeGenerationGuard");
   const calls = [];
   const makeDetail = new Function("first", "calls",
     generationGuard + declaration(detail, "showBusGuard") + fn(detail, "showBus") + `
+    const simpleMode = false;
     const selection = {};
     const data = { routes: ["路線"], heads: ["行き先"] };
     let activeBus, routeRequest, itineraryReturn, mapBusIndex, vehicleLayer;

@@ -15,7 +15,7 @@ import { readFile } from "node:fs/promises";
 import {
   parseMedicalDutyHtml, parseDentalDutyHtml, fetchDutyDoctors, parseMedicalDetailHtml,
   parseMedicalScheduleHtml, dutyMedicalPhonesMissing,
-  dutyFacilityRecord, dutyFacilityChanged,
+  dutyFacilityRecord, dutyFacilityChanged, geocodeDutyAddress,
 } from "../src/worker.js";
 import worker from "../src/worker.js";
 
@@ -679,6 +679,7 @@ const {
   }
 }
 
+const simpleSource = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
 {
   // 当日の当番医は、全部の受付が終わったら入口を出さない。判定は
   // 受付時間の後ろの時刻（終了時刻）で、その日いちばん遅い終了を使う。
@@ -696,6 +697,22 @@ const {
     assert.equal(dutyReceptionEnded({ date: "2026-12-07", medical: [{ hours: "9:00~17:00" }], dental: [] }, jst(21, 8)), false, "明日分は隠さない");
     assert.equal(dutyReceptionEnded({ date: "2026-12-06", medical: [{ hours: "時間未定" }], dental: [] }, jst(21, 8)), false, "時刻が読めない施設があれば隠さない");
     assert.equal(dutyReceptionEnded({ date: "2026-12-06", medical: [], dental: [] }, jst(21, 8)), false, "施設が無ければ隠さない");
+
+    const box = { hidden: true };
+    const button = {};
+    const paint = new Function("$", "loadDutyData", "isDutyDay", "dutyInShowWindow",
+      "dutyReceptionEnded", "dutyDateRelation",
+      sliceBetween(simpleSource, "async function paintSimpleDutyButton", "\n}\n") +
+      "return paintSimpleDutyButton;",
+    )(id => id === "simple-duty" ? box : button, async () => medicalOnly,
+      isDutyDay, dutyInShowWindow, dutyReceptionEnded, dutyDateRelation);
+    Date.now = () => jst(16, 59);
+    await paint();
+    assert.equal(box.hidden, false, "受付中はかんたんホームに出す");
+    assert.equal(button.textContent, "今日あいてる病院");
+    Date.now = () => jst(17);
+    await paint();
+    assert.equal(box.hidden, true, "受付終了後はかんたんホームでも隠す");
   } finally {
     Date.now = realNow;
   }
@@ -773,7 +790,7 @@ const {
   }
   const ids = [
     "duty-entry", "duty-entry-label", "duty-view", "duty-title", "duty-view-list",
-    "create-view", "create-title",
+    "create-view", "create-title", "delay-record-view",
     "home-view", "settings-view", "settings-title", "bottom-bar", "bottom-home",
     "my-route-view", "my-route-title", "favorites-view", "favorites-title", "home-place-favs", "place-favs", "bottom-favorites",
     "bottom-settings-button", "place-query", "place-status", "places",
@@ -785,6 +802,7 @@ const {
     [id("bottom-home"), id("bottom-settings-button")].filter(tab => tab.attributes["aria-current"]);
   id("duty-view").hidden = true;
   id("create-view").hidden = true;
+  id("delay-record-view").hidden = true;
   id("settings-view").hidden = true;
   id("my-route-view").hidden = true;
   id("favorites-view").hidden = true;
@@ -810,7 +828,7 @@ const {
     const clearStatusError = () => {};
     const paintHomeSettings = () => {};
     ${sliceBetween(coreSource, "function button(", "\n}\n")}
-    ${sliceBetween(coreSource, "function selectBottomTab", 'addEventListener("click", () => openSettingsView());')}
+    ${coreSource.slice(coreSource.indexOf("function selectBottomTab"))}
     ${sliceBetween(poiSource, "const dutySources", "];")}
     ${sliceBetween(poiSource, "const dutySubjectFilters", "];")}
     ${sliceBetween(poiSource, "function dutyHeadingChildren", "\n}\n")}
@@ -824,9 +842,9 @@ const {
     ${sliceBetween(poiSource, "async function categoryWordPlaces", "\n}\n")}
     ${sliceBetween(poiSource, "async function searchPoiCategory", "\n}\n")}
     const dowChars = [..."月火水木金土日"];
-    return { paintDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode: () => { simpleMode = true; } };`,
+    return { dutyEntryNode, paintDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode: () => { simpleMode = true; } };`,
   );
-  const { paintDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode } = factory(
+  const { dutyEntryNode, paintDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode } = factory(
     id, window, { body: { classList: { contains: () => false } }, addEventListener() {} }, (tag, text, className) => Object.assign(node(), { tag, text, className }),
     async () => {
       if (!payload) throw new Error("取得失敗");
@@ -869,6 +887,10 @@ const {
     const card = list.children[0];
     assert.equal(list.children.length, 1);
     assert.equal(card.children[0].children[0].children[0].text, hospital.name);
+    for (const address of ["", undefined, "熊本市"]) {
+      const simpleCard = dutyEntryNode({ ...hospital, address }, null, null, true);
+      assert.equal(simpleCard.children[1].text, address ? "内・9:00~17:00・熊本市" : "内・9:00~17:00");
+    }
     const home = () => id("bottom-home").listeners.click({ currentTarget: id("bottom-home") });
     home();
     assert.equal(id("duty-view").hidden, true);
@@ -952,7 +974,6 @@ assert.ok(poiSource.includes("dutyHeadingChildren"), "見出しの組み立て�
 assert.ok(poiSource.includes("dutyDowColorClass(dateKey)"),
   "見出しの曜日の字に色クラスが付いていない");
 assert.ok(!pageHtml.includes('id="duty-block"'), "検索結果から当番医ブロックを撤去する");
-const simpleSource = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
 assert.ok(simpleSource.includes("明日あいてる病院"),
   "かんたんモードに前日のボタン文言が無い");
 assert.ok(simpleSource.includes("paintSimpleDutyButton"),
@@ -1123,6 +1144,17 @@ try {
   globalThis.fetch = originalFetch;
   if (originalCaches === undefined) delete globalThis.caches;
   else globalThis.caches = originalCaches;
+}
+
+{
+  const fetcher = async () => Response.json([
+    { properties: { title: "熊本市中央区新大江1-12-160" }, geometry: { coordinates: [130.71, 32.71] } },
+    { properties: { title: "熊本市　中央区新大江１-12-16" }, geometry: { coordinates: [130.72, 32.72] } },
+  ]);
+  assert.deepEqual(await geocodeDutyAddress(fetcher, "熊本市中央区新大江1-12-16"),
+    { lat: 32.72, lon: 130.72 });
+  assert.deepEqual(await geocodeDutyAddress(fetcher, "熊本市中央区新大江1-12"),
+    { lat: 32.71, lon: 130.71 });
 }
 
 console.log("test-duty: ok");

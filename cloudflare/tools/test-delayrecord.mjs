@@ -19,6 +19,9 @@ assert.deepEqual(rows, [
   { date, tripId: "other:y", stopId: "other:a", delaySec: 60 },
   { date, tripId: "bus:z", stopId: "bus:a", delaySec: 59 },
 ]);
+const upcoming = { trips: { "bus:w": { date, delay: 90, stops: { a: {} } } } };
+assert.deepEqual(observationsFromSnapshot(upcoming, start / 1000 - 1), []);
+assert.equal(observationsFromSnapshot(upcoming, start / 1000).length, 1);
 const higher = { ...rows[0], delaySec: 120 };
 const nextDay = { ...higher, date };
 const anotherTrip = { ...higher, tripId: "bus:w" };
@@ -73,6 +76,15 @@ try {
   const expected = { date, obsRows: 1, trips: 1, maxDelaySec: 120, coverage: [{ hour: 0, samples: 3 }] };
   assert.deepEqual(await summary(date), expected);
   assert.deepEqual((await summary("20261215")).coverage, []);
+  const detail = await get(`?date=${date}&trips=other:y,bus:z`);
+  assert.equal(detail.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(await detail.json(), { date, rows: [{ tripId: "other:y", stopId: "other:a", maxDelaySec: 120 }] });
+  assert.deepEqual((await (await get(`?date=${date}&trips=bus:z`)).json()).rows, []);
+  assert.equal((await store.fetch(new Request(`https://internal/detail?date=${date}`))).status, 400);
+  for (const query of ["date=123&trips=x", "date=20260230&trips=x", `date=${date}&trips=`,
+    `date=${date}&trips=${Array(51).fill("x").join(",")}`]) {
+    assert.equal((await get("?" + query)).status, 400);
+  }
   delete trips["other:y"];
   now = start + 29 * 86400000;
   await tick(now);

@@ -199,14 +199,13 @@ for (const [key, table] of Object.entries(fares.over ?? {})) {
 // よう件数と形を検証する。下限は OSM 側の増減で揺れるので実績より
 // 十分低く置き、「生成が壊れて空になった」ことだけを検出する。
 const poi = JSON.parse(await readFile(new URL("../public/poi.json", import.meta.url), "utf8"));
-const poiCategories = ["hospital", "supermarket", "convenience", "pharmacy", "station", "school", "mall",
-  "salon",
-  "hotel", "onsen", "sightseeing", "airport", "public", "cinema", "museum", "park",
-  "sports", "worship", "cemetery", "community", "postoffice", "market",
-  "bank", "diy", "electronics", "books",
-  "dentist", "drugstore", "clothes", "variety", "bakery", "company"];
+// build-poi.py の CATEGORIES は JSON としても読める文字列リスト。
+const generator = await readFile(new URL("build-poi.py", import.meta.url), "utf8");
+const definition = generator.match(/^CATEGORIES\s*=\s*(\[[^\]]*\])/m);
+assert.ok(definition, "build-poi.py の CATEGORIES が見つからない");
+const poiCategories = JSON.parse(definition[1]);
 assert.deepEqual(Object.keys(poi).sort(), [...poiCategories].sort(),
-  "poi.json のキーは32カテゴリちょうど（チップ8＋名前検索専用24）");
+  "poi.json のキーは build-poi.py の CATEGORIES と一致する");
 // カテゴリごとの下限。商業施設（mall）は県内のモール・デパート自体が
 // 少ないため、他のカテゴリより低く置く。名前検索専用のカテゴリも
 // 実績の半分程度に置き、「生成が壊れて空になった」ことを検出する。
@@ -220,8 +219,10 @@ const poiMinimums = { hospital: 30, supermarket: 30, convenience: 30, pharmacy: 
 let poiTotal = 0;
 for (const category of poiCategories) {
   const entries = poi[category];
-  assert.ok(Array.isArray(entries) && entries.length >= poiMinimums[category],
-    `poi.${category} は${poiMinimums[category]}件以上（現在 ${entries?.length} 件）`);
+  // 実績のない新カテゴリも空配列は許さない。
+  const minimum = Object.prototype.hasOwnProperty.call(poiMinimums, category) ? poiMinimums[category] : 1;
+  assert.ok(Array.isArray(entries) && entries.length >= minimum,
+    `poi.${category} は${minimum}件以上（現在 ${entries?.length} 件）`);
   entries.forEach((entry, index) => {
     const maxFields = category === "salon" ? 6 : 5;
     assert.ok(Array.isArray(entry) && entry.length >= 3 && entry.length <= maxFields,

@@ -1,0 +1,123 @@
+{
+ "url": "http://127.0.0.1:8787/",
+ "out_dir": "out/06-route-badge",
+ "viewport": {
+  "height": 844,
+  "width": 390
+ },
+ "steps": [
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+45000;while(Date.now()<t){const e=document.querySelector('#stop-query');if(e&&!e.disabled)return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{for(const s of['#data-update-close','#guide-close','#install-guide-close']){const b=document.querySelector(s);if(b&&b.checkVisibility())b.click();}return true;})()"
+  },
+  {
+   "action": "click",
+   "selector": "#bottom-favorites"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#favorites-view"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+15000;while(Date.now()<t){const b=document.querySelector('#my-route-add');if(b&&!b.disabled)return true;await new Promise(r=>setTimeout(r,400));}return false;})()"
+  },
+  {
+   "action": "click",
+   "selector": "#my-route-add"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#my-route-view"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#my-route-form"
+  },
+  {
+   "action": "shot",
+   "name": "register-start"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{const e=document.querySelector('#my-route-query');e.focus();e.select();const ok=document.execCommand('insertText',false,'水道町');if(!ok||e.value!=='水道町'){e.value='水道町';e.dispatchEvent(new Event('input',{bubbles:true}));}return e.value;})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+15000;while(Date.now()<t){if([...document.querySelectorAll('#my-route-search-results button')].some(b=>b.textContent.includes('水道町')))return true;await new Promise(r=>setTimeout(r,400));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{const b=[...document.querySelectorAll('#my-route-search-results button')].find(x=>x.textContent.includes('水道町'));if(!b)return false;b.click();return true;})()"
+  },
+  {
+   "action": "assert_text",
+   "contains": "降りるバス停",
+   "selector": "#my-route-query-label"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{const e=document.querySelector('#my-route-query');e.focus();e.select();const ok=document.execCommand('insertText',false,'熊本駅前');if(!ok||e.value!=='熊本駅前'){e.value='熊本駅前';e.dispatchEvent(new Event('input',{bubbles:true}));}return e.value;})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const e=document.querySelector('#my-route-query');const t=Date.now()+40000;while(Date.now()<t){if([...document.querySelectorAll('#my-route-search-results button')].some(b=>b.textContent.includes('熊本駅前')))return true;e.dispatchEvent(new Event('input',{bubbles:true}));await new Promise(r=>setTimeout(r,700));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{const b=[...document.querySelectorAll('#my-route-search-results button')].find(x=>x.textContent.includes('熊本駅前'));if(!b)return false;b.click();return true;})()"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#my-route-picker"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(()=>{const t=document.querySelector('#my-route-pair')?.textContent??'';return t.includes('水道町')&&t.includes('熊本駅前');})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+30000;while(Date.now()<t){const h=document.querySelector('#my-route-hours');const c=document.querySelector('#my-route-count')?.textContent??'';if((h&&h.children.length>0)||c.includes('見つかりませんでした'))return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "shot",
+   "name": "picker"
+  },
+  {
+   "action": "click",
+   "selector": "#my-route-no-time"
+  },
+  {
+   "action": "click",
+   "selector": "#my-route-save"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#favorites-view"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(()=>{const t=document.querySelector('#my-route-cards')?.textContent??'';return t.includes('水道町')&&t.includes('熊本駅前');})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+40000;const re=/^[A-Za-z]{1,2}\\d+(-\\d+)?(\\/[A-Za-z]{1,2}\\d+(-\\d+)?)?$/;while(Date.now()<t){const b=document.querySelector('#my-route-cards .my-route-number');if(b&&re.test(b.textContent.trim()))return true;await new Promise(r=>setTimeout(r,600));}return false;})()"
+  },
+  {
+   "action": "shot",
+   "name": "badge"
+  }
+ ]
+}

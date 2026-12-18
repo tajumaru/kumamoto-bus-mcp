@@ -1,0 +1,4 @@
+# 画面テストの実行結果（スクリーンショット・report.md・ログ）はコミットしない
+busdoko/out/
+sample-out/
+node_modules/

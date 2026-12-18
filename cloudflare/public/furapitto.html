@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>新しい共通定期「ふらピッと」 | くまもとバスどこ？</title>
+<style>
+  body { margin: 0; background: #f4f1ea; color: #222; font: 1rem/1.7 sans-serif; overflow-wrap: anywhere; }
+  header { background: #111; color: white; padding: .9rem 1rem; font-size: 1.25rem; font-weight: bold; line-height: 1.5; }
+  header small { display: block; margin-top: .2rem; color: #e8c96a; font-size: .6875rem; font-weight: normal; letter-spacing: .32em; }
+  main { max-width: 40rem; margin: 1.4rem auto 2rem; padding: 0 1rem; }
+  h1 { font-size: 1.3rem; margin: 0 0 .75rem; }
+  p { margin: 0 0 1rem; }
+  a { color: #075bbd; }
+  .back-app { display: block; margin: 0 0 1rem; padding: .75rem; border-radius: 2rem; background: #111; color: white; font-weight: bold; text-align: center; text-decoration: none; }
+  .back-app.bottom { margin: 1.25rem 0 0; }
+  .intro { padding: 1rem 1.1rem; background: white; border: 1px solid #ddd6c8; border-radius: 14px; }
+  .spot { margin: 0 0 1rem; padding: 1rem 1.1rem; background: white; border: 1px solid #ddd6c8; border-radius: 14px; }
+  .spot strong { display: block; margin-bottom: .4rem; font-size: 1.05rem; }
+  .spot p { margin: 0 0 .6rem; }
+  .spot p:last-child { margin-bottom: 0; }
+  .spot ul { margin: 0 0 .6rem; padding-left: 1.2em; }
+  .spot ul:last-child { margin-bottom: 0; }
+  .spot li { margin-bottom: .25rem; }
+  .spot dl { margin: 0; }
+  .spot .row { display: flex; gap: .6rem; margin: 0 0 .3rem; }
+  .spot dt { flex: 0 0 5.5em; color: #6b6252; font-weight: bold; }
+  .spot dd { margin: 0; }
+  .spot .note { margin: .45rem 0 0; color: #6b6252; font-size: .9rem; }
+  .fare-table { width: 100%; border-collapse: collapse; font-size: .95rem; line-height: 1.55; }
+  .fare-table th, .fare-table td { border: 1px solid #ddd6c8; padding: .45rem .5rem; text-align: left; vertical-align: top; }
+  .fare-table thead th { background: #f4f1ea; color: #6b6252; font-size: .85rem; }
+  .fare-table th.kind { width: 21%; white-space: nowrap; }
+  .fare-table td.cap { width: 29%; font-weight: bold; }
+  .fare-table td.memo { font-size: .88rem; }
+
+  footer { position: relative; max-width: 42rem; margin: 0 auto 2.8rem; height: 3.8rem;
+    background: linear-gradient(180deg, #8fd0f0 0, #8fd0f0 .55rem, #004b93 .55rem, #004b93 100%);
+    border-top: 3px solid #c9a227; border-radius: .6rem .6rem 0 0; }
+  .footer-wheel { position: absolute; bottom: -2rem; width: 4.8rem; height: 4.8rem; pointer-events: none; }
+  .footer-wheel-l { left: .3rem; }
+  .footer-wheel-r { right: .3rem; }
+  .footer-wheel-hub { transform-box: fill-box; transform-origin: center; animation: footer-wheel-spin 10s linear infinite; }
+  @keyframes footer-wheel-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .footer-wheel-hub { animation: none; } }
+  .footer-wheel { z-index: 1; }
+  .road { position: absolute; left: 0; right: 0; bottom: -2.3rem; height: 1.4rem;
+    --tire-shadow: rgba(0, 0, 0, .95) 45%, rgba(0, 0, 0, 0);
+    background:
+      radial-gradient(ellipse 2.5rem .5rem at 2.7rem 0, var(--tire-shadow)),
+      radial-gradient(ellipse 2.5rem .5rem at calc(100% - 2.7rem) 0, var(--tire-shadow)),
+      #3e3e40; }
+  .road::before { content: ""; position: absolute; left: 0; right: 0; bottom: .3rem; height: .28rem;
+    background: repeating-linear-gradient(90deg, #f7f3e6 0 2rem, transparent 2rem 3.2rem);
+    animation: road-line-move .8s linear infinite; }
+  @keyframes road-line-move { to { background-position-x: -3.2rem; } }
+  @media (prefers-reduced-motion: reduce) { .road::before { animation: none; } }
+  .footer-logo { position: absolute; left: 50%; top: calc(50% + .28rem); transform: translate(-50%, -50%); height: 2.1rem; width: auto; }
+
+.nobr { white-space: nowrap; }
+</style>
+<header>くまもとバスどこ？<small lang="en">KUMAMOTO BUSUDOKO</small></header>
+<main>
+  <a class="back-app" href="/">アプリに戻る</a>
+<h1>熊本のバス・電鉄・市電の新しい共通定期「ふらピッと」</h1>
+<p class="intro">2027年4月1日から、熊本のバス・熊本電鉄・熊本市電で使える新しい共通定期サービス「ふらピッと」が始まります（予定）。タッチ決済のカードやスマートフォンで乗り降りして、1か月の支払いに上限がある仕組みです。このページは公式発表をもとにまとめた紹介ページで、公式のページではありません。内容は2026年12月時点の発表に基づきます。</p>
+
+<section class="spot">
+  <strong>「ふらピッと」とは</strong>
+  <p>クレジットカードなどの「タッチ決済」を使う、新しい形の定期サービスです。今までの定期券と大きく違う点が3つあります。</p>
+  <ul>
+    <li>事前に窓口や販売機で定期券を買いに行く必要がありません</li>
+    <li>乗った分だけ運賃が積み上がり、1か月の上限額に達したら、それ以上は対象の運賃がかかりません。あまり乗らなかった月は、乗った分だけの支払いで済みます</li>
+    <li>バス・電鉄・市電をまたいで使っても、1か月分がまとめて計算されます</li>
+  </ul>
+</section>
+
+<section class="spot">
+  <strong>仕組み：区間ではなく「運賃の金額」で決まります</strong>
+  <p>今までの定期券は「この区間だけ」という決まりでした。ふらピッとは、登録した運賃の金額が物差しになります（「金額式」といいます）。</p>
+  <p>たとえば、通勤で使う区間の片道運賃を登録しておくと、その金額までの運賃なら、休日に別のバスや電車に乗ったときも定期の対象として数えられます。会社が違ってもかまいません。</p>
+  <p>1か月の計算は毎月1日から末日までです。月の途中から申し込むこともでき、その場合は登録した日以降の乗車分から積み上がります。</p>
+  <p class="note">公式FAQに載っている計算の例：片道250円で登録し、上限額が9,000円の場合、250円を超える300円の区間に1回乗ると、その回は300円が決済され、うち250円分が定期として積み上がります。上限額に達した後の利用では、差額の50円だけが追加で決済され、その月の支払いは合計9,050円になります。（これは計算の仕組みを説明するための例で、実際の上限額ではありません）</p>
+</section>
+
+<section class="spot">
+  <strong>券種と上限額</strong>
+  <table class="fare-table">
+    <thead>
+      <tr><th class="kind">券種</th><th>月額上限</th><th>備考</th></tr>
+    </thead>
+    <tbody>
+      <tr><th class="kind">大人</th><td class="cap">まだ発表されていません</td><td class="memo">登録した運賃額を基準とする金額式。公式FAQでは「従来の1か月定期券と同等の割引水準を予定」と案内されています</td></tr>
+      <tr><th class="kind">学生</th><td class="cap">まだ発表されていません</td><td class="memo">中学生以上の学生向け。公式FAQでは「従来の1か月定期券と同等の割引水準を予定」と案内されています</td></tr>
+      <tr><th class="kind">小児</th><td class="cap"><span class="nobr">月額3,000円</span></td><td class="memo">全線フリー（予定）</td></tr>
+      <tr><th class="kind">シニア</th><td class="cap"><span class="nobr">月額7,200円</span></td><td class="memo">70歳以上。全線フリー（予定）</td></tr>
+      <tr><th class="kind">障がい者</th><td class="cap"><span class="nobr">月額5,040円</span></td><td class="memo">全線フリー（予定）</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="spot">
+  <strong>使えるカード・スマホ</strong>
+  <p>タッチ決済のマーク（リップルマーク）がついた、次のブランドのクレジットカード・デビットカード・プリペイドカードが使えます。</p>
+  <ul>
+    <li>Visa、Mastercard、JCB、American Express、Diners Club、Discover、銀聯</li>
+  </ul>
+  <p>クレジットカードがなくても、銀行口座からすぐ引き落とされるデビットカードや、事前にチャージするプリペイドカードで使えます。子どもや学生も利用できます。</p>
+  <p>そのカードを設定したスマートフォン（Apple Pay、Google Pay）やウェアラブル端末でも使えます（使えないブランドもあります）。</p>
+</section>
+
+<section class="spot">
+  <strong>登録のしかた</strong>
+  <ul>
+    <li>三井住友カードの専用サイト「Pass Case エントリー」で、使うカードと券種を登録します</li>
+    <li>学生・障がい者など資格の確認がいる券種は、学生証などの証明書をスマートフォンで撮影して登録します</li>
+    <li>窓口でも登録できます（カードの種類によっては窓口での手続きが必要な場合があります）</li>
+    <li>基本的には自動で続くので、毎月の更新手続きはいりません（学生など有効期限のある券種は、更新が必要な場合があります）</li>
+  </ul>
+  <p class="note">利用履歴や領収書は、「Pass Case エントリー」で一覧を見たり印刷したりできる機能が準備中と案内されています。</p>
+</section>
+
+<section class="spot">
+  <strong>乗り方</strong>
+  <p>乗るときと降りるときに、車内の専用端末へ、登録したカードやスマートフォンをタッチするだけです。市電は降りるときだけタッチします。</p>
+</section>
+
+<section class="spot">
+  <strong>使える交通機関</strong>
+  <dl>
+    <div class="row"><dt>バス</dt><dd>九州産交バス、産交バス、熊本電鉄バス、熊本バス、熊本都市バス</dd></div>
+    <div class="row"><dt>電車</dt><dd>熊本電鉄の電車</dd></div>
+    <div class="row"><dt>市電</dt><dd>熊本市電</dd></div>
+  </dl>
+  <p class="note">高速バスなど、一部の路線は対象外です。どの路線が対象外か、具体的な一覧はまだ発表されていません。</p>
+</section>
+
+<section class="spot">
+  <strong>いつから始まりますか</strong>
+  <dl>
+    <div class="row"><dt>開始</dt><dd>2027年4月1日（木）予定</dd></div>
+    <div class="row"><dt>事前登録</dt><dd>2027年3月下旬から、Webと窓口で受付開始の予定</dd></div>
+  </dl>
+  <p class="note">受付の正確な開始日や手続きの詳しい流れは、決まり次第、公式サイトで案内されるとのことです。</p>
+</section>
+
+<section class="spot">
+  <strong>今の定期券（くまモンのICカード）はどうなりますか</strong>
+  <p>ふらピッとが始まってからも、しばらくの間は今までの定期券と並行して使えます。</p>
+  <p>バスと電鉄での「くまモンのICカード」の定期券は、2027年10月1日に利用を終える予定です。移行の詳しい手続きはまだ発表されていませんので、近づいたら公式の案内をご確認ください。</p>
+</section>
+
+<section class="spot">
+  <strong>まだ発表されていないこと</strong>
+  <ul>
+    <li>大人・学生の具体的な上限額（いくらになるか）</li>
+    <li>事前登録の正確な開始日と、登録手続きの詳しい流れ</li>
+    <li>対象外になる路線の具体的な一覧</li>
+    <li>くまモンのICカード定期券からの移行手続きの詳細</li>
+  </ul>
+  <p>分かり次第、このページも更新します。</p>
+</section>
+
+<section class="spot">
+  <strong>出典・公式リンク</strong>
+  <ul>
+    <li><a href="https://furapitto-kumamoto.jp/">ふらピッと公式ポータルサイト</a></li>
+    <li><a href="https://furapitto-kumamoto.jp/assets/pdf/faq.pdf">ふらピッと よくあるご質問（公式FAQ・PDF）</a></li>
+    <li><a href="https://www.global.jcb/ja/press/2026/202610281100_merchants.pdf">発表資料（JCBのプレスリリース・PDF）</a></li>
+  </ul>
+  <p class="note">このページは「くまもとバスどこ？」が公式発表をもとに作成した非公式の紹介ページです。最新で正確な情報は公式サイトをご確認ください。</p>
+</section>
+
+  <a class="back-app bottom" href="/">アプリに戻る</a>
+</main>
+<footer aria-hidden="true">
+  <div class="road"></div>
+  <svg class="footer-logo" viewBox="150 355 500 365" aria-hidden="true" focusable="false"><polyline points="330,452 372,382 400,418 428,378 470,452" fill="none" stroke="#f7f4ec" stroke-width="17" stroke-linejoin="round" stroke-linecap="round"/><path d="M 168 592 Q 400 306 632 592" fill="none" stroke="#f7f4ec" stroke-width="17" stroke-linecap="round"/><g stroke="#f7f4ec" stroke-width="15"><rect x="338" y="462" width="124" height="118" fill="none"/><line x1="400" y1="462" x2="400" y2="580"/><line x1="338" y1="521" x2="462" y2="521"/></g><path d="M492 402 q14 -15 28 -2 q14 -13 28 2" fill="none" stroke="#f7f4ec" stroke-width="13" stroke-linecap="round"/><path d="M 150 648 q 31 -20 62 0 t 62 0 t 62 0 t 62 0 t 62 0 t 62 0 t 62 0" fill="none" stroke="#f7f4ec" stroke-width="15" stroke-linecap="round"/></svg>
+  <svg class="footer-wheel footer-wheel-l" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+    <circle cx="50" cy="50" r="46" fill="#14171a"/>
+    <circle cx="50" cy="50" r="41.4" fill="none" stroke="#262b30" stroke-width="6.1"/>
+    <g class="footer-wheel-hub">
+      <circle cx="50" cy="50" r="26.1" fill="#c9d3da"/>
+      <circle cx="50" cy="50" r="26.1" fill="none" stroke="#7c8890" stroke-width="4.2"/>
+      <g fill="#7c8890"><circle cx="65.7" cy="50" r="3.3"/><circle cx="57.9" cy="63.6" r="3.3"/><circle cx="42.1" cy="63.6" r="3.3"/><circle cx="34.3" cy="50" r="3.3"/><circle cx="42.1" cy="36.4" r="3.3"/><circle cx="57.9" cy="36.4" r="3.3"/></g>
+      <circle cx="50" cy="50" r="8.8" fill="#8b979e"/>
+    </g>
+  </svg>
+  <svg class="footer-wheel footer-wheel-r" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+    <circle cx="50" cy="50" r="46" fill="#14171a"/>
+    <circle cx="50" cy="50" r="41.4" fill="none" stroke="#262b30" stroke-width="6.1"/>
+    <g class="footer-wheel-hub">
+      <circle cx="50" cy="50" r="26.1" fill="#c9d3da"/>
+      <circle cx="50" cy="50" r="26.1" fill="none" stroke="#7c8890" stroke-width="4.2"/>
+      <g fill="#7c8890"><circle cx="65.7" cy="50" r="3.3"/><circle cx="57.9" cy="63.6" r="3.3"/><circle cx="42.1" cy="63.6" r="3.3"/><circle cx="34.3" cy="50" r="3.3"/><circle cx="42.1" cy="36.4" r="3.3"/><circle cx="57.9" cy="36.4" r="3.3"/></g>
+      <circle cx="50" cy="50" r="8.8" fill="#8b979e"/>
+    </g>
+  </svg>
+</footer>
+</html>

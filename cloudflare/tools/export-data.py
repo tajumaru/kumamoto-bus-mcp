@@ -47,9 +47,10 @@ from collections import defaultdict
 from pathlib import Path
 from zipfile import ZipFile
 
+from gtfs_inputs import FEEDS, check_feeds, warn_missing_dates
+
 from seasonal_closures import apply_closures, load_closures
 
-FEEDS = ("kumabus", "toshibus", "sankobus", "dentetsu")  # 出現順に使う走査の順
 WEEK = "monday tuesday wednesday thursday friday saturday sunday".split()
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -87,6 +88,8 @@ def export_tram(feed, output):
         return hour * 3600 + minute * 60 + second
 
     with ZipFile(feed) as archive:
+        warn_missing_dates(archive)
+        has_dates = "calendar_dates.txt" in archive.namelist()
         info, = read(archive, "feed_info")
         groups = {}
         for row in read(archive, "calendar"):
@@ -115,7 +118,9 @@ def export_tram(feed, output):
             calls[row["trip_id"]].append((int(row["stop_sequence"]), call))
         trips = [[group_indices[row["service_id"]], route_indices[row["route_id"]], row["trip_headsign"],
                   [call for _, call in sorted(calls[row["trip_id"]])]]
-                 for row in read(archive, "trips")]
+                 for row in read(archive, "trips")
+                 # 例外表がなければ、追加日だけで走る市電の便には運行日がない。
+                 if row["service_id"] in group_indices or has_dates]
         payload = dict(start=info["feed_start_date"], end=info["feed_end_date"],
                        fare=tram_flat_fare(archive), stops=stops, routes=list(routes.values()),
                        groups=list(groups.values()), trips=trips)
@@ -124,6 +129,7 @@ def export_tram(feed, output):
 
 
 def main(directory, output):
+    check_feeds(directory)
     closures = load_closures()
     archives = {slug: ZipFile(directory / (slug + ".zip")) for slug in FEEDS}
     try:

@@ -1,0 +1,58 @@
+{
+ "out_dir": "out/10-veil-setting",
+ "steps": [
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+45000;while(Date.now()<t){const e=document.querySelector('#stop-query');if(e&&!e.disabled)return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{for(const s of['#data-update-close','#guide-close','#install-guide-close']){const b=document.querySelector(s);if(b&&b.checkVisibility())b.click();}return true;})()"
+  },
+  {
+   "action": "click",
+   "selector": "#bottom-settings-button"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#settings-view"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(()=>document.querySelector('#veil-toggle')?.getAttribute('aria-pressed')==='false')()"
+  },
+  {
+   "action": "click",
+   "selector": "#veil-toggle"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(()=>{if(document.querySelector('#veil-toggle')?.getAttribute('aria-pressed')!=='true')return false;try{return JSON.parse(localStorage.getItem('kumamoto-bus-veil')||'{}').on===true;}catch{return false;}})()"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#veil-time"
+  },
+  {
+   "action": "shot",
+   "name": "veil-on"
+  },
+  {
+   "action": "click",
+   "selector": "#veil-toggle"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(()=>document.querySelector('#veil-toggle')?.getAttribute('aria-pressed')==='false')()"
+  }
+ ],
+ "url": "http://127.0.0.1:8787/",
+ "viewport": {
+  "height": 844,
+  "width": 390
+ }
+}

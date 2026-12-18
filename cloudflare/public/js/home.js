@@ -1,28 +1,81 @@
 "use strict";
 const favoriteKey = "kumamoto-bus-favs-v1";
-let favorites = loadFavorites();
+const savedLists = new Map();
+let favorites = rememberList(favoriteKey, loadFavorites());
 
-function loadFavorites() {
+// 回数などをその場で更新しても、読み込み時点の値を比較できるようにする。
+function rememberList(key, entries) {
+  savedLists.set(key, JSON.stringify(entries));
+  return entries;
+}
+
+function readList(key) {
+  const raw = localStorage.getItem(key);
+  try {
+    const list = JSON.parse(raw);
+    return Array.isArray(list) ? list : [];
+  } catch { return []; }
+}
+
+// 前回このタブで見た一覧からの変更だけを、保存直前の一覧に反映する。
+function saveList(key, entries, {
+  same = (a, b) => a === b,
+  update = (item, old, latest) => old === undefined ? latest : item,
+  finish = list => list,
+} = {}) {
+  const snapshot = savedLists.get(key);
+  let current = key === favoriteKey ? loadFavorites(true) : readList(key);
+  if (key !== favoriteKey && key !== usualKey) current = current.filter(item => typeof item === "string");
+  const changed = JSON.stringify(current) !== snapshot;
+  let merged = entries;
+  if (changed) {
+    const base = JSON.parse(snapshot);
+    const removed = base.filter(old => !entries.some(item => same(old, item)));
+    merged = current.filter(item => !removed.some(old => same(old, item)));
+    for (const item of entries) {
+      const old = base.find(entry => same(entry, item));
+      if (JSON.stringify(old) === JSON.stringify(item)) continue;
+      const index = merged.findIndex(entry => same(entry, item));
+      if (index >= 0) merged[index] = update(item, old, merged[index]);
+      else if (old === undefined) merged.push(item);
+    }
+  }
+  const result = finish(merged, changed);
+  localStorage.setItem(key, JSON.stringify(result));
+  return rememberList(key, result);
+}
+
+function loadFavorites(strict = false) {
   const result = [];
   const keys = [favoriteKey, "favorites", "busFavorites"];
   for (const key of keys) {
-    try {
-      const saved = JSON.parse(localStorage.getItem(key));
-      if (Array.isArray(saved)) result.push(...saved);
-    } catch {}
+    try { result.push(...readList(key)); } catch (error) {
+      if (strict) throw error;
+    }
   }
   return result;
 }
 
 function favoriteSelection(entry) {
+  function resolveName(names, name) {
+    const index = names?.indexOf(name) ?? -1;
+    if (index >= 0) return String(index);
+    // busesAtStop は添字と名称の両方を照合する。数字だけの旧名称も区別する。
+    let missing = "missing:" + name;
+    while (names?.includes(missing)) missing = "missing:" + missing;
+    return missing;
+  }
+
   if (typeof entry === "string") {
     return stopsById.has(entry) ? { stopId: entry } : { stopName: entry };
   }
   if (!entry || typeof entry !== "object") return {};
   return {
     stopId: entry.sid ?? entry.stopId ?? entry.stop_id ?? entry.stop?.id ?? entry.id,
-    route: (entry.rid ?? entry.route ?? entry.routeIndex ?? entry.route_id ?? entry.routeId)?.toString(),
-    head: (entry.hid ?? entry.head ?? entry.headIndex ?? entry.headsign ?? entry.destination)?.toString(),
+    route: entry.rname !== undefined ? resolveName(data?.routes, entry.rname) :
+      (entry.rid ?? entry.route ?? entry.routeIndex ?? entry.route_id ?? entry.routeId)?.toString(),
+    head: entry.hname !== undefined ? resolveName(data?.heads, entry.hname) :
+      (entry.hid ?? entry.head ?? entry.headIndex ?? entry.headsign ?? entry.destination)?.toString(),
   };
 }
 
@@ -30,20 +83,60 @@ function sameFavorite(a, b) {
   return a.stopId === b.stopId && a.stopName === b.stopName && a.route === b.route && a.head === b.head;
 }
 
-function saveFavorites() {
-  localStorage.setItem(favoriteKey, JSON.stringify(favorites));
+function saveFavorites(entries = favorites) {
+  const same = (a, b) => {
+    if (a?.t === "my-route" || b?.t === "my-route") {
+      return a?.t === b?.t && favoriteOrderId(a) === favoriteOrderId(b);
+    }
+    return sameFavorite(favoriteSelection(a), favoriteSelection(b));
+  };
+  favorites = saveList(favoriteKey, entries, { same });
   localStorage.removeItem("favorites");
   localStorage.removeItem("busFavorites");
+}
+
+function namedLineFavorite(entry) {
+  if (entry?.t !== "line" || entry.rname !== undefined || entry.hname !== undefined) return entry;
+  const { sid, rid, hid } = entry;
+  if (rid == null && hid == null) return entry;
+  const named = { t: "line", sid };
+  if (rid != null) {
+    named.rname = data?.routes?.[rid];
+    if (typeof named.rname !== "string") return entry;
+  }
+  if (hid != null) {
+    named.hname = data?.heads?.[hid];
+    if (typeof named.hname !== "string") return entry;
+  }
+  return named;
+}
+
+let lineFavoritesMigrated = false;
+function migrateLineFavorites() {
+  if (lineFavoritesMigrated || !data?.routes?.length || !data?.heads?.length) return;
+  lineFavoritesMigrated = true;
+  try {
+    const next = favorites.map(namedLineFavorite);
+    if (next.some((entry, i) => entry !== favorites[i])) {
+      saveFavorites(next);
+    }
+  } catch {
+    // 保存できない端末では従来の添字のまま使う。
+  }
 }
 
 function toggleFavorite(target) {
   if (favorites.some(entry => sameFavorite(favoriteSelection(entry), target))) {
     favorites = favorites.filter(entry => !sameFavorite(favoriteSelection(entry), target));
   } else {
-    favorites.push(target.route === undefined ? target.stopName ?? target.stopId :
-      { t: "line", sid: target.stopId, rid: Number(target.route), hid: Number(target.head) });
-    // ☆ を付けたバス停は当然出す：自動学習の削除記録があれば外す。
-    if (target.route === undefined) {
+    const line = { t: "line", sid: target.stopId };
+    if (target.route != null && target.route !== "") line.rid = Number(target.route);
+    if (target.head != null && target.head !== "") line.hid = Number(target.head);
+    if (line.rid !== undefined || line.hid !== undefined) {
+      favorites.push(namedLineFavorite(line));
+    } else {
+      favorites.push(target.stopName ?? target.stopId);
+      // ☆ を付けたバス停は当然出す：自動学習の削除記録があれば外す。
       const name = target.stopName ?? (target.stopId ? stopsById.get(target.stopId)?.name : undefined);
       if (name) unhideUsual(name);
     }
@@ -242,10 +335,6 @@ function stopNameButton(stop, label, action) {
   return node;
 }
 
-function groupKey(stop) {
-  return [stop.name, stop.pf ?? "", stop.agency].join("\n");
-}
-
 function filterLabel(value, labels) {
   return value === undefined ? undefined : labels[value] ?? value;
 }
@@ -271,6 +360,7 @@ let usualStops = (() => {
     return Array.isArray(saved) ? saved.filter(e => e && typeof e.name === "string") : [];
   } catch { return []; }
 })();
+rememberList(usualKey, usualStops);
 
 function recordUsual(target) {
   const name = target.stopName ?? (target.stopId ? stopsById.get(target.stopId)?.name : undefined);
@@ -282,9 +372,22 @@ function recordUsual(target) {
   } else {
     usualStops.push({ name, count: 1, last: Date.now() });
   }
-  usualStops.sort((a, b) => (b.count - a.count) || (b.last - a.last));
-  usualStops = usualStops.slice(0, 8);
-  try { localStorage.setItem(usualKey, JSON.stringify(usualStops)); } catch {}
+  saveUsualStops();
+}
+
+function saveUsualStops() {
+  const rank = list => list.sort((a, b) => (b.count - a.count) || (b.last - a.last)).slice(0, 8);
+  try {
+    usualStops = saveList(usualKey, usualStops, {
+      same: (a, b) => a?.name === b?.name,
+      update(item, old, latest) {
+        // 同じバス停を別タブでも開いた場合は、このタブで増えた回数だけ足す。
+        const delta = item.count - (old ? old.count ?? 1 : 0);
+        return { ...latest, count: (latest.count ?? 1) + delta, last: Math.max(item.last, latest.last ?? 0) };
+      },
+      finish: list => rank(list.filter(e => typeof e?.name === "string")),
+    });
+  } catch { usualStops = rank(usualStops); }
 }
 
 // 自動学習分の表示順。編集モードで手動で並べ替えた順序を名前の列で
@@ -314,9 +417,10 @@ let usualHidden = (() => {
     return Array.isArray(saved) ? saved.filter(name => typeof name === "string") : [];
   } catch { return []; }
 })();
+rememberList(usualHiddenKey, usualHidden);
 
 function saveUsualHidden() {
-  try { localStorage.setItem(usualHiddenKey, JSON.stringify(usualHidden)); } catch {}
+  try { usualHidden = saveList(usualHiddenKey, usualHidden); } catch {}
 }
 
 function isUsualHidden(name) {
@@ -384,17 +488,19 @@ let recentStops = (() => {
     return Array.isArray(saved) ? saved.filter(name => typeof name === "string") : [];
   } catch { return []; }
 })();
+rememberList(recentKey, recentStops);
 
 function recordRecent(target) {
   const name = target.stopName ?? (target.stopId ? stopsById.get(target.stopId)?.name : undefined);
   if (!name || !stopsByName.has(name)) return;
-  recentStops = [name, ...recentStops.filter(entry => entry !== name)].slice(0, 5);
-  try { localStorage.setItem(recentKey, JSON.stringify(recentStops)); } catch {}
+  const prepend = list => [name, ...list.filter(entry => entry !== name)].slice(0, 5);
+  try { recentStops = saveList(recentKey, recentStops, { finish: prepend }); }
+  catch { recentStops = prepend(recentStops); }
 }
 
 function clearRecentStops() {
   recentStops = [];
-  try { localStorage.removeItem(recentKey); } catch {}
+  try { recentStops = saveList(recentKey, recentStops); } catch {}
   renderRecentStops();
 }
 
@@ -652,6 +758,7 @@ let favOrder = (() => {
     return Array.isArray(saved) ? saved.filter(id => typeof id === "string") : [];
   } catch { return []; }
 })();
+rememberList(favOrderKey, favOrder);
 let favOrderEditing = false;
 
 function favoriteOrderId(entry) {
@@ -710,7 +817,16 @@ function moveFavoriteCard(cards, index, delta) {
   // 表示されていないお気に入り（上限で隠れた分など）の順序は後ろに残す。
   for (const id of favOrder) if (!ids.includes(id)) ids.push(id);
   favOrder = ids;
-  try { localStorage.setItem(favOrderKey, JSON.stringify(favOrder)); } catch {}
+  try {
+    favOrder = saveList(favOrderKey, ids, { finish(list, changed) {
+      if (!changed) return ids;
+      // 別タブの並びを保ち、今回入れ替えた2枚だけを動かす。
+      const first = list.indexOf(ids[Math.min(index, target)]);
+      const second = list.indexOf(ids[Math.max(index, target)]);
+      if (second >= 0 && first > second) [list[first], list[second]] = [list[second], list[first]];
+      return list;
+    } });
+  } catch {}
   renderUsual();
 }
 
@@ -758,7 +874,7 @@ function removeFavoriteCard(card) {
     favorites = favorites.filter(entry => !sameFavorite(favoriteSelection(entry), card.favorite));
   }
   favOrder = favOrder.filter(id => id !== card.id);
-  try { localStorage.setItem(favOrderKey, JSON.stringify(favOrder)); } catch {}
+  try { favOrder = saveList(favOrderKey, favOrder); } catch {}
   if (card.kind !== "my-route") {
     try { saveFavorites(); } catch {}
   }
@@ -1311,7 +1427,7 @@ $("my-route-save")?.addEventListener("click", () => {
 
 function removeUsual(name) {
   usualStops = usualStops.filter(e => e.name !== name);
-  try { localStorage.setItem(usualKey, JSON.stringify(usualStops)); } catch {}
+  saveUsualStops();
   usualOrder = usualOrder.filter(entryName => entryName !== name);
   saveUsualOrder();
   // 消したバス停は自動学習で再び出さないよう、削除の記録を残す。
@@ -1337,18 +1453,8 @@ function appendStopCard(box, name, now, editing = false, move = null, onOpen = (
   if (!editing && showRemove) titleRow.append(button("消す", () => removeUsual(name)));
   card.append(titleRow);
   if (move) card.append(move);
+  // 初回の転送を抑えるため、ホームは先行分だけで表示し、全便分はバス停を開いた時に読む。
   const pending = fullLoaded && !fullLoadFailed && ensureStopDeparturesFirst(stopsByName.get(name) ?? [], true);
-  if (fullLoaded && !fullLoadFailed) {
-    // 後追い（全便分）は画面が落ち着いてから（軽量化その2）。カードは
-    // 先行分（直近の発車＋その日の最後の便）で次の3本と終バス判定が
-    // 成り立ち、残りは届いた時点で描き直す。バス停を開くと自動で
-    // 「いつものバス停」に記録されるため、ここが即読みだと開いた
-    // 直後に全便分が流れていた。
-    scheduleRestLoad(() => {
-      const rest = ensureStopDepartures(stopsByName.get(name) ?? [], true);
-      if (rest) rest.then(() => { renderUsual(); void refreshRealtime(); });
-    }, () => true);
-  }
   if (!fullLoaded || fullLoadFailed || pending) {
     if (!fullLoadFailed) card.append(skeletonRows(2));
     card.append(element("p", fullLoadFailed
@@ -1362,10 +1468,11 @@ function appendStopCard(box, name, now, editing = false, move = null, onOpen = (
     return;
   }
   const { matches, midnight } = matchingBuses({ stopName: name }, now);
-  const upcoming = matches.filter(bus => bus.predicted >= now)
+  const remaining = matches.filter(bus => keepDeparture(bus, now));
+  const upcoming = remaining
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
   // 終バス警告：今日の残り便が終バスだけ、または最後の便まで30分以内なら出す。
-  const todayRemaining = matches.filter(bus => bus.day.start <= midnight && bus.predicted >= now);
+  const todayRemaining = remaining.filter(bus => bus.day.start <= midnight);
   if (todayRemaining.length) {
     const last = lastDepartures(todayRemaining);
     const onlyLastLeft = todayRemaining.every(bus => isLastDeparture(bus, last));
@@ -1402,25 +1509,19 @@ function appendLineCard(box, favorite, now, editing = false, move = null) {
   titleRow.append(title);
   card.append(titleRow);
   if (move) card.append(move);
+  // 初回の転送を抑えるため、ホームは先行分だけで表示し、全便分はバス停を開いた時に読む。
   const pending = fullLoaded && !fullLoadFailed && ensureStopDeparturesFirst(targetStopIds(favorite) ?? [], true);
-  if (fullLoaded && !fullLoadFailed) {
-    // 後追い（全便分）は画面が落ち着いてから（軽量化その2、
-    // appendStopCard と同じ）。
-    scheduleRestLoad(() => {
-      const rest = ensureStopDepartures(targetStopIds(favorite) ?? [], true);
-      if (rest) rest.then(() => { renderUsual(); void refreshRealtime(); });
-    }, () => true);
-  }
   // 路線名・行き先名は路線情報の到着後にだけ出す（未着の間に
   // 欠けたラベルを出さない。到着は pending 側で待って描き直す）。
   if (!pending && fullLoaded && !fullLoadFailed) {
-    const rawRoute = String(data.routes[favorite.route]);
+    const rawRoute = String(data.routes[favorite.route] ?? "");
     const [routeName, ...viaParts] = rawRoute.split("：");
     const chainOnly = !viaParts.length && rawRoute.includes("→");
     const headName = favorite.head !== undefined ? data.heads[favorite.head] : undefined;
-    card.append(element("p", headName
-      ? (chainOnly ? `${headName}行き` : `${routeName} ／ ${headName}行き`)
-      : routeName, "line"));
+    const line = headName
+      ? (!routeName || chainOnly ? `${headName}行き` : `${routeName} ／ ${headName}行き`)
+      : routeName;
+    if (line) card.append(element("p", line, "line"));
   }
   if (!fullLoaded || fullLoadFailed || pending) {
     if (!fullLoadFailed) card.append(skeletonRows(2));
@@ -1435,7 +1536,7 @@ function appendLineCard(box, favorite, now, editing = false, move = null) {
     return;
   }
   const { matches, midnight } = matchingBuses(favorite, now);
-  const upcoming = matches.filter(bus => bus.predicted >= now)
+  const upcoming = matches.filter(bus => keepDeparture(bus, now))
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
   if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
   for (const bus of upcoming) {
@@ -1710,6 +1811,7 @@ function showHomePlaceEditor(box, home = null) {
 }
 
 function renderUsual() {
+  migrateLineFavorites();
   if ($("my-route-cards")) renderFavoritesView();
   const section = $("usual-section");
   if (!section) return;
@@ -1836,6 +1938,10 @@ function bousaiSpeechText() {
   return bousaiSpeechSentence(bousaiVisibleWarnings(bousaiData));
 }
 
+function updateNoticeShelf() {
+  $("notice-shelf").hidden = $("bousai-banner").hidden && $("alerts").hidden && $("event-pop").hidden;
+}
+
 // 通常モードの帯：一番深刻な1件を大きく、残りは「ほか ○○・○○」。
 // 全体が気象庁公式へのリンクで、下に避難情報ポータルへの小さな
 // リンクを置く。
@@ -1845,6 +1951,7 @@ function paintBousaiBanner() {
   const warnings = bousaiVisibleWarnings(bousaiData);
   if (!warnings.length) {
     box.hidden = true;
+    updateNoticeShelf();
     box.replaceChildren();
     return;
   }
@@ -1869,6 +1976,7 @@ function paintBousaiBanner() {
   portal.rel = "noopener";
   box.append(portal);
   box.hidden = false;
+  updateNoticeShelf();
 }
 
 // かんたんモードの帯の出し分け：出ているのが注意報だけの時は
@@ -2180,15 +2288,8 @@ function paintNearbyHomeCard(name) {
   body.replaceChildren();
   const now = Date.now() / 1000;
   const card = element("article", undefined, "bus");
+  // 初回の転送を抑えるため、ホームは先行分だけで表示し、全便分はバス停を開いた時に読む。
   const pending = fullLoaded && !fullLoadFailed && ensureStopDeparturesFirst(stopsByName.get(name) ?? [], true);
-  if (fullLoaded && !fullLoadFailed) {
-    // 後追い（全便分）は画面が落ち着いてから（いつものバス停と
-    // 同じ軽量化）。次の1本は先行分だけで成り立つ。
-    scheduleRestLoad(() => {
-      const rest = ensureStopDepartures(stopsByName.get(name) ?? [], true);
-      if (rest) rest.then(() => { renderUsual(); void refreshRealtime(); });
-    }, () => true);
-  }
   if (!fullLoaded || fullLoadFailed || pending) {
     if (!fullLoadFailed) card.append(skeletonRows(1));
     card.append(element("p", fullLoadFailed
@@ -2199,7 +2300,7 @@ function paintNearbyHomeCard(name) {
     return;
   }
   const { matches, midnight } = matchingBuses({ stopName: name }, now);
-  const next = matches.filter(bus => bus.predicted >= now)
+  const next = matches.filter(bus => keepDeparture(bus, now))
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled)[0];
   if (!next) {
     card.append(element("p", "本日の残りの便はありません。", "muted"));
@@ -2347,7 +2448,7 @@ function ensureShelterPosition() {
 // の .icon-btn）を置き、その避難所を中心に地図を開ける（一覧の
 // 下の「地図で見る」は全体表示のまま）。座標が無い施設には
 // バッチを置かない。
-function shelterListElement(sorted, model, simple) {
+function shelterListElement(sorted, simple) {
   const list = element("div", undefined, simple ? "simple-shelter-list" : "shelter-list");
   const shown = sorted.slice(0, shelterListLimit);
   for (const item of shown) {
@@ -2364,7 +2465,7 @@ function shelterListElement(sorted, model, simple) {
     card.append(main);
     if (Number.isFinite(item.lat) && Number.isFinite(item.lon)) {
       const mapBtn = button("", () =>
-        openShelterMap(shelterMapItems(sorted, model), model.mode, item));
+        openShelterMap(shelterMapItems(sorted), item));
       mapBtn.classList.add("icon-btn", "shelter-map-icon-btn");
       mapBtn.setAttribute("aria-label", `${item.name}を地図で見る`);
       mapBtn.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>';
@@ -2379,7 +2480,7 @@ function shelterListElement(sorted, model, simple) {
 }
 
 // 注意書きと出典（通常・かんたん共通）。
-function shelterNoteElements(model, simple) {
+function shelterNoteElements(simple) {
   const note = element("p",
     "開設の状況は変わります。行く前に、熊本県防災ポータルで最新の情報を確認してください。",
     simple ? "simple-shelter-note" : "shelter-note");
@@ -2393,7 +2494,7 @@ function shelterNoteElements(model, simple) {
   return [note, source];
 }
 
-function shelterMapItems(sorted, model) {
+function shelterMapItems(sorted) {
   return sorted.slice(0, shelterMapLimit);
 }
 
@@ -2432,10 +2533,10 @@ function paintShelterEntry() {
     panel.hidden = true;
     return;
   }
-  panel.append(shelterListElement(sorted, model, false));
-  const mapButton = button("地図で見る", () => openShelterMap(shelterMapItems(sorted, model), model.mode));
+  panel.append(shelterListElement(sorted, false));
+  const mapButton = button("地図で見る", () => openShelterMap(shelterMapItems(sorted)));
   mapButton.classList.add("shelter-map-btn");
-  panel.append(mapButton, ...shelterNoteElements(model, false));
+  panel.append(mapButton, ...shelterNoteElements(false));
   panel.hidden = false;
 }
 
@@ -2471,11 +2572,11 @@ function paintSimpleShelter() {
     panel.hidden = true;
     return;
   }
-  panel.append(shelterListElement(sorted, model, true));
+  panel.append(shelterListElement(sorted, true));
   const mapButton = element("button", "地図で見る", "simple-duty-btn");
   mapButton.type = "button";
-  mapButton.addEventListener("click", () => openShelterMap(shelterMapItems(sorted, model), model.mode));
-  panel.append(mapButton, ...shelterNoteElements(model, true));
+  mapButton.addEventListener("click", () => openShelterMap(shelterMapItems(sorted)));
+  panel.append(mapButton, ...shelterNoteElements(true));
   panel.hidden = false;
 }
 
@@ -2537,6 +2638,8 @@ async function loadKansui() {
 
 // 通常モードの入口：帯・避難所の入口の下に独立したカードを置く
 // （帯の中には入れない。帯全体が気象庁へのリンクのため）。
+let kansuiOpen = false;
+
 function paintKansuiEntry() {
   const entry = $("kansui-entry");
   if (!entry) return;
@@ -2548,7 +2651,15 @@ function paintKansuiEntry() {
   }
   entry.replaceChildren();
   const card = element("div", undefined, "kansui-entry-card");
-  card.append(element("p", "⚠ 冠水に注意の場所", "kansui-entry-title"));
+  const toggle = button(`⚠ 冠水に注意の場所（熊本市内 ${spots.length}件）`, () => {
+    kansuiOpen = !kansuiOpen;
+    card.hidden = !kansuiOpen;
+    toggle.setAttribute("aria-expanded", String(kansuiOpen));
+  });
+  toggle.classList.add("notice-toggle");
+  toggle.setAttribute("aria-expanded", String(kansuiOpen));
+  entry.append(toggle);
+  card.hidden = !kansuiOpen;
   card.append(element("p",
     "大雨のときに水が溜まりやすい場所（アンダーパスなど）です。いま冠水している、という情報ではありません。",
     "kansui-note-text"));
@@ -3038,9 +3149,8 @@ function prepareEventPop(box, currents, openKey = false) {
   return true;
 }
 
-// 通常モードのポップ：帯・避難所・冠水の入口の下に小さなカードを
-// 置く。条件を外れたら消える。条件を満たすイベントは定義順に
-// 並べて出す。
+let eventListOpen = false;
+
 function paintEventPop() {
   const box = $("event-pop");
   if (!box) return;
@@ -3050,17 +3160,26 @@ function paintEventPop() {
   const openKey = currents
     .filter(({ event }) => event.kind === "notice")
     .map(({ event }) => event.style === "matchday" ? eventDetailsOpen(event) : eventIsOpen(event));
+  if (currents.length > 1) openKey.push(eventListOpen);
   if (!prepareEventPop(box, currents, openKey)) return;
-  if (!currents.length) {
-    box.hidden = true;
-    return;
+  box.hidden = !currents.length;
+  updateNoticeShelf();
+  if (currents.length > 1) {
+    const toggle = button(`お知らせ ${currents.length}件`, () => {
+      eventListOpen = !eventListOpen;
+      paintEventPop();
+      box.firstElementChild?.focus();
+    });
+    toggle.classList.add("notice-toggle");
+    toggle.setAttribute("aria-expanded", String(eventListOpen));
+    box.append(toggle);
+    if (!eventListOpen) return;
   }
   for (const { event, parts } of currents) {
     box.append(event.kind === "notice"
       ? (event.style === "matchday" ? eventMatchdayCard(event, parts) : eventNoticeCard(event, parts))
       : eventTripCard(event, parts));
   }
-  box.hidden = false;
 }
 
 // イベント定義にチームカラー等の差し色（accent）があれば、カードに

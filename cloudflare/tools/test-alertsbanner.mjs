@@ -24,7 +24,7 @@ function makeNode(tag) {
 const element = tag => makeNode(tag);
 const renderAlertsBanner = new Function(
   "element", "selection", "data",
-  `${relFn}\n${bannerSrc}\nreturn renderAlertsBanner;`,
+  `function updateNoticeShelf() {}\n${relFn}\n${bannerSrc}\nreturn renderAlertsBanner;`,
 )(element, null, null);
 
 const banner = makeNode("aside");

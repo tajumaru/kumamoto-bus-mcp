@@ -200,7 +200,7 @@ export function decodeFeed(input, type) {
   return result;
 }
 
-export async function loadFeed(slug, type, fetcher = fetch) {
+export async function loadFeed(slug, type, fetcher = fetch, budgetMs = 10000) {
   // The serving side has more than one copy of these files and they
   // are not equally fresh: the Worker can be handed a snapshot over
   // an hour old (running buses then look finished and lose their
@@ -208,24 +208,46 @@ export async function loadFeed(slug, type, fetcher = fetch) {
   // feed header carries its own timestamp, so freshness is checkable:
   // retry while the snapshot is stale and keep the freshest copy.
   const url = `https://km.bus-vision.jp/realtime/${slug}_${feeds[type]}.bin?t=${Date.now()}`;
-  let lastError;
+  const deadline = Date.now() + budgetMs;
+  let lastError = new Error("Feed timeout");
   let best = null;
+  async function readFeed(signal) {
+    const response = await fetcher(url, {
+      signal,
+      headers: { "Cache-Control": "no-cache" },
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return decodeFeed(await response.arrayBuffer(), type);
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    const controller = new AbortController();
+    let timer;
+    // 本文の読み込みも含め、1回8秒、全試行で10秒まで待つ。
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error("Feed timeout"));
+        controller.abort();
+      }, Math.min(8000, remaining));
+    });
     try {
-      const response = await fetcher(url, {
-        signal: AbortSignal.timeout(8000),
-        headers: { "Cache-Control": "no-cache" },
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const entries = decodeFeed(await response.arrayBuffer(), type);
+      const entries = await Promise.race([readFeed(controller.signal), timeout]);
       if (!best || (entries.timestamp ?? 0) > (best.timestamp ?? 0)) best = entries;
       if (entries.timestamp && Date.now() / 1000 - entries.timestamp <= 120) return entries;
     } catch (error) {
       lastError = error;
+      if (controller.signal.aborted && remaining <= 8000) break;
+    } finally {
+      clearTimeout(timer);
     }
   }
   if (best) return best;
   throw new Error(`${slug}/${feeds[type]}: ${lastError.message}`, { cause: lastError });
+}
+
+function alertKey(entry) {
+  return `${(entry.header ?? "").trim()}\n${(entry.description ?? "").trim()}`;
 }
 
 // generatedAt はこのスナップショットを組み立てた時刻、feedAt は
@@ -248,7 +270,7 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
     if (type !== "alerts" && Number.isFinite(ts) && ts > 0 && (feedAt === null || ts > feedAt)) feedAt = ts;
     if (type === "alerts") {
       for (const entry of entries) {
-        const key = `${(entry.header ?? "").trim()}\n${(entry.description ?? "").trim()}`;
+        const key = alertKey(entry);
         // route_id は末尾の日付あり・なしの揺れがあるので落として揃え、
         // 事業者 slug を前置して data 側の ID と突き合わせられる形にする
         // （バス停は data 側が "slug:stop_id" 形式なので同じ前置で一致する）。
@@ -288,8 +310,11 @@ export function combineFeeds(results, generatedAt = Math.floor(Date.now() / 1000
         // （レビュー第5弾・高1）。
         const delayAt = entry.at ?? ts;
         if (Number.isFinite(delayAt) && delayAt > 0) trip.delayAt = delayAt;
-      } else if (Number.isFinite(entry.vehicle.lat) && Number.isFinite(entry.vehicle.lon)) {
-        trip.vehicle = entry.vehicle;
+      } else {
+        const { lat, lon, seq } = entry.vehicle;
+        const hasPosition = Number.isFinite(lat) && Number.isFinite(lon);
+        if (!hasPosition && !Number.isFinite(seq)) continue;
+        trip.vehicle = hasPosition ? entry.vehicle : { ...entry.vehicle, lat: null, lon: null };
         if (Number.isFinite(ts) && ts > 0) {
           trip.vehicleAt = ts;
           // 車両だけが届く便は、車両フィードの時刻を予測の時刻とする。
@@ -325,7 +350,21 @@ export function mergeWithPrevious(fresh, previous) {
     trips ??= { ...fresh.trips };
     trips[id] = { ...trip, lastSeen };
   }
-  return trips ? { ...fresh, trips } : fresh;
+  let alerts = null;
+  if (previous.alerts?.length && fresh.generatedAt - previous.generatedAt <= 150) {
+    const seen = new Set(fresh.alerts.map(alertKey));
+    for (const alert of previous.alerts) {
+      const key = alertKey(alert);
+      if (seen.has(key)) continue;
+      // 連続して欠けても、引き継ぐたびに期限を延ばさない。
+      const lastSeen = alert.lastSeen ?? previous.generatedAt;
+      if (fresh.generatedAt - lastSeen > 150) continue;
+      alerts ??= [...fresh.alerts];
+      alerts.push({ ...alert, lastSeen });
+      seen.add(key);
+    }
+  }
+  return trips || alerts ? { ...fresh, trips: trips ?? fresh.trips, alerts: alerts ?? fresh.alerts } : fresh;
 }
 
 // --- 遅れの傾向 ---
@@ -733,6 +772,7 @@ export class RtStore {
     // 傾向の期限は、返すスナップショットの日付を「今日」として測る
     // （運行しなくなった便の古い観測を期限切れにするため）。
     const todayKey = trendDateKey(data.generatedAt ?? Math.floor(Date.now() / 1000));
+    // public/js/realtime.js の refreshRealtime の batchSize と同じ上限。
     for (const id of wanted.split(",").filter(Boolean).slice(0, 300)) {
       const record = await this.trendRecord(id);
       const display = trendForDisplay(record, todayKey);
@@ -1280,6 +1320,8 @@ export async function encryptPayload(payload, p256dh, auth) {
   return new Uint8Array([...header, ...cipher]);
 }
 
+class ExpiredPushSubscription extends Error {}
+
 export async function sendPush(subscription, payload, env, fetcher = fetch) {
   const jwt = await createVapidJwt(subscription.endpoint, env);
   const body = await encryptPayload(payload, subscription.keys.p256dh, subscription.keys.auth);
@@ -1294,7 +1336,9 @@ export async function sendPush(subscription, payload, env, fetcher = fetch) {
     body,
   });
   if (!response.ok && response.status !== 201) {
-    throw new Error(`push サービスが HTTP ${response.status} を返しました`);
+    const message = `push サービスが HTTP ${response.status} を返しました`;
+    if (response.status === 404 || response.status === 410) throw new ExpiredPushSubscription(message);
+    throw new Error(message);
   }
   return response.status;
 }
@@ -1483,11 +1527,20 @@ export class PushStore {
     const key = await this.keyFor(endpoint);
     const record = await this.state.storage.get(key)
       ?? { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, stops: [] };
+    const registered = testSent => Response.json({
+      ok: true, testSent, stops: record.stops.length,
+      retainedStops: record.stops.map(({ name, id }) => ({ name: name ?? null, id: id ?? null })),
+    });
+    const requestId = stop.kind !== "daily" && typeof body.requestId === "string"
+      && body.requestId.length <= 128 ? body.requestId : null;
+    if (requestId && (record.stops.some(s => s.requestId === requestId)
+      || record.replacedIds?.includes(requestId))) return registered(false);
     record.keys = { p256dh: keys.p256dh, auth: keys.auth };
     // ワンショット購読: バス停が同じ再登録は「次のバス」の付け替え
     // （古い対象は捨てる）。行き先ラベルや RT 照合キーは任意で、
     // 形が合うものだけ長さを区切って取り込む。
     const entry = { name: stop.name ?? undefined, id: stop.id ?? undefined };
+    if (requestId) entry.requestId = requestId;
     if (stop.kind === "daily") {
       // 毎日購読: 今後7日分の発車エポック（ミリ秒）を先頭から消費する。
       // 形が合うものだけ昇順・重複なし・最大7件に整えて取り込み、
@@ -1533,6 +1586,8 @@ export class PushStore {
     record.stops = (record.stops ?? []).filter(
       s => JSON.stringify({ name: s.name ?? null, id: s.id ?? null }) !== label);
     record.stops.push(entry);
+    // 同じ停留所の付け替え後に古い再送が届いても戻さない。履歴は購読ごとに直近20件まで。
+    if (replaced?.requestId) record.replacedIds = [...(record.replacedIds ?? []), replaced.requestId].slice(-20);
     if (record.stops.length > 20) record.stops = record.stops.slice(-20);
     record.updatedAt = Date.now();
     await this.state.storage.put(key, record);
@@ -1546,12 +1601,15 @@ export class PushStore {
           body: "通知を登録しました。対象のバスが近づいたらお知らせします。",
         }), this.env);
         testSent = true;
-      } catch { /* 送信失敗でも登録自体は有効。testSent:false で伝える */ }
+      } catch (error) {
+        if (error instanceof ExpiredPushSubscription) {
+          await this.state.storage.delete(key);
+          return Response.json({ ok: false, testSent: false, stops: 0, retainedStops: [] }, { status: 410 });
+        }
+        // 一時的な送信失敗なら登録を残す。
+      }
     }
-    return Response.json({
-      ok: true, testSent, stops: record.stops.length,
-      retainedStops: record.stops.map(({ name, id }) => ({ name: name ?? null, id: id ?? null })),
-    });
+    return registered(testSent);
   }
 
   async unsubscribe(body) {
@@ -1621,7 +1679,7 @@ export class PushStore {
               result.sent++;
               changed = true;
             } catch (error) {
-              if (/HTTP (404|410)/.test(error.message)) { dead = true; break; }
+              if (error instanceof ExpiredPushSubscription) { dead = true; break; }
             }
           }
           kept.push(watch);
@@ -1642,7 +1700,7 @@ export class PushStore {
           } catch (error) {
             // 購読そのものが消えている（404/410）なら記録ごと捨てる。
             // 一時的な失敗は未送信のまま残し、次の分に再試行する。
-            if (/HTTP (404|410)/.test(error.message)) { dead = true; break; }
+            if (error instanceof ExpiredPushSubscription) { dead = true; break; }
           }
         }
         kept.push(watch);
@@ -1966,6 +2024,7 @@ async function filterData(data, url, loadSankoTimetable) {
   }
   const wanted = url.searchParams.get("trips");
   if (!wanted) return data;
+  // public/js/realtime.js の refreshRealtime の batchSize と同じ上限。
   const keys = new Set(wanted.split(",").filter(Boolean).slice(0, 300));
   if (!keys.size) return data;
   const trips = {};
@@ -2153,7 +2212,12 @@ export async function geocodeDutyAddress(fetcher, address) {
       { headers: dutyFetchHeaders });
     if (!response?.ok) return null;
     const results = await response.json();
-    const coordinates = results?.[0]?.geometry?.coordinates;
+    if (!Array.isArray(results)) return null;
+    const normalize = value => value.normalize("NFKC").replace(/\s+/g, "");
+    const target = normalize(address);
+    const match = results.find(item => typeof item?.properties?.title === "string"
+      && normalize(item.properties.title) === target);
+    const coordinates = (match ?? results[0])?.geometry?.coordinates;
     if (!Array.isArray(coordinates)) return null;
     const [lon, lat] = coordinates;
     return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
@@ -2758,7 +2822,7 @@ export default {
     if (requestUrl.pathname === "/api/delay-record") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       const store = env.DELAY_RECORD_STORE.get(env.DELAY_RECORD_STORE.idFromName("global"));
-      requestUrl.pathname = "/summary";
+      requestUrl.pathname = requestUrl.searchParams.has("trips") ? "/detail" : "/summary";
       return store.fetch(new Request(requestUrl));
     }
     if (requestUrl.pathname === "/api/predcheck") {
@@ -2773,8 +2837,8 @@ export default {
     return stub.fetch(request);
   },
 
-  // 毎分の Cron: PushStore に未送信の購読を走査させ、発車10分前に
-  // 入った対象へ通知を送る。判定と送信は PushStore 側にある。
+  // 毎分の Cron: PushStore に未送信の購読を走査させ、購読ごとの通知時刻
+  // （発車の5・10・15分前、未指定時は10分前）に達した対象へ通知を送る。
   async scheduled(event, env, ctx) {
     if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 0) {
       const store = env.PREDCHECK_STORE.get(env.PREDCHECK_STORE.idFromName("global"));

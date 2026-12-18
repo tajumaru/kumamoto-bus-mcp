@@ -82,7 +82,10 @@ function trendDetailNote(bus) {
 function trendProgressNote(bus) {
   for (const [id] of tripMap[bus.index] ?? []) {
     const progress = realtime.trendProgress?.[id];
-    if (progress) return `遅れ傾向を記録中です（${progress.days}日分）`;
+    if (progress) {
+      const basis = Number.isInteger(progress.days) && progress.days > 0 ? `（${progress.days}日分）` : "";
+      return `遅れ傾向を記録中です${basis}`;
+    }
   }
   return null;
 }
@@ -236,6 +239,10 @@ function unconfirmedDeparture(bus, now) {
   return !bus.live && bus.scheduled < now
     && now - bus.scheduled < UNCONFIRMED_DEPARTURE_WINDOW_SEC
     && !vehiclePassedStop(bus);
+}
+
+function keepDeparture(bus, now) {
+  return bus.predicted >= now || unconfirmedDeparture(bus, now);
 }
 
 function targetStopIds(target) {
@@ -426,8 +433,8 @@ function busesAtStop(stopId, target, days) {
       const rowKey = `${minutes}|${route}|${head}|${index}`;
       if (seenRows.has(rowKey)) continue;
       seenRows.add(rowKey);
-      if (routeFilter !== undefined && routeFilter !== String(route) && routeFilter !== data.routes[route]) continue;
-      if (headFilterValue !== undefined && headFilterValue !== String(head) && headFilterValue !== data.heads[head]) continue;
+      if (routeFilter !== undefined && routeFilter !== String(route) && routeFilter !== data.routes?.[route]) continue;
+      if (headFilterValue !== undefined && headFilterValue !== String(head) && headFilterValue !== data.heads?.[head]) continue;
       const calls = data.trips[index];
       if (!calls) continue; // 便の停車順がまだ無い行は対象にしない（読み込み漏れで止めない）
       const position = calls.findIndex(([stopIndex, time], i) => data.stops[stopIndex].id === stopId &&
@@ -444,8 +451,8 @@ function busesAtStop(stopId, target, days) {
   return matches;
 }
 
-// 乗り換え（1回）案内は時刻表ベースで計算する。出発指定では
-// 3時間以内の先着60便を調べ、候補3件または走査上限で打ち切る。
+// 乗り換え（1回）案内は時刻表を基本に、withLive 時は運行情報の予測も使う。
+// 出発指定では3時間以内の最初の60便を調べ、締切指定では60便の制限を外す。
 // 同名でも別の場所にあるのりばへ乗り換える場合の徒歩時間（分）。
 // 同じレコード同士、または 50m 以内（同じ停留所の向かいののりば等）は
 // 移動なしとして 0 を返す。座標が無いレコード同士も 0 として扱い、
@@ -1054,7 +1061,7 @@ function busMatchesHead(bus, key) {
   if (String(bus.head) === key) return true;
   const targetName = data.heads[key];
   if (!targetName || !data.trips) return false;
-  const calls = data.trips[bus.trip];
+  const calls = data.trips[bus.index];
   if (!calls) return false;
   const boardIndex = calls.findIndex(([stopIdx]) => data.stops[stopIdx] && data.stops[stopIdx].id === bus.stopId);
   if (boardIndex < 0) return false;
@@ -1097,9 +1104,10 @@ function headsServedByPlatform(buses, pf, keys) {
   return result;
 }
 
-// 日本の祝日（2025・2026年分、振替休日・国民の休日を含む）。
+// 日本の祝日（2025〜2027年分、振替休日・国民の休日を含む）。
 // ヘッダーの曜日色（土=青、日・祝=赤、カレンダーの慣例）専用で、
 // 時刻表のサービス日判定とは別物。通信には頼らず、この表だけで決める。
+// tools/build-holidays.mjs で生成
 const jpHolidays = new Set([
   "20250101", "20250113", "20250211", "20250223", "20250224", "20250320",
   "20250429", "20250503", "20250504", "20250505", "20250506", "20250721",
@@ -1108,6 +1116,9 @@ const jpHolidays = new Set([
   "20260101", "20260112", "20260211", "20260223", "20260320", "20260429",
   "20260503", "20260504", "20260505", "20260506", "20260720", "20260811",
   "20260921", "20260922", "20260923", "20261012", "20261103", "20261123",
+  "20270101", "20270111", "20270211", "20270223", "20270321", "20270322",
+  "20270429", "20270503", "20270504", "20270505", "20270719", "20270811",
+  "20270920", "20270923", "20271011", "20271103", "20271123",
 ]);
 
 const dowChars = "月火水木金土日";
@@ -1479,6 +1490,9 @@ function renderDepartures() {
   });
   modeToggle.setAttribute("aria-pressed", String(fulldayMode));
   subActions.append(modeToggle);
+  if (!selection.ids && targetIds.length) {
+    subActions.append(button("遅れの記録", () => openDelayRecord(targetIds)));
+  }
   actions.append(subActions);
   const filters = element("div", undefined, "filters");
   const pool = fullday ? fullday.buses : matches;
@@ -1800,7 +1814,6 @@ function renderDepartures() {
 // タップで経由表示に進める。
 function renderFullday(fullday, last, first, now, generation, target) {
   const list = $("buses");
-  const stop = stopsById.get(selection.stopId);
   const rows = fullday.buses
     .filter(bus => (!expressOnly || routeBadge(bus)) &&
       busMatchesHeadFilter(bus) &&
@@ -1808,8 +1821,11 @@ function renderFullday(fullday, last, first, now, generation, target) {
     .sort((a, b) => a.scheduled - b.scheduled || a.predicted - b.predicted);
   // 遅れで発車順が変わるため、予測時刻が最も早い便を選ぶ。同時刻なら定刻順の先頭を残す。
   let nextBus;
+  const remaining = new Set();
   for (const bus of rows) {
-    if (bus.predicted >= now && (!nextBus || bus.predicted < nextBus.predicted)) {
+    if (!keepDeparture(bus, now)) continue;
+    remaining.add(bus);
+    if (!nextBus || bus.predicted < nextBus.predicted) {
       nextBus = bus;
     }
   }
@@ -1840,7 +1856,7 @@ function renderFullday(fullday, last, first, now, generation, target) {
     }
     card.append(row);
     if (cardVia) card.append(element("small", `経由：${cardVia}`, "muted"));
-    if (bus.predicted < now) card.classList.add("fd-passed");
+    if (!remaining.has(bus)) card.classList.add("fd-passed");
     if (cardStopDiffers(bus)) {
       const cardStop = stopsById.get(bus.stopId);
       if (cardStop) card.append(element("p", stopLabel(cardStop), "muted"));
@@ -1856,9 +1872,15 @@ function renderFullday(fullday, last, first, now, generation, target) {
     fragment.append(card);
     return card;
   };
+  let emptyMessage = "本日の便はありません。";
+  if (!rows.length && fullday.buses.length) {
+    if (headFilter !== null) emptyMessage = "この行き先の便は、本日の時刻表にありません。";
+    else if (platformFilter !== null) emptyMessage = "こののりばの便は、本日の時刻表にありません。";
+    else if (expressOnly) emptyMessage = "高速・特急・空港の便は、本日の時刻表にありません。";
+  }
   const header = element("p", rows.length
     ? `本日の全便（${rows.length}本・${grouped ? "方面別・定刻順" : "定刻順"}）`
-    : "本日の便はありません。", "muted");
+    : emptyMessage, "muted");
   // カードは断片に組み立ててから一括で差し込む（1枚ずつ実リストへ
   // append すると、その都度レイアウトが走って重くなる）。さらに
   // 枚数が多い時は「次のバス」の前後だけを先に描き、残りを
