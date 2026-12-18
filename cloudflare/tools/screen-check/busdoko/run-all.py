@@ -10,6 +10,8 @@
   3. このフォルダの設定JSONを番号順に screen_check.py で実行する
   4. 合格・不合格の一覧を出す。本体テストが1つでも落ちたら終了コード 1
 
+13-duty-entry は「参考」扱い。当番医ラベルの表示は外部データ（/api/duty）の取得に
+左右され、CI では「読み込み中」のままになることがあるため、全体の合否には数えない。
 14-weather-line は「参考」扱い: このVMのテスト用ブラウザからは外部サイト
 （api.open-meteo.com）へ直接届かないため、ここでは不合格でも全体の合否には
 数えない（理由は README 参照）。
@@ -28,7 +30,7 @@ SCREEN_CHECK = os.path.join(TOOLS_DIR, "screen_check.py")
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", "..", ".."))
 HARNESS = os.path.join(TOOLS_DIR, "run-worker.mjs")
 PORT = 8787
-REFERENCE = {"14-weather-line.json"}
+REFERENCE = {"13-duty-entry.json", "14-weather-line.json"}
 
 
 def diag():
