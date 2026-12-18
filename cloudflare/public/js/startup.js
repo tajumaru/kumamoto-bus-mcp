@@ -5,33 +5,46 @@
 // 二度と出さない。localStorage が使えない環境では毎回出るのを避けて
 // カード自体を出さない（その場合は通知ボタンの近くの小さな注記が残る）。
 const installGuideKey = "kumamoto-bus-install-guide-dismissed";
-function installGuideDismissed() {
+function isGuideDismissed(storageKey) {
   try {
-    return localStorage.getItem(installGuideKey) === "1";
+    return localStorage.getItem(storageKey) === "1";
   } catch {
     return true;
   }
+}
+
+function dismissGuide(cardId, storageKey) {
+  $(cardId).hidden = true;
+  try { localStorage.setItem(storageKey, "1"); } catch {}
+}
+
+function installGuideDismissed() {
+  return isGuideDismissed(installGuideKey);
+}
+
+function isIosInstallDevice(userAgent) {
+  // iPad はデスクトップ表示で Macintosh を名乗ることがある。
+  return /iPhone|iPad|iPod/.test(userAgent)
+    || (/Macintosh/.test(userAgent) && navigator.maxTouchPoints > 1);
 }
 
 function showInstallGuide() {
   if (isStandalone() || installGuideDismissed()) return;
   const guide = $("install-guide");
   if (!guide) return;
-  const ua = navigator.userAgent ?? "";
-  const isIos = /iPhone|iPad|iPod/.test(ua)
-    || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-  const isAndroid = /Android/.test(ua);
+  const userAgent = navigator.userAgent ?? "";
+  const isIos = isIosInstallDevice(userAgent);
+  const isAndroid = /Android/.test(userAgent);
   // 判定できた OS の手順だけを出す。どちらでもなければ両方出す。
-  const ios = $("install-ios");
-  const android = $("install-android");
-  if (ios) ios.hidden = isAndroid && !isIos;
-  if (android) android.hidden = isIos && !isAndroid;
+  const iosSteps = $("install-ios");
+  const androidSteps = $("install-android");
+  if (iosSteps) iosSteps.hidden = isAndroid && !isIos;
+  if (androidSteps) androidSteps.hidden = isIos && !isAndroid;
   guide.hidden = false;
 }
 
 $("install-guide-close")?.addEventListener("click", () => {
-  $("install-guide").hidden = true;
-  try { localStorage.setItem(installGuideKey, "1"); } catch {}
+  dismissGuide("install-guide", installGuideKey);
   // カードを閉じた後は、通知ボタンの近くに小さな注記で理由を残す。
   if (selection) renderDepartures();
 });
@@ -53,6 +66,16 @@ if (installSection && isStandalone()) installSection.hidden = true;
 window.addEventListener("appinstalled", () => {
   if (installSection) installSection.hidden = true;
 });
+function installInstructions(userAgent) {
+  if (/LINE|Instagram|FBAN|FBAV|Twitter/.test(userAgent)) {
+    return "アプリの中のブラウザでは追加できません。Safari（iPhone）か Chrome（Android）で開いてから追加してください。";
+  } else if (isIosInstallDevice(userAgent)) {
+    return "下の共有ボタン（四角から上向き矢印が出たマーク）を押して、「ホーム画面に追加」を選んでください。";
+  } else {
+    return "右上のメニュー（点が縦に3つのボタン）を開いて、「ホーム画面に追加」または「アプリをインストール」を選んでください。";
+  }
+}
+
 const installButton = $("settings-install");
 if (installButton) {
   installButton.addEventListener("click", async () => {
@@ -63,15 +86,7 @@ if (installButton) {
       if (choice && choice.outcome === "accepted" && installSection) installSection.hidden = true;
       return;
     }
-    const ua = navigator.userAgent ?? "";
-    let message;
-    if (/LINE|Instagram|FBAN|FBAV|Twitter/.test(ua)) {
-      message = "アプリの中のブラウザでは追加できません。Safari（iPhone）か Chrome（Android）で開いてから追加してください。";
-    } else if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) {
-      message = "下の共有ボタン（四角から上向き矢印が出たマーク）を押して、「ホーム画面に追加」を選んでください。";
-    } else {
-      message = "右上のメニュー（点が縦に3つのボタン）を開いて、「ホーム画面に追加」または「アプリをインストール」を選んでください。";
-    }
+    const message = installInstructions(navigator.userAgent ?? "");
     const note = $("settings-install-note");
     if (note) {
       note.textContent = message;
@@ -87,24 +102,18 @@ if (installButton) {
 // 出さない（インストール案内と同じ方針）。
 const guideSeenKey = "kumamoto-bus-guide-seen";
 function guideSeen() {
-  try {
-    return localStorage.getItem(guideSeenKey) === "1";
-  } catch {
-    return true;
-  }
+  return isGuideDismissed(guideSeenKey);
 }
 
 $("guide-close")?.addEventListener("click", () => {
-  $("guide-card").hidden = true;
-  try { localStorage.setItem(guideSeenKey, "1"); } catch {}
+  dismissGuide("guide-card", guideSeenKey);
 });
 
 // 使い方カードから かんたんモードへの分岐（利用者の声への改善
 // 2026-12-08）。大きな文字を望む人は、入口カードを探さず初回の
 // 案内から直接入れる。押したらカードは閉じ、初回扱いも終える。
 $("guide-simple")?.addEventListener("click", () => {
-  $("guide-card").hidden = true;
-  try { localStorage.setItem(guideSeenKey, "1"); } catch {}
+  dismissGuide("guide-card", guideSeenKey);
   applySimpleMode(true);
 });
 
@@ -121,13 +130,13 @@ if (!guideSeen()) {
 async function finishStartupSplash() {
   const splash = document.querySelector(".startup-splash");
   if (!splash) return;
-  const [timeout] = splash.getAnimations();
-  if (!timeout) return;
-  await timeout.ready;
+  const [splashAnimation] = splash.getAnimations();
+  if (!splashAnimation) return;
+  await splashAnimation.ready;
   setTimeout(() => {
     // CSS と同じ時計を使い、上限直前は CSS のフェードに任せる。
-    if (timeout.currentTime < 1800) splash.classList.add("is-ready");
-  }, Math.max(0, 1200 - timeout.currentTime));
+    if (splashAnimation.currentTime < 1800) splash.classList.add("is-ready");
+  }, Math.max(0, 1200 - splashAnimation.currentTime));
 }
 
 // どの取得先からも時刻表が取れなかった時の表示。再読み込み任せに
@@ -150,46 +159,30 @@ async function start() {
   }
 
   let failed = false;
-  let statusTimer;
-  function fail() {
+  let realtimeStatusTimer;
+  function handleStartupFailure() {
     if (failed) return;
     failed = true;
-    if (statusTimer !== undefined) clearInterval(statusTimer);
+    if (realtimeStatusTimer !== undefined) clearInterval(realtimeStatusTimer);
     showStartFailure();
   }
 
-  try {
-    let lite = null;
-    try {
-      lite = await getJson("./stops-lite.json");
-    } catch { lite = null; }
-    if (validLiteData(lite)) {
-      data = lite;
-      timetableChunks = { times: new Map(), trips: new Map() };
-      data.times = {};
-      data.trips = [];
-      data.routes = [];
-      data.heads = [];
-      data.groups = [];
-      stopRoutes = [];
-      routeInfoReady = false;
-      geoReady = false;
-      routeInfoPromise = null;
-      geoPromise = null;
-    } else {
-      let full = null;
-      try {
-        full = await getJson("./data.json");
-      } catch { full = null; }
-      if (!validFullData(full)) full = await fetchRecoveryTimetable();
-      if (!full) {
-        fail();
-        return;
-      }
-      data = full;
-      routeInfoReady = true;
-      geoReady = true;
-    }
+  function initializeLiteTimetable(liteData) {
+    data = liteData;
+    timetableChunks = { times: new Map(), trips: new Map() };
+    data.times = {};
+    data.trips = [];
+    data.routes = [];
+    data.heads = [];
+    data.groups = [];
+    stopRoutes = [];
+    routeInfoReady = false;
+    geoReady = false;
+    routeInfoPromise = null;
+    geoPromise = null;
+  }
+
+  function prepareTimetableIndexes() {
     buildStopIndexes();
     buildRouteCodeIndex();
     // lite で起動した時は、路線情報と緯度経度を裏で読み始める
@@ -197,6 +190,9 @@ async function start() {
     // 側でも到着を待つ）。
     if (!routeInfoReady) void ensureRouteInfo();
     if (!geoReady) void ensureGeo();
+  }
+
+  function enableSearchControls() {
     // 要素の有効化は、画面側にその要素がある時だけ行う。更新の途中で
     // 画面が古い版のままだと、新しい版で足した要素（place-voice-button
     // 等）が無く、ここで例外が出て起動が fullLoaded の手前で止まって
@@ -205,6 +201,9 @@ async function start() {
       const input = $(id);
       if (input) input.disabled = false;
     }
+  }
+
+  function renderStartupViews() {
     renderRecentStops();
     showDataPeriod();
     paintServiceType();
@@ -219,6 +218,9 @@ async function start() {
     renderSimpleViews();
     if (selection) renderDepartures();
     void initPush();
+  }
+
+  function restoreStartupSelection() {
     const params = new URLSearchParams(location.search);
     // 共有リンクの読み取り：無い項目・空の項目は「指定なし（undefined）」
     // にそろえる。null や空文字が残ると、絞り込み条件として働いて
@@ -230,13 +232,40 @@ async function start() {
     // 開く。復元できない時は、選択済みのバス停の発車一覧が落とし先
     // になる（restoreSharedBus 側で一言添える）。
     if (selection) void restoreSharedBus(params);
+  }
+
+  try {
+    let liteData = null;
+    try {
+      liteData = await getJson("./stops-lite.json");
+    } catch { liteData = null; }
+    if (validLiteData(liteData)) {
+      initializeLiteTimetable(liteData);
+    } else {
+      let fullData = null;
+      try {
+        fullData = await getJson("./data.json");
+      } catch { fullData = null; }
+      if (!validFullData(fullData)) fullData = await fetchRecoveryTimetable();
+      if (!fullData) {
+        handleStartupFailure();
+        return;
+      }
+      data = fullData;
+      routeInfoReady = true;
+      geoReady = true;
+    }
+    prepareTimetableIndexes();
+    enableSearchControls();
+    renderStartupViews();
+    restoreStartupSelection();
     if (!selection) void refreshRealtime();
     syncRtPolling();
     // 1秒周期で状態文を描き直しつつ、取得周期（詳細30秒／それ以外60秒）
     // の切り替えもここで追従させる。裏画面では取得自体が止まる
     // （refreshRealtime の document.hidden 判定）ため、張り替えだけが
     // 回っていても電池への影響はない。
-    statusTimer = setInterval(() => {
+    realtimeStatusTimer = setInterval(() => {
       paintRtStatus();
       syncRtPolling();
     }, 1000);
@@ -253,7 +282,7 @@ async function start() {
       $("status").textContent = "路線の対応データを取得できませんでした。";
     }
   } catch {
-    fail();
+    handleStartupFailure();
   }
 }
 
