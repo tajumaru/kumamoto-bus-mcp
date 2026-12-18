@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="433">
+<meta name="busdoko-app-version" content="434">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -856,6 +856,10 @@ function splashIsDay(now) {
       <button type="button" id="place-map-confirm" disabled>ここを行き先にする</button>
     </div>
   </div>
+</div>
+<div id="version-notice" role="status" hidden>
+  <span>画面とプログラムの版がそろっていません。画面を読み直してください。</span>
+  <button type="button" id="version-reload">読み直す</button>
 </div>
 <div id="sw-update-bar" role="status" hidden>
   <span>新しい版があります</span>
