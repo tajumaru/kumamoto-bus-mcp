@@ -62,20 +62,20 @@
     },
     {
       "action": "eval",
-      "js": "document.querySelector('#family-home .family-board-clear').click();true"
+      "js": "document.querySelector('#family-names .family-board-clear').click();true"
     },
     {
       "action": "eval",
-      "js": "document.querySelector('#family-home input').value='帯山中学前';document.querySelector('#family-home .bar-go').click();true"
+      "js": "document.querySelector('#family-names .family-board-input').value='帯山中学前';document.querySelector('#family-names .bar-go').click();true"
     },
     {
       "action": "eval",
-      "js": "document.querySelector('#family-home .family-board-result-btn').click();true"
+      "js": "document.querySelector('#family-names .family-board-result-btn').click();true"
     },
     {
       "action": "assert_eval",
       "expect": true,
-      "js": "['#family-home','#family-names'].every(sel=>document.querySelector(sel+' .family-board-picked').textContent.includes('帯山中学前')) && !document.querySelector('#create-view .family-board-input')"
+      "js": "document.querySelector('#family-names .family-board-picked').textContent.includes('帯山中学前') && !document.querySelector('#create-view .family-board-input')"
     },
     {
       "action": "shot",
@@ -134,7 +134,7 @@
     {
       "action": "assert_eval",
       "expect": true,
-      "js": "document.querySelector('#family-to-names').disabled && !document.querySelector('#family-picked').children.length && document.querySelector('#family-home').textContent.includes('まだ')"
+      "js": "document.querySelector('#family-to-names').disabled && !document.querySelector('#family-picked').children.length && !document.querySelector('#family-home')"
     }
   ],
   "url": "http://127.0.0.1:8787/",

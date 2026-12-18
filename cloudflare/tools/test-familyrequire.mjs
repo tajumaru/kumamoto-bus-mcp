@@ -1,10 +1,7 @@
 // 家族が用意する画面：行き先必須化の固定テスト（本人の決定
 // 2026-12-08「行き先がないと次へは押せない。自宅だけ渡すのはなし」）。
-// - 「つぎへ」は行き先が1件以上ある時だけ押せる（自宅のバス停が
-//   入っていても、行き先0件なら押せない）
+// - 「つぎへ」は行き先が1件以上ある時だけ押せる
 // - リンク作成も行き先0件では止まる
-// - 「自宅だけを渡す」使い方（v231 で入れた仕様）は廃止。②自宅の
-//   バス停は、行き先リンクへの任意の付け足しとして残る
 // 受け取り側（自宅だけの旧リンクの取り込み）は従来どおりで、
 // test-simpledests 側で固定している。
 import assert from "node:assert/strict";
@@ -29,34 +26,29 @@ function makePickedHarness() {
   const elementStub = () => ({ append() {} });
   const factory = new Function(
     "$", "element", "familyRemoveButton", "renderFamilyResults", "SIMPLE_DESTS_MAX",
-    "let familyPicked = [];\nlet familyHomeStop = null;\n" +
+    "let familyPicked = [];\n" +
     sliceFunction("renderFamilyPicked") +
-    "return { renderFamilyPicked, setPicked(p) { familyPicked = p; }, setHome(s) { familyHomeStop = s; } };",
+    "return { renderFamilyPicked, setPicked(p) { familyPicked = p; } };",
   );
   const api = factory($, elementStub, () => ({}), () => {}, 3);
   return { api, toNames };
 }
 {
   const { api, toNames } = makePickedHarness();
-  const home = { name: "保田窪", lat: 32.81, lon: 130.75 };
   const dest = { name: "市民体育館前", lat: 32.81, lon: 130.76 };
-  api.setHome(home);
   api.setPicked([]);
   api.renderFamilyPicked();
   assert.equal(toNames.disabled, true,
-    "自宅のバス停が入っていても、行き先0件なら「つぎへ」は押せない");
+    "行き先0件なら「つぎへ」は押せない");
   api.setPicked([dest]);
   api.renderFamilyPicked();
   assert.equal(toNames.disabled, false, "行き先が1件あれば「つぎへ」が押せる");
-  api.setHome(null);
   api.setPicked([]);
   api.renderFamilyPicked();
   assert.equal(toNames.disabled, true, "行き先0件なら「つぎへ」は押せない");
 }
 
 // --- 配線の固定（文字列） ---
-assert.ok(!simpleJs.includes("!familyPicked.length && !familyHomeStop"),
-  "「つぎへ」の条件に自宅のバス停が残っている");
 {
   const handler = simpleJs.slice(simpleJs.indexOf('$("family-to-names").addEventListener'));
   assert.ok(handler.slice(0, 200).includes("if (!familyPicked.length) return;"),
@@ -78,7 +70,7 @@ for (const gone of [
 }
 assert.ok(!pageHtml.includes("行き先がなくても、自宅のバス停だけを渡せます"),
   "②の説明文に「自宅だけを渡せる」趣旨が残っている");
-assert.match(pageHtml, /id="family-step2"[^]*?id="family-home"[^]*?id="family-names"/);
-assert.ok(simpleJs.includes("自宅のバス停（任意）：まだ"));
+assert.doesNotMatch(pageHtml, /id="family-home"/);
+assert.ok(!simpleJs.includes("自宅のバス停（任意）：まだ"));
 
 console.log("test-familyrequire: OK（行き先がないと次へは押せない・自宅だけ渡すは廃止）");

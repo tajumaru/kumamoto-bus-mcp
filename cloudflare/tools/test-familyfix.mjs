@@ -1,6 +1,6 @@
 // 家族が用意する画面の改善（2026-12-08）のテスト。
 // 1. 候補の折りたたみ：行き先検索と同じく最初の5件＋「ほかの候補を見る」
-// 2. 乗るバス停：自宅のバス停が既定で入った状態として表示・送信する
+// 2. 行き先ごとに指定した乗るバス停を表示・送信する
 // 3. 手順番号：見出しに①〜④を通しで付け、ステップ形式だと分かるように
 // 4. バス停入力の補助：現在地から近いバス停を一覧から選べる
 // 5. 文言：「お母さん」決め打ちを相手を限定しない言い方に
@@ -42,33 +42,19 @@ function sliceFunction(name) {
   assert.ok(style.includes(".family-more"), "「ほかの候補を見る」ボタンの CSS が無い");
 }
 
-// --- 2. 乗るバス停の既定（自宅のバス停） ---
+// --- 2. 行き先ごとの乗るバス停 ---
 {
-  const factory = new Function(
-    "let familyHomeStop = null;\n" +
-    sliceFunction("familyBoardFor") + "\n" +
-    "return { familyBoardFor, setHome(stop) { familyHomeStop = stop; } };",
-  );
-  const { familyBoardFor, setHome } = factory();
-  const home = { name: "保田窪", lat: 32.8, lon: 130.75 };
+  const familyBoardFor = new Function(sliceFunction("familyBoardFor") + "\nreturn familyBoardFor;")();
   const dest = { name: "市民体育館前", lat: 32.81, lon: 130.76 };
 
-  // 自宅も指定も無い時は null（従来どおり検索欄を出す）。
-  assert.equal(familyBoardFor(dest), null, "自宅も指定も無い時は null");
-  // 自宅のバス停が決めてあれば、それが既定になる。
-  setHome(home);
-  assert.deepEqual(familyBoardFor(dest),
-    { name: "保田窪", lat: 32.8, lon: 130.75, fromHome: true },
-    "自宅のバス停が既定にならない");
-  // 行き先ごとの指定があれば、そちらが優先。
+  assert.equal(familyBoardFor(dest), null);
   const pinned = { ...dest, boardName: "桜町バスターミナル", boardLat: 32.8, boardLon: 130.7 };
   assert.deepEqual(familyBoardFor(pinned),
-    { name: "桜町バスターミナル", lat: 32.8, lon: 130.7, fromHome: false },
-    "行き先ごとの指定が優先されない");
+    { name: "桜町バスターミナル", lat: 32.8, lon: 130.7 },
+    "行き先ごとの指定が反映されない");
 
   // 表示と送信に同じ実効値を使う。
   assert.ok(simpleJs.includes('乗るバス停：${board ? board.name : "まだ"}'));
-  assert.ok(simpleJs.includes("自宅のバス停にもどす"), "探し直しから既定へ戻す導線が無い");
   assert.ok(simpleJs.includes("familyBoardEditIndex"), "探し直し中の状態を持っていない");
   // リンク作成は実効値で組み立てる（画面表示と中身を揃える）。
   assert.ok(simpleJs.includes("const board = familyBoardFor(dest);"), "リンク作成が実効値を使っていない");
@@ -115,9 +101,7 @@ function sliceFunction(name) {
     "近い順・同名まとめ・座標なし除外が効いていない");
   assert.ok(near.every(s => Number.isFinite(s.distance)), "距離が付いていない");
   assert.deepEqual(familyNearbyStops(null), [], "位置が無ければ空");
-  // 両方のバス停入力欄が、共通の検索欄部品（近くのバス停ボタン込み）で作られる。
   assert.ok(simpleJs.includes("function familyStopSearchForm"), "バス停探しの共通部品が無い");
-  assert.ok(sliceFunction("renderFamilyHome").includes("familyStopSearchForm("), "自宅のバス停が共通部品で作られていない");
   assert.ok(sliceFunction("renderFamilyBoard").includes("familyStopSearchForm("), "乗るバス停が共通部品で作られていない");
   assert.ok(simpleJs.includes("familyLocateNearbyStops"), "近くのバス停を探す共通処理が無い");
   assert.ok(simpleJs.includes("現在地を使えませんでした。名前で探してください。"), "現在地が取れない時の案内が無い");
@@ -137,15 +121,13 @@ function sliceFunction(name) {
   assert.ok(simpleJs.includes("function familyRemoveButton"), "✕ボタンの共通部品が無い");
   assert.ok(simpleJs.includes('"icon-btn family-remove-icon"'), "✕ボタンが .icon-btn（44px）の流儀でない");
   assert.ok(simpleJs.includes("familyRemoveButton(`${dest.name}を外す`"), "行き先の✕に「○○を外す」の名前が無い");
-  assert.ok(simpleJs.includes('familyRemoveButton("自宅のバス停をやめる"'), "自宅のバス停の✕に名前が無い");
   assert.ok(simpleJs.includes("familyRemoveButton(`乗るバス停（${board.name}）をやめる`"), "乗るバス停の✕に名前が無い");
   assert.ok(!simpleJs.includes('element("button", "外す", "family-remove-btn")'), "「外す」のテキストボタンが残っている");
   assert.ok(!simpleJs.includes('element("button", "やめる", "family-board-clear")'), "「やめる」のテキストボタンが残っている");
   assert.ok(!simpleJs.includes('"やめる", "family-board-clear"'), "「やめる」のテキストボタンが残っている");
   assert.ok(style.includes(".family-remove-icon"), "✕ボタンの CSS が無い");
-  // 「変える」「自宅のバス停にもどす」は取り消しではないのでテキストのまま。
+  // 「変える」は取り消しではないのでテキストのまま。
   assert.ok(simpleJs.includes('element("button", "変える", "family-board-clear")'), "「変える」が消えている");
-  assert.ok(simpleJs.includes("自宅のバス停にもどす"), "「自宅のバス停にもどす」が消えている");
 }
 
 // --- 7. LINE 内ブラウザで開いた時の開き直し案内（受け取り側） ---
@@ -189,4 +171,4 @@ assert.ok(!pageHtml.includes("つぎへ："), "ボタンに次の画面の説明
   assert.ok(style.includes(".family-board-near-btn { display: flex;"), "補助ピルが全幅ピルの形になっていない");
 }
 
-console.log("test-familyfix: OK（候補の畳み・乗るバス停の既定・手順番号・近くのバス停・文言・✕ボタン・バー統一）");
+console.log("test-familyfix: OK（候補の畳み・行き先ごとの乗るバス停・手順番号・近くのバス停・文言・✕ボタン・バー統一）");
