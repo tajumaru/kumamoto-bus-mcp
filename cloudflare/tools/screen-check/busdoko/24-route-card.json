@@ -1,0 +1,90 @@
+{
+ "out_dir": "out/24-route-card",
+ "steps": [
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+45000;while(Date.now()<t){const e=document.querySelector('#stop-query');if(e&&!e.disabled)return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{for(const s of['#data-update-close','#guide-close','#install-guide-close']){const b=document.querySelector(s);if(b&&b.checkVisibility())b.click();}return true;})()"
+  },
+  {
+   "action": "click",
+   "selector": "#time-day-tomorrow",
+   "timeout": 15000
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{const e=document.querySelector('#arrive-by-time');e.value='10:00';e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{const e=document.querySelector('#place-query');e.value='熊本城';e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));})()"
+  },
+  {
+   "action": "click",
+   "selector": "#place-form .bar-go",
+   "timeout": 15000
+  },
+  {
+   "action": "click",
+   "selector": "#places button:has-text(\"熊本城\")",
+   "timeout": 15000
+  },
+  {
+   "action": "eval",
+   "js": "if(document.querySelector('#route-origin-form').hidden) document.querySelector('#route-origin-change').click()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{const e=document.querySelector('#route-origin-query');e.value='熊本駅前';e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));})()"
+  },
+  {
+   "action": "click",
+   "selector": "#route-origin-form button",
+   "timeout": 15000
+  },
+  {
+   "action": "click",
+   "selector": "#route-origin-results button:text-is(\"熊本駅前\")",
+   "timeout": 15000
+  },
+  {
+   "action": "assert_text",
+   "selector": "#place-actions-name",
+   "contains": "熊本城"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#route-results article.bus:has-text(\"C1-3\")",
+   "timeout": 15000
+  },
+  {
+   "action": "assert_eval",
+   "js": "[...document.querySelectorAll('#route-results article.bus')].find(c=>c.innerText.includes('C1-3'))?.innerText.trim().replace(/\\s+/g,' ')",
+   "expect": "10:00 熊本駅前 発 C1-3 ／ 菊池温泉・市民広場前行き 10:14 市役所前（熊本） 着 所要 約17分 市役所前（熊本）から行き先まで徒歩 約3分です。"
+  },
+  {
+   "action": "shot",
+   "name": "route-card"
+  },
+  {
+   "action": "click",
+   "selector": "#route-results article.bus:has-text(\"C1-3\")",
+   "timeout": 15000
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#itinerary",
+   "timeout": 15000
+  }
+ ],
+ "url": "http://127.0.0.1:8787/",
+ "viewport": {
+  "height": 844,
+  "width": 390
+ },
+ "clock_start": "2026-12-17T12:00:00+09:00"
+}
