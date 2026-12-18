@@ -208,7 +208,7 @@ $("stop-form").addEventListener("submit", event => {
   const list = $("stop-results");
   if (!count) {
     // 0件は失敗として帯状に目立たせる（小さい文字だと気づかれない）。
-    listItem(list, "バス停が見つかりませんでした。").classList.add("status-error");
+    listItem(list, "該当するバス停が見つかりませんでした。").classList.add("status-error");
     listItem(list, element("span", "バス停名の一部や、読み（ひらがな）でも探せます。言葉を変えて試してみてください。", "muted"));
   }
   if (count > 40) listItem(list, "先頭40件を表示しています。バス停名を絞り込んでください。");

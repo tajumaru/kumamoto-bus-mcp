@@ -1690,7 +1690,7 @@ async function renderHomePlace(editStop = false) {
     const showStops = stops => {
       results.replaceChildren();
       status.textContent = !stops ? "現在地を使えませんでした。名前で探してください。"
-        : stops.length ? "自宅のバス停を選んでください。" : "バス停が見つかりませんでした。";
+        : stops.length ? "自宅のバス停を選んでください。" : "該当するバス停が見つかりませんでした。";
       for (const stop of stops || []) {
         const pick = button(familyStopButtonLabel(stop), () => {
           if (!saveSimpleHomeStop(stop)) {

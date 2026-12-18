@@ -1166,7 +1166,7 @@ async function openDutyEntry() {
     return;
   }
   const list = $("duty-view-list");
-  const loading = element("p", "当番医を読み込んでいます…", "duty-note");
+  const loading = element("p", "当番医を読み込み中です。", "duty-note");
   loading.setAttribute("role", "status");
   list.replaceChildren(loading);
   $("duty-title").replaceChildren(...dutyHeadingChildren(duty.date));

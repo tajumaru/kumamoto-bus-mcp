@@ -887,7 +887,7 @@ async function openKansuiMap(spots) {
     "大雨のときに水が溜まりやすい場所（アンダーパスなど）です。いま冠水している、という情報ではありません。",
     "kansui-note-text"));
   extra.append(element("p", "冠水した道・アンダーパスには入らないでください。", "kansui-note-text"));
-  extra.append(element("p", "出典：ハザードマップポータルサイト", "kansui-source"));
+  extra.append(element("p", "出典（地図）：ハザードマップポータルサイト", "kansui-source"));
   const sorted = [...targets].sort((a, b) =>
     String(a.ward ?? "").localeCompare(String(b.ward ?? ""), "ja")
     || String(a.name ?? "").localeCompare(String(b.name ?? ""), "ja"));
@@ -907,8 +907,8 @@ async function openKansuiMap(spots) {
   extra.append(list);
   extra.append(element("p",
     typeof kansuiData !== "undefined" && kansuiData?.source
-      ? `出典：${kansuiData.source}`
-      : "出典：国土交通省九州地方整備局『道路防災情報Webマップ』冠水想定箇所（熊本市内）",
+      ? `出典（冠水想定箇所）：${kansuiData.source}`
+      : "出典（冠水想定箇所）：国土交通省九州地方整備局『道路防災情報Webマップ』冠水想定箇所（熊本市内）",
     "kansui-source"));
   extra.hidden = false;
 }
