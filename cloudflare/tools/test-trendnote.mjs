@@ -72,6 +72,13 @@ const mapFor = id => ({ 0: [[id]] });
   assert.equal(env.el.textContent, "遅れ傾向を記録中です（3日分）");
 }
 
+for (const days of [undefined, "3", 1.5, NaN, 0, -1]) {
+  const env = factory();
+  env.set(mapFor("kumabus:T2"), { trendProgress: { "kumabus:T2": { days } } });
+  env.renderDetailTrend(bus);
+  assert.equal(env.el.textContent, "遅れ傾向を記録中です", "不正な日数は表示しない");
+}
+
 // --- 傾向と記録中が両方ある便は傾向が優先 ---
 {
   const env = factory();

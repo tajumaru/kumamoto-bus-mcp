@@ -8,6 +8,8 @@ from collections import defaultdict
 from pathlib import Path
 from zipfile import ZipFile
 
+from gtfs_inputs import FEEDS, check_feeds
+
 ROOT = Path(__file__).resolve().parents[1]
 WEEK = "monday tuesday wednesday thursday friday saturday sunday".split()
 
@@ -28,6 +30,7 @@ def calendar_key(slug, mask, start, end, add, remove):
 
 
 def main(directory):
+    check_feeds(directory)
     data = json.loads((ROOT / "public/data.json").read_text())
     stop_indices = {stop["id"]: index for index, stop in enumerate(data["stops"])}
     group_indices = {
@@ -50,7 +53,7 @@ def main(directory):
     for index, name in enumerate(data["routes"]):
         name_to_indices[name].append(index)
     route_ids = defaultdict(set)
-    for slug in (__GTFS_SLUGS__):
+    for slug in FEEDS:
         with ZipFile(directory / (slug + ".zip")) as archive:
             routes = {r["route_id"]: r["route_long_name"] or r["route_short_name"]
                       for r in read(archive, "routes")}

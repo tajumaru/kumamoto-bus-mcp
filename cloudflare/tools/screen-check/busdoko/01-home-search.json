@@ -1,0 +1,55 @@
+{
+ "out_dir": "out/01-home-search",
+ "steps": [
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+45000;while(Date.now()<t){const e=document.querySelector('#stop-query');if(e&&!e.disabled)return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{for(const s of['#data-update-close','#guide-close','#install-guide-close']){const b=document.querySelector(s);if(b&&b.checkVisibility())b.click();}return true;})()"
+  },
+  {
+   "action": "shot",
+   "name": "home"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{const e=document.querySelector('#stop-query');e.focus();e.select();const ok=document.execCommand('insertText',false,'水道町');if(!ok||e.value!=='水道町'){e.value='水道町';e.dispatchEvent(new Event('input',{bubbles:true}));}return e.value;})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+15000;while(Date.now()<t){if([...document.querySelectorAll('#stop-results button')].some(b=>b.textContent.includes('水道町')))return true;await new Promise(r=>setTimeout(r,400));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{const bs=[...document.querySelectorAll('#stop-results button')];const b=bs.find(x=>x.textContent.trim()==='水道町')||bs.find(x=>x.textContent.includes('水道町'));if(!b)return false;b.click();return true;})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+20000;while(Date.now()<t){const d=document.querySelector('#departures');const b=document.querySelector('#buses');if(d&&!d.hidden&&b&&b.children.length>0)return true;await new Promise(r=>setTimeout(r,400));}return false;})()"
+  },
+  {
+   "action": "assert_text",
+   "contains": "水道町",
+   "selector": "#stop-title"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+25000;const re=/あと\\s*\\d+\\s*分|まもなく|定刻通り|遅れ/;while(Date.now()<t){if(re.test(document.querySelector('#buses')?.textContent??''))return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "shot",
+   "name": "departures"
+  }
+ ],
+ "url": "http://127.0.0.1:8787/",
+ "viewport": {
+  "height": 844,
+  "width": 390
+ }
+}

@@ -311,11 +311,11 @@ console.log("test-mappick: OK（確定後の周辺一覧・現在地での出発
 
 // --- 密集タップ：シートが出て、名前で選べる ---
 // tap の近くに3件（80m以内）＋少し離れた1件（ピンは出るが密集の外）。
-const shopA = { name: "店A", lat: tap.lat, lon: 130.7050 };
-const shopB = { name: "店B", lat: tap.lat + 0.0003, lon: 130.7050 };
+const school = { name: "A小学校", lat: tap.lat, lon: 130.7050 };
+const hospital = { name: "B病院", lat: tap.lat + 0.0003, lon: 130.7050 };
 const shopC = { name: "店C", branch: "駅前店", lat: tap.lat + 0.0006, lon: 130.7050 };
 const shopD = { name: "店D", lat: tap.lat + 0.002, lon: 130.7050 };
-poiEntries = [shopD, shopC, shopB, shopA];
+poiEntries = [shopD, shopC, hospital, school];
 
 await openPicker();
 map.fire("click", { latlng: freeTap, originalEvent: {} });
@@ -326,7 +326,7 @@ const extra = $("place-map-extra");
 assert.equal(extra.hidden, true);
 const mainPin = map.layers[1].layers[0];
 
-// 店Aのピンをタップ → 密集（A・B・C）なのでシートが出て、まだ選ばれない。
+// A小学校のピンをタップ → 密集（A・B・C）なのでシートが出て、まだ選ばれない。
 const sheetEvent = {};
 clusterPins[0].fire("click", { originalEvent: sheetEvent });
 map.fire("click", { latlng: tap, originalEvent: sheetEvent });
@@ -334,12 +334,12 @@ assert.equal(extra.hidden, false);
 const sheet = extra.children[0];
 assert.equal(sheet.className, "mappick-sheet");
 const [head, list] = sheet.children;
-assert.equal(head.children[0].text, "この近くのお店");
+assert.equal(head.children[0].text, "この近くの施設");
 // 行は密集の3件だけ・名前（＋店舗名）と距離だけ・近い順。
-assert.deepEqual(list.children.map(row => row.children[0].text), ["店A", "店B", "店C 駅前店"]);
+assert.deepEqual(list.children.map(row => row.children[0].text), ["A小学校", "B病院", "店C 駅前店"]);
 const dists = list.children.map(row => Number(row.children[1].text.replace(/[^0-9]/g, "")));
 assert.ok(dists[0] <= dists[1] && dists[1] <= dists[2]);
-// シートが出ている間、ピンは freeTap の位置のまま（店Aへ飛ばない）。
+// シートが出ている間、ピンは freeTap の位置のまま（A小学校へ飛ばない）。
 assert.deepEqual([mainPin.getLatLng().lat, mainPin.getLatLng().lng], [freeTap.lat, freeTap.lng]);
 
 // 「閉じる」で畳む（選ばない）。ピンは動かない。

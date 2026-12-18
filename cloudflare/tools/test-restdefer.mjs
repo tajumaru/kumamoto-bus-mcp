@@ -16,18 +16,14 @@ const source = html.slice(html.indexOf("const restLoadMinDelayMs"), html.indexOf
 assert.equal((html.match(/scheduleRestLoad\(beginRest/g) ?? []).length, 2,
   "後追いの予約は通常・かんたんの両表示に入っている");
 
-// 配線：バス停を開くと自動で「いつものバス停」に記録され、ホームの
-// カードと RT のキー収集が全便分を即読みしていたのが裏読み込みの
-// 本体だった。カードは先行分＋予約した後追いに、キー収集は先行分
-// だけに切り替わっていることを確かめる。
+// ホームのカードとリアルタイム情報のキー収集は先行分だけを使う。
 const homeJs = await readFile(new URL("../public/js/home.js", import.meta.url), "utf8");
-for (const fname of ["appendStopCard", "appendLineCard"]) {
+for (const fname of ["appendStopCard", "appendLineCard", "paintNearbyHomeCard"]) {
   const part = homeJs.slice(homeJs.indexOf(`function ${fname}`), homeJs.indexOf("\nfunction ", homeJs.indexOf(`function ${fname}`) + 10));
   const pendingLine = part.split("\n").find(l => l.includes("const pending"));
   assert.ok(pendingLine?.includes("ensureStopDeparturesFirst("), `${fname} は先行分で描く`);
-  const stripped = part.replace(/ensureStopDeparturesFirst\(/g, "");
-  assert.ok(stripped.indexOf("ensureStopDepartures(") > stripped.indexOf("scheduleRestLoad("),
-    `${fname} の全便分は予約した後追いの中だけにある`);
+  assert.ok(!part.includes("scheduleRestLoad("), `${fname} は後追いを予約しない`);
+  assert.ok(!part.includes("ensureStopDepartures("), `${fname} は全便分を読み込まない`);
 }
 const realtimeJs = await readFile(new URL("../public/js/realtime.js", import.meta.url), "utf8");
 const collectPart = realtimeJs.slice(realtimeJs.indexOf("const collect"), realtimeJs.indexOf("if (!selection"));

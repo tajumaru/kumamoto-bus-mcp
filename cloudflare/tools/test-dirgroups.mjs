@@ -114,6 +114,8 @@ function renderDay(buses, now, { allowedHead, nearby = false } = {}) {
       busMatchesHeadFilter, groupBusesByDirection, directionHeadingsForGroups, element,
       timeText, routeParts, appendServiceBadges, countdownText, cardStopDiffers,
       clickableCard, document, requestAnimationFrame, departureRenderGuard } = deps;
+    const unconfirmedDeparture = () => false;
+    ${sliceFunction("keepDeparture(")}
     ${fulldaySource}
     return renderFullday;
   `)({

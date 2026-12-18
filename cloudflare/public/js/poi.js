@@ -1228,7 +1228,8 @@ function dutyEntryNode(entry, place, distance, simple) {
   if (Number.isFinite(distance)) sub.push(distanceLabel(distance));
   const head = [element("span", entry.name, simple ? "simple-duty-name" : "duty-name")];
   if (simple) {
-    head.push(element("span", [...sub, entry.address].join("・"), "simple-duty-sub"));
+    if (entry.address) sub.push(entry.address);
+    head.push(element("span", sub.join("・"), "simple-duty-sub"));
   } else {
     head.push(element("span", sub.join("・"), "duty-sub"));
     head.push(element("span", entry.address, "duty-addr"));

@@ -46,6 +46,7 @@ const factory = new Function(
     "const favoriteEditControls = () => null;",
     "const renderReturnKeep = () => null;",
     "const renderNearbyHome = () => null;",
+    "const migrateLineFavorites = () => {};",
     sliceFunction("renderUsual"),
   ].join("\n") +
   "\nreturn { usualNames, renderUsual };",

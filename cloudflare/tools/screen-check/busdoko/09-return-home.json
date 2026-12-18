@@ -1,0 +1,40 @@
+{
+ "out_dir": "out/09-return-home",
+ "steps": [
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+45000;while(Date.now()<t){const e=document.querySelector('#stop-query');if(e&&!e.disabled)return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{for(const s of['#data-update-close','#guide-close','#install-guide-close']){const b=document.querySelector(s);if(b&&b.checkVisibility())b.click();}return true;})()"
+  },
+  {
+   "action": "click",
+   "selector": "#bottom-return"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+20000;while(Date.now()<t){const s=document.querySelector('#settings-view');if(s&&!s.hidden)return true;await new Promise(r=>setTimeout(r,400));}return false;})()"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#settings-view"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#settings-home-title"
+  },
+  {
+   "action": "shot",
+   "name": "return-home"
+  }
+ ],
+ "url": "http://127.0.0.1:8787/",
+ "viewport": {
+  "height": 844,
+  "width": 390
+ }
+}

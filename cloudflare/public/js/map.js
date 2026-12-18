@@ -1,6 +1,7 @@
 "use strict";
 let mapBusIndex = null;
 let routeFollowsRoad = false;
+const roadRouteFailure = "道路経路を取得できないため、バス停を直線で結んでいます。";
 
 // 路線ライン一式（白い縁取り・通過済み区間・主ライン）と
 // 停留所マーカー、その土台の座標列をまとめて取り除く。
@@ -270,14 +271,12 @@ function isCurrentMapRequest(bus, request) {
 async function loadMap(bus, request) {
   const leafletReady = await ensureLeaflet();
   if (!isCurrentMapRequest(bus, request)) return false;
-  if (!leafletReady) {
-    $("detail-status").hidden = false;
-    $("detail-status").textContent = "地図を読み込めませんでした。";
-    return false;
-  }
+  if (!leafletReady) return false;
   await ensureGeo();
   if (!isCurrentMapRequest(bus, request)) return false;
-  const points = data.trips[bus.index].map(([index]) => data.stops[index])
+  const trip = data.trips?.[bus.index];
+  if (!trip?.length) return false;
+  const points = trip.map(([index]) => data.stops[index])
     .filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
     .map(stop => [stop.lat, stop.lon]);
   if (!points.length) return false;
@@ -328,7 +327,7 @@ async function loadMap(bus, request) {
   } catch {
     if (isCurrentMapRequest(bus, request)) {
       $("detail-status").hidden = false;
-      $("detail-status").textContent = "道路経路を取得できないため、バス停を直線で結んでいます。";
+      $("detail-status").textContent = roadRouteFailure;
     }
   }
   return true;
@@ -343,7 +342,9 @@ $("map-toggle").addEventListener("click", async () => {
   if (!mapEl.hidden) {
     routeRequest?.abort();
     // 道路経路の取得を中断した場合は、同じバスでも次に開くときに再取得する。
-    if (typeof routeFollowsRoad !== "undefined" && !routeFollowsRoad) mapBusIndex = null;
+    if (!routeFollowsRoad) mapBusIndex = null;
+    const status = $("detail-status");
+    if (status.textContent === roadRouteFailure) status.hidden = true;
     mapEl.hidden = true;
     // 雨雲レーダーも一緒に片付ける（重ねたまま閉じない）。
     clearDetailRainRadar();
@@ -358,9 +359,23 @@ $("map-toggle").addEventListener("click", async () => {
     const request = new AbortController();
     routeRequest = request;
     const bus = activeBus;
-    const loaded = await loadMap(bus, request);
+    let loaded;
+    try {
+      loaded = await loadMap(bus, request);
+    } catch {
+      loaded = false;
+    }
     if (!isCurrentMapRequest(bus, request)) return;
-    if (!loaded) { mapBusIndex = null; return; }
+    const status = $("detail-status");
+    const failure = "地図を読み込めませんでした。";
+    if (!loaded) {
+      mapBusIndex = null;
+      mapEl.hidden = true;
+      status.textContent = failure;
+      status.hidden = false;
+      return;
+    }
+    if (status.textContent === failure) status.hidden = true;
   }
   mapEl.hidden = false;
   // 雨雲ボタンを出す（各地図を開く側で揃える）。

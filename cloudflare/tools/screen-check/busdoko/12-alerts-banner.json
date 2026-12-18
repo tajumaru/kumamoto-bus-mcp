@@ -1,0 +1,37 @@
+{
+ "out_dir": "out/12-alerts-banner",
+ "steps": [
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+45000;while(Date.now()<t){const e=document.querySelector('#stop-query');if(e&&!e.disabled)return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{for(const s of['#data-update-close','#guide-close','#install-guide-close']){const b=document.querySelector(s);if(b&&b.checkVisibility())b.click();}return true;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(async()=>{const t=Date.now()+45000;while(Date.now()<t){const a=document.querySelector('#alerts');if(a&&!a.hidden&&a.textContent.includes('運行情報')){window.__alertsState='shown';return 'shown';}await new Promise(r=>setTimeout(r,600));}const a=document.querySelector('#alerts');window.__alertsState=a&&a.hidden?'none':'unknown';return window.__alertsState;})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(()=>window.__alertsState==='shown'||window.__alertsState==='none')()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(()=>window.__alertsState!=='shown'||document.querySelectorAll('#alerts details.alert').length>=1)()"
+  },
+  {
+   "action": "shot",
+   "name": "alerts"
+  }
+ ],
+ "url": "http://127.0.0.1:8787/",
+ "viewport": {
+  "height": 844,
+  "width": 390
+ }
+}

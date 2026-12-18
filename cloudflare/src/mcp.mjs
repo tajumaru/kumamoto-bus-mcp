@@ -79,10 +79,15 @@ export async function handleMcp(request, env) {
   let id = null;
   const reply = fields => Response.json({ jsonrpc: "2.0", id, ...fields }, { headers });
   const error = (code, message) => reply({ error: { code, message } });
+  let body;
+  try {
+    body = await readBody(request);
+  } catch {
+    return error(-32603, "Internal error");
+  }
+  if (body === null) return new Response(null, { status: 413, headers });
   let rpc;
   try {
-    const body = await readBody(request);
-    if (body === null) return new Response(null, { status: 413, headers });
     rpc = JSON.parse(body);
   } catch {
     return error(-32700, "Parse error");
