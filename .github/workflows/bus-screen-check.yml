@@ -1,0 +1,38 @@
+name: bus-screen-check
+
+on:
+  pull_request:
+    paths:
+      - "cloudflare/**"
+
+permissions:
+  contents: read
+
+jobs:
+  screen-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 日本語フォントを入れる
+        run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+      - name: 画面テストに必要なパッケージを入れる
+        working-directory: cloudflare/tools/screen-check
+        run: npm install
+      - name: Chromium を入れる
+        working-directory: cloudflare/tools/screen-check
+        run: npx playwright-core install --with-deps chromium
+      - name: BusDoko の画面を確認する
+        run: python3 cloudflare/tools/screen-check/busdoko/run-all.py
+      - name: 失敗時に画面テストの結果を保存する
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screen-check-results
+          path: cloudflare/tools/screen-check/busdoko/out/

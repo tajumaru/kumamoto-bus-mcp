@@ -10,11 +10,11 @@
 
 - エンジンの前提（playwright-core・Chromium・Node 22以上）は
   `../README.md` の「前提」を参照
-- ローカル Worker の依存（undici）は初回実行時に run-all が自動で
+- undici と playwright-core は初回実行時に run-all が自動で
   `npm install` します（`../node_modules/` はコミットしません）
-- GTFS-RT フィード等の取得は、この環境のプロキシ経由です
+- この VM ではプロキシ経由で GTFS-RT フィード等を取得します
   （http_proxy / https_proxy の環境変数が効いていること）
-- リポジトリの CI には組み込んでいません。手元とリリース前チェック用です
+- `cloudflare/` 以下を変更する PR ごとに、GitHub Actions が BusDoko の画面テストを自動実行します。PR の `screen-check` で合否を確認できます。
 
 ## 実行方法
 
