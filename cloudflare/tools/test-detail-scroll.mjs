@@ -69,4 +69,30 @@ function makeEnv(rows) {
   makeEnv({}).scrollRouteListToCurrent(); // 例外にならず、何も起きない
 }
 
+// 通過順から現在位置が分かっても、座標が欠けていれば停留所に推定の印を出す。
+{
+  const update = sliceFunction(detailJs, "updateDetails");
+  const draw = new Function("live", "L", "data", `
+    const activeBus = {}, map = {}, calls = [["A"]], at = 0;
+    const vehicleCallPosition = () => 0;
+    let vehicleLayer;
+    ${update.slice(update.indexOf("const gpsAt ="), update.indexOf("applyRouteSplit("))}
+  `);
+  function markersFor(vehicle) {
+    const markers = [];
+    const L = {
+      circleMarker(coords) {
+        return { addTo: () => ({ bindTooltip: label => markers.push([coords, label]) }) };
+      },
+    };
+    draw({ trip: { vehicle } }, L, { stops: { A: { lat: 32.8, lon: 130.7 } } });
+    return markers;
+  }
+  for (const vehicle of [{ lat: null, lon: null }, { lat: 32.81 }, { lon: 130.71 },
+    { lat: "32.81", lon: 130.71 }, { lat: 32.81, lon: Infinity }]) {
+    assert.deepEqual(markersFor(vehicle), [[[32.8, 130.7], "バス（推定）"]]);
+  }
+  assert.deepEqual(markersFor({ lat: 32.81, lon: 130.71 }), [[[32.81, 130.71], "バス"]]);
+}
+
 console.log("test-detail-scroll: ok");

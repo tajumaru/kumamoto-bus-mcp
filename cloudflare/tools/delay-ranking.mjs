@@ -12,14 +12,7 @@ const BATCH_SIZE = 300; // /api/rt の ?trips= は1回300件まで（Worker 側�
 const CONCURRENCY = 3;
 const TOP_N = 30; // ランキングに載せる件数
 
-const AGENCY_NAMES = {
-  dentetsu: "熊本電鉄バス",
-  kumabus: "熊本バス",
-  sankobus: "産交バス",
-  toshibus: "熊本都市バス",
-};
-// 先行調査（2026-12-04）の並びに合わせ、事業者は slug の辞書順で出す。
-const AGENCY_ORDER = ["dentetsu", "kumabus", "sankobus", "toshibus"];
+import { AGENCY_NAMES, AGENCY_ORDER } from "./agencies.mjs";
 
 const publicDir = new URL("../public/", import.meta.url);
 const outPath = process.argv[2] ?? new URL("../analysis/delay-ranking.md", import.meta.url);

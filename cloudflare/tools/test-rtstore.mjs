@@ -8,7 +8,7 @@
 // - 保存は128件ずつに分けて書く（DO の put／delete は1回128キーが上限）
 // - diag は保存済みが古ければ /api/rt と同じく取り込み直してから答える
 import assert from "node:assert/strict";
-import { RtStore, persistedTripForm, TREND_PERSIST_INTERVAL_MS } from "../src/worker.js";
+import { combineFeeds, loadFeed, mergeWithPrevious, RtStore, persistedTripForm, TREND_PERSIST_INTERVAL_MS } from "../src/worker.js";
 
 // --- 最小の protobuf エンコーダー（test-decode.mjs と同じ組み立て） ---
 const encoder = new TextEncoder();
@@ -291,6 +291,30 @@ try {
   );
   const emptyFeedAt = ts => msg(fieldBytes(1, headerAt(ts)));
   const feedResponse = body => ({ ok: true, status: 200, arrayBuffer: async () => new Uint8Array(body).buffer });
+
+  {
+    // 中断通知にも応答しない上流。本文の取得中も同じ上限を適用する。
+    let calls = 0;
+    const hang = () => new Promise(() => {});
+    const start = Date.now();
+    await assert.rejects(loadFeed("sanko", "trips", async () => {
+      calls++;
+      return hang();
+    }, 40), /Feed timeout/);
+    assert.ok(Date.now() - start < 1000);
+    assert.equal(calls, 1);
+
+    const stale = emptyFeedAt(nowSec - 600);
+    let attempts = 0;
+    const best = await loadFeed("sanko", "trips", async () => {
+      if (++attempts === 1) return feedResponse(stale);
+      return { ok: true, arrayBuffer: hang };
+    }, 40);
+    assert.equal(attempts, 2);
+    assert.equal(best.timestamp, nowSec - 600);
+  }
+  console.log("test-rtstore: OK（取得の時間上限）");
+
 
   // 一社の便フィードだけ10分前のまま、他は今の時刻。
   globalThis.fetch = async url => {
@@ -676,3 +700,26 @@ try {
   assert.equal(reads, 2);
   console.log("test-rtstore: OK（産交の便番号照合）");
 }
+
+{
+  const alert = { header: "運休", description: "大雨" };
+  const previous = { trips: {}, alerts: [alert], generatedAt: 1000 };
+  const snapshot = generatedAt => ({ trips: {}, alerts: [], generatedAt });
+  const carried = mergeWithPrevious(snapshot(1150), previous);
+  assert.deepEqual(carried.alerts, [{ ...alert, lastSeen: 1000 }]);
+  assert.deepEqual(mergeWithPrevious(snapshot(1151), previous).alerts, []);
+  assert.deepEqual(mergeWithPrevious(snapshot(1151), carried).alerts, []);
+  const current = { ...snapshot(1100), alerts: [{ ...alert, header: " 運休 " }] };
+  assert.deepEqual(mergeWithPrevious(current, previous).alerts, current.alerts);
+}
+
+{
+  const vehicle = { lat: null, lon: null, seq: 7, stopId: "STOP_A" };
+  const entries = [{ trip: { id: "T" }, vehicle }];
+  entries.timestamp = nowSec;
+  const { trips } = combineFeeds([{ slug: "sanko", type: "vehicles", entries }]);
+  assert.deepEqual(trips["sanko:T"].vehicle, vehicle);
+  assert.equal(trips["sanko:T"].vehicleAt, nowSec);
+}
+
+console.log("test-rtstore: OK（お知らせの期限・座標なし車両）");

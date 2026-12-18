@@ -99,7 +99,7 @@ function linkFromUrl(url) {
 {
   const bus = { route: 2, head: 3, index: 5, day: day1, position: 0, stopId: "stop-a" };
   const url = busShareUrl(bus);
-  assert.ok(url.startsWith("https://kumamoto-bus.tajumaru.workers.dev/?"), "リンクの形が違う");
+  assert.ok(url.startsWith("https://norukuma.com/?"), "リンクの形が違う");
   const restored = sharedBusFromLink(linkFromUrl(url), day1Start + 590 * 60);
   assert.ok(restored, "往復で復元できない");
   assert.equal(restored.index, 5);

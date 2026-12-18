@@ -54,6 +54,11 @@ function makeEnv({ saved = null, favorites = [] } = {}) {
       'const usualKey = "kumamoto-bus-usual";',
       minCountLine,
       sliceUsualInit(),
+      'const favoriteKey = "kumamoto-bus-favs-v1";',
+      'const savedLists = new Map();',
+      sliceFunction("rememberList"), sliceFunction("readList"), sliceFunction("saveList"),
+      "rememberList(usualKey, usualStops);",
+      sliceFunction("saveUsualStops"),
       // 手動順（編集導線のPRで追加）は未保存＝空として、従来の
       // 頻度順のまま返る状態を再現する。
       'let usualOrder = [];',

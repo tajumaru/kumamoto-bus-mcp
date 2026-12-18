@@ -125,8 +125,10 @@ async function refreshRealtime(routeTripIds = []) {
   if (document.hidden) return;
   const keys = currentRtKeys(routeTripIds);
   const queries = [];
-  for (let offset = 0; offset < keys.length; offset += 300) {
-    queries.push(`?trips=${keys.slice(offset, offset + 300).map(encodeURIComponent).join(",")}`);
+  // src/worker.js の filterData と遅れ傾向の取得上限に合わせる。
+  const batchSize = 300;
+  for (let offset = 0; offset < keys.length; offset += batchSize) {
+    queries.push(`?trips=${keys.slice(offset, offset + batchSize).map(encodeURIComponent).join(",")}`);
   }
   if (!queries.length) queries.push("?alerts=1");
   const query = queries.join("&");
@@ -152,7 +154,12 @@ async function refreshRealtime(routeTripIds = []) {
       if (responses.some(part => !part.ok)) throw new Error();
       const [fresh, ...rest] = await Promise.all(responses.map(part => part.json()));
       if (generation !== rtGeneration) return;
-      for (const part of rest) Object.assign(fresh.trips, part.trips);
+      for (const part of rest) {
+        Object.assign(fresh.trips, part.trips);
+        for (const field of ["trends", "trendProgress"]) {
+          if (part[field]) fresh[field] = Object.assign(fresh[field] || {}, part[field]);
+        }
+      }
       if (keys.length) smoothRealtime(fresh, keys);
       realtime = fresh;
       rtEtag = queries.length === 1 ? response.headers.get("ETag") : null;
@@ -240,7 +247,8 @@ function computeRtQuietHours(targets, now) {
 // それ以外の画面では60秒に落とし、電池と通信を節約する。詳細の開閉
 // への追従は startup.js の1秒周期タイマーから syncRtPolling を呼び、
 // 望ましい周期と違っている時だけタイマーを張り替える。
-// 終バス後（rtQuietHours）は望ましい周期を 0 にし、取得タイマーを
+// お気に入り画面にカードがある間は終バス後も60秒周期で取得する。
+// それ以外では終バス後（rtQuietHours）は望ましい周期を 0 にし、取得タイマーを
 // 止める。その間も「あと○分」のカウントダウンは端末の時計で進める
 // 必要があるため、通信を伴わないローカル再描画タイマーに切り替える
 // （取得と描画の切り離し）。
@@ -302,6 +310,7 @@ function renderAlertsBanner(banner, alerts) {
     .filter(box => box.open).map(box => box.dataset.key));
   alertsBannerSignature = signature;
   banner.hidden = !ordered.length;
+  updateNoticeShelf();
   banner.replaceChildren(element("h2", "運行情報"));
   // 同じ見出しの項目は1つにまとめる（会社ごとに同じ題で来ることがある。
   // 2026-12-16 本人指示「バスの遅れにつきましては、まとめれるなら」）。

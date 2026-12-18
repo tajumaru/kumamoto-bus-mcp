@@ -10,7 +10,7 @@
 // （build-fares.py）は対応表の新しい形式 {"version","entries"} を
 // 一覧として直接読んでいた（Codex レビュー第4弾・高1）。
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import { tmpdir } from "node:os";
@@ -69,6 +69,9 @@ for slug in ${JSON.stringify(slugs)}:
             "F1,R1,Z3,Z2\\n"
         ),
     }
+    if slug == "kumabus":
+        files["calendar.txt"] = files["calendar.txt"].replace("SVC1,1,1,1,1,1,1,1,", "SVC1,1,0,1,0,0,1,0,")
+        files["calendar_dates.txt"] += "SVC1,20251231,1\\nSVC1,20260102,1\\nSVC1,20260102,2\\nSVC1,20260103,2\\n"
     if slug == "sankobus":
         files["routes.txt"] += "R2,SS,SS：熊本城周遊バス\\n"
         files["trips.txt"] += "R2,SVC1,T3,城\\n"
@@ -101,7 +104,7 @@ try {
   await mkdir(tools, { recursive: true });
   await mkdir(pub, { recursive: true });
   await mkdir(pylib, { recursive: true });
-  for (const name of ["export-data.py", "add-yomi.py", "build-trip-map.py",
+  for (const name of ["gtfs_inputs.py", "export-data.py", "add-yomi.py", "build-trip-map.py",
                       "build-fares.py", "build-lite.mjs", "seasonal_closures.py",
                       "seasonal-periods.json"]) {
     await cp(join(toolsDir, name), join(tools, name));
@@ -160,6 +163,39 @@ try {
 
   const departures = await readFile(new URL("../public/js/departures.js", import.meta.url), "utf8");
   const runsOn = runInNewContext(departures.slice(0, departures.indexOf("// ダイヤ種別")) + "\nrunsOn");
+  // 曜日が非対称の GTFS と例外専用便を含め、生成された全グループを照合する。
+  const predicate = async (path, name, globals = {}) => {
+    const text = await readFile(new URL(path, import.meta.url), "utf8");
+    const start = text.indexOf("function " + name + "(");
+    assert.ok(start >= 0, path);
+    return runInNewContext(text.slice(start, text.indexOf("\n}", start) + 2) + "\n" + name, globals);
+  };
+  const serviceDay = await predicate("../public/js/departures.js", "serviceDay", { jst: 32400 });
+  const worker = await predicate("../src/predcheck.mjs", "runsOn", { JST_OFFSET: 32400 });
+  const lookup = await predicate("../src/bus-lookup.mjs", "running");
+  const pages = await predicate("./build-stop-pages.mjs", "runsOn");
+  const seasonal = await predicate("./check-seasonal.mjs", "runsOn");
+  const patternGroup = data.groups.find(g => g.slug === "kumabus" && g.mask === "1010010");
+  assert.deepEqual(patternGroup.add, ["20251231", "20260102"]);
+  assert.deepEqual(patternGroup.rem, ["20260102", "20260103"]);
+  for (let ms = Date.UTC(2025, 11, 30); ms <= Date.UTC(2027, 1, 2); ms += 86400000) {
+    const start = ms / 1000 - 32400;
+    const day = serviceDay(start);
+    const key = new Date(ms).toISOString().slice(0, 10).replaceAll("-", "");
+    assert.equal(day.key, key);
+    for (const group of data.groups) {
+      const expected = runsOn(group, day);
+      if (group === patternGroup) {
+        assert.equal(expected, key === "20251231" || (key >= "20260101" && key <= "20270131"
+          && key !== "20260103" && [1, 3, 6].includes(new Date(ms).getUTCDay())), key);
+      }
+      assert.equal(worker(group, key, start), expected, key);
+      assert.equal(lookup(group, day), expected, key);
+      assert.equal(pages(group, key, day.weekday), expected, key);
+      assert.equal(seasonal(group, day), expected, key);
+    }
+  }
+
   const regular = data.routes.indexOf("sankobusテスト路線");
   const castle = data.routes.indexOf("SS：熊本城周遊バス");
   const startGroups = data.times["sankobus:S1"];
@@ -201,6 +237,59 @@ try {
 
   const chunk = JSON.parse(await readFile(join(pub, "times-chunks", "times-0.json"), "utf8"));
   assert.equal(chunk.version, data.version, "分割ファイルの版が一致する");
+
+  const zip = join(gtfs, slugs[0] + ".zip");
+  await cp(zip, join(gtfs, "unknown.zip"));
+  const warning = run("python3", ["-c", `
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from gtfs_inputs import check_feeds
+sys.stderr = sys.stdout
+check_feeds(Path(sys.argv[2]))
+`, tools, gtfs]);
+  assert.match(warning, /unknown\.zip/);
+  run("python3", ["-c", `
+import sys
+from zipfile import ZipFile
+with ZipFile(sys.argv[1]) as archive:
+    files = {n: archive.read(n) for n in archive.namelist() if n != "calendar_dates.txt"}
+with ZipFile(sys.argv[1], "w") as archive:
+    for n, data in files.items():
+        archive.writestr(n, data)
+`, zip]);
+  const generate = (script, args, feed) => {
+    const result = spawnSync("python3", [join(tools, script), ...args], { env, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stderr.split("\n").some(line => line.startsWith("::warning::")
+      && line.includes(feed) && line.includes("calendar_dates.txt") && line.includes("例外日なし")), result.stderr);
+  };
+  generate("export-data.py", [gtfs], slugs[0] + ".zip");
+  const withoutDates = await readJson("data.json");
+  assert.equal(withoutDates.trips.length, data.trips.length - 1, "追加日だけの便が1便減る");
+  for (const group of withoutDates.groups.filter(g => g.slug === slugs[0])) {
+    assert.deepEqual(group.add, []);
+    assert.deepEqual(group.rem, []);
+  }
+  run("node", [join(tools, "build-lite.mjs")]);
+  for (const script of ["build-trip-map.py", "build-fares.py"]) {
+    generate(script, [gtfs], slugs[0] + ".zip");
+  }
+
+  const tram = join(gtfs, "shiden.zip");
+  run("python3", ["-c", `
+import sys
+from zipfile import ZipFile
+with ZipFile(sys.argv[1]) as bus, ZipFile(sys.argv[2], "w") as archive:
+    for name in ("calendar", "stops", "trips", "stop_times"):
+        archive.writestr(name + ".txt", bus.read(name + ".txt"))
+    archive.writestr("feed_info.txt", "feed_start_date,feed_end_date\\n20260101,20270131")
+    archive.writestr("routes.txt", "route_id,route_long_name,route_color\\nR1,市電,000000")
+    archive.writestr("fare_attributes.txt", "fare_id,price,currency_type\\nF1,200,JPY")
+    archive.writestr("fare_rules.txt", "fare_id\\nF1")
+`, zip, tram]);
+  generate("export-data.py", ["--tram", tram, join(pub, "tram.json")], "shiden.zip");
+  assert.equal((await readJson("tram.json")).trips.length, 1);
 
   console.log("test-pipeline: OK（小さな入力から一式を再生成でき、版番号が全ファイルで一致する）");
 } finally {

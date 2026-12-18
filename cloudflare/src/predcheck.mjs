@@ -205,9 +205,9 @@ export function sample(records, data, tripMap, snapshot, sampledAt, keepDays = K
       const seq = Number.isFinite(stop?.seq) ? stop.seq :
         previous?.tripId === tripId ? previous.seq : undefined;
       const dep = predictedDep ?? previous?.dep ?? null;
-      const vehicleAt = trip.vehicleAt ?? trip.feedAt ?? trip.lastSeen;
+      const feedAt = trip.feedAt ?? trip.lastSeen;
       if (Number.isFinite(seq) && Number.isFinite(trip.vehicle?.seq) && trip.vehicle.seq > seq &&
-          vehicleAt > 0 && sampledAt - vehicleAt <= VEHICLE_TTL) {
+          feedAt > 0 && sampledAt - feedAt <= VEHICLE_TTL) {
         finalize(key, identity, dep, "vehicle");
         continue;
       }

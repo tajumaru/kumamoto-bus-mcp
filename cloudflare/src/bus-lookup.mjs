@@ -112,6 +112,7 @@ function running(group, day) {
 
 // 内閣府の祝日・休日（振替休日・国民の休日を含む）。収録年を延ばす際に更新する。
 // https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html
+// tools/build-holidays.mjs で生成
 const holidays = new Set([
   "20250101", "20250113", "20250211", "20250223", "20250224", "20250320",
   "20250429", "20250503", "20250504", "20250505", "20250506", "20250721",
@@ -210,8 +211,11 @@ function prediction(rt, bus, now) {
     const at = event?.dep ?? (bus.scheduled + (delay ?? NaN));
     if (Number.isFinite(at)) {
       const seconds = at - bus.scheduled;
-      return { at, status: (seconds === 0 ? '定刻' : Math.abs(seconds) + '秒' + (seconds > 0 ? '遅れ' : '早着')) +
-        '（運行情報 ' + timestamp(live.delayAt) + '）' };
+      const length = Math.abs(seconds);
+      let status = '定刻';
+      if (length >= 60) status = Math.round(length / 60) + '分' + (seconds > 0 ? '遅れ' : '早い');
+      else if (length > 0) status = length + '秒' + (seconds > 0 ? '遅れ' : '早着');
+      return { at, status: status + '（運行情報 ' + timestamp(live.delayAt) + '）' };
     }
   }
   return { at: bus.scheduled, status: '遅れ不明' };
@@ -330,7 +334,7 @@ export async function lookup(env, url, name, args, now) {
     }
     const calls = trips[trip];
     const position = calls?.findIndex(([i, t]) => i === stop.index && t === minute);
-    if (position === -1 || (targets && !calls)) throw new Error('missing call');
+    if (position === -1 || (targets && !calls)) continue;
     const drop = targets && alight(calls, position, targets, origins, times, group, trip);
     if (targets && !drop) continue;
     for (const day of row.service) {

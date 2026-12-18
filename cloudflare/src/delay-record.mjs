@@ -8,6 +8,7 @@ export function observationsFromSnapshot(snapshot, sampledAt) {
   for (const [tripId, trip] of Object.entries(snapshot.trips)) {
     const agency = tripId.split(":", 1)[0];
     const date = /^\d{8}$/.test(trip.date) ? String(trip.date) : today;
+    if (date > today) continue;
     for (const [rawStopId, stop] of Object.entries(trip.stops ?? {})) {
       const delaySec = stop.delay ?? trip.delay;
       if (Number.isFinite(delaySec)) {
@@ -18,6 +19,8 @@ export function observationsFromSnapshot(snapshot, sampledAt) {
   return rows;
 }
 
+// テストで合成ルールを参照するための関数。本番では使わず、
+// delay-record-store.mjs の SQL（ON CONFLICT で最大値を更新）を正本とする。
 export function mergeObservations(existing, incoming) {
   const maxima = new Map();
   for (const row of [...existing, ...incoming]) {

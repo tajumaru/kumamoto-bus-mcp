@@ -44,6 +44,13 @@ const broken = await run('/mcp', { method: 'POST', body: '{' });
 const parseError = await broken.json();
 assert.equal(parseError.id, null);
 assert.equal(parseError.error.code, -32700);
+const unreadable = await run('/mcp', {
+  method: 'POST', duplex: 'half',
+  body: new ReadableStream({ pull(controller) { controller.error(new Error('read failed')); } }),
+});
+const readError = await unreadable.json();
+assert.equal(readError.id, null);
+assert.equal(readError.error.code, -32603);
 assert.equal((await (await post({ method: 'ping', id: 1 })).json()).error.code, -32600);
 assert.equal((await rpc('unknown')).error.code, -32601);
 assert.equal((await rpc('tools/call', { name: 'unknown', arguments: {} })).error.code, -32602);
@@ -251,6 +258,15 @@ assert.deepEqual((await query('next_buses')).split('\n'), expectedNext);
 assert.deepEqual((await query('direct_routes', { destination: 'a:2' })).split('\n'),
   expectedNext.map(row => row.split(' 見込み')[0] + ' → 終点 (a:2)'));
 
+// 先発便の停車順に乗車バス停がなくても、後続便は返す。
+const mixed = structuredClone(files);
+mixed['/stops-lite.json'].tripCount = 2;
+mixed['/times-chunks/times-0.json'].times['a:1'][0].unshift([450, 0, 0, 1]);
+mixed['/trips-chunks/trips-0.json'].trips[1] = [[1, 470]];
+const mixedEnv = { ASSETS: { fetch: req => Response.json(mixed[new URL(req.url).pathname]) } };
+assert.equal(await lookup(mixedEnv, base, 'direct_routes', { stop: 'a:1', destination: 'a:2' }, morning),
+  await query('direct_routes', { destination: 'a:2' }));
+
 // 07:00〜12:06の307便を逆順で収録。3ページの境界と7時台の両端も照合する。
 const timetable = structuredClone(files);
 const minutes = Array.from({ length: 307 }, (_, i) => 420 + i);
@@ -308,13 +324,18 @@ assert.equal(paths.length, 7);
 update.stops = { 1: { dep: morning + 3720 } };
 assert.match(await query('next_buses'), /予定 2027-01-07 .*遅れ不明/);
 update.delayDate = '20270106';
-assert.match(await query('next_buses'), /120秒遅れ.*\n予定 2027-01-07 .*遅れ不明/);
+assert.match(await query('next_buses'), /2分遅れ.*\n予定 2027-01-07 .*遅れ不明/);
 update.stops[1] = { arr: morning + 3720, delay: 120 };
 assert.deepEqual((await query('next_buses')).split('\n'), expectedNext);
 delete update.stops;
 const filtered = async () => (await query('next_buses', { destination: 'a:2' })).split('\n')[0];
 const unknown = expectedNext[0].replace(' 見込み', ' → 終点 (a:2) 見込み');
-assert.match(await filtered(), /→ 終点 .*見込み 2027-01-06 08:02:00 あと62分 120秒遅れ/);
+assert.match(await filtered(), /→ 終点 .*見込み 2027-01-06 08:02:00 あと62分 2分遅れ/);
+for (const [delay, status] of [[-90, '2分早い'], [-59, '59秒早着'], [0, '定刻'], [59, '59秒遅れ'], [60, '1分遅れ']]) {
+  update.delay = delay;
+  assert.ok((await filtered()).includes(status + '（運行情報'), status);
+}
+update.delay = 120;
 stale = true;
 assert.equal(await filtered(), unknown);
 stale = false;

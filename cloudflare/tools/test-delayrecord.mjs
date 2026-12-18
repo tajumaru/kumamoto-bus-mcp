@@ -19,6 +19,9 @@ assert.deepEqual(rows, [
   { date, tripId: "other:y", stopId: "other:a", delaySec: 60 },
   { date, tripId: "bus:z", stopId: "bus:a", delaySec: 59 },
 ]);
+const upcoming = { trips: { "bus:w": { date, delay: 90, stops: { a: {} } } } };
+assert.deepEqual(observationsFromSnapshot(upcoming, start / 1000 - 1), []);
+assert.equal(observationsFromSnapshot(upcoming, start / 1000).length, 1);
 const higher = { ...rows[0], delaySec: 120 };
 const nextDay = { ...higher, date };
 const anotherTrip = { ...higher, tripId: "bus:w" };

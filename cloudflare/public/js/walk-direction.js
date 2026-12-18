@@ -121,7 +121,7 @@ function walkDirectionCameraBearing(route, position, now) {
       position.at > now || now - position.at > 30000) return NaN;
   const projection = projectWalkDirectionPoint(position, route);
   if (!projection || projection.fraction === 1 || projection.distance > Math.max(30, position.accuracy)) return NaN;
-  // At a waypoint, GPS error can put the target on either side of the user.
+  // 経由点では、GPS の誤差で目標が利用者のどちら側にも見えうる。
   if (distanceMeters(position.lat, position.lon, { lat: projection.next[0], lon: projection.next[1] })
       <= Math.max(5, position.accuracy)) return NaN;
   return walkDirectionBearing([position.lat, position.lon], projection.next);
@@ -197,7 +197,7 @@ async function startWalkDirectionCamera(session) {
   };
 
   try {
-    // Call the iOS permission method before the first await, in the click handler.
+    // iOS の許可要求はクリック処理内で最初の await より前に呼ぶ。
     if (typeof orientation.requestPermission === "function" &&
         await orientation.requestPermission() !== "granted") {
       if (session.camera === camera) stopWalkDirectionCamera(session, true);
@@ -321,6 +321,7 @@ $("walk-direction-camera-back").addEventListener("click", () => {
 $("walk-direction-camera-close").addEventListener("click", closeWalkDirection);
 $("walk-direction-back").addEventListener("click", closeWalkDirection);
 $("walk-direction-map").addEventListener("click", () => {
+  if (!walkDirectionSession) return;
   const { latlngs, fromName, toName } = walkDirectionSession;
   closeWalkDirection();
   $("place-map-modal").classList.add("home-place-map");

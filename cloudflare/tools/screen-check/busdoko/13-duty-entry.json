@@ -1,0 +1,41 @@
+{
+ "out_dir": "out/13-duty-entry",
+ "steps": [
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+45000;while(Date.now()<t){const e=document.querySelector('#stop-query');if(e&&!e.disabled)return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{for(const s of['#data-update-close','#guide-close','#install-guide-close']){const b=document.querySelector(s);if(b&&b.checkVisibility())b.click();}return true;})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+30000;while(Date.now()<t){const e=document.querySelector('#duty-entry');if(e&&!e.hidden&&e.checkVisibility())return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#duty-entry"
+  },
+  {
+   "action": "shot",
+   "name": "duty-frame"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const start=Date.now();let lastRetry=0;while(Date.now()-start<240000){const e=document.querySelector('#duty-entry');const l=document.querySelector('#duty-entry-label')?.textContent??'';if(e&&!e.hidden&&l.trim()&&!l.includes('読み込み中'))return true;if(Date.now()-start>20000&&Date.now()-lastRetry>15000){lastRetry=Date.now();try{if(e&&e.hidden&&typeof paintDutyEntry==='function')void paintDutyEntry();}catch{}}await new Promise(r=>setTimeout(r,1000));}return false;})()"
+  },
+  {
+   "action": "shot",
+   "name": "duty-entry"
+  }
+ ],
+ "url": "http://127.0.0.1:8787/",
+ "viewport": {
+  "height": 844,
+  "width": 390
+ }
+}

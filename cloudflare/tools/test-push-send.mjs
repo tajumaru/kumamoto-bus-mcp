@@ -336,6 +336,43 @@ try {
   } });
   assert.equal(carryWatch().sentAt, undefined, "先頭が変わる再登録では印を引き継がない");
 
+  // 同じ端末からの再送は確認通知も重ねず、後から付け替えた予約も戻さない。
+  const retryStorage = new FakeStorage();
+  const retryStore = new PushStore({ storage: retryStorage }, env);
+  const reserve = (requestId, name = "熊本駅前") => retryStore.subscribe({
+    subscription, requestId, stop: { name, departAt: NOW + MIN },
+  }, NOW);
+  pushCalls = 0;
+  await reserve("a");
+  assert.equal((await (await reserve("a")).json()).stops, 1);
+  await reserve("a", "別の停留所");
+  assert.equal(pushCalls, 1);
+  const reservations = () => [...retryStorage.map.values()][0].stops;
+  assert.deepEqual(reservations().map(s => s.name), ["熊本駅前"]);
+  await reserve("b");
+  await reserve("a");
+  assert.deepEqual(reservations().map(s => s.requestId), ["b"]);
+  assert.equal(pushCalls, 2);
+
+  // 登録確認・単発・毎日の各送信で、確定した404/410だけ購読ごと削除する。
+  for (const kind of ["confirm", "once", "daily"]) {
+    for (const status of [201, 404, 410, 503, null]) {
+      const target = new FakeStorage();
+      const sender = new PushStore({ storage: target }, env);
+      globalThis.fetch = async () => {
+        if (status === null) throw new Error("HTTP 410");
+        return new Response(null, { status });
+      };
+      const stop = { name: "熊本駅前", departAt: NOW + MIN };
+      if (kind === "daily") Object.assign(stop, { kind, upcoming: [stop.departAt] });
+      const response = await sender.subscribe({ subscription, stop, silent: kind !== "confirm" }, NOW);
+      const dead = status === 404 || status === 410;
+      if (kind === "confirm") assert.equal(response.ok, !dead);
+      else await sender.runNotifications(NOW);
+      assert.equal(target.map.size, dead ? 0 : 1, kind + " " + status);
+    }
+  }
+
   // 鍵未設定の環境ではスキップして落ちない。
   const bareStorage = new FakeStorage();
   const bare = new PushStore({ storage: bareStorage }, {});

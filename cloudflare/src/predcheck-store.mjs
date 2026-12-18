@@ -1,6 +1,9 @@
 import { jstDate, KEEP_DAYS, midnight, reportForDate, sample } from "./predcheck.mjs";
 
 const DAY = 86400;
+const TIMETABLE_TTL_MS = 10 * 60 * 1000;
+// 集計用の履歴は KEEP_DAYS（14日）保持する。毎回の読み込みを減らすため、
+// 再計算は日をまたぐ便を含む直近 ACTIVE_DAYS 日に絞り、保持期間内に収める。
 const ACTIVE_DAYS = 3;
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -28,11 +31,11 @@ export class PredcheckStore {
   }
 
   async collect() {
-    this.timetable ??= this.loadTimetable().catch(error => {
-      this.timetable = null;
-      throw error;
-    });
-    const { data, tripMap } = await this.timetable;
+    if (!this.timetable || Date.now() >= this.timetable.expiresAt) {
+      const loaded = await this.loadTimetable();
+      this.timetable = { ...loaded, expiresAt: Date.now() + TIMETABLE_TTL_MS };
+    }
+    const { data, tripMap } = this.timetable;
     const rt = this.env.RT_STORE.get(this.env.RT_STORE.idFromName("global"));
     const response = await rt.fetch(new Request("https://rt.internal/api/rt"));
     if (!response.ok) throw new Error(`predcheck: /api/rt HTTP ${response.status}`);
@@ -68,6 +71,9 @@ export class PredcheckStore {
       this.sampling ??= this.collect().finally(() => { this.sampling = null; });
       await this.sampling;
       return new Response(null, { status: 204 });
+    }
+    if (request.method !== "GET" || url.pathname !== "/api/predcheck") {
+      return new Response(null, { status: 404 });
     }
     const date = url.searchParams.get("date") ?? "";
     if (!/^\d{8}$/.test(date) || jstDate(midnight(date)) !== date) {
