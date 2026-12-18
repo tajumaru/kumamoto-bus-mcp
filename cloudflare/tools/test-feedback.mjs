@@ -66,7 +66,7 @@ assert.ok(poiJs.includes("clearStatusError(status);"), "カテゴリ検索で帯
 // 出発地の失敗（routeOriginFallback）は帯。
 assert.ok(routeJs.includes("showStatusError(status, message);"), "出発地の失敗が帯になっていない");
 // バス停検索の0件と、現在地の失敗（geo-status）は帯。
-assert.ok(stopsJs.includes('listItem(list, "バス停が見つかりませんでした。").classList.add("status-error")'),
+assert.ok(stopsJs.includes('listItem(list, "該当するバス停が見つかりませんでした。").classList.add("status-error")'),
   "バス停検索の0件が帯になっていない");
 assert.ok(stopsJs.includes('showStatusError(status, "この端末では現在地を使えません。バス停名から探してください。", true)'),
   "現在地が使えない時の失敗が帯になっていない");
