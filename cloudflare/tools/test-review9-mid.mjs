@@ -205,7 +205,6 @@ function makeSimpleHarness(overrides = {}) {
     function unlockBodyScroll() { counts.unlocks++; }
     function renderFamilyResults() {}
     function renderFamilyPicked() {}
-    function renderFamilyHome() {}
     function renderFamilyNames() { counts.names++; }
     function familyCollectLabels() {}
     function familyRemoveButton() { return element("button", "外す", ""); }
@@ -215,16 +214,14 @@ function makeSimpleHarness(overrides = {}) {
     const distanceMeters = () => 0;
     ` +
     sliceFunctionFrom(coreJs, "makeGenerationGuard") +
-    "const familyHomePlaceGuard = makeGenerationGuard();\n" +
     [
       "let familyPicked", "let familyResults", "let familyResultsOpen",
-      "let familyQrUrl", "let familySentDests", "let familySentHome",
+      "let familyQrUrl", "let familySentDests",
       "let familyCodeExpiresAt", "let familyCodeTimer",
-      "let familyHomeStop", "let familyHomeEditing", "let familyHomeResults", "let familyHomeSearched",
-      "let familyHomeNote", "let familyBoardResults", "let familyBoardIndex",
+      "let familyBoardResults", "let familyBoardIndex",
       "let familyBoardEditIndex", "let familyBoardNote",
       "const familyFormGuard", "const familySearchGuard",
-      "const familyHomeNearbyGuard", "const familyBoardNearbyGuard",
+      "const familyBoardNearbyGuard",
       "let simpleCodeDigits", "const simpleCodeGuard", "let simpleCodeSession",
       "let pendingSimpleCode", "let simpleCodeBusy",
       "const familySearchIconSvg", "const familyNearPinSvg",
@@ -245,7 +242,7 @@ function makeSimpleHarness(overrides = {}) {
         familyCodeExpiresAt, familyBoardIndex, familyBoardResults, simpleCodeDigits }),
       setPicked(v) { familyPicked = v; },
       editBoard(index) { familyBoardEditIndex = index; },
-      setSent(d, h) { familySentDests = d; familySentHome = h; familyQrUrl = "https://norukuma.com/#d=prep"; },
+      setSent(d) { familySentDests = d; familyQrUrl = "https://norukuma.com/#d=prep"; },
       resetFamilyForm, familySearchPlaces, renderFamilyBoard,
       openSimpleCodePanel, closeSimpleCodePanel, submitSimpleCode,
       setDigits(v) { simpleCodeDigits = v; renderSimpleCodeDisplay(); },
@@ -308,10 +305,10 @@ const destTwo = { name: "別の行き先", lat: 32.8, lon: 130.7, label: "買い
 {
   const d = deferred();
   const h = makeSimpleHarness({ createHandoffCode: () => d.promise });
-  h.api.setSent([destOne], null);
+  h.api.setSent([destOne]);
   const p = h.click("family-make-code");
   h.api.resetFamilyForm();
-  h.api.setSent([destTwo], null); // 別の行き先で準備し直した
+  h.api.setSent([destTwo]); // 別の行き先で準備し直した
   d.resolve({ code: "1234", expiresAt: Date.now() + 600_000 });
   await p;
   const s = h.api.state();
@@ -322,7 +319,7 @@ const destTwo = { name: "別の行き先", lat: 32.8, lon: 130.7, label: "買い
 // 正常系：番号はそのまま表示される。
 {
   const h = makeSimpleHarness({ createHandoffCode: async () => ({ code: "3886", expiresAt: Date.now() + 600_000 }) });
-  h.api.setSent([destOne], null);
+  h.api.setSent([destOne]);
   await h.click("family-make-code");
   assert.ok(h.api.state().familyCodeExpiresAt > Date.now(), "番号の期限が立っていない");
   assert.equal(h.els.get("family-code-text").textContent, "3886");

@@ -73,9 +73,7 @@ assert.doesNotMatch(html, /id="home-place-note"/);
 const family = html.slice(html.indexOf('<main id="create-view"'), html.indexOf('<script src="/js/core.js">'));
 assert.ok(family.startsWith('<main id="create-view"'));
 assert.doesNotMatch(family, /family-home-place/);
-assert.match(family, /id="family-step2"[^]*?id="family-home"/);
-assert.match(family, /自宅のバス停は、次の画面で入れられます（任意）/);
-assert.match(family, /id="family-home"/);
+assert.doesNotMatch(family, /id="family-home"/);
 
 function node(textContent = "", tagName, className = "") {
   return {

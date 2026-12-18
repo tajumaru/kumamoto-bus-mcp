@@ -56,14 +56,10 @@ function makeHarness() {
   const renders = [];
   const factory = new Function(
     "$",
-    "renderFamilyResults", "renderFamilyPicked", "renderFamilyHome",
+    "renderFamilyResults", "renderFamilyPicked",
     "let familyPicked = [{ name: '市民体育館前', lat: 32.8, lon: 130.7, label: '体育館へ行く' }];\n" +
     "let familyResults = [{ name: '候補', lat: 32.8, lon: 130.7 }];\n" +
     "let familyQrUrl = 'https://norukuma.com/#d=old';\n" +
-    "let familyHomeStop = { name: '保田窪', lat: 32.81, lon: 130.75 };\n" +
-    "let familyHomeResults = [{ name: '保田窪', lat: 32.81, lon: 130.75 }];\n" +
-    "let familyHomeEditing = true;\n" +
-    "let familyHomeSearched = true;\n" +
     "let familyBoardResults = [{ name: '桜町バスターミナル', lat: 32.8, lon: 130.7 }];\n" +
     "let familyBoardIndex = 0;\n" +
     "let familyCodeExpiresAt = 9999999999999;\n" +
@@ -74,20 +70,17 @@ function makeHarness() {
       coreJs.indexOf("\n}\n", coreJs.indexOf("function makeGenerationGuard")) + 3) +
     "const familyFormGuard = makeGenerationGuard();\n" +
     "const familySearchGuard = makeGenerationGuard();\n" +
-    "const familyHomeNearbyGuard = makeGenerationGuard();\n" +
-    "const familyHomePlaceGuard = makeGenerationGuard();\n" +
     "const familyBoardNearbyGuard = makeGenerationGuard();\n" +
     sliceFunction("clearFamilyInputs") +
     sliceFunction("resetFamilyCode") +
     sliceFunction("invalidateFamilyHandoff") +
     sliceFunction("resetFamilyForm") +
-    "return { clearFamilyInputs, resetFamilyForm, state: () => ({ familyPicked, familyResults, familyQrUrl, familyHomeStop, familyHomeEditing, familyHomeResults, familyHomeSearched, familyBoardResults, familyBoardIndex, familyCodeExpiresAt }) };",
+    "return { clearFamilyInputs, resetFamilyForm, state: () => ({ familyPicked, familyResults, familyQrUrl, familyBoardResults, familyBoardIndex, familyCodeExpiresAt }) };",
   );
   const api = factory(
     $,
     () => renders.push("results"),
     () => renders.push("picked"),
-    () => renders.push("home"),
   );
   return { api, $, renders };
 }
@@ -99,10 +92,6 @@ function makeHarness() {
   assert.deepEqual(s.familyPicked, [], "行き先が残っている");
   assert.deepEqual(s.familyResults, [], "検索結果が残っている");
   assert.equal(s.familyQrUrl, "", "作ったリンクが残っている");
-  assert.equal(s.familyHomeStop, null, "自宅のバス停が残っている");
-  assert.equal(s.familyHomeEditing, false);
-  assert.deepEqual(s.familyHomeResults, [], "自宅の検索結果が残っている");
-  assert.equal(s.familyHomeSearched, false, "自宅の検索済み印が残っている");
   assert.deepEqual(s.familyBoardResults, [], "乗るバス停の検索結果が残っている");
   assert.equal(s.familyBoardIndex, -1, "乗るバス停の対象印が残っている");
   assert.equal($("family-query").value, "", "行き先の検索語が残っている");
@@ -119,7 +108,7 @@ function makeHarness() {
   assert.equal($("family-code-text").textContent, "", "番号が残っている");
   assert.equal($("family-make-code").hidden, false, "「番号で渡す」ボタンが隠れたままになっている");
   assert.equal($("family-make-code").disabled, false, "「番号で渡す」ボタンが押せないままになっている");
-  assert.ok(renders.includes("results") && renders.includes("picked") && renders.includes("home"),
+  assert.ok(renders.includes("results") && renders.includes("picked"),
     "ステップ1の欄を空で描き直していない");
 }
 
