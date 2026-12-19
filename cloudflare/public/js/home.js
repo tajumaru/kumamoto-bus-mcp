@@ -3455,20 +3455,63 @@ document.addEventListener("visibilitychange", refreshEventPops);
 window.addEventListener("pageshow", refreshEventPops);
 setInterval(refreshEventPops, 5 * 60 * 1000);
 
+let pickupNearbyGuard;
+
+function resetPickupNearby() {
+  if (!pickupNearbyGuard) return;
+  pickupNearbyGuard.invalidate();
+  const nearby = $("pickup-nearby");
+  nearby.disabled = false;
+  nearby.querySelector("span").textContent = "近くのバス停から選ぶ";
+}
+
 function closePickup() {
+  resetPickupNearby();
   pickup = null;
 }
 
 function openPickup() {
   if (simpleMode) return;
   closePickup();
+  if (!pickupNearbyGuard) pickupNearbyGuard = makeGenerationGuard();
   openBottomView("pickup-view", "bottom-home", "pickup-title");
   $("pickup-search").hidden = false;
   $("pickup-result").hidden = true;
   const query = $("pickup-query");
   query.value = "";
+  const list = $("pickup-stops");
+  const nearby = $("pickup-nearby");
+  nearby.onclick = async () => {
+    const gen = pickupNearbyGuard.next();
+    nearby.disabled = true;
+    nearby.querySelector("span").textContent = "探しています…";
+    try {
+      await ensureGeo();
+      if (!pickupNearbyGuard.isCurrent(gen)) return;
+      const stops = await familyLocateNearbyStops();
+      if (!pickupNearbyGuard.isCurrent(gen) || $("pickup-search").hidden) return;
+      if (!stops || !stops.length) {
+        list.textContent = stops
+          ? "近くにバス停が見つかりません。名前で探してください。"
+          : "現在地を使えませんでした。名前で探してください。";
+        return;
+      }
+      list.replaceChildren(element("h3", "近くのバス停"));
+      for (const stop of stops) {
+        const button = element("button", familyStopButtonLabel(stop), "pickup-row");
+        button.onclick = () => selectPickupStop(stop.name);
+        list.append(button);
+      }
+    } catch {
+      if (pickupNearbyGuard.isCurrent(gen)) {
+        list.textContent = "現在地を使えませんでした。名前で探してください。";
+      }
+    } finally {
+      if (pickupNearbyGuard.isCurrent(gen)) resetPickupNearby();
+    }
+  };
   function search() {
-    const list = $("pickup-stops");
+    resetPickupNearby();
     list.replaceChildren();
     const term = query.value.trim();
     if (!data || !stopSearch) {
