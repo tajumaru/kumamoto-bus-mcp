@@ -23,7 +23,7 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-const expectedCache = "busdoko-v475";
+const expectedCache = "busdoko-v476";
 assert.ok(sw.includes(`const CACHE_NAME = "${expectedCache}";`), `キャッシュ名は ${expectedCache}`);
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
@@ -149,6 +149,9 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
   assert.deepEqual(okEnv.appScripts, pageScripts, "index.html と SW の JS 一覧が順序も含めて一致する");
   assert.ok(okEnv.stores.get(expectedCache)?.has(`${origin}/style.css`),
     "style.css が画面側キャッシュに先読みされる");
+  for (const path of ["/castle-moon-v1.png", "/castle-sun-v1.png"]) {
+    assert.ok(okEnv.stores.get(expectedCache)?.has(origin + path), path + " が先読みされる");
+  }
   // 監査ラウンド7・A1：更新直後のオフライン起動に必要な HTML が
   // 新キャッシュに入っていること（入っていないと起動できない）。
   assert.ok(okEnv.stores.get(expectedCache)?.has(`${origin}/`),
