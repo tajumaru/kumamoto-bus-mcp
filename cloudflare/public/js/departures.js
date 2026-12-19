@@ -2095,9 +2095,11 @@ function pickupTracked(now) {
   return pickup.bus;
 }
 
+const PICKUP_AGENCY_NAMES = { sankobus: "産交バス", toshibus: "都市バス", kumabus: "熊本バス", dentetsu: "電鉄バス" };
 function pickupLabel(bus) {
   const { routeName, chainOnly } = routeParts(bus);
-  return [stopsById.get(bus.stopId).agency, chainOnly ? "" : routeName].filter(Boolean).join(" ");
+  const agency = stopsById.get(bus.stopId).agency;
+  return [PICKUP_AGENCY_NAMES[agency] || agency, chainOnly ? "" : routeName].filter(Boolean).join(" ");
 }
 
 function pickupVia(bus, peers) {
