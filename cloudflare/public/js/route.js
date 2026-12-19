@@ -126,22 +126,22 @@ function durationText(minutes) {
 // 旅程カード（直通）：発バス停・時刻・路線 → 着バス停・時刻・所要時間。
 function directCard(candidate, now) {
   const card = element("article", undefined, "bus");
-  const top = element("div", undefined, "itin-row");
-  top.append(
+  const departureRow = element("div", undefined, "itin-row");
+  departureRow.append(
     element("time", `${dayPrefixOf(candidate.dep, now)}${timeText(candidate.dep)}`),
     element("span", `${candidate.originName} 発`, "itin-stop"));
-  card.append(top, candidate.hasTram ? tramRouteLine(candidate.ride1)
+  card.append(departureRow, candidate.hasTram ? tramRouteLine(candidate.ride1)
     : element("p", routeLineLabel(candidate.route, candidate.head), "line"));
   if (candidate.walkOriginMinutes) {
     card.append(element("p",
       `出発の${candidate.originName}は、${candidate.walkOriginName ?? "現在地"}から徒歩 約${candidate.walkOriginMinutes}分です。`, "itin-walk"));
   }
-  const bottom = element("div", undefined, "itin-row");
-  bottom.append(
+  const arrivalRow = element("div", undefined, "itin-row");
+  arrivalRow.append(
     element("time", `${dayPrefixOf(candidate.arr, now)}${timeText(candidate.arr)}`),
     element("span", `${candidate.arrStopName} 着`, "itin-stop"),
     element("span", `所要 ${durationText((candidate.arr - candidate.dep) / 60 + (candidate.walkDestMinutes ?? 0))}`, "itin-total"));
-  card.append(bottom);
+  card.append(arrivalRow);
   if (candidate.walkDestMinutes) {
     card.append(element("p",
       `${candidate.arrStopName}から行き先まで徒歩 約${candidate.walkDestMinutes}分です。`, "itin-walk"));
@@ -156,8 +156,8 @@ function directCard(candidate, now) {
 // 2本目 → 到着バス停・時刻・所要時間を縦に並べる。
 function transferCard(t, now) {
   const card = element("article", undefined, "bus");
-  const top = element("div", undefined, "itin-row");
-  top.append(
+  const departureRow = element("div", undefined, "itin-row");
+  departureRow.append(
     element("time", `${dayPrefixOf(t.dep1, now)}${timeText(t.dep1)}`),
     element("span", `${t.originName} 発`, "itin-stop"),
     element("span", "乗り換え1回", "itin-tag"));
@@ -165,14 +165,14 @@ function transferCard(t, now) {
   // 離れたのりばへの乗り換えは、のりば間の徒歩も併記する。
   const waitText = t.wait < 60 ? "待ちなし" : `待ち約${Math.round(t.wait / 60)}分`;
   const walkText = t.transferWalkMinutes ? `・のりば間 徒歩 約${t.transferWalkMinutes}分` : "";
-  card.append(top,
+  card.append(departureRow,
     t.hasTram ? tramRouteLine(t.ride1) : element("p", routeLineLabel(t.route1, t.head1), "line"));
   if (Number.isFinite(t.arrTransfer)) {
-    const arrRow = element("div", undefined, "itin-row");
-    arrRow.append(
+    const transferArrivalRow = element("div", undefined, "itin-row");
+    transferArrivalRow.append(
       element("time", `${dayPrefixOf(t.arrTransfer, now)}${timeText(t.arrTransfer)}`),
       element("span", `${t.transferName} 着${t.transferPfFrom ? `（${t.transferPfFrom}のりば）` : ""}`, "itin-stop"));
-    card.append(arrRow);
+    card.append(transferArrivalRow);
   }
   const transferLabel = t.transferBoardName && t.transferBoardName !== t.transferName
     ? `${t.transferName} → ${t.transferBoardName}で乗り換え` : `${t.transferName}で乗り換え`;
@@ -184,18 +184,18 @@ function transferCard(t, now) {
     card.append(element("p",
       `出発の${t.originName}は、${t.walkOriginName ?? "現在地"}から徒歩 約${t.walkOriginMinutes}分です。`, "itin-walk"));
   }
-  const second = element("div", undefined, "itin-row");
-  second.append(
+  const boardingRow = element("div", undefined, "itin-row");
+  boardingRow.append(
     element("time", `${dayPrefixOf(t.dep2, now)}${timeText(t.dep2)}`),
     element("span", `${t.transferBoardName ?? t.transferName} 発${t.transferPfTo ? `（${t.transferPfTo}のりば）` : ""}`, "itin-stop"));
-  card.append(second, t.hasTram ? tramRouteLine(t.ride2)
+  card.append(boardingRow, t.hasTram ? tramRouteLine(t.ride2)
     : element("p", routeLineLabel(t.route2, t.head2), "line"));
-  const bottom = element("div", undefined, "itin-row");
-  bottom.append(
+  const arrivalRow = element("div", undefined, "itin-row");
+  arrivalRow.append(
     element("time", `${dayPrefixOf(t.destArrival, now)}${timeText(t.destArrival)}`),
     element("span", `${t.arrStopName} 着`, "itin-stop"),
     element("span", `所要 ${durationText((t.destArrival - t.dep1) / 60 + (t.walkDestMinutes ?? 0))}`, "itin-total"));
-  card.append(bottom);
+  card.append(arrivalRow);
   if (t.walkDestMinutes) {
     card.append(element("p",
       `${t.arrStopName}から行き先まで徒歩 約${t.walkDestMinutes}分です。`, "itin-walk"));
@@ -212,14 +212,14 @@ function transferCard(t, now) {
 // それ以外は null を返す。徒歩の換算は他の表示と同じ 80m/分。
 // 行き先は候補を組み立てる側のもの（collectRouteCards の destination）
 // を使う。帰りの候補では行き先が場所ではないため、この案は出ない。
-function transferWalkOption(t, destination = routeDestination) {
+function transferWalkOption(transfer, destination = routeDestination) {
   const place = destination?.place;
   if (!place) return null;
   const placeLat = Number(place.lat);
   const placeLon = Number(place.lon);
   if (!Number.isFinite(placeLat) || !Number.isFinite(placeLon)) return null;
   let stop = null;
-  for (const id of t.transferIds ?? []) {
+  for (const id of transfer.transferIds ?? []) {
     const candidate = stopsById.get(id);
     if (candidate && Number.isFinite(candidate.lat) && Number.isFinite(candidate.lon)) {
       stop = candidate;
@@ -230,35 +230,35 @@ function transferWalkOption(t, destination = routeDestination) {
   const distance = distanceMeters(stop.lat, stop.lon, { lat: placeLat, lon: placeLon });
   const walkMinutes = Math.max(1, Math.ceil(distance / 80));
   if (walkMinutes > 20) return null;
-  const arr1 = t.dep2 - t.wait;
+  const arr1 = transfer.dep2 - transfer.wait;
   return { arr1, total: arr1 + distance / 80 * 60, walkMinutes, distance };
 }
 
 // 旅程カード（乗り換え地点で降りて歩く）：1本目 → 降りるバス停と
 // 徒歩 → 目的地への到着時刻・所要時間を並べる。
-function walkTransferCard(t, walk, now) {
+function walkTransferCard(transfer, walk, now) {
   const card = element("article", undefined, "bus");
-  const top = element("div", undefined, "itin-row");
-  top.append(
-    element("time", `${dayPrefixOf(t.dep1, now)}${timeText(t.dep1)}`),
-    element("span", `${t.originName} 発`, "itin-stop"),
+  const departureRow = element("div", undefined, "itin-row");
+  departureRow.append(
+    element("time", `${dayPrefixOf(transfer.dep1, now)}${timeText(transfer.dep1)}`),
+    element("span", `${transfer.originName} 発`, "itin-stop"),
     element("span", "降りて歩く", "itin-tag"));
-  card.append(top,
-    element("p", routeLineLabel(t.route1, t.head1), "line"),
-    element("p", `↓ ${t.transferName}で降りて、行き先まで徒歩 約${walk.walkMinutes}分（約${Math.round(walk.distance)}m）`, "itin-change"));
-  if (t.walkOriginMinutes) {
+  card.append(departureRow,
+    element("p", routeLineLabel(transfer.route1, transfer.head1), "line"),
+    element("p", `↓ ${transfer.transferName}で降りて、行き先まで徒歩 約${walk.walkMinutes}分（約${Math.round(walk.distance)}m）`, "itin-change"));
+  if (transfer.walkOriginMinutes) {
     card.append(element("p",
-      `出発の${t.originName}は、${t.walkOriginName ?? "現在地"}から徒歩 約${t.walkOriginMinutes}分です。`, "itin-walk"));
+      `出発の${transfer.originName}は、${transfer.walkOriginName ?? "現在地"}から徒歩 約${transfer.walkOriginMinutes}分です。`, "itin-walk"));
   }
-  const bottom = element("div", undefined, "itin-row");
-  bottom.append(
+  const arrivalRow = element("div", undefined, "itin-row");
+  arrivalRow.append(
     element("time", `${dayPrefixOf(walk.total, now)}${timeText(walk.total)}`),
     element("span", "行き先 着", "itin-stop"),
-    element("span", `所要 ${durationText((walk.total - t.dep1) / 60)}`, "itin-total"));
-  card.append(bottom);
+    element("span", `所要 ${durationText((walk.total - transfer.dep1) / 60)}`, "itin-total"));
+  card.append(arrivalRow);
   return clickableCard(card,
-    () => showItinerary("walk", t, walk),
-    `${t.originName} ${timeText(t.dep1)}発、${t.transferName}で降りて歩く行き方`);
+    () => showItinerary("walk", transfer, walk),
+    `${transfer.originName} ${timeText(transfer.dep1)}発、${transfer.transferName}で降りて歩く行き方`);
 }
 
 // 旅程カードの1区間（バス）を、便の停車順と時刻表から復元する。
@@ -1938,68 +1938,75 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
     const minutes = destWalkMinutes(stopName, destination);
     return minutes === undefined ? 0 : minutes * 60;
   };
+  const directs = [];
+  function addDirectCard(candidate) {
+    candidate.destIds = destinationIds;
+    directs.push(candidate);
+    cards.push({
+      arr: candidate.arr, dep: candidate.dep, dayStart: candidate.dayStart,
+      arrStopName: candidate.arrStopName, kind: "direct", candidate,
+      node: directCard(mark(candidate), now),
+    });
+  }
+
+  function addTransferCard(candidate, excludedByDirect) {
+    const arrivalWithWalk = candidate.destArrival + destWalkSeconds(candidate.arrStopName);
+    // 乗り換え地点から歩く方が早い場合は、その到着時刻で直通便と比べる。
+    const walk = transferWalkOption(candidate, destination);
+    const walkIsFaster = walk && walk.total < arrivalWithWalk;
+    if (excludedByDirect(candidate.dep1, walkIsFaster ? walk.total : arrivalWithWalk)) return;
+    if (walkIsFaster) {
+      cards.push({
+        arr: walk.total, dep: candidate.dep1, dayStart: candidate.dayStart,
+        arrStopName: "", kind: "walk", candidate, walk,
+        node: walkTransferCard(mark(candidate), walk, now),
+      });
+      return;
+    }
+    cards.push({
+      arr: candidate.destArrival, dep: candidate.dep1, dayStart: candidate.dayStart,
+      arrStopName: candidate.arrStopName, kind: "transfer", candidate,
+      node: transferCard(mark(candidate), now),
+    });
+  }
+
   if (deadline !== null) {
-    const directs = [];
     // 徒歩の条件は arriveByOptions の中で件数を絞る前に適用される
     // （ここで改めて落とすと、徒歩込みで間に合う便が先に絞られて
     // 消える。レビュー第5弾・中3）。
     for (const candidate of arriveByOptions(originName, destinationIds, deadline, now,
       { earliest, destWalkSeconds, withLive })) {
-      candidate.destIds = destinationIds;
-      directs.push(candidate);
-      cards.push({ arr: candidate.arr, dep: candidate.dep, dayStart: candidate.dayStart, arrStopName: candidate.arrStopName, kind: "direct", candidate, node: directCard(mark(candidate), now) });
+      addDirectCard(candidate);
     }
     const arrivalLimit = stopName => deadline - destWalkSeconds(stopName);
     // 直通のどれか1本でも「同じか遅く出発して、同じか早く目的地に
     // 着ける（徒歩込み）」ものがあれば、その候補は直通に劣るので
     // 出さない。直通より遅く出られる・早く着ける候補は残す。
-    const dominatedByDirect = (dep, total) => directs.some(c => c.dep >= dep &&
-      c.arr + destWalkSeconds(c.arrStopName) <= total);
-    for (const t of await transferOptions(originName, destinationIds, earliest ?? now, deadline, arrivalLimit, isCurrent, withLive)) {
+    const dominatedByDirect = (dep, total) => directs.some(direct => direct.dep >= dep &&
+      direct.arr + destWalkSeconds(direct.arrStopName) <= total);
+    for (const transfer of await transferOptions(originName, destinationIds, earliest ?? now, deadline, arrivalLimit, isCurrent, withLive)) {
       if (!isCurrent()) return [];
-      const total = t.destArrival + destWalkSeconds(t.arrStopName);
-      // 乗り換え地点で降りて歩く方が早く着く時は、乗り換えカードの
-      // 代わりに歩く案を出す（その案も直通に負ける場合は出さない）。
-      const walk = transferWalkOption(t, destination);
-      if (walk && walk.total < total) {
-        if (dominatedByDirect(t.dep1, walk.total)) continue;
-        cards.push({ arr: walk.total, dep: t.dep1, dayStart: t.dayStart, arrStopName: "", kind: "walk", candidate: t, walk, node: walkTransferCard(mark(t), walk, now) });
-        continue;
-      }
-      if (dominatedByDirect(t.dep1, total)) continue;
-      cards.push({ arr: t.destArrival, dep: t.dep1, dayStart: t.dayStart, arrStopName: t.arrStopName, kind: "transfer", candidate: t, node: transferCard(mark(t), now) });
+      addTransferCard(transfer, dominatedByDirect);
     }
     cards.sort((a, b) => b.arr - a.arr);
   } else {
-    const directs = [];
     for (const candidate of directOptions(originName, destinationIds, withLive ? earliest ?? now : now, withLive, destWalkSeconds)) {
       if (earliest !== null && candidate.dep < earliest) continue;
-      candidate.destIds = destinationIds;
-      directs.push(candidate);
-      cards.push({ arr: candidate.arr, dep: candidate.dep, dayStart: candidate.dayStart, arrStopName: candidate.arrStopName, kind: "direct", candidate, node: directCard(mark(candidate), now) });
+      addDirectCard(candidate);
     }
     // 直通で最も早く目的地に着ける時刻（バス停から目的地までの徒歩
     // 込み）。それより遅く着く乗り換えは直通に劣るので出さない。
     // 直通が無い時は従来どおり乗り換えを出す。
     let bestDirectTotal = Infinity;
-    for (const c of directs) {
+    for (const direct of directs) {
       bestDirectTotal = Math.min(bestDirectTotal,
-        c.arr + destWalkSeconds(c.arrStopName));
+        direct.arr + destWalkSeconds(direct.arrStopName));
     }
-    for (const t of await transferOptions(originName, destinationIds, withLive ? earliest ?? now : now, null, undefined, isCurrent, withLive)) {
+    const arrivesAfterBestDirect = (dep, total) => total > bestDirectTotal;
+    for (const transfer of await transferOptions(originName, destinationIds, withLive ? earliest ?? now : now, null, undefined, isCurrent, withLive)) {
       if (!isCurrent()) return [];
-      if (earliest !== null && t.dep1 < earliest) continue;
-      const total = t.destArrival + destWalkSeconds(t.arrStopName);
-      // 乗り換え地点で降りて歩く方が早く着く時は、乗り換えカードの
-      // 代わりに歩く案を出す（その案も直通に負ける場合は出さない）。
-      const walk = transferWalkOption(t, destination);
-      if (walk && walk.total < total) {
-        if (walk.total > bestDirectTotal) continue;
-        cards.push({ arr: walk.total, dep: t.dep1, dayStart: t.dayStart, arrStopName: "", kind: "walk", candidate: t, walk, node: walkTransferCard(mark(t), walk, now) });
-        continue;
-      }
-      if (total > bestDirectTotal) continue;
-      cards.push({ arr: t.destArrival, dep: t.dep1, dayStart: t.dayStart, arrStopName: t.arrStopName, kind: "transfer", candidate: t, node: transferCard(mark(t), now) });
+      if (earliest !== null && transfer.dep1 < earliest) continue;
+      addTransferCard(transfer, arrivesAfterBestDirect);
     }
     cards.sort((a, b) => a.arr - b.arr);
   }
