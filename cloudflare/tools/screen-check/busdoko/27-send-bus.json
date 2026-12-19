@@ -1,0 +1,41 @@
+{
+  "out_dir": "out/27-send-bus",
+  "url": "http://127.0.0.1:8787/",
+  "viewport": { "width": 375, "height": 812 },
+  "steps": [
+    {
+      "action": "assert_eval",
+      "expect": true,
+      "js": "(async()=>{for(let i=0;i<90;i++){if(!document.querySelector('#stop-query').disabled)return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+    },
+    {
+      "action": "assert_eval",
+      "expect": true,
+      "js": "(()=>{document.querySelector('#bottom-create').click();return ['send-family','send-bus'].every(id=>document.getElementById(id).checkVisibility());})()"
+    },
+    {
+      "action": "eval",
+      "js": "(()=>{document.querySelector('#send-bus').click();const input=document.querySelector('#pickup-query');input.value='熊本駅前';input.dispatchEvent(new Event('input'));document.querySelector('#pickup-stops button').click();return true;})()"
+    },
+    {
+      "action": "assert_eval",
+      "expect": true,
+      "js": "(async()=>{for(let i=0;i<90;i++){const card=document.querySelector('.send-list .bus');if(card){card.click();return true;}await new Promise(r=>setTimeout(r,500));}return false;})()"
+    },
+    {
+      "action": "assert_eval",
+      "expect": true,
+      "js": "(()=>{Object.defineProperty(navigator,'share',{value:async({text})=>{window.sharedText=text;}});const row=document.querySelector('.send-list li:last-child button');window.waitAt=row.querySelector('.tl-name').textContent;row.click();return window.sharedText.startsWith('この便に乗ったよ！')&&window.sharedText.includes(window.waitAt);})()"
+    },
+    {
+      "action": "assert_eval",
+      "expect": true,
+      "js": "(async()=>{const url=new URL(window.sharedText.split(' ').pop());await restoreSharedBus(url.searchParams);const view=document.querySelector('.pickup-track');return view.querySelector('h2').textContent===window.waitAt&&view.innerText.includes('送ってもらったバスを見ています');})()"
+    },
+    {
+      "action": "assert_eval",
+      "expect": true,
+      "js": "(()=>{document.querySelector('.pickup-track button').click();return document.querySelector('#pickup-query').checkVisibility()&&document.querySelector('#pickup-title').textContent==='待つココ';})()"
+    }
+  ]
+}

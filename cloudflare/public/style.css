@@ -262,7 +262,7 @@
   /* 現在地ボタンは、他のボタンと同じピル型にそろえる（2026-12-06 洗練）。
      以前は金の下線つき文字リンクで、押しものに見えにくかった。地・枠・
      影は通常の button の流儀そのままに、幅いっぱいのピルにする。 */
-  #pickup-nearby, #geo-button { display: flex; align-items: center; gap: .5rem; width: 100%;
+  #send-menu button, #pickup-nearby, #geo-button { display: flex; align-items: center; gap: .5rem; width: 100%;
     margin-top: .6rem; padding: .75rem 1.1rem; font-weight: 600; text-align: left; }
   #pickup-nearby:disabled, #geo-button:disabled { opacity: .55; }
   /* ①のまとまり：入力→行き先カード→時間指定を1つの枠に収め、
@@ -1797,3 +1797,6 @@
   .pickup-track .pickup-delay { display: inline-block; margin: .25rem 0 1rem; padding: .25rem .8rem;
     border-radius: 2rem; background: #f0f0f0; color: #333; font-size: .9rem; }
   .pickup-track button { width: 100%; margin-top: 1rem; background: #000; color: white; }
+  .send-list button { width: 100%; margin-top: .5rem; }
+  .send-list .bus { text-align: left; }
+  .send-list [role="status"] { overflow-wrap: anywhere; }

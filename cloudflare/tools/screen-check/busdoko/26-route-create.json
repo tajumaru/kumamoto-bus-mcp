@@ -12,7 +12,7 @@
     },
     {
       "action": "eval",
-      "js": "document.querySelector('#bottom-create').click(); true"
+      "js": "document.querySelector('#bottom-create').click();document.querySelector('#send-family').click(); true"
     },
     {
       "action": "assert_eval",
@@ -129,7 +129,7 @@
     },
     {
       "action": "eval",
-      "js": "document.querySelector('#bottom-create').click();true"
+      "js": "document.querySelector('#bottom-create').click();document.querySelector('#send-family').click();true"
     },
     {
       "action": "assert_eval",

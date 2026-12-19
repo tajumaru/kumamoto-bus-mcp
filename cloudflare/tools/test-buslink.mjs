@@ -187,7 +187,7 @@ function linkFromUrl(url) {
 
 // --- 配線：起動時に復元が呼ばれ、共有の材料にリンクが入る ---
 assert.ok(html.includes("void restoreSharedBus(params)"), "startup.js から復元が呼ばれていない");
-assert.ok(sliceFunction("shareInfoFor(bus)").includes("busShareUrl(bus)"),
+assert.ok(sliceFunction("shareInfoFor(").includes("busShareUrl(bus)"),
   "shareInfoFor が詳細リンクを作っていない");
 assert.ok(sliceFunction("buildShareText(info)").includes("info.url ?? SHARE_URL"),
   "buildShareText が詳細リンクを使っていない");
@@ -196,4 +196,42 @@ assert.ok(sliceFunction("restoreSharedBus(params)").includes("リンクのバス
 assert.ok(sliceFunction("restoreSharedBus(params)").includes("showBus(bus)"),
   "復元したバスの詳細を開いていない");
 
-console.log("test-buslink: OK（往復2件＋共有文＋番号ずれ・曖昧・無い時刻・運休・終了・壊れた材料）");
+
+// 降車専用の終点は発車表にない。停車列の ID と時刻の両方を照合する。
+{
+  const bus = { route: 2, head: 3, index: 5, day: day1, position: 0, stopId: "stop-a" };
+  const { pickupShareUrl, sharedPickupFromLink } = new Function("data", "busShareUrl",
+    "sharedBusFromLink", "serviceDayFromKey", [
+      sliceFunction("callAllowsDrop(call)"), sliceFunction("pickupShareUrl("),
+      sliceFunction("sharedPickupFromLink("), "return { pickupShareUrl, sharedPickupFromLink };",
+    ].join("\n"))(data, busShareUrl, sharedBusFromLink, serviceDayFromKey);
+  const url = pickupShareUrl(bus, 2);
+  const params = new URL(url).searchParams;
+  assert.equal(params.get("pickup"), "1");
+  assert.equal(params.get("stop"), "stop-a");
+  assert.equal(params.get("time"), "600");
+  assert.equal(params.get("alight"), "stop-c");
+  assert.equal(params.get("alightTime"), "625");
+  const link = linkFromUrl(url);
+  const restored = sharedPickupFromLink(link, params, day1Start + 606 * 60);
+  assert.equal(restored.position, 2);
+  assert.equal(restored.stopId, "stop-c");
+  assert.equal(restored.scheduled, day1Start + 625 * 60);
+  params.set("alightTime", "610");
+  assert.equal(sharedPickupFromLink(link, params, day1Start), null);
+  let opened = false;
+  const panel = { prepend(message) { this.message = message; } };
+  const restore = new Function("stopsById", "sharedPickupFromLink", "openPickup", "panel", `
+    let pickup;
+    const $ = () => panel, element = (_, text) => text;
+    function closePickup() {}
+    function openBottomView() {}
+    function ensureStopDepartures() {}
+    return async ${sliceFunction("restorePickup(")}
+  `)(stopsById, sharedPickupFromLink, () => { opened = true; }, panel);
+  await restore(link, params);
+  assert.ok(opened);
+  assert.match(panel.message, /リンクのバスは見つかりませんでした/);
+}
+
+console.log("test-buslink: OK（詳細・待つココの往復と復元できない場合の案内）");

@@ -3471,18 +3471,25 @@ function closePickup() {
 }
 
 function openPickup() {
+  openPickupSearch(false);
+}
+
+function openPickupSearch(sending) {
   if (simpleMode) return;
   closePickup();
   if (!pickupNearbyGuard) pickupNearbyGuard = makeGenerationGuard();
-  openBottomView("pickup-view", "bottom-home", "pickup-title");
+  $("send-menu").hidden = true;
+  $("pickup-title").textContent = sending ? "便を送る" : "待つココ";
+  openBottomView("pickup-view", sending ? "bottom-create" : "bottom-home", "pickup-title");
   $("pickup-search").hidden = false;
   $("pickup-result").hidden = true;
   const query = $("pickup-query");
+  query.setAttribute("aria-label", sending ? "乗ったバス停" : "待つバス停");
   query.value = "";
   const list = $("pickup-stops");
   function appendStop(results, name, label) {
     const button = element("button", label);
-    button.onclick = () => selectPickupStop(name);
+    button.onclick = () => sending ? selectSendStop(name) : selectPickupStop(name);
     listItem(results, button);
   }
   const nearby = $("pickup-nearby");
@@ -3558,14 +3565,61 @@ async function selectPickupStop(name) {
   if (pickup === state) void refreshRealtime();
 }
 
+async function restorePickup(link, params) {
+  closePickup();
+  $("send-menu").hidden = true;
+  $("pickup-title").textContent = "待つココ";
+  openBottomView("pickup-view", "bottom-home", "pickup-title");
+  $("pickup-search").hidden = true;
+  const panel = $("pickup-result");
+  panel.hidden = false;
+  panel.className = "";
+  panel.textContent = "着くバスを調べています…";
+  const state = { buses: [] };
+  pickup = state;
+  let bus;
+  if (stopsById.has(link.stopId)) {
+    try {
+      await ensureStopDepartures([link.stopId]);
+      bus = sharedPickupFromLink(link, params, Date.now() / 1000);
+    } catch { /* 読み込めない場合もバス停を選び直せるようにする */ }
+  }
+  if (pickup !== state) return;
+  if (!bus) {
+    openPickup();
+    $("pickup-stops").prepend(element("p", "リンクのバスは見つかりませんでした（運行が終わったか、日付が変わった可能性があります）。"));
+    return;
+  }
+  state.name = stopsById.get(bus.stopId).name;
+  state.fixed = true;
+  state.bus = bus;
+  // 遅れた便を定刻だけで終了扱いにする前に、初回の運行情報を待つ。
+  state.loading = true;
+  renderPickup();
+  syncRtPolling();
+  await ensureTripMap();
+  if (pickup !== state) return;
+  await refreshRealtime();
+  if (pickup !== state) return;
+  state.loading = false;
+  renderPickup();
+}
+
 function renderPickup() {
-  if (!pickup || !pickup.calls || simpleMode) return;
+  if (!pickup || simpleMode || (!pickup.fixed && !pickup.calls)) return;
   const panel = $("pickup-result");
   const now = Date.now() / 1000;
-  pickup.buses = pickupCandidates(pickup.calls, now);
-  pickup.done = pickup.buses.length === 0;
-  if (!pickup.done) pickup.bus = pickup.buses[0];
-  else if (pickup.bus) pickup.bus = pickupTiming(pickup.bus, now);
+  if (pickup.fixed) {
+    if (pickup.done) return;
+    const tracked = pickupTracked(now);
+    pickup.done = !pickup.loading && tracked.ended;
+    pickup.buses = pickup.done ? [] : [tracked];
+  } else {
+    pickup.buses = pickupCandidates(pickup.calls, now);
+    pickup.done = pickup.buses.length === 0;
+    if (!pickup.done) pickup.bus = pickup.buses[0];
+    else if (pickup.bus) pickup.bus = pickupTiming(pickup.bus, now);
+  }
   const bus = pickup.bus;
   panel.replaceChildren(element("h2", pickup.name));
   panel.className = bus ? "route-group pickup-track" : "";
@@ -3584,6 +3638,7 @@ function renderPickup() {
       if (bus.delay >= 60) panel.append(element("p", "約" + Math.round(bus.delay / 60) + "分おくれています", "pickup-delay"));
       else if (Math.abs(bus.delay) < 60) panel.append(element("p", "定刻通り", "pickup-delay"));
     }
+    if (pickup.fixed) panel.append(element("small", "送ってもらったバスを見ています"));
     if (!bus.ended) panel.append(element("small", "自動で更新しています"));
   } else {
     panel.append(element("p", "3時間以内に着くバスは見つかりません。"));
@@ -3591,4 +3646,101 @@ function renderPickup() {
   const again = element("button", "バス停を選び直す", "bar-go");
   again.onclick = openPickup;
   panel.append(again);
+}
+
+// 発車直後にも選べるよう、まだ終点に着いていない出発済みの便も並べる。
+async function selectSendStop(name) {
+  resetPickupNearby();
+  const state = { name, buses: [], done: true };
+  pickup = state;
+  $("pickup-search").hidden = true;
+  const panel = $("pickup-result");
+  panel.hidden = false;
+  panel.className = "route-group send-list";
+  const back = button("バス停を選び直す", () => openPickupSearch(true));
+  panel.replaceChildren(element("p", "発車時刻を調べています…"), back);
+  window.scrollTo({ top: 0 });
+  const target = { stopName: name };
+  const ok = await ensureStopDepartures(targetStopIds(target));
+  if (pickup !== state) return;
+  panel.replaceChildren(element("h2", name));
+  if (ok === false) {
+    panel.append(element("p", "時刻表を読み込めませんでした。"), back);
+    return;
+  }
+  const now = Date.now() / 1000;
+  const { matches, midnight } = matchingBuses(target, now);
+  const buses = matches.filter(bus => {
+    const calls = data.trips[bus.index];
+    return calls && calls.slice(bus.position + 1).some(callAllowsDrop) &&
+      estimate(bus, calls.length - 1).predicted >= now;
+  }).sort((a, b) => a.predicted - b.predicted);
+  if (!buses.length) panel.append(element("p", "発車する便が見つかりません。"));
+  const past = buses.filter(bus => bus.predicted < now).reverse();
+  const future = buses.filter(bus => bus.predicted >= now);
+  function appendBuses(items, label) {
+    if (!items.length) return;
+    const section = element("section");
+    section.append(element("h3", label));
+    const more = button("もっと見る", appendPage);
+    function appendPage() {
+      more.remove();
+      for (const bus of items.splice(0, 16)) {
+        const card = button("", () => selectSendBus(bus, name));
+        card.className = "bus fd-card";
+        const row = element("div", undefined, "row");
+        const { routeName, chainOnly, cardVia } = routeParts(bus);
+        const dest = (chainOnly ? "" : routeName + " ／ ") + data.heads[bus.head] + "行き";
+        row.append(element("time", nextDayPrefix(bus, midnight) + timeText(bus.scheduled)),
+          element("span", dest, "dest"));
+        card.append(row);
+        if (cardVia) card.append(element("small", "経由：" + cardVia));
+        section.append(card);
+      }
+      if (items.length) section.append(more);
+    }
+    appendPage();
+    panel.append(section);
+  }
+  appendBuses(past, "発車時刻を過ぎた便");
+  appendBuses(future, "これからの便");
+  panel.append(back);
+}
+
+function selectSendBus(bus, name) {
+  const state = { buses: [bus] };
+  pickup = state;
+  const panel = $("pickup-result");
+  const list = element("ul", undefined, "results");
+  const status = element("p");
+  status.setAttribute("role", "status");
+  const preset = alightTargetOf(bus);
+  const live = currentTrip(bus);
+  const at = eventPosition(bus, live);
+  panel.replaceChildren(element("h2", "降りるバス停を選ぶ"),
+    element("p", timeText(bus.scheduled) + "発　" + data.heads[bus.head] + "行き"), list);
+  data.trips[bus.index].forEach((call, position) => {
+    if (!alightSettable(bus, position, at) || !callAllowsDrop(call)) return;
+    const row = button("", () => {
+      for (const choice of list.querySelectorAll("button")) {
+        choice.setAttribute("aria-pressed", String(choice === row));
+      }
+      status.textContent = "";
+      const info = shareInfoFor(bus, position);
+      info.url = pickupShareUrl(bus, position);
+      row.after(status);
+      void shareTextOrCopy("この便に乗ったよ！\n" + buildShareText(info), status);
+    }, position === preset);
+    row.className = "row";
+    row.append(element("time", timeText(estimate(bus, position, false, live).predicted)),
+      element("span", undefined, "tl-dot"), element("span", data.stops[call[0]].name, "tl-name"));
+    if (position === preset) row.append(element("span", "降車予定", "tl-chip"));
+    listItem(list, row);
+  });
+  if (!list.children.length) panel.append(element("p", "この先に降りられるバス停がありません。"));
+  panel.append(button("便を選び直す", () => selectSendStop(name)));
+  window.scrollTo({ top: 0 });
+  void ensureTripMap().then(() => {
+    if (pickup === state) void refreshRealtime();
+  });
 }
