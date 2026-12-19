@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="469">
+<meta name="busdoko-app-version" content="470">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -647,7 +647,7 @@ function splashIsDay(now) {
   <button type="button" id="record-image" hidden>画像で保存</button>
 </main>
 <main id="pickup-view" aria-labelledby="pickup-title" hidden>
-  <h1 id="pickup-title" tabindex="-1">待つココ</h1>
+  <h1 id="pickup-title" class="visually-hidden" tabindex="-1">待つココ</h1>
   <section id="send-menu" hidden>
     <button type="button" id="send-family">ここ行くよ！</button>
     <button type="button" id="send-bus">乗ったよ！</button>
@@ -775,7 +775,7 @@ function splashIsDay(now) {
   <p id="my-route-status" role="status"></p>
 </main>
 <main id="create-view" aria-labelledby="create-title" hidden>
-  <h2 id="create-title" tabindex="-1">行き先を作る</h2>
+  <h2 id="create-title" class="visually-hidden" tabindex="-1">行き先を作る</h2>
   <div class="family-box">
     <p class="family-title">家族に渡す行き先を用意します</p>
     <div id="family-step1">
