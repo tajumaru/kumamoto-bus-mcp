@@ -322,6 +322,11 @@ let alertsBannerSignature = null;
 
 function shortenAlertDescription(text) {
   if (typeof text !== "string" || /[\r\n\u2028\u2029]|運休|再開|迂回/.test(text)) return text;
+  // 注意事項などの追記を消さないよう、タグ付きの定型文だけを短縮する。
+  if (/^【タッチ決済対応】熊本のバスでは、クレジットカード等のタッチ決済で運賃がお支払いいただけます。小銭不要でスムーズに移動が可能です。ぜひご利用ください。?$/.test(text)) {
+    return "クレジットカードをタッチするだけで運賃が払えます。小銭はいりません。";
+  }
+
   // 実例の「始発より」と「遅れて出発致します」は別便の発時刻に数えない。
   const trip = text.replace(/始発より(?=約?\d+分程?遅れ)/, "").replace(/遅れて出発致します(?=。|$)/, "");
   if (trip.indexOf("発") !== trip.lastIndexOf("発")) return text;
