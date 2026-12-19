@@ -43,7 +43,7 @@ assert.ok(startupJs.includes('$("guide-simple")?.addEventListener("click"'),
 assert.ok(startupJs.includes("applySimpleMode(true);"), "分岐から かんたんモードに入らない");
 assert.ok(!pageHtml.includes('id="simple-on"'));
 assert.match(simpleJs, /\$\("settings-simple"\).*?applySimpleMode\(true\)/s);
-assert.ok(pageHtml.includes("バス停や行きたい場所を探す"));
+assert.ok(pageHtml.includes("バス停を探す"));
 
 // --- ③ 失敗の帯（見た目と出し方） ---
 assert.ok(styleCss.includes(".status-error"), ".status-error のクラスがない");
