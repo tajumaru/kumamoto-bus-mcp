@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="466">
+<meta name="busdoko-app-version" content="467">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -649,25 +649,8 @@ function splashIsDay(now) {
 <main id="pickup-view" aria-labelledby="pickup-title" hidden>
   <h1 id="pickup-title" tabindex="-1">待つココ</h1>
   <section id="send-menu" hidden>
-    <button type="button" id="send-family">
-      <svg viewBox="0 0 80 80" aria-hidden="true">
-        <ellipse cx="40" cy="63" rx="19" ry="5" fill="#91c5db"/>
-        <path d="M40 62S18 40 18 30a22 22 0 1 1 44 0c0 10-22 32-22 32Z" fill="#efbd46" stroke="#183651" stroke-width="3"/>
-        <path d="M40 20v20M30 30h20" stroke="#183651" stroke-width="5" stroke-linecap="round"/>
-      </svg>
-      <span>ここ行くよ！</span>
-    </button>
-    <button type="button" id="send-bus">
-      <svg viewBox="0 0 80 80" aria-hidden="true" fill="#183651">
-        <path d="M21 55h10v13H21zm28 0h10v13H49z"/>
-        <rect x="16" y="11" width="48" height="51" rx="9"/>
-        <rect x="21" y="23" width="38" height="19" rx="3" fill="#acdaef"/>
-        <path d="M40 22v21" stroke="#183651" stroke-width="3"/>
-        <path d="M30 17h20M16 47h48" stroke="#efbd46" stroke-width="4"/>
-        <g fill="#fff7df"><circle cx="25" cy="55" r="3"/><circle cx="55" cy="55" r="3"/></g>
-      </svg>
-      <span>乗ったよ！</span>
-    </button>
+    <button type="button" id="send-family">ここ行くよ！</button>
+    <button type="button" id="send-bus">乗ったよ！</button>
   </section>
   <section id="pickup-search">
     <form id="pickup-form">
