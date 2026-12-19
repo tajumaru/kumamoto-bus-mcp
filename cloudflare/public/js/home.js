@@ -3479,7 +3479,7 @@ function openPickupSearch(sending) {
   closePickup();
   if (!pickupNearbyGuard) pickupNearbyGuard = makeGenerationGuard();
   $("send-menu").hidden = true;
-  $("pickup-title").textContent = sending ? "便を送る" : "待つココ";
+  $("pickup-title").textContent = sending ? "乗ったよ！" : "待つココ";
   openBottomView("pickup-view", sending ? "bottom-create" : "bottom-home", "pickup-title");
   $("pickup-search").hidden = false;
   $("pickup-result").hidden = true;
