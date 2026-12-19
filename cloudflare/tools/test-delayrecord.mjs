@@ -5,21 +5,41 @@ import worker, { DelayRecordStore } from "../src/worker.js";
 
 const date = "20261216";
 const start = Date.parse("2026-12-16T00:00:00+09:00");
+const sampledAt = start / 1000;
+const passed = { vehicle: { seq: 5 }, feedAt: sampledAt };
 const trips = {
-  "bus:x:1": { date: "20261215", delay: 90, stops: {
-    a: { delay: 0 }, b: { delay: null }, c: { delay: Infinity }, d: { delay: "120" },
+  "bus:x:1": { ...passed, date: "20261215", delay: 90, stops: {
+    a: { seq: 1, delay: 0 }, b: { seq: 2, delay: null },
+    c: { seq: 3, delay: Infinity }, d: { seq: 4, delay: "120" },
   } },
-  "other:y": { date: "invalid", stops: { a: { delay: 60 }, b: {}, c: { delay: NaN } } },
-  "bus:z": { delay: 59, stops: { a: {} } },
+  "other:y": { ...passed, date: "invalid", stops: {
+    a: { seq: 1, delay: 60 }, b: { seq: 2 }, c: { seq: 3, delay: NaN },
+  } },
+  "bus:z": { ...passed, delay: 59, stops: { a: { seq: 1 } } },
 };
-const rows = observationsFromSnapshot({ trips }, start / 1000);
+const rows = observationsFromSnapshot({ trips }, sampledAt);
 assert.deepEqual(rows, [
   { date: "20261215", tripId: "bus:x:1", stopId: "bus:a", delaySec: 0 },
   { date: "20261215", tripId: "bus:x:1", stopId: "bus:b", delaySec: 90 },
   { date, tripId: "other:y", stopId: "other:a", delaySec: 60 },
   { date, tripId: "bus:z", stopId: "bus:a", delaySec: 59 },
 ]);
-const upcoming = { trips: { "bus:w": { date, delay: 90, stops: { a: {} } } } };
+
+const route = {
+  vehicle: { seq: 2 }, lastSeen: sampledAt - 1800,
+  stops: {
+    a: { seq: 1, delay: 60 }, b: { seq: 2, delay: 900 }, c: { seq: 3, delay: 1200 },
+    d: { delay: 600 }, e: { seq: "1", delay: 600 },
+  },
+};
+const observe = changes => observationsFromSnapshot({ trips: { "bus:r": { ...route, ...changes } } }, sampledAt);
+assert.deepEqual(observe({}), [{ date, tripId: "bus:r", stopId: "bus:a", delaySec: 60 }]);
+assert.deepEqual(observe({ vehicle: null }), []);
+assert.deepEqual(observe({ vehicle: { seq: Infinity } }), []);
+assert.deepEqual(observe({ feedAt: sampledAt - 1801 }), []);
+assert.deepEqual(observe({ feedAt: 0 }), []);
+
+const upcoming = { trips: { "bus:w": { ...passed, date, delay: 90, stops: { a: { seq: 1 } } } } };
 assert.deepEqual(observationsFromSnapshot(upcoming, start / 1000 - 1), []);
 assert.equal(observationsFromSnapshot(upcoming, start / 1000).length, 1);
 const higher = { ...rows[0], delaySec: 120 };
