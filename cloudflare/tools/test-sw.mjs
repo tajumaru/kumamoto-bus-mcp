@@ -23,7 +23,7 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-const expectedCache = "busdoko-v473";
+const expectedCache = "busdoko-v474";
 assert.ok(sw.includes(`const CACHE_NAME = "${expectedCache}";`), `キャッシュ名は ${expectedCache}`);
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
@@ -143,6 +143,9 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
   const pageScripts = [...html.matchAll(/<script\b[^>]*?\s+src\s*=\s*(["'])(\/js\/[^"']+)\1/gi)]
     .map(([, , path]) => path);
   assert.ok(pageScripts.length > 0, "index.html に /js/ の読み込みがある");
+  // PR 用の JS は通常ホームの描画後に動的に読み込む。
+  assert.ok(html.includes('script.src = "/js/appbeport-promo.js"'));
+  pageScripts.push("/js/appbeport-promo.js");
   assert.deepEqual(okEnv.appScripts, pageScripts, "index.html と SW の JS 一覧が順序も含めて一致する");
   assert.ok(okEnv.stores.get(expectedCache)?.has(`${origin}/style.css`),
     "style.css が画面側キャッシュに先読みされる");
@@ -169,6 +172,7 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
 // 印（meta）と JS の APP_VERSION を照合して読み直すので、三者が常に
 // 同じ番号であることをここで守る。
 {
+  assert.ok(html.includes("AppBePortPromo.showIfEligible("), "ホームで PR の表示条件を確認する");
   const core = await readFile(new URL("../public/js/core.js", import.meta.url), "utf8");
   const swVersion = Number(sw.match(/const CACHE_NAME = "busdoko-v(\d+)";/)?.[1]);
   const pageVersion = Number(html.match(/<meta name="busdoko-app-version" content="(\d+)">/)?.[1]);
