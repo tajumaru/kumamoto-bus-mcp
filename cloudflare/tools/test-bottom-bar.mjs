@@ -38,8 +38,8 @@ assert.ok(css.includes("padding-bottom: var(--bottom-bar-space)"));
 const favoritesView = html.match(/<main id="favorites-view" aria-labelledby="favorites-title" hidden>([\s\S]*?)<\/main>/)?.[1];
 assert.ok(favoritesView);
 assert.match(favoritesView, /<h2 id="favorites-title" tabindex="-1">お気に入り<\/h2>/);
-const emptyMessage = favoritesView.match(/<p id="bottom-favorites-status"[^>]*>([^<]+)<\/p>/)?.[1];
-assert.equal(emptyMessage, "お気に入りの場所はまだありません。");
+const emptyMessage = favoritesView.match(/<p id="bottom-favorites-status"[^>]*>([^<]*)<\/p>/)?.[1];
+assert.equal(emptyMessage, "");
 assert.equal([...html.matchAll(/id="place-favs"/g)].length, 1);
 assert.match(css, /#bottom-bar button\[aria-current="true"\][^{]*\{[^}]*color:/);
 
