@@ -319,6 +319,28 @@ function rtLocalTick() {
 // 内容が変わった時は、開いていた項目（見出しと本文で照合）を開いた
 // まま差し替える。
 let alertsBannerSignature = null;
+
+function shortenAlertDescription(text) {
+  if (typeof text !== "string" || /[\r\n\u2028\u2029]|運休|再開|迂回/.test(text)) return text;
+  // 実例の「始発より」と「遅れて出発致します」は別便の発時刻に数えない。
+  const trip = text.replace(/始発より(?=約?\d+分程?遅れ)/, "").replace(/遅れて出発致します(?=。|$)/, "");
+  if (trip.indexOf("発") !== trip.lastIndexOf("発")) return text;
+
+  // 系統・停留所・時刻は空白も含めて保存する。
+  const head = text.match(/^((?:\[[A-Za-z0-9-]+\] *)?[^\s\[\]、。，,：:0-9０-９]+[ 　]*(?:[01]?\d|2[0-3])[:：][0-5]\d)発[ 　]*(?:([^\s、。]+経由)[ 　]*)?([^\s、。]+?)行きは/);
+  if (!head) return text;
+  const [, departure, via, destination] = head;
+  if (/経由|^の/.test(destination) || (via && /経由.*経由|^の/.test(via))) return text;
+
+  const body = text.slice(head[0].length);
+  const delays = body.match(/約?\d+分程?遅れ/g);
+  if (!delays || delays.length !== 1) return text;
+  const delay = body.match(/(?:^|[^\d０-９約～〜.．時間])(?:約(\d+)分|(\d+)分程|(\d+)分)遅れ/);
+  if (!delay) return text;
+  const minutes = delay[3] || "約" + (delay[1] || delay[2]);
+  return departure + "発の" + (via ? via + " " : "") + destination + "行きは、" + minutes + "分遅れます。";
+}
+
 function renderAlertsBanner(banner, alerts) {
   const related = relatedAlerts(alerts);
   const ordered = [...alerts].sort((a, b) => Number(related.has(b)) - Number(related.has(a)));
@@ -347,7 +369,7 @@ function renderAlertsBanner(banner, alerts) {
     if (group.some(alert => related.has(alert))) summary.append(element("span", "このバス停に関係", "rel-badge"));
     box.append(summary);
     for (const alert of group) {
-      if (alert.description) box.append(element("p", alert.description));
+      if (alert.description) box.append(element("p", shortenAlertDescription(alert.description)));
     }
     // まとめる前の単独項目のキーでも開閉状態を引き継ぐ。
     if (openKeys.has(key) || group.some(alert =>
