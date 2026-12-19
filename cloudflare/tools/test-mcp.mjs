@@ -127,11 +127,10 @@ for (const tool of tools) {
 assert.equal((await rpc('tools/call', { name: 'timetable', arguments: { stop: '通町筋', day: '平日', hour: -1 } })).error.code, -32602);
 assert.equal((await rpc('tools/call', { name: 'next_buses', arguments: { stop: '通町筋', cookie: 'x' } })).error.code, -32602);
 
-// 最新の収録データで提出例が成立するか。日本の当日朝に固定し、曜日指定は時刻表だけに使う。
+// 最新の収録データで提出例が成立するか。日本の水曜朝に固定し、曜日指定は時刻表だけに使う。
 const data = JSON.parse(await asset('/data.json'));
 const jst = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo', dateStyle: 'short', timeStyle: 'medium' });
-const today = jst.format(Date.now()).slice(0, 10);
-const at = Date.parse(today + 'T07:00:00+09:00');
+const at = Date.parse('2027-01-06T07:00:00+09:00');
 const originalNow = Date.now;
 Date.now = () => at;
 const stop = '保田窪一丁目';
