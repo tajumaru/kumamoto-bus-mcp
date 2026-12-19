@@ -36,15 +36,19 @@ function nearestMapPickFacility(entries, lat, lon, radius) {
   return nearest;
 }
 
-function nearbyMapPickFacilities(entries, lat, lon) {
-  const found = [];
+function mapPickFacilitiesWithinRadius(entries, lat, lon, radius) {
+  const candidates = [];
   for (const entry of entries ?? []) {
     if (!entry || !Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) continue;
     const distance = distanceMeters(lat, lon, entry);
-    if (distance <= mapPickFacilityRadius) found.push({ entry, distance });
+    if (distance <= radius) candidates.push({ entry, distance });
   }
-  found.sort((a, b) => a.distance - b.distance);
-  return found.slice(0, mapPickFacilityLimit);
+  candidates.sort((a, b) => a.distance - b.distance);
+  return candidates.slice(0, mapPickFacilityLimit);
+}
+
+function nearbyMapPickFacilities(entries, lat, lon) {
+  return mapPickFacilitiesWithinRadius(entries, lat, lon, mapPickFacilityRadius);
 }
 
 // 密集タップの補助：タップした施設の近く（半径 80m 以内）に他の施設も
@@ -54,14 +58,7 @@ function nearbyMapPickFacilities(entries, lat, lon) {
 const mapPickClusterRadius = 80;
 
 function clusteredMapPickFacilities(entries, lat, lon) {
-  const found = [];
-  for (const entry of entries ?? []) {
-    if (!entry || !Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) continue;
-    const distance = distanceMeters(lat, lon, entry);
-    if (distance <= mapPickClusterRadius) found.push({ entry, distance });
-  }
-  found.sort((a, b) => a.distance - b.distance);
-  return found.slice(0, mapPickFacilityLimit);
+  return mapPickFacilitiesWithinRadius(entries, lat, lon, mapPickClusterRadius);
 }
 
 // 「お気に入りの場所」: 行き先として選んだ施設・地名を ☆ で登録し、
@@ -326,6 +323,10 @@ const pirateStatueNames = new Set([
   "ブルック像", "フランキー像", "ナミ像", "ロビン像", "ジンベエ像",
 ]);
 
+function mapPickFacilityLabel(entry) {
+  return entry.branch ? `${entry.name} ${entry.branch}` : entry.name;
+}
+
 async function openMapPick(trigger, previous, onPick) {
   const modal = $("place-map-modal");
   const bar = $("place-map-pick-bar");
@@ -390,11 +391,11 @@ async function openMapPick(trigger, previous, onPick) {
   let facilityEntries = null;
   let facilitySignature = "";
   let pickedFacility = null;
-  let facilityClick;
+  let facilityClickEvent;
   // 施設を選んだ時の共通処理（ピンのタップ・密集時の一覧のどちらから
   // でも同じ結果にする）。
   const pickFacility = entry => {
-    const label = entry.branch ? `${entry.name} ${entry.branch}` : entry.name;
+    const label = mapPickFacilityLabel(entry);
     pickedFacility = { name: entry.name, label, lat: entry.lat, lon: entry.lon };
     marker.setLatLng([entry.lat, entry.lon]);
   };
@@ -421,7 +422,7 @@ async function openMapPick(trigger, previous, onPick) {
     sheet.append(head);
     const list = element("div", undefined, "mappick-sheet-list");
     for (const { entry, distance } of cluster) {
-      const label = entry.branch ? `${entry.name} ${entry.branch}` : entry.name;
+      const label = mapPickFacilityLabel(entry);
       const row = element("button", undefined, "mappick-row");
       row.type = "button";
       row.append(
@@ -439,6 +440,21 @@ async function openMapPick(trigger, previous, onPick) {
     extra.hidden = false;
     clusterSheetOpen = true;
   };
+  const handleFacilityClick = (entry, event) => {
+    // 地図に伝播した同じクリックだけを見送る。
+    facilityClickEvent = event.originalEvent;
+    markChanged();
+    // 近くに他の施設もある密集地では、ピンとラベルが重なって
+    // 狙い撃ちが難しいため、一覧から名前で選ばせる。1件だけの
+    // 場所は従来どおりタップで即選び。
+    const cluster = clusteredMapPickFacilities(facilityEntries, entry.lat, entry.lon);
+    if (cluster.length >= 2) {
+      showClusterSheet(cluster);
+      return;
+    }
+    closeClusterSheet();
+    pickFacility(entry);
+  };
   const updateFacilities = () => {
     if (!facilityEntries) return;
     const { lat, lng } = marker.getLatLng();
@@ -452,7 +468,7 @@ async function openMapPick(trigger, previous, onPick) {
     for (const { entry } of found) {
       // 地図上のラベルは短く（名前＋店舗名まで）。最寄りバス停の補足は
       // 一覧表示用の流儀で、地図では位置そのものが目印になるため付けない。
-      const label = entry.branch ? `${entry.name} ${entry.branch}` : entry.name;
+      const label = mapPickFacilityLabel(entry);
       const isPirateStatue = pirateStatueNames.has(entry.name);
       const pinClass = isPirateStatue ? "map-pin-pirate" : "map-poi-pin";
       const pinSize = isPirateStatue ? 26 : 13;
@@ -466,21 +482,7 @@ async function openMapPick(trigger, previous, onPick) {
         }),
       }).addTo(facilityGroup).bindTooltip(element("span", label), {
         permanent: true, direction: "top", offset: [0, -pinSize / 2 - 1.5], className: "map-poi-label",
-      }).on("click", event => {
-        // 地図に伝播した同じクリックだけを見送る。
-        facilityClick = event.originalEvent;
-        markChanged();
-        // 近くに他の施設もある密集地では、ピンとラベルが重なって
-        // 狙い撃ちが難しいため、一覧から名前で選ばせる。1件だけの
-        // 場所は従来どおりタップで即選び。
-        const cluster = clusteredMapPickFacilities(facilityEntries, entry.lat, entry.lon);
-        if (cluster.length >= 2) {
-          showClusterSheet(cluster);
-          return;
-        }
-        closeClusterSheet();
-        pickFacility(entry);
-      });
+      }).on("click", event => handleFacilityClick(entry, event));
     }
   };
   void loadPoiData().then(poiData => {
@@ -523,8 +525,8 @@ async function openMapPick(trigger, previous, onPick) {
     return true;
   };
   const movePin = event => {
-    const fromFacility = facilityClick && event.originalEvent === facilityClick;
-    facilityClick = undefined;
+    const fromFacility = facilityClickEvent && event.originalEvent === facilityClickEvent;
+    facilityClickEvent = undefined;
     if (fromFacility) return;
     closeClusterSheet();
     markChanged();
@@ -564,6 +566,25 @@ async function openMapPick(trigger, previous, onPick) {
     placeMap.setView([lat, lon], 16);
     marker.setLatLng([lat - Math.sign(lat || 1) * 0.0005, lon]);
   });
+}
+
+function addPlaceMapCurrentPosition(group, bounds, request, fixedCenter = null) {
+  const addPositionMarker = (position) => {
+    L.marker([position.lat, position.lon], { icon: mePinIcon() })
+      .addTo(group).bindTooltip("現在地", { direction: "top", offset: [0, -10], className: "stop-label" });
+    bounds.push([position.lat, position.lon]);
+  };
+  if (lastPosition && Date.now() - lastPosition.at < 300000) {
+    addPositionMarker(lastPosition);
+  } else {
+    void currentPosition().then(position => {
+      if (!position || request !== placeMapRequest) return;
+      addPositionMarker(position);
+      // 中心を決めた開き方では、現在地が取れても表示範囲を
+      // 動かさない（中心が避難所から外れてしまうため）。
+      if (!fixedCenter) placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
+    });
+  }
 }
 
 async function openPlaceMap() {
@@ -611,22 +632,7 @@ async function openPlaceMap() {
         { permanent: true, direction: "top", offset: [0, -9], className: "stop-label" });
     bounds.push([stop.lat, stop.lon]);
   }
-  // 現在地：分かっていれば重ね、無ければ開いたついでに取りに行く
-  // （取れない・許可されない時は静かに何もしない）。
-  const addMe = (position) => {
-    L.marker([position.lat, position.lon], { icon: mePinIcon() })
-      .addTo(group).bindTooltip("現在地", { direction: "top", offset: [0, -10], className: "stop-label" });
-    bounds.push([position.lat, position.lon]);
-  };
-  if (lastPosition && Date.now() - lastPosition.at < 300000) {
-    addMe(lastPosition);
-  } else {
-    void currentPosition().then(position => {
-      if (!position || request !== placeMapRequest) return;
-      addMe(position);
-      placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
-    });
-  }
+  addPlaceMapCurrentPosition(group, bounds, request);
   placeMapLayer = group.addTo(placeMap);
   placeMap.invalidateSize();
   placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
@@ -684,22 +690,7 @@ async function openDutyMap(mapItems) {
       .addTo(group).bindPopup(popup);
     bounds.push([place.lat, place.lon]);
   }
-  // 現在地：分かっていれば重ね、無ければ開いたついでに取りに行く
-  // （取れない・許可されない時は静かに何もしない）。
-  const addMe = (position) => {
-    L.marker([position.lat, position.lon], { icon: mePinIcon() })
-      .addTo(group).bindTooltip("現在地", { direction: "top", offset: [0, -10], className: "stop-label" });
-    bounds.push([position.lat, position.lon]);
-  };
-  if (lastPosition && Date.now() - lastPosition.at < 300000) {
-    addMe(lastPosition);
-  } else {
-    void currentPosition().then(position => {
-      if (!position || request !== placeMapRequest) return;
-      addMe(position);
-      placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
-    });
-  }
+  addPlaceMapCurrentPosition(group, bounds, request);
   placeMapLayer = group.addTo(placeMap);
   placeMap.invalidateSize();
   placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
@@ -747,11 +738,11 @@ async function openShelterMap(mapItems, focusItem = null) {
   for (const item of targets) {
     const popup = element("div", undefined, "duty-popup");
     popup.append(element("p", item.name, "duty-popup-name"));
-    const sub = [];
+    const shelterDetails = [];
     const started = typeof shelterStartedLabel === "function" ? shelterStartedLabel(item.startedAt) : "";
-    if (started) sub.push(`${started}から開設`);
-    if (item.crowded) sub.push(`混雑：${item.crowded}`);
-    if (sub.length) popup.append(element("p", sub.join("　"), "duty-popup-sub"));
+    if (started) shelterDetails.push(`${started}から開設`);
+    if (item.crowded) shelterDetails.push(`混雑：${item.crowded}`);
+    if (shelterDetails.length) popup.append(element("p", shelterDetails.join("　"), "duty-popup-sub"));
     popup.append(element("p", item.address, "duty-popup-sub"));
     const marker = L.marker([item.lat, item.lon], { icon: shelterPinIcon() })
       .addTo(group).bindPopup(popup);
@@ -760,24 +751,7 @@ async function openShelterMap(mapItems, focusItem = null) {
     }
     bounds.push([item.lat, item.lon]);
   }
-  // 現在地：分かっていれば重ね、無ければ開いたついでに取りに行く
-  // （取れない・許可されない時は静かに何もしない）。
-  const addMe = (position) => {
-    L.marker([position.lat, position.lon], { icon: mePinIcon() })
-      .addTo(group).bindTooltip("現在地", { direction: "top", offset: [0, -10], className: "stop-label" });
-    bounds.push([position.lat, position.lon]);
-  };
-  if (lastPosition && Date.now() - lastPosition.at < 300000) {
-    addMe(lastPosition);
-  } else {
-    void currentPosition().then(position => {
-      if (!position || request !== placeMapRequest) return;
-      addMe(position);
-      // 中心を決めた開き方では、現在地が取れても表示範囲を
-      // 動かさない（中心が避難所から外れてしまうため）。
-      if (!focus) placeMap.fitBounds(L.latLngBounds(bounds), { padding: [35, 35], maxZoom: 16 });
-    });
-  }
+  addPlaceMapCurrentPosition(group, bounds, request, focus);
   placeMapLayer = group.addTo(placeMap);
   placeMap.invalidateSize();
   if (focusMarker) {
