@@ -1,3 +1,4 @@
+import { strictElements } from "./strict-elements.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
@@ -174,13 +175,16 @@ const fixture = {
 };
 const document = {
   hidden: false,
-  getElementById: id => id === "stop-board" ? board : { textContent: JSON.stringify(fixture) },
+  getElementById: strictElements({
+    "stop-board": board, "stop-data": { textContent: JSON.stringify(fixture) },
+  }),
   createElement,
   addEventListener: (type, handler) => {
     assert.equal(type, "visibilitychange");
     assert.equal(typeof handler, "function");
   },
 };
+assert.throws(() => document.getElementById("unknown"), /未知のID: unknown/);
 const openBoard = () => runInNewContext(boardScript, {
   document,
   Date: class extends Date { static now() { return now; } },

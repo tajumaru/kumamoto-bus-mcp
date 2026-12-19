@@ -1,3 +1,4 @@
+import { strictElements } from "./strict-elements.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
@@ -100,6 +101,11 @@ for (const failure of ["data", "render", "push", "map", "both", "empty", "none"]
   const noop = () => {};
   const reject = async () => { throw new Error(failure); };
   const status = {};
+  const $ = strictElements({
+    status, "simple-stop-voice-button": {}, "stop-query": {}, "voice-button": {},
+    "place-query": {}, "place-voice-button": {}, "route-voice-button": {}, "geo-button": {},
+  });
+  assert.throws(() => $("unknown"), /未知のID: unknown/);
   let rejectPush;
   function initPush() {
     if (!["push", "both"].includes(failure)) return Promise.resolve();
@@ -111,7 +117,7 @@ for (const failure of ["data", "render", "push", "map", "both", "empty", "none"]
   await runInNewContext(source + "\nstart()", {
     getJson: async () => ({}), validLiteData: () => false, validFullData: () => failure !== "data",
     fetchRecoveryTimetable: async () => null, showStartFailure() { failures++; },
-    buildStopIndexes: noop, buildRouteCodeIndex: noop, $: () => status,
+    buildStopIndexes: noop, buildRouteCodeIndex: noop, $,
     renderRecentStops() { if (failure === "render") throw new Error(failure); },
     showDataPeriod: noop, paintServiceType: noop, renderPlaceFavorites: noop,
     finishStartupSplash: async () => {}, timetableChunks: null, buildTripIndexes: noop,

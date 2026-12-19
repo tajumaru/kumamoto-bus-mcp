@@ -1,3 +1,5 @@
+import { strictElements } from "./strict-elements.mjs";
+import { sliceBetween, sliceFunction } from "./source-slice.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -5,10 +7,10 @@ const [mapSource, detailSource] = await Promise.all(
   ["map", "detail"].map(name => readFile(new URL(`../public/js/${name}.js`, import.meta.url), "utf8")),
 );
 
-const toggleSource = mapSource.slice(mapSource.indexOf('$("map-toggle").addEventListener'));
-const currentRequest = mapSource.match(/function isCurrentMapRequest\([\s\S]*?\n}/)[0];
-const makeToggle = new Function("loadMap", "routeFollowsRoad = true", `
-  ${mapSource.match(/const roadRouteFailure = .*;/)[0]}
+const toggleSource = sliceBetween(mapSource, '$("map-toggle").addEventListener');
+const currentRequest = sliceFunction(mapSource, "isCurrentMapRequest");
+const makeToggle = new Function("strictElements", "loadMap", "routeFollowsRoad = true", `
+  ${sliceBetween(mapSource, "const roadRouteFailure =", ";")}
   let activeBus = { index: 0 };
   let mapBusIndex = null, routeRequest, click;
   const clearDetailRainRadar = () => {};
@@ -20,18 +22,21 @@ const makeToggle = new Function("loadMap", "routeFollowsRoad = true", `
     setAttribute: (name, value) => attributes.set(name, value),
   };
   const status = { hidden: true };
-  const $ = id => id === "map" ? mapEl : id === "detail-status" ? status : toggle;
+  const radar = { hidden: true };
+  const $ = strictElements({
+    map: mapEl, "detail-status": status, "map-toggle": toggle, "map-radar-ui": radar,
+  });
   ${currentRequest}
   ${toggleSource}
   return {
-    click, mapEl, attributes, status,
+    $, click, mapEl, attributes, status, radar,
     switchBus() {
       routeRequest.abort();
       activeBus = { index: 1 };
       mapBusIndex = null;
     },
   };
-`);
+`).bind(null, strictElements);
 
 {
   let request;
@@ -41,6 +46,7 @@ const makeToggle = new Function("loadMap", "routeFollowsRoad = true", `
     env.mapEl.hidden = false;
     return response.promise;
   });
+  assert.throws(() => env.$("unknown"), /未知のID: unknown/);
   const opening = env.click();
   await env.click();
   assert.equal(request.signal.aborted, true);
@@ -77,6 +83,7 @@ const makeToggle = new Function("loadMap", "routeFollowsRoad = true", `
   assert.equal(env.attributes.get("aria-expanded"), "false");
   await env.click();
   assert.equal(env.mapEl.hidden, false);
+  assert.equal(env.radar.hidden, false);
   assert.equal(env.attributes.get("aria-expanded"), "true");
   assert.equal(loads, 2, "読み込み済みの地図は再取得しない");
 }
@@ -97,13 +104,12 @@ const makeToggle = new Function("loadMap", "routeFollowsRoad = true", `
   await env.click();
   assert.equal(loads, 2, "例外の後は同じ便でも再試行する");
   assert.equal(env.mapEl.hidden, false);
+  assert.equal(env.radar.hidden, false);
   assert.equal(env.status.hidden, true);
 }
 
-const distanceSource = mapSource.slice(
-  mapSource.indexOf("function pointDistanceMeters"), mapSource.indexOf("// 現在位置（calls"),
-);
-const summarySource = detailSource.match(/const remaining = remainingDistanceMeters[\s\S]*?summary.hidden = false;/)[0];
+const distanceSource = sliceBetween(mapSource, "function pointDistanceMeters", "// 現在位置（calls");
+const summarySource = sliceBetween(detailSource, "const remaining = remainingDistanceMeters", "summary.hidden = false;");
 const renderSummary = new Function("data", "routeLatLngs", "routeFollowsRoad", `
   const activeBus = { index: 0, position: 1 };
   const mapBusIndex = 0;

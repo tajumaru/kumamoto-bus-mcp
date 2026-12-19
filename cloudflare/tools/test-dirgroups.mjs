@@ -2,6 +2,7 @@
 // 両方向の便が時系列に混ざる発車一覧を、「このバス停を出たあとの
 // 次の停留所」が同じ便同士で束ね、見出しを付けて分ける。デグレ防止
 // として、グループ分け規則・見出し・並び順をここで固定する。
+import { strictElements } from "./strict-elements.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -91,6 +92,8 @@ function renderDay(buses, now, { allowedHead, nearby = false } = {}) {
   const frames = [];
   const selection = nearby ? { distances: {} } : {};
   const list = makeNode();
+  const $ = strictElements({ buses: list });
+  assert.throws(() => $("unknown"), /未知のID: unknown/);
   let current = true;
   function makeNode(tag, label, classes = "") {
     return {
@@ -119,7 +122,7 @@ function renderDay(buses, now, { allowedHead, nearby = false } = {}) {
     ${fulldaySource}
     return renderFullday;
   `)({
-    $: () => list, data, selection, stopsById: new Map(), expressOnly: false,
+    $, data, selection, stopsById: new Map(), expressOnly: false,
     platformFilter: null, busMatchesHeadFilter: bus => allowedHead === undefined || bus.head === allowedHead,
     groupBusesByDirection, directionHeadingsForGroups, element: makeNode,
     timeText: String, routeParts: () => ({ chainOnly: true }), appendServiceBadges: () => {},

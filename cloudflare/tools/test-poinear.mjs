@@ -5,6 +5,7 @@
 // 現在地から近い順へ寄せる。位置が無い・古い時は従来の並びのまま。
 // 本人の指摘（2026-12-07、水前寺駅前にいるのに NAOSEL水前寺整骨院が
 // 3番目に出た）への対応を、実データで固定する。
+import { sliceBetween, sliceFunction } from "./source-slice.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -18,21 +19,7 @@ for (const match of pageHtml.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/s
 assert.ok(scriptParts.length > 0, "分割した JS が index.html から参照されていない");
 const html = pageHtml + "\n" + scriptParts.join("\n");
 
-function sliceBetween(startMarker, endMarker) {
-  const start = html.indexOf(startMarker);
-  assert.ok(start >= 0, `開始マーカーが無い: ${startMarker}`);
-  const end = html.indexOf(endMarker, start);
-  assert.ok(end >= 0, `終了マーカーが無い: ${endMarker}`);
-  return html.slice(start, end + endMarker.length);
-}
-
-function sliceFunction(name, prefix = "function ") {
-  const start = html.indexOf(prefix + name);
-  assert.ok(start >= 0, `${name} が無い`);
-  return html.slice(start, html.indexOf("\n}\n", start) + 3);
-}
-
-const normalizeSource = sliceBetween("const dakutenFold", "dakutenFold[ch]);");
+const normalizeSource = sliceBetween(html, "const dakutenFold", "dakutenFold[ch]);");
 const { normalize } = new Function(`${normalizeSource}\nreturn { normalize };`)();
 
 const poiData = JSON.parse(await readFile(new URL("../public/poi.json", import.meta.url), "utf8"));
@@ -44,22 +31,20 @@ const stops = lite.stops.map((stop, index) => ({
   lon: geo[index]?.[1],
 })).filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon));
 
-const indexDeclStart = html.indexOf("let poiSearchIndex");
-assert.ok(indexDeclStart >= 0, "poiSearchIndex の宣言が無い");
-const indexDecl = html.slice(indexDeclStart, html.indexOf(";", indexDeclStart) + 1);
+const indexDecl = sliceBetween(html, "let poiSearchIndex", ";");
 
 const poiSource = [
-  sliceFunction("distanceMeters"),
+  sliceFunction(html, "distanceMeters"),
   indexDecl,
-  sliceFunction("nearestStopName"),
-  sliceFunction("nearestStopNameWide"),
-  sliceFunction("poiMatchKey"),
-  sliceFunction("poiEntryKeys"),
-  sliceFunction("poiIndexFor"),
-  sliceFunction("poiRankFor"),
-  sliceFunction("applyPoiPlaceHints"),
-  sliceFunction("poiLabel"),
-  sliceFunction("searchPoiPlaces", "async function "),
+  sliceFunction(html, "nearestStopName"),
+  sliceFunction(html, "nearestStopNameWide"),
+  sliceFunction(html, "poiMatchKey"),
+  sliceFunction(html, "poiEntryKeys"),
+  sliceFunction(html, "poiIndexFor"),
+  sliceFunction(html, "poiRankFor"),
+  sliceFunction(html, "applyPoiPlaceHints"),
+  sliceFunction(html, "poiLabel"),
+  sliceFunction(html, "searchPoiPlaces", "async function "),
 ].join("\n");
 // lastPosition は本体では poi.js のモジュール変数。ここでは引数で渡し、
 // 「位置なし／新鮮な位置／古い位置」を差し替えて検証する。
@@ -71,7 +56,7 @@ function buildPoiSearch(lastPosition) {
 }
 
 const { distanceMeters } = new Function(
-  `${sliceFunction("distanceMeters")}\nreturn { distanceMeters };`,
+  `${sliceFunction(html, "distanceMeters")}\nreturn { distanceMeters };`,
 )();
 
 // 実データから座標を引く（水前寺＝駅ビルの NAOSEL 水前寺整骨院）。
@@ -138,9 +123,9 @@ assert.equal(names(await atKikuyo("水前寺 NAOSEL"))[0], "NAOSEL水前寺整�
   "地名ヒントが距離より優先される");
 
 // --- バス停候補 ---
-const tierSource = sliceFunction("stopMatchTier");
-const categoriesSource = sliceBetween("const poiCategories = {", "};");
-const stopFnSource = sliceFunction("searchStopPlaces", "async function ");
+const tierSource = sliceFunction(html, "stopMatchTier");
+const categoriesSource = sliceBetween(html, "const poiCategories = {", "};");
+const stopFnSource = sliceFunction(html, "searchStopPlaces", "async function ");
 const rawStops = lite.stops.map(stop => ({ ...stop }));
 const stopSearch = rawStops.map(stop => ({
   stop,
@@ -155,7 +140,7 @@ const ensureGeo = async () => {
 };
 function buildStopSearch(lastPosition) {
   return new Function("stopSearch", "normalize", "ensureGeo", "lastPosition",
-    `${tierSource}\n${categoriesSource}\n${sliceFunction("distanceMeters")}\n${stopFnSource}\nreturn searchStopPlaces;`,
+    `${tierSource}\n${categoriesSource}\n${sliceFunction(html, "distanceMeters")}\n${stopFnSource}\nreturn searchStopPlaces;`,
   )(stopSearch, normalize, ensureGeo, lastPosition);
 }
 await ensureGeo();

@@ -4,6 +4,7 @@
 // - リンク作成も行き先0件では止まる
 // 受け取り側（自宅だけの旧リンクの取り込み）は従来どおりで、
 // test-simpledests 側で固定している。
+import { strictElements } from "./strict-elements.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -22,7 +23,11 @@ function sliceFunction(name) {
 function makePickedHarness() {
   const toNames = { disabled: false };
   const box = { replaceChildren() {}, append() {} };
-  const $ = id => (id === "family-to-names" ? toNames : box);
+  const $ = strictElements({
+    "family-picked": box, "family-to-names": toNames,
+    "family-search": { hidden: false }, "family-more-dests": { hidden: true },
+  });
+  assert.throws(() => $("unknown"), /未知のID: unknown/);
   const elementStub = () => ({ append() {} });
   const factory = new Function(
     "$", "element", "familyRemoveButton", "renderFamilyResults", "SIMPLE_DESTS_MAX",

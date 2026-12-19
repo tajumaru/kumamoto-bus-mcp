@@ -2,6 +2,7 @@
 // 停留所の多い便では「今ここ」「ここから乗車」が画面のずっと下に
 // あるため、開いた時だけ対象の行まで寄せる。再描画（updateDetails）
 // では寄せない（読んでいる途中で引っ張られないため）。
+import { strictElements } from "./strict-elements.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -51,7 +52,9 @@ function makeEnv(rows) {
   const list = { querySelector: selector => rows[selector] ?? null };
   const factory = new Function("$",
     sliceFunction(html, "scrollRouteListToCurrent") + "\nreturn { scrollRouteListToCurrent };");
-  return factory(() => list);
+  const $ = strictElements({ "route-list": list });
+  assert.throws(() => $("unknown"), /未知のID: unknown/);
+  return factory($);
 }
 {
   const now = fakeRow(); const boarding = fakeRow();
