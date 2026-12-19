@@ -543,24 +543,25 @@ async function claimHandoffCode(code) {
 }
 
 async function claimPickupCode(code) {
-  const result = await claimHandoffPayload(code);
+  const result = await claimHandoffPayload(code, "pickup");
   if (result.ok && result.payload.kind !== "pickup") return { ok: false, reason: "destination" };
   return result;
 }
 
-async function claimHandoffPayload(code) {
+async function claimHandoffPayload(code, expect) {
   let response;
   try {
     response = await fetch("/api/handoff/claim", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, expect }),
     });
   } catch { return { ok: false, reason: "error" }; }
   if (response.status === 200) {
     const body = await response.json().catch(() => null);
     return body?.payload ? { ok: true, payload: body.payload } : { ok: false, reason: "error" };
   }
+  if (expect === "pickup" && response.status === 422) return { ok: false, reason: "destination" };
   if (response.status === 410) return { ok: false, reason: "expired" };
   if (response.status === 409) return { ok: false, reason: "used" };
   if (response.status === 404) return { ok: false, reason: "not_found" };

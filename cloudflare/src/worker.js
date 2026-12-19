@@ -1950,6 +1950,10 @@ export class HandoffStore {
       return Response.json({ error: "bad_payload" }, { status: 500, headers: { "Cache-Control": "no-store" } });
     }
     if (payload.kind !== "pickup") {
+      // 待つココに誤入力しても、かんたんモードで使えるように残す。
+      if (body.expect === "pickup") {
+        return Response.json({ error: "kind_mismatch" }, { status: 422, headers: { "Cache-Control": "no-store" } });
+      }
       // 行き先だけは1回限り。元の期限まで使用済みの控えを残す。
       await this.state.storage.delete(key);
       await this.state.storage.delete(tombKey);

@@ -61,6 +61,9 @@ const post = (store, path, body, ip = "203.0.113.10") => store.fetch(new Request
   assert.ok(record, "番号が保存される");
   assert.equal(JSON.parse(record.payload).dests[0].name, "熊本市民病院", "材料がそのまま保存される");
 
+  const mismatch = await post(store, "/api/handoff/claim", { code, expect: "pickup" });
+  assert.equal(mismatch.status, 422);
+  assert.deepEqual(await mismatch.json(), { error: "kind_mismatch" }, "行き先の内容は返さない");
   const claimed = await post(store, "/api/handoff/claim", { code });
   assert.equal(claimed.status, 200, "受け取れる");
   assert.deepEqual((await claimed.json()).payload, payload, "材料がそのまま戻る");
@@ -252,6 +255,11 @@ function makeClient() {
   assert.notEqual(dest.code, code);
   assert.equal((await api.claimHandoffCode(code)).ok, false);
   assert.equal((await api.claimPickupCode(dest.code)).reason, "destination");
+  assert.ok(storage.map.has("c:" + dest.code), "待つココでは行き先を消さない");
+  assert.ok(storage.map.has("x:" + dest.code), "期限切れの案内も残す");
+  assert.equal(storage.map.has("u:" + dest.code), false, "使用済みにしない");
+  const received = await api.claimHandoffCode(dest.code);
+  assert.deepEqual(received.dests, payload.dests, "同じ番号で行き先を受け取れる");
   assert.equal((await api.claimHandoffCode(dest.code)).reason, "used");
   for (let i = 0; i < 2; i++) {
     assert.deepEqual(await api.claimPickupCode(code), { ok: true, payload: trip });
