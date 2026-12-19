@@ -1,4 +1,5 @@
 // 監査第10弾「中」7件の回帰テスト。
+import { strictElements } from "./strict-elements.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { HandoffStore, HANDOFF_EXPIRED_NOTICE_MS, PushStore } from "../src/worker.js";
@@ -177,7 +178,7 @@ const generationGuard = fn(core, "makeGenerationGuard");
 // 中5：初期表示と空欄のフォールバックから同じ既定名を作り、リンクで往復する。
 {
   const dest = { name: "ヤマダデンキ Tecc LIFE SELECT 熊本春日店", lat: 32.79, lon: 130.68 };
-  const makeFamily = new Function("dest",
+  const makeFamily = new Function("dest", "strictElements",
     ["defaultFamilyLabel", "renderFamilyNames", "familyCollectLabels"].map(name => fn(simple, name)).join("") +
     ["SIMPLE_DESTS_MAX", "destLinkCompressedPrefix"].map(name => declaration(core, name)).join("") +
     ["encodeSettingsText", "decodeSettingsText", "bytesToBase64Url", "base64UrlToBytes",
@@ -190,13 +191,14 @@ const generationGuard = fn(core, "makeGenerationGuard");
     const invalidateFamilyHandoff = () => {};
     const input = { setAttribute() {}, addEventListener() {} };
     const box = { append() {}, replaceChildren() {}, querySelectorAll() { return [input]; } };
-    const $ = () => box;
+    const $ = strictElements({ "family-names": box });
     const element = () => box;
     const document = { createElement() { return input; } };
     const renderFamilyBoard = () => box;
-    return { renderFamilyNames, familyCollectLabels, input, buildDestLinkUrl, parseDestLinkDecoded };
+    return { $, renderFamilyNames, familyCollectLabels, input, buildDestLinkUrl, parseDestLinkDecoded };
     `);
-  const api = makeFamily(dest);
+  const api = makeFamily(dest, strictElements);
+  assert.throws(() => api.$("unknown"), /未知のID: unknown/);
   api.renderFamilyNames();
   const label = api.input.value;
   assert.ok(label.length <= 30);

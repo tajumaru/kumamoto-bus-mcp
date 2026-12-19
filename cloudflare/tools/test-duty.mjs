@@ -10,6 +10,7 @@
 // - 詳細ページのリンクは経路で違う（本日ページ=detail.php、予定
 //   ページ=detail2.php）ので、両経路で電話が付くことも見る
 // - 通常モードの入口と専用画面、病院検索、かんたんモードの表示条件を検証する。
+import { strictElements } from "./strict-elements.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
@@ -700,11 +701,13 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
 
     const box = { hidden: true };
     const button = {};
+    const $ = strictElements({ "simple-duty": box, "simple-duty-open": button });
+    assert.throws(() => $("unknown"), /未知のID: unknown/);
     const paint = new Function("$", "loadDutyData", "isDutyDay", "dutyInShowWindow",
       "dutyReceptionEnded", "dutyDateRelation",
       sliceBetween(simpleSource, "async function paintSimpleDutyButton", "\n}\n") +
       "return paintSimpleDutyButton;",
-    )(id => id === "simple-duty" ? box : button, async () => medicalOnly,
+    )($, async () => medicalOnly,
       isDutyDay, dutyInShowWindow, dutyReceptionEnded, dutyDateRelation);
     Date.now = () => jst(16, 59);
     await paint();
