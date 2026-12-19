@@ -1813,7 +1813,50 @@
   #pickup-nearby { display: grid; grid-template-columns: auto 1fr; row-gap: 0; }
   #pickup-nearby svg { grid-row: span 2; }
   #pickup-code-form { margin-top: .75rem; }
-  .pickup-code-number { display: block; font-size: 3rem; letter-spacing: .15em; }
+  @font-face {
+    font-family: Yomogi;
+    src: url("/fonts/yomogi-subset.woff2") format("woff2");
+    font-display: swap;
+  }
+  #pickup-result:has(.pickup-paper) { padding: 0; background: transparent; }
+  .pickup-paper {
+    font-family: Yomogi, sans-serif; color: #322c20;
+    filter: drop-shadow(0 7px 10px #39280738);
+    --paper: radial-gradient(ellipse, #f9f3df, #f6efd9 68%, #ede4cc);
+  }
+  .paper-top, .paper-actions { position: relative; background: var(--paper); padding: 0 7.5%; }
+  .paper-top { border-radius: 10px 10px 0 0; padding-block: 1.8rem 1.2rem; }
+  .paper-top::before {
+    content: ""; position: absolute; top: -1px; left: 33%; width: 34%; height: 1.5rem;
+    background: #e3d39699; transform: rotate(-3deg); box-shadow: 0 1px 2px #59491e30;
+  }
+  .paper-top h2 { font: 1.6rem Yomogi, sans-serif; color: inherit; margin: 0; }
+  .pickup-code-number { display: block; font-size: min(24vw, 6rem); line-height: 1.3; letter-spacing: .05em; font-weight: normal; }
+  .paper-top p { margin: 0; color: #6e634b; }
+  .paper-actions { display: flex; gap: 7%; padding-block: 1.25rem 1.5rem; border-radius: 0 0 10px 10px; }
+  .paper-actions::before {
+    content: ""; position: absolute; inset: 0 7.5% auto; border-top: 2px dashed #b7a57b;
+  }
+  .paper-actions button {
+    display: grid; justify-items: center; gap: .35rem; padding: 0; border: none;
+    background: transparent; color: #453b28; font: .8rem Yomogi, sans-serif; box-shadow: none;
+  }
+  .paper-actions span {
+    display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 50%;
+    background: #fffdf2; border: 2px solid currentColor; box-shadow: 0 4px 6px #49391726;
+  }
+  .torn .paper-top {
+    clip-path: polygon(0 0,100% 0,100% 99%,96% 100%,92% 98%,88% 99%,83% 98%,78% 100%,70% 99%,67% 100%,61% 98%,57% 99%,52% 98%,48% 100%,42% 98%,37% 100%,32% 98%,29% 99%,26% 98%,21% 100%,14% 98%,10% 100%,6% 98%,3% 100%,0 99%);
+  }
+  .torn .paper-actions {
+    clip-path: polygon(0 2%,3% 4%,6% 0,10% 4%,14% 0,21% 4%,26% 0,29% 2%,32% 0,37% 4%,42% 0,48% 4%,52% 0,57% 2%,61% 0,67% 4%,70% 2%,78% 4%,83% 0,88% 2%,92% 0,96% 4%,100% 2%,100% 100%,0 100%);
+    animation: tear-paper .6s ease-in forwards;
+  }
+  .torn .paper-actions::before { top: 9px; }
+  @keyframes tear-paper {
+    45% { transform: translateY(1rem) rotate(3deg); opacity: 1; }
+    to { transform: translateY(5rem) rotate(8deg); opacity: 0; }
+  }
   #pickup-search::after {
     content: ""; display: block; height: min(68vw, 280px); margin-top: .75rem;
     background: url("./pickup-scene.webp") center / contain no-repeat;

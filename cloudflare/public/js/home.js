@@ -3749,6 +3749,16 @@ async function selectSendStop(name) {
   panel.append(back);
 }
 
+function pickupPaperButton(label, accessibleName, path, action) {
+  const node = button(label, action);
+  node.setAttribute("aria-label", accessibleName);
+  const icon = element("span");
+  icon.innerHTML = `<svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24"
+    fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="${path}"/></svg>`;
+  node.prepend(icon);
+  return node;
+}
+
 function selectSendBus(bus, name) {
   const state = { buses: [bus] };
   pickup = state;
@@ -3794,18 +3804,34 @@ function selectSendBus(bus, name) {
       const share = text + `\nアプリ「くまもとバスどこ？」の「待つココ」で、番号 ${code} を入れてね（${until}まで有効）。`;
       status.textContent = "";
       panel.className = "";
-      panel.replaceChildren(element("h2", "待つココの番号"),
+      const paper = element("div", undefined, "pickup-paper");
+      const top = element("div", undefined, "paper-top");
+      const actions = element("div", undefined, "paper-actions");
+      top.append(element("h2", "待つココの番号"),
         element("strong", code, "pickup-code-number"),
-        element("p", until.replace(":", "時") + "分まで有効"),
-        button("送る", () => shareTextOrCopy(share, status)),
-        button("番号をコピー", async () => {
+        element("p", until.replace(":", "時") + "分まで有効"));
+      actions.append(
+        pickupPaperButton("送る", "送る", "M5 13v8h14v-8M12 15V3m-6 6 6-6 6 6",
+          () => shareTextOrCopy(share, status)),
+        pickupPaperButton("コピー", "番号をコピー", "M6 15H3V3h12v3M9 9h12v12H9z", async () => {
           try {
             await navigator.clipboard.writeText(code);
             status.textContent = "番号をコピーしました。";
           } catch {
             status.textContent = "コピーできませんでした。番号を直接伝えてください。";
           }
-        }), status, button("便を選び直す", () => selectSendStop(name)));
+        }),
+        pickupPaperButton("選び直す", "便を選び直す", "M10 5 4 11l6 6M4 11h9q7 0 7 8", () => {
+          if (paper.classList.contains("torn")) return;
+          paper.classList.add("torn");
+          for (const control of actions.children) control.disabled = true;
+          void revokePickupCode(code);
+          setTimeout(() => {
+            if (pickup === state && paper.isConnected) selectSendStop(name);
+          }, 600);
+        }));
+      paper.append(top, actions);
+      panel.replaceChildren(paper, status);
       window.scrollTo({ top: 0 });
     }, position === preset);
     row.className = "row";
