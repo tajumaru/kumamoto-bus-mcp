@@ -25,12 +25,12 @@
     {
       "action": "assert_eval",
       "expect": true,
-      "js": "(()=>{Object.defineProperty(navigator,'share',{value:async({text})=>{window.sharedText=text;}});const row=document.querySelector('.send-list li:last-child button');window.waitAt=row.querySelector('.tl-name').textContent;row.click();return window.sharedText.startsWith('この便に乗ったよ！')&&window.sharedText.includes(window.waitAt);})()"
+      "js": "(async()=>{Object.defineProperty(navigator,'share',{value:async({text})=>{window.sharedText=text;}});const row=document.querySelector('.send-list li:last-child button');window.waitAt=row.querySelector('.tl-name').textContent;row.click();for(let i=0;i<90;i++){const code=document.querySelector('#pickup-result .pickup-code-number')?.textContent;if(/^\\d{4}$/.test(code)){if(window.sharedText!==undefined)return false;const send=[...document.querySelectorAll('#pickup-result button')].find(b=>b.textContent==='送る');send.click();return window.sharedText.startsWith('この便に乗ったよ！')&&window.sharedText.includes(window.waitAt)&&window.sharedText.split('\\n').some(line=>line.includes('番号 '+code+' を入れてね')&&/（\\d{1,2}:\\d{2}まで有効）。/.test(line));}await new Promise(r=>setTimeout(r,500));}return false;})()"
     },
     {
       "action": "assert_eval",
       "expect": true,
-      "js": "(async()=>{const url=new URL(window.sharedText.split(' ').pop());await restoreSharedBus(url.searchParams);const view=document.querySelector('.pickup-track');return view.querySelector('h2').textContent===window.waitAt&&view.innerText.includes('送ってもらったバスを見ています');})()"
+      "js": "(async()=>{const url=new URL(window.sharedText.match(/https?:\\/\\/[^\\s]+/)[0]);await restoreSharedBus(url.searchParams);const view=document.querySelector('.pickup-track');return view.querySelector('h2').textContent===window.waitAt&&view.innerText.includes('送ってもらったバスを見ています');})()"
     },
     {
       "action": "assert_eval",
