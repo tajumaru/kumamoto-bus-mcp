@@ -1394,65 +1394,8 @@ function renderDepartures() {
   }
   const target = selection;
   const targetIds = targetStopIds(target) ?? [];
-  // 全便モードは全便の停車順がそろってから描く。それ以外は次の
-  // 数便分を先に読み（ensureStopDeparturesFirst）、残りは後追いで
-  // 読み終えたら描き直す。
-  const pending = fullLoaded && !fullLoadFailed && (fulldayMode
-    ? ensureStopDepartures(targetIds, true)
-    : ensureStopDeparturesFirst(targetIds, true));
-  if (fullLoaded && !fullLoadFailed && !fulldayMode) {
-    // 後追いは先行分が終わってから、さらに画面が落ち着くまで
-    // 遅らせて始める（帯域を先行分に譲り、開いた直後の転送を
-    // 絞るため。scheduleRestLoad が下限・上限とスクロール起点を
-    // 見る）。開始時点で別のバス停に移っていたら読み始めない。
-    const beginRest = () => {
-      const rest = ensureStopDepartures(targetIds, true);
-      if (rest) rest.then(() => {
-        if (selection === target && departureRenderGuard.isCurrent(generation)) {
-          renderDepartures();
-          void refreshRealtime();
-        }
-      });
-    };
-    const armRest = () => scheduleRestLoad(beginRest,
-      () => selection === target && departureRenderGuard.isCurrent(generation));
-    if (pending) pending.then(armRest, armRest);
-    else armRest();
-  }
-  // ベルは通知側（push.js）が組み立てて返し、置くのは見出しアイコン列の
-  // 所有者であるここ（描画の所有権。ARCHITECTURE.md 参照）。
-  const pushBell = renderPushAction(actions, fullLoaded && !fullLoadFailed && !pending);
-  if (pushBell) headIcons.append(pushBell);
-  if (selection.route !== undefined || selection.head !== undefined) {
-    actions.append(button("すべての路線", () => selectStop({ ...origin, destinations: selection.destinations })));
-  }
-  if (selection.destinations) {
-    actions.append(element("span", "行き先付近に停まる直通バス", "muted"),
-      button("直通の絞り込みを解除", () => selectStop(origin)));
-  }
-  if (selection.distances) {
-    // 現在地付近の一覧は開いた瞬間の位置で固定されるので、移動した
-    // 後に位置を取り直して作り直せる導線を1つだけ置く（自動追跡は
-    // 電池の都合でしない）。置き場所は操作ブロックのピルボタンでは
-    // なく、見出し右上のアイコン列（ベル・読み上げと同格の .icon-btn）。
-    // 成功すれば selectStop が描き直す。失敗した時は案内文が上の
-    // 検索欄に出るので、終わったらこの画面のままなら描き直して
-    // ボタンを戻す（別の画面へ移っていたら何もしない）。
-    // 終バス後は出さない（運行情報の取得停止と足並みをそろえ、
-    // 時刻表だけの画面で更新が生きているように見せない）。
-    if (!rtQuietHours()) {
-      const refreshBtn = button("", () => {
-        refreshBtn.disabled = true;
-        locateNearbyStops(true, () => {
-          if (selection === target) renderDepartures();
-        });
-      });
-      refreshBtn.classList.add("icon-btn", "geo-refresh-icon");
-      refreshBtn.setAttribute("aria-label", "現在地を更新");
-      refreshBtn.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>';
-      headIcons.append(refreshBtn);
-    }
-  }
+  const pending = loadDepartures();
+  appendStopActions();
   paintRtStatus(true);
   // paintRtStatus は予測の鮮度が切り替わった時に renderDepartures を
   // 呼び戻す（相互再入）。その場合は新しい世代が画面を描き終えている
@@ -1465,12 +1408,7 @@ function renderDepartures() {
   list.replaceChildren();
   if (!fullLoaded || fullLoadFailed || pending) {
     if (!fullLoadFailed) list.append(skeletonCard(), skeletonCard(), skeletonCard());
-    if (pending) pending.then(() => {
-      if (selection === target && departureRenderGuard.isCurrent(generation)) {
-        renderDepartures();
-        void refreshRealtime();
-      }
-    });
+    if (pending) pending.then(refreshLoadedDepartures);
     $("bus-status").textContent = fullLoadFailed
       ? "発車時刻のデータを読み込めませんでした。ページを再読み込みしてください。"
       : "発車時刻のデータを読み込んでいます…";
@@ -1482,21 +1420,7 @@ function renderDepartures() {
   // 「本日の全便」との切替。全便モードでも行き先チップと
   // 高速・特急・空港の絞り込みはそのまま効かせる。
   const fullday = fulldayMode ? fulldayBuses(selection, now) : null;
-  // 全便表示の切替は操作ボタンの行と分け、小さめの別行に置く
-  // （読み上げは見出し右上のアイコン列へ移した）。絞り込みはさらに
-  // 下の、見出し付きの行に置く。
-  const subActions = element("div", undefined, "row sub-actions");
-  const modeToggle = button(fulldayMode ? "これからの便に戻る" : "本日の全便を見る", () => {
-    fulldayMode = !fulldayMode;
-    renderDepartures();
-    if (fulldayMode) $("buses").querySelector(".fd-next")?.scrollIntoView({ block: "center" });
-  });
-  modeToggle.setAttribute("aria-pressed", String(fulldayMode));
-  subActions.append(modeToggle);
-  if (!selection.ids && targetIds.length) {
-    subActions.append(button("遅れの記録", () => openDelayRecord(targetIds)));
-  }
-  actions.append(subActions);
+  appendModeControls();
   const filters = element("div", undefined, "filters");
   const pool = fullday ? fullday.buses : matches;
   // 適用中は、対象の便が母数から消えてもトグル自体は出し続ける
@@ -1517,194 +1441,27 @@ function renderDepartures() {
   const upcomingAll = matches.filter(bus => bus.predicted >= now
     || (!selection.distances && unconfirmedDeparture(bus, now)))
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
-  // 行き先チップ：このバス停から出る行き先が2つ以上ある時に並べる。
-  // 全便モードでは過ぎた便も含めた今日の全便を行き先の母数にする
-  // （もう出た行き先でも絞れるように）。
-  const chipSource = fullday
-    ? [...fullday.buses].sort((a, b) => a.scheduled - b.scheduled)
-    : upcomingAll;
-  const headKeys = [...new Set(chipSource.map(bus => String(bus.head)))];
-  if (headFilter !== null && !headKeys.includes(headFilter)) headFilter = null;
-  // のりばの候補は先に確定させる（行き先との相互絞り込みで使うため）。
-  // 母数は行き先チップと同じ chipSource にそろえる（監査ラウンド7・
-  // A7。全便モードで行き先は全便から作るのに、のりばだけ未来の便
-  // から作ると、過ぎた便しかないのりばが候補から抜け落ちる）。
   const pfOf = busPlatform;
-  const pfKeys = [...new Set(chipSource.map(pfOf).filter(pf => pf !== ""))]
-    .sort((a, b) => a.localeCompare(b, "ja", { numeric: true }));
-  if (platformFilter !== null && !pfKeys.includes(platformFilter)) platformFilter = null;
-  // 候補の相互絞り込み：一方を選んだら、もう一方は実際に組み合わせが
-  // ある候補だけを選べるようにする（0件になる組み合わせを選ばせない）。
-  // 判定の母数は、画面で実際に絞り込みが効く便の集合にそろえる。
-  // 高速・特急・空港の絞り込みも母数に反映する（監査ラウンド7・
-  // A7。反映しないと、高速便の無い行き先・のりばが選べてしまい、
-  // 選ぶと0件になる）。
-  const filterPool = (fullday ? fullday.buses : upcomingAll)
-    .filter(bus => !expressOnly || routeBadge(bus));
-  // 両方選ばれているのに組み合わせが無くなった状態（時刻の経過で便が
-  // 出発した等）は、のりば側を外して一貫させる。
-  if (headFilter !== null && platformFilter !== null &&
-      !platformsServedByHead(filterPool, headFilter).has(platformFilter)) {
-    platformFilter = null;
-  }
-  const validHeads = platformFilter !== null
-    ? headsServedByPlatform(filterPool, platformFilter, headKeys) : null;
-  const validPlatforms = headFilter !== null
-    ? platformsServedByHead(filterPool, headFilter) : null;
-  // 選べる候補を先に並べ、選べない候補は後ろで薄く出す。
-  const orderedHeadKeys = validHeads === null ? headKeys
-    : [...headKeys.filter(key => validHeads.has(key)),
-       ...headKeys.filter(key => !validHeads.has(key))];
-  const orderedPfKeys = validPlatforms === null ? pfKeys
-    : [...pfKeys.filter(key => validPlatforms.has(key)),
-       ...pfKeys.filter(key => !validPlatforms.has(key))];
-  // 折りたたみ式の絞り込み（A案・採用）: チップの行は chipRows に集め、最後に
-  // 「絞り込み」1行の後ろへ開いた時だけ差し込む。
-  const chipRows = element("div", undefined, "chip-rows");
-  const headRowShown = headKeys.length >= 2;
-  const platformRowShown = pfKeys.length >= 2;
-  if (headRowShown) {
-    const row = element("div", undefined, "row");
-    row.append(element("span", "行き先で絞る", "filter-label"));
-    for (const key of visibleFilterKeys(orderedHeadKeys, headFilter, headChipsExpanded)) {
-      const chip = button(`${data.heads[key]}行き`, () => {
-        headFilter = headFilter === key ? null : key;
-        // 絞り込み: 選んだら畳む（条件は上の1行に残る）。
-        filtersOpen = false;
-        renderDepartures();
-      });
-      chip.classList.add("chip", "small");
-      chip.setAttribute("aria-pressed", String(headFilter === key));
-      if (validHeads !== null && !validHeads.has(key)) chip.disabled = true;
-      row.append(chip);
-    }
-    if (headKeys.length > FILTER_CHIP_LIMIT) {
-      const toggle = button(headChipsExpanded ? "少なく表示" : `すべて見る（全${headKeys.length}件）`, () => {
-        headChipsExpanded = !headChipsExpanded;
-        renderDepartures();
-      });
-      toggle.classList.add("chip", "small");
-      toggle.setAttribute("aria-expanded", String(headChipsExpanded));
-      row.append(toggle);
-    }
-    chipRows.append(row);
-  }
-  // のりばチップ：同名バス停に複数ののりば（pf）があり、それぞれから
-  // 発車がある時にだけ並べる。pf を持つ発車が1種類だけのバス停や、
-  // pf が無いバス停では出さない（pfKeys は上の相互絞り込みで確定済み）。
-  if (platformRowShown) {
-    const row = element("div", undefined, "row");
-    row.append(element("span", "のりばで絞る", "filter-label"));
-    for (const key of visibleFilterKeys(orderedPfKeys, platformFilter, platformChipsExpanded)) {
-      const chip = button(`${key}のりば`, () => {
-        platformFilter = platformFilter === key ? null : key;
-        // 絞り込み: 選んだら畳む（条件は上の1行に残る）。
-        filtersOpen = false;
-        renderDepartures();
-      });
-      chip.classList.add("chip", "small");
-      chip.setAttribute("aria-pressed", String(platformFilter === key));
-      if (validPlatforms !== null && !validPlatforms.has(key)) chip.disabled = true;
-      row.append(chip);
-    }
-    if (pfKeys.length > FILTER_CHIP_LIMIT) {
-      const toggle = button(platformChipsExpanded ? "少なく表示" : `すべて見る（全${pfKeys.length}件）`, () => {
-        platformChipsExpanded = !platformChipsExpanded;
-        renderDepartures();
-      });
-      toggle.classList.add("chip", "small");
-      toggle.setAttribute("aria-expanded", String(platformChipsExpanded));
-      row.append(toggle);
-    }
-    chipRows.append(row);
-  }
-  // 絞り込み: チップ群がある時は、まず「絞り込み＋現在の条件」の1行だけを
-  // 出す。タップで開き、条件を選ぶと畳む（もう一度タップすれば開ける）。
-  // 適用中の条件がある時は、チップ行が出ない状況（候補が1つ以下に
-  // 減った等）でも条件の行は出し続ける（監査ラウンド7・A7。行ごと
-  // 消えると、絞り込みが効いたまま外せなくなる）。
-  const activeFilters = [];
-  if (headFilter !== null) activeFilters.push(`行き先：${data.heads[headFilter]}行き`);
-  if (platformFilter !== null) activeFilters.push(`${platformFilter}のりば`);
-  if (chipRows.childElementCount || activeFilters.length) {
-    const summary = element("div", undefined, "row filter-summary-row");
-    if (chipRows.childElementCount) {
-      const toggle = button(filtersOpen ? "絞り込みを閉じる" : "絞り込み", () => {
-        filtersOpen = !filtersOpen;
-        renderDepartures();
-      });
-      toggle.classList.add("chip", "small");
-      toggle.setAttribute("aria-expanded", String(filtersOpen));
-      summary.append(toggle);
-    }
-    summary.append(element("span", activeFilters.length ? activeFilters.join("／") : "条件なし", "filter-current"));
-    // 適用中の条件のチップ行が出ていない時は、ここから外せるように
-    // する（チップ行がある時は従来どおりチップの再タップで外す）。
-    if ((headFilter !== null && !headRowShown) || (platformFilter !== null && !platformRowShown)) {
-      const clear = button("絞り込みを解除", () => {
-        headFilter = null;
-        platformFilter = null;
-        renderDepartures();
-      });
-      clear.classList.add("chip", "small");
-      summary.append(clear);
-    }
-    filters.append(summary);
-    if (filtersOpen && chipRows.childElementCount) filters.append(chipRows);
-  }
-  if (filters.childElementCount) actions.append(filters);
+  appendFilters();
   // 現在地付近の一覧だけ、歩いて間に合わない便を後ろに回す
   // （selection.distances が無い通常の一覧では並びは変わらない）。
   const upcoming = orderNearbyBuses(upcomingAll.filter(bus =>
     (!expressOnly || routeBadge(bus)) && busMatchesHeadFilter(bus) &&
     (platformFilter === null || pfOf(bus) === platformFilter)),
     selection.distances, now);
-  // 読み上げ用に、画面に出ている先頭2本を控える。あと何分は押した
-  // 時点で数え直すので、予測時刻と遅れだけを持っておく。
-  // 読み上げは、証拠が無い便（定刻が過去）を次のバスとして読まない。
-  speechBuses = upcoming.filter(bus => !unconfirmedDeparture(bus, now)).slice(0, 2).map(bus => ({
-    head: data.heads[bus.head],
-    predicted: bus.predicted,
-    delay: bus.live ? bus.delay : 0,
-    nextDay: bus.scheduled >= midnight + daySeconds,
-  }));
-  if ("speechSynthesis" in window) {
-    // 読み上げも副次操作として、見出し右上のアイコン列（★・共有・ベル）
-    // に同格で置く。読み上げ中はベルの登録済みと同じく金色＋塗りで
-    // 状態が見て分かるようにする。
-    const speechBtn = button("", toggleSpeech, speechSpeaking);
-    speechBtn.classList.add("icon-btn", "speech-icon");
-    speechBtn.setAttribute("aria-label", speechSpeaking ? "読み上げを止める" : "読み上げ");
-    speechBtn.innerHTML = `<svg width="21" height="21" viewBox="0 0 24 24" fill="${speechSpeaking ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
-    headIcons.append(speechBtn);
-  }
+  prepareSpeech();
   if (fullday) {
     renderFullday(fullday, last, first, now, generation, target);
     return;
   }
-  const today = upcoming.filter(bus => bus.scheduled < midnight + daySeconds);
-  if (!upcoming.length && (expressOnly || headFilter !== null || platformFilter !== null)) {
-    list.append(element("p", headFilter !== null
-      ? "この行き先の便は、この先の時刻表にありません。"
-      : platformFilter !== null
-        ? "こののりばの便は、この先の時刻表にありません。"
-        : "高速・特急・空港の便は、この先の時刻表にありません。"));
-    list.append(element("p", "上の絞り込みを外すと、他の便が表示されます。", "muted"));
-  } else {
-    if (!today.length) {
-      const hadService = matches.some(bus => bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds);
-      // 今日の全便への導線は上部のモード切替で足りるので、ここには
-      // ボタンを重ねて出さない。
-      list.append(element("p", emptyDayMessage(hadService, upcoming.length > 0)));
-    }
-  }
+  appendEmptyMessages();
   // 始発前（今日の便がまだ1本も出ていない）かどうか。終バス後の
   // 翌日分と同じ見出しで、始発のまとまりだと分かるようにする。
   const todaysPool = matches.filter(bus => bus.scheduled < midnight + daySeconds);
   const dayNotStarted = todaysPool.length > 0 && todaysPool.every(bus => bus.predicted >= now);
+  const foldedCards = [];
   const shown = upcoming.slice(0, 16);
   const foldFlags = nextDayFoldFlags(shown, midnight + daySeconds);
-  const foldedCards = [];
   // カードの枠と畳み判定は従来の列で確定し、発車日ごとに方面を並べる。
   const visible = shown.map((bus, i) => ({ bus, folded: foldFlags[i] }));
   const nextMidnight = midnight + daySeconds;
@@ -1760,6 +1517,300 @@ function renderDepartures() {
     if (cardVia) card.append(element("small", `経由：${cardVia}`, "muted"));
     if (pending) card.append(element("small", "遅れている可能性があります。", "muted"));
     if (fares.flat?.[bus.route]) card.append(element("small", `運賃 ${fares.flat[bus.route]}円（全区間均一）`, "muted"));
+    appendDepartureDetails(card, bus);
+    if (item.folded) {
+      card.classList.add("nextday-folded");
+      foldedCards.push(card);
+    }
+    list.append(card);
+  }
+  // 畳んだ翌日分がある時は、行き先候補の畳みと同じ流儀のボタンで
+  // 開けるようにする（破線のピル＋本数の明示＋aria-expanded）。
+  if (foldedCards.length) {
+    const moreLabel = `翌日の便をもっと見る（あと${foldedCards.length}本） ▽`;
+    const more = button(moreLabel, () => {
+      const open = foldedCards[0].classList.contains("nextday-folded");
+      for (const card of foldedCards) card.classList.toggle("nextday-folded", !open);
+      more.textContent = open ? "翌日の便を畳む △" : moreLabel;
+      more.setAttribute("aria-expanded", String(open));
+    });
+    more.classList.add("nextday-more");
+    more.setAttribute("aria-expanded", "false");
+    list.append(more);
+  }
+
+  function refreshLoadedDepartures() {
+    if (selection === target && departureRenderGuard.isCurrent(generation)) {
+      renderDepartures();
+      void refreshRealtime();
+    }
+  }
+
+  function loadDepartures() {
+    // 全便モードは全便の停車順がそろってから描く。それ以外は次の
+    // 数便分を先に読み（ensureStopDeparturesFirst）、残りは後追いで
+    // 読み終えたら描き直す。
+    const pending = fullLoaded && !fullLoadFailed && (fulldayMode
+      ? ensureStopDepartures(targetIds, true)
+      : ensureStopDeparturesFirst(targetIds, true));
+    if (fullLoaded && !fullLoadFailed && !fulldayMode) {
+      // 後追いは先行分が終わってから、さらに画面が落ち着くまで
+      // 遅らせて始める（帯域を先行分に譲り、開いた直後の転送を
+      // 絞るため。scheduleRestLoad が下限・上限とスクロール起点を
+      // 見る）。開始時点で別のバス停に移っていたら読み始めない。
+      const beginRest = () => {
+        const rest = ensureStopDepartures(targetIds, true);
+        if (rest) rest.then(refreshLoadedDepartures);
+      };
+      const armRest = () => scheduleRestLoad(beginRest,
+        () => selection === target && departureRenderGuard.isCurrent(generation));
+      if (pending) pending.then(armRest, armRest);
+      else armRest();
+    }
+    return pending;
+  }
+
+  function appendStopActions() {
+    // ベルは通知側（push.js）が組み立てて返し、置くのは見出しアイコン列の
+    // 所有者であるここ（描画の所有権。ARCHITECTURE.md 参照）。
+    const pushBell = renderPushAction(actions, fullLoaded && !fullLoadFailed && !pending);
+    if (pushBell) headIcons.append(pushBell);
+    if (selection.route !== undefined || selection.head !== undefined) {
+      actions.append(button("すべての路線", () => selectStop({ ...origin, destinations: selection.destinations })));
+    }
+    if (selection.destinations) {
+      actions.append(element("span", "行き先付近に停まる直通バス", "muted"),
+        button("直通の絞り込みを解除", () => selectStop(origin)));
+    }
+    if (selection.distances) {
+      // 現在地付近の一覧は開いた瞬間の位置で固定されるので、移動した
+      // 後に位置を取り直して作り直せる導線を1つだけ置く（自動追跡は
+      // 電池の都合でしない）。置き場所は操作ブロックのピルボタンでは
+      // なく、見出し右上のアイコン列（ベル・読み上げと同格の .icon-btn）。
+      // 成功すれば selectStop が描き直す。失敗した時は案内文が上の
+      // 検索欄に出るので、終わったらこの画面のままなら描き直して
+      // ボタンを戻す（別の画面へ移っていたら何もしない）。
+      // 終バス後は出さない（運行情報の取得停止と足並みをそろえ、
+      // 時刻表だけの画面で更新が生きているように見せない）。
+      if (!rtQuietHours()) {
+        const refreshBtn = button("", () => {
+          refreshBtn.disabled = true;
+          locateNearbyStops(true, () => {
+            if (selection === target) renderDepartures();
+          });
+        });
+        refreshBtn.classList.add("icon-btn", "geo-refresh-icon");
+        refreshBtn.setAttribute("aria-label", "現在地を更新");
+        refreshBtn.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>';
+        headIcons.append(refreshBtn);
+      }
+    }
+  }
+
+  function appendModeControls() {
+    // 全便表示の切替は操作ボタンの行と分け、小さめの別行に置く
+    // （読み上げは見出し右上のアイコン列へ移した）。絞り込みはさらに
+    // 下の、見出し付きの行に置く。
+    const subActions = element("div", undefined, "row sub-actions");
+    const modeToggle = button(fulldayMode ? "これからの便に戻る" : "本日の全便を見る", () => {
+      fulldayMode = !fulldayMode;
+      renderDepartures();
+      if (fulldayMode) $("buses").querySelector(".fd-next")?.scrollIntoView({ block: "center" });
+    });
+    modeToggle.setAttribute("aria-pressed", String(fulldayMode));
+    subActions.append(modeToggle);
+    if (!selection.ids && targetIds.length) {
+      subActions.append(button("遅れの記録", () => openDelayRecord(targetIds)));
+    }
+    actions.append(subActions);
+  }
+
+  function selectableKeysFirst(keys, validKeys) {
+    // 選べる候補を先に並べ、選べない候補は後ろで薄く出す。
+    if (validKeys === null) return keys;
+    return [...keys.filter(key => validKeys.has(key)), ...keys.filter(key => !validKeys.has(key))];
+  }
+
+  function filterChip(label, selected, updateFilter) {
+    const chip = button(label, () => {
+      updateFilter();
+      // 選んだ条件は概要行に残し、チップの一覧は畳む。
+      filtersOpen = false;
+      renderDepartures();
+    });
+    chip.classList.add("chip", "small");
+    chip.setAttribute("aria-pressed", String(selected));
+    return chip;
+  }
+
+  function appendChipToggle(row, count, expanded, toggleExpanded) {
+    if (count <= FILTER_CHIP_LIMIT) return;
+    const toggle = button(expanded ? "少なく表示" : `すべて見る（全${count}件）`, () => {
+      toggleExpanded();
+      renderDepartures();
+    });
+    toggle.classList.add("chip", "small");
+    toggle.setAttribute("aria-expanded", String(expanded));
+    row.append(toggle);
+  }
+
+  function appendFilters() {
+    // 行き先チップ：このバス停から出る行き先が2つ以上ある時に並べる。
+    // 全便モードでは過ぎた便も含めた今日の全便を行き先の母数にする
+    // （もう出た行き先でも絞れるように）。
+    const chipSource = fullday
+      ? [...fullday.buses].sort((a, b) => a.scheduled - b.scheduled)
+      : upcomingAll;
+    const headKeys = [...new Set(chipSource.map(bus => String(bus.head)))];
+    if (headFilter !== null && !headKeys.includes(headFilter)) headFilter = null;
+    // のりばの候補は先に確定させる（行き先との相互絞り込みで使うため）。
+    // 母数は行き先チップと同じ chipSource にそろえる（監査ラウンド7・
+    // A7。全便モードで行き先は全便から作るのに、のりばだけ未来の便
+    // から作ると、過ぎた便しかないのりばが候補から抜け落ちる）。
+    const platformKeys = [...new Set(chipSource.map(pfOf).filter(pf => pf !== ""))]
+      .sort((a, b) => a.localeCompare(b, "ja", { numeric: true }));
+    if (platformFilter !== null && !platformKeys.includes(platformFilter)) platformFilter = null;
+    // 候補の相互絞り込み：一方を選んだら、もう一方は実際に組み合わせが
+    // ある候補だけを選べるようにする（0件になる組み合わせを選ばせない）。
+    // 判定の母数は、画面で実際に絞り込みが効く便の集合にそろえる。
+    // 高速・特急・空港の絞り込みも母数に反映する（監査ラウンド7・
+    // A7。反映しないと、高速便の無い行き先・のりばが選べてしまい、
+    // 選ぶと0件になる）。
+    const filterPool = (fullday ? fullday.buses : upcomingAll)
+      .filter(bus => !expressOnly || routeBadge(bus));
+    // 両方選ばれているのに組み合わせが無くなった状態（時刻の経過で便が
+    // 出発した等）は、のりば側を外して一貫させる。
+    if (headFilter !== null && platformFilter !== null &&
+        !platformsServedByHead(filterPool, headFilter).has(platformFilter)) {
+      platformFilter = null;
+    }
+    const validHeads = platformFilter !== null
+      ? headsServedByPlatform(filterPool, platformFilter, headKeys) : null;
+    const validPlatforms = headFilter !== null
+      ? platformsServedByHead(filterPool, headFilter) : null;
+    const orderedHeadKeys = selectableKeysFirst(headKeys, validHeads);
+    const orderedPlatformKeys = selectableKeysFirst(platformKeys, validPlatforms);
+    // 折りたたみ式の絞り込み（A案・採用）: チップの行は chipRows に集め、最後に
+    // 「絞り込み」1行の後ろへ開いた時だけ差し込む。
+    const chipRows = element("div", undefined, "chip-rows");
+    const headRowShown = headKeys.length >= 2;
+    const platformRowShown = platformKeys.length >= 2;
+    if (headRowShown) {
+      const row = element("div", undefined, "row");
+      row.append(element("span", "行き先で絞る", "filter-label"));
+      for (const key of visibleFilterKeys(orderedHeadKeys, headFilter, headChipsExpanded)) {
+        const chip = filterChip(`${data.heads[key]}行き`, headFilter === key, () => {
+          headFilter = headFilter === key ? null : key;
+        });
+        if (validHeads !== null && !validHeads.has(key)) chip.disabled = true;
+        row.append(chip);
+      }
+      appendChipToggle(row, headKeys.length, headChipsExpanded, () => {
+        headChipsExpanded = !headChipsExpanded;
+      });
+      chipRows.append(row);
+    }
+    // のりばチップ：同名バス停に複数ののりば（pf）があり、それぞれから
+    // 発車がある時にだけ並べる。pf を持つ発車が1種類だけのバス停や、
+    // pf が無いバス停では出さない（platformKeys は上の相互絞り込みで確定済み）。
+    if (platformRowShown) {
+      const row = element("div", undefined, "row");
+      row.append(element("span", "のりばで絞る", "filter-label"));
+      for (const key of visibleFilterKeys(orderedPlatformKeys, platformFilter, platformChipsExpanded)) {
+        const chip = filterChip(`${key}のりば`, platformFilter === key, () => {
+          platformFilter = platformFilter === key ? null : key;
+        });
+        if (validPlatforms !== null && !validPlatforms.has(key)) chip.disabled = true;
+        row.append(chip);
+      }
+      appendChipToggle(row, platformKeys.length, platformChipsExpanded, () => {
+        platformChipsExpanded = !platformChipsExpanded;
+      });
+      chipRows.append(row);
+    }
+    appendFilterSummary(chipRows, headRowShown, platformRowShown);
+    if (filters.childElementCount) actions.append(filters);
+  }
+
+  function appendFilterSummary(chipRows, headRowShown, platformRowShown) {
+    // 絞り込み: チップ群がある時は、まず「絞り込み＋現在の条件」の1行だけを
+    // 出す。タップで開き、条件を選ぶと畳む（もう一度タップすれば開ける）。
+    // 適用中の条件がある時は、チップ行が出ない状況（候補が1つ以下に
+    // 減った等）でも条件の行は出し続ける（監査ラウンド7・A7。行ごと
+    // 消えると、絞り込みが効いたまま外せなくなる）。
+    const activeFilters = [];
+    if (headFilter !== null) activeFilters.push(`行き先：${data.heads[headFilter]}行き`);
+    if (platformFilter !== null) activeFilters.push(`${platformFilter}のりば`);
+    if (chipRows.childElementCount || activeFilters.length) {
+      const summary = element("div", undefined, "row filter-summary-row");
+      if (chipRows.childElementCount) {
+        const toggle = button(filtersOpen ? "絞り込みを閉じる" : "絞り込み", () => {
+          filtersOpen = !filtersOpen;
+          renderDepartures();
+        });
+        toggle.classList.add("chip", "small");
+        toggle.setAttribute("aria-expanded", String(filtersOpen));
+        summary.append(toggle);
+      }
+      summary.append(element("span", activeFilters.length ? activeFilters.join("／") : "条件なし", "filter-current"));
+      // 適用中の条件のチップ行が出ていない時は、ここから外せるように
+      // する（チップ行がある時は従来どおりチップの再タップで外す）。
+      if ((headFilter !== null && !headRowShown) || (platformFilter !== null && !platformRowShown)) {
+        const clear = button("絞り込みを解除", () => {
+          headFilter = null;
+          platformFilter = null;
+          renderDepartures();
+        });
+        clear.classList.add("chip", "small");
+        summary.append(clear);
+      }
+      filters.append(summary);
+      if (filtersOpen && chipRows.childElementCount) filters.append(chipRows);
+    }
+  }
+
+  function prepareSpeech() {
+    // 読み上げ用に、画面に出ている先頭2本を控える。あと何分は押した
+    // 時点で数え直すので、予測時刻と遅れだけを持っておく。
+    // 読み上げは、証拠が無い便（定刻が過去）を次のバスとして読まない。
+    speechBuses = upcoming.filter(bus => !unconfirmedDeparture(bus, now)).slice(0, 2).map(bus => ({
+      head: data.heads[bus.head],
+      predicted: bus.predicted,
+      delay: bus.live ? bus.delay : 0,
+      nextDay: bus.scheduled >= midnight + daySeconds,
+    }));
+    if ("speechSynthesis" in window) {
+      // 読み上げも副次操作として、見出し右上のアイコン列（★・共有・ベル）
+      // に同格で置く。読み上げ中はベルの登録済みと同じく金色＋塗りで
+      // 状態が見て分かるようにする。
+      const speechBtn = button("", toggleSpeech, speechSpeaking);
+      speechBtn.classList.add("icon-btn", "speech-icon");
+      speechBtn.setAttribute("aria-label", speechSpeaking ? "読み上げを止める" : "読み上げ");
+      speechBtn.innerHTML = `<svg width="21" height="21" viewBox="0 0 24 24" fill="${speechSpeaking ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
+      headIcons.append(speechBtn);
+    }
+  }
+
+  function appendEmptyMessages() {
+    const today = upcoming.filter(bus => bus.scheduled < midnight + daySeconds);
+    if (!upcoming.length && (expressOnly || headFilter !== null || platformFilter !== null)) {
+      list.append(element("p", headFilter !== null
+        ? "この行き先の便は、この先の時刻表にありません。"
+        : platformFilter !== null
+          ? "こののりばの便は、この先の時刻表にありません。"
+          : "高速・特急・空港の便は、この先の時刻表にありません。"));
+      list.append(element("p", "上の絞り込みを外すと、他の便が表示されます。", "muted"));
+    } else {
+      if (!today.length) {
+        const hadService = matches.some(bus => bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds);
+        // 今日の全便への導線は上部のモード切替で足りるので、ここには
+        // ボタンを重ねて出さない。
+        list.append(element("p", emptyDayMessage(hadService, upcoming.length > 0)));
+      }
+    }
+  }
+
+  function appendDepartureDetails(card, bus) {
     const trend = trendNote(bus);
     if (trend) card.append(element("small", trend, "muted"));
     if (cardStopDiffers(bus)) {
@@ -1788,25 +1839,6 @@ function renderDepartures() {
     }
     clickableCard(card, () => showBus(bus),
       `${timeText(bus.predicted)}発 ${data.heads[bus.head]}行きの経由を見る`);
-    if (item.folded) {
-      card.classList.add("nextday-folded");
-      foldedCards.push(card);
-    }
-    list.append(card);
-  }
-  // 畳んだ翌日分がある時は、行き先候補の畳みと同じ流儀のボタンで
-  // 開けるようにする（破線のピル＋本数の明示＋aria-expanded）。
-  if (foldedCards.length) {
-    const moreLabel = `翌日の便をもっと見る（あと${foldedCards.length}本） ▽`;
-    const more = button(moreLabel, () => {
-      const open = foldedCards[0].classList.contains("nextday-folded");
-      for (const card of foldedCards) card.classList.toggle("nextday-folded", !open);
-      more.textContent = open ? "翌日の便を畳む △" : moreLabel;
-      more.setAttribute("aria-expanded", String(open));
-    });
-    more.classList.add("nextday-more");
-    more.setAttribute("aria-expanded", "false");
-    list.append(more);
   }
 }
 
