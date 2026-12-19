@@ -2418,68 +2418,12 @@ async function renderRouteResults(refreshBusTimes = true) {
   const { ids, wideIds } = destination;
   const originName = routeOrigin.name;
   const includeTram = typeof routeIncludesTram === "function" && routeIncludesTram();
-  let deadline = null;
-  // 探索の起点時刻。出発モードで未来の時刻が指定されていればその時刻
-  // から探し、指定された時刻より前の便は出さない。
-  let searchFrom = now;
-  // 結果の見出しは、候補が確定してから付ける（到着指定で1件も
-  // 間に合わない時に「までに着く便」と「間に合いません」が並んで
-  // 矛盾しないように）。選んだ日付・時刻を文章で言い直し、利用者
-  // が自分の指定を確認できるようにする。
-  let headingText = null;
-  if (arriveBySelected()) {
-    deadline = arriveByDeadline(now);
-    if (deadline === null) {
-      box.append(element("p", "着きたい時刻を入力してください。", "muted"));
-      return;
-    }
-    headingText = `${dayNameOf(deadline, now)}${$("arrive-by-time").value} までに着く便（遅く出られる順）`;
-    // 「明日」を選んだ時は明日の便だけを探す。今日の残りの便は
-    // 締切より前に着いてしまうが、利用者が探しているのは明日の
-    // 旅程なので、探索の起点を明日の0時に移す（今日＋過ぎた時刻の
-    // 自動読み替えでは起点は今のままで、今夜の便も候補に残す）。
-    if (tomorrowSelected()) {
-      const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
-      searchFrom = midnight + daySeconds;
-    }
-  } else {
-    const startAt = departStartAt(now, $("arrive-by-time").value, tomorrowSelected() ? 1 : 0);
-    if (startAt !== null) {
-      searchFrom = startAt;
-      headingText = `${dayNameOf(searchFrom, now)}${timeText(searchFrom)} から出発する便`;
-    }
+  const plan = routeSearchPlan(now, originName, ids, wideIds);
+  if (plan === null) {
+    box.append(element("p", "着きたい時刻を入力してください。", "muted"));
+    return;
   }
-  // 到着指定では「間に合う」が商品そのものなので、正直な注記を
-  // 見出しのすぐ下に普通の大きさで出す（従来は結果欄の末尾の
-  // 小さい文字だけだった）。
-  const honestNote = deadline !== null
-    ? "時刻表での計算です。バスが遅れると、着く時刻も遅れます。" : null;
-  const hasWide = [...wideIds].some(id => !ids.has(id));
-  // 路面電車を含めない場合も、現在地から最寄りのバス停まで歩いて間に合う便だけを探す。
-  const originWalk = routeOrigin.geo ? Math.ceil(routeOrigin.distance / 80) : 0;
-  const primaryMarks = originWalk ? { walkOriginMinutes: originWalk } : {};
-  const attempts = [{ originName, destinationIds: ids, marks: primaryMarks, note: null }];
-  if (hasWide) {
-    attempts.push({
-      originName, destinationIds: wideIds, marks: { ...primaryMarks, walkDest: true },
-      note: "選んだバス停では見つからなかったため、行き先の徒歩圏内にあるバス停で探しました。",
-    });
-  }
-  for (const alt of routeOrigin.alternates ?? []) {
-    const walkOriginMinutes = Math.max(1, Math.ceil(alt.distance / 80));
-    attempts.push({
-      originName: alt.name, destinationIds: ids,
-      marks: { walkOriginMinutes },
-      note: "最寄りのバス停からは見つからなかったため、近くの別のバス停から探しました。",
-    });
-    if (hasWide) {
-      attempts.push({
-        originName: alt.name, destinationIds: wideIds,
-        marks: { walkOriginMinutes, walkDest: true },
-        note: "最寄りのバス停と選んだバス停では見つからなかったため、近くのバス停同士で探しました。",
-      });
-    }
-  }
+  const { deadline, searchFrom, headingText, honestNote, attempts, primaryMarks } = plan;
   const waiting = element("div");
   waiting.append(element("p", "発車時刻のデータを読み込んでいます…", "muted"),
     skeletonCard(), skeletonCard());
@@ -2512,48 +2456,10 @@ async function renderRouteResults(refreshBusTimes = true) {
     return;
   }
   if (!cards.length && deadline !== null) {
-    // 指定時刻までに着く便が1件も無い時は、無言で0件にせず、
-    // 「間に合いません」と明示して、いちばん近い便を1件だけ出す。
-    let miss = null;
-    let missNote = null;
-    for (const attempt of attempts) {
-      const found = await nearestMissCards(attempt.originName, attempt.destinationIds,
-        now, deadline, attempt.marks, destination, isCurrent, includeTram);
-      if (!isCurrent()) return;
-      if (found.length) { miss = found[0]; missNote = attempt.note; break; }
-    }
-    if (includeTram) {
-      const tramMiss = await routeCardsWithTram([], originName, new Set([...ids, ...wideIds]),
-        Math.max(now, deadline - 5 * 3600), null, primaryMarks, destination, isCurrent,
-        routeOrigin.geo ? routeOrigin : null);
-      if (!isCurrent()) return;
-      if (tramMiss.length && (!miss || routeCardArrival(tramMiss[0]) < routeCardArrival(miss))) {
-        miss = tramMiss[0];
-        missNote = null;
-      }
-    }
-    if (miss) {
-      const missTotal = routeCardArrival(miss);
-      if (missTotal <= deadline) {
-        // 乗り換え地点から歩く案だけは、歩けば間に合うことがある。
-        // その場合は通常の見出しで出す。
-        box.append(element("p", headingText, "muted"));
-      } else {
-        box.append(element("p",
-          `${dayNameOf(deadline, now)}${$("arrive-by-time").value} には間に合いません。いちばん近い便は ${dayNameOf(missTotal, now)}${timeText(missTotal)} 着です。`));
-      }
-      box.append(element("p", honestNote));
-      if (missNote) box.append(element("p", missNote, "muted"));
-      const missHasTram = includeTram && routeTramDisplay([miss], true);
-      if (missHasTram) box.prepend(element("p", tramScheduleNote, "muted"));
-      box.append(miss.node);
-      if (missHasTram) box.append(element("p", tramAttribution, "muted"));
-      box.append(element("p", "カードを押すと、選んだ行き方の案内が開きます。", "muted"));
-      return;
-    }
-    // 近い便すら無い時は、見出しと注記を添えてから従来の文言へ。
-    box.append(element("p", headingText, "muted"));
-    box.append(element("p", honestNote));
+    const rendered = await renderRouteMiss(box, plan, {
+      now, originName, ids, wideIds, destination, includeTram, isCurrent,
+    });
+    if (!isCurrent() || rendered) return;
   }
   if (!cards.length) {
     // いまから探す形（到着指定でなく、出発時刻の指定も今より後でない）
@@ -2602,6 +2508,118 @@ async function renderRouteResults(refreshBusTimes = true) {
   if (walk && !foldBus) box.append(walk);
   if (includeTram && refreshBusTimes && typeof refreshRealtime === "function") {
     refreshRouteBusTimes(cards, isCurrent);
+  }
+
+  function routeSearchPlan(now, originName, ids, wideIds) {
+    let deadline = null;
+    // 探索の起点時刻。出発モードで未来の時刻が指定されていればその時刻
+    // から探し、指定された時刻より前の便は出さない。
+    let searchFrom = now;
+    // 結果の見出しは、候補が確定してから付ける（到着指定で1件も
+    // 間に合わない時に「までに着く便」と「間に合いません」が並んで
+    // 矛盾しないように）。選んだ日付・時刻を文章で言い直し、利用者
+    // が自分の指定を確認できるようにする。
+    let headingText = null;
+    if (arriveBySelected()) {
+      deadline = arriveByDeadline(now);
+      if (deadline === null) return null;
+      headingText = `${dayNameOf(deadline, now)}${$("arrive-by-time").value} までに着く便（遅く出られる順）`;
+      // 「明日」を選んだ時は明日の便だけを探す。今日の残りの便は
+      // 締切より前に着いてしまうが、利用者が探しているのは明日の
+      // 旅程なので、探索の起点を明日の0時に移す（今日＋過ぎた時刻の
+      // 自動読み替えでは起点は今のままで、今夜の便も候補に残す）。
+      if (tomorrowSelected()) {
+        const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+        searchFrom = midnight + daySeconds;
+      }
+    } else {
+      const startAt = departStartAt(now, $("arrive-by-time").value, tomorrowSelected() ? 1 : 0);
+      if (startAt !== null) {
+        searchFrom = startAt;
+        headingText = `${dayNameOf(searchFrom, now)}${timeText(searchFrom)} から出発する便`;
+      }
+    }
+    // 到着指定では「間に合う」が商品そのものなので、正直な注記を
+    // 見出しのすぐ下に普通の大きさで出す（従来は結果欄の末尾の
+    // 小さい文字だけだった）。
+    const honestNote = deadline !== null
+      ? "時刻表での計算です。バスが遅れると、着く時刻も遅れます。" : null;
+    const hasWide = [...wideIds].some(id => !ids.has(id));
+    // 路面電車を含めない場合も、現在地から最寄りのバス停まで歩いて間に合う便だけを探す。
+    const originWalk = routeOrigin.geo ? Math.ceil(routeOrigin.distance / 80) : 0;
+    const primaryMarks = originWalk ? { walkOriginMinutes: originWalk } : {};
+    const attempts = [{ originName, destinationIds: ids, marks: primaryMarks, note: null }];
+    if (hasWide) {
+      attempts.push({
+        originName, destinationIds: wideIds, marks: { ...primaryMarks, walkDest: true },
+        note: "選んだバス停では見つからなかったため、行き先の徒歩圏内にあるバス停で探しました。",
+      });
+    }
+    for (const alt of routeOrigin.alternates ?? []) {
+      const walkOriginMinutes = Math.max(1, Math.ceil(alt.distance / 80));
+      attempts.push({
+        originName: alt.name, destinationIds: ids,
+        marks: { walkOriginMinutes },
+        note: "最寄りのバス停からは見つからなかったため、近くの別のバス停から探しました。",
+      });
+      if (hasWide) {
+        attempts.push({
+          originName: alt.name, destinationIds: wideIds,
+          marks: { walkOriginMinutes, walkDest: true },
+          note: "最寄りのバス停と選んだバス停では見つからなかったため、近くのバス停同士で探しました。",
+        });
+      }
+    }
+    return { deadline, searchFrom, headingText, honestNote, attempts, primaryMarks };
+  }
+
+  async function renderRouteMiss(box, plan, {
+    now, originName, ids, wideIds, destination, includeTram, isCurrent,
+  }) {
+    const { deadline, headingText, honestNote, attempts, primaryMarks } = plan;
+    // 指定時刻までに着く便が1件も無い時は、無言で0件にせず、
+    // 「間に合いません」と明示して、いちばん近い便を1件だけ出す。
+    let miss = null;
+    let missNote = null;
+    for (const attempt of attempts) {
+      const found = await nearestMissCards(attempt.originName, attempt.destinationIds,
+        now, deadline, attempt.marks, destination, isCurrent, includeTram);
+      if (!isCurrent()) return false;
+      if (found.length) { miss = found[0]; missNote = attempt.note; break; }
+    }
+    if (includeTram) {
+      const tramMiss = await routeCardsWithTram([], originName, new Set([...ids, ...wideIds]),
+        Math.max(now, deadline - 5 * 3600), null, primaryMarks, destination, isCurrent,
+        routeOrigin.geo ? routeOrigin : null);
+      if (!isCurrent()) return false;
+      if (tramMiss.length && (!miss || routeCardArrival(tramMiss[0]) < routeCardArrival(miss))) {
+        miss = tramMiss[0];
+        missNote = null;
+      }
+    }
+    if (miss) {
+      const missTotal = routeCardArrival(miss);
+      if (missTotal <= deadline) {
+        // 乗り換え地点から歩く案だけは、歩けば間に合うことがある。
+        // その場合は通常の見出しで出す。
+        box.append(element("p", headingText, "muted"));
+      } else {
+        box.append(element("p",
+          `${dayNameOf(deadline, now)}${$("arrive-by-time").value} には間に合いません。いちばん近い便は ${dayNameOf(missTotal, now)}${timeText(missTotal)} 着です。`));
+      }
+      box.append(element("p", honestNote));
+      if (missNote) box.append(element("p", missNote, "muted"));
+      const missHasTram = includeTram && routeTramDisplay([miss], true);
+      if (missHasTram) box.prepend(element("p", tramScheduleNote, "muted"));
+      box.append(miss.node);
+      if (missHasTram) box.append(element("p", tramAttribution, "muted"));
+      box.append(element("p", "カードを押すと、選んだ行き方の案内が開きます。", "muted"));
+      return true;
+    }
+    // 近い便すら無い時は、見出しと注記を添えてから従来の文言へ。
+    box.append(element("p", headingText, "muted"));
+    box.append(element("p", honestNote));
+    return false;
   }
 }
 
