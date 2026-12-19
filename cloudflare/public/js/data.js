@@ -83,6 +83,51 @@ function timetableBucket(index, total, count) {
   return Math.floor(index * count / total);
 }
 
+function groupTimetableIndices(indices, total, count) {
+  const byBucket = new Map();
+  for (const index of indices) {
+    const bucket = timetableBucket(index, total, count);
+    if (bucket === undefined) continue;
+    if (!byBucket.has(bucket)) byBucket.set(bucket, []);
+    byBucket.get(bucket).push(index);
+  }
+  return byBucket;
+}
+
+function missingTimetableEntries(source, kind, bucketIndices) {
+  if (data !== source) return false;
+  if (kind === "trips") {
+    return bucketIndices.some(index =>
+      !Array.isArray(source.trips[index]) || !source.trips[index].length);
+  }
+  // 発車のないバス停にも空の項目があるため、キーの有無で判定する。
+  return bucketIndices.some(index =>
+    !Object.prototype.hasOwnProperty.call(source.times, source.stops[index]?.id));
+}
+
+function applyTimetableChunk(chunk, source, kind, version, hasMissingEntries) {
+  const entries = chunk[kind];
+  if (chunk.version !== version || !entries || typeof entries !== "object" || Array.isArray(entries)) {
+    throw new Error("timetable chunk mismatch");
+  }
+  if (data === source && timetableChunks) Object.assign(source[kind], entries);
+  // 版・形が正しくても中身が欠けた分割ファイルがありうる。
+  // times は中身が空なら壊れているとみなす（その範囲のバス停に
+  // 発車が無いことと見分けがつかないため）。さらに、今回必要な
+  // 項目がそろっていることを確かめる。不足なら本体を取り直す
+  // （catch 側の経路）。
+  if (kind === "times" && !Object.keys(entries).length) {
+    throw new Error("timetable chunk incomplete");
+  }
+  if (hasMissingEntries()) {
+    throw new Error("timetable chunk incomplete");
+  }
+}
+
+function loadFullTimetableFor(source) {
+  return loadFullTimetable().then(ok => ok && data === source);
+}
+
 function ensureTimetableBuckets(kind, indices, total) {
   if (fullLoadFailed) return Promise.resolve(false);
   if (!timetableChunks) return null;
@@ -91,72 +136,31 @@ function ensureTimetableBuckets(kind, indices, total) {
   const { version } = source;
   const count = kind === "trips" ? (source.tripChunkCount ?? source.chunkCount) : source.chunkCount;
   if (!Number.isInteger(count) || count <= 0 || !Number.isInteger(total) || total < 0 || !version) {
-    return loadFullTimetable().then(ok => ok && data === source);
+    return loadFullTimetableFor(source);
   }
   const cache = timetableChunks[kind];
-  const byBucket = new Map();
-  for (const index of indices) {
-    const bucket = timetableBucket(index, total, count);
-    if (bucket === undefined) continue;
-    if (!byBucket.has(bucket)) byBucket.set(bucket, []);
-    byBucket.get(bucket).push(index);
-  }
   const pending = [];
-  for (const [bucket, bucketIndices] of byBucket) {
-    // 今回必要な項目がそろっているか。trips は便の停車順そのもの、
-    // times はバス停の項目の有無で確かめる（発車のないバス停も空の
-    // 項目として収録されるので、項目が無い＝欠けと判定できる。
-    // レビュー第5弾・中2）。
-    const missing = () => {
-      if (data !== source) return false;
-      if (kind === "trips") {
-        return bucketIndices.some(index =>
-          !Array.isArray(source.trips[index]) || !source.trips[index].length);
-      }
-      return bucketIndices.some(index =>
-        !Object.prototype.hasOwnProperty.call(source.times, source.stops[index]?.id));
-    };
+  for (const [bucket, bucketIndices] of groupTimetableIndices(indices, total, count)) {
+    const hasMissingEntries = () => missingTimetableEntries(source, kind, bucketIndices);
     if (!cache.has(bucket)) {
       const request = getJson(`./${kind}-chunks/${kind}-${bucket}.json`).then(chunk => {
-        const entries = chunk[kind];
-        if (chunk.version !== version || !entries || typeof entries !== "object" || Array.isArray(entries)) {
-          throw new Error("timetable chunk mismatch");
-        }
-        if (data === source && timetableChunks) Object.assign(source[kind], entries);
-        // 版・形が正しくても中身が欠けた分割ファイルがありうる。
-        // times は中身が空なら壊れているとみなす（その範囲のバス停に
-        // 発車が無いことと見分けがつかないため）。さらに、今回必要な
-        // 項目がそろっていることを確かめる。不足なら本体を取り直す
-        // （catch 側の経路）。
-        if (kind === "times" && !Object.keys(entries).length) {
-          throw new Error("timetable chunk incomplete");
-        }
-        if (missing()) {
-          throw new Error("timetable chunk incomplete");
-        }
+        applyTimetableChunk(chunk, source, kind, version, hasMissingEntries);
         cache.set(bucket, null);
-        // 分割ファイルが正常に読めているので、手元に本体（data.json）が
-        // 残っていれば消して、時刻表は分割ファイル側に一本化する。
+        // 分割ファイルが使えたら、保存済みの時刻表本体は不要になる。
         dropFullTimetableCache();
         return data === source;
-      }).catch(() => loadFullTimetable().then(ok => ok && data === source));
+      }).catch(() => loadFullTimetableFor(source));
       cache.set(bucket, request);
     }
-    // 今回必要になった項目がそろっているかは、読み込み済みの
-    // 分割ファイルでも確かめる。最初の読み込み時の確認は、その時に
-    // 必要だった項目しか見ていないため、同じファイルの別の項目が
-    // 欠けていても「読み込み済み」のまま素通りし、その便やバス停が
-    // 一覧から落ちていた（レビュー第4弾・中5、第5弾・中2）。欠けて
-    // いれば時刻表本体へ切り替える。取得中のものは、完了した時点
-    // でもう一度確かめる。
+    // 同じファイルでも呼び出しごとに必要な項目が違うため、取得完了後にも確認する。
     const request = cache.get(bucket);
     if (request) {
       pending.push(request.then(ok => {
-        if (!ok || data !== source || !missing()) return ok;
-        return loadFullTimetable().then(fullOk => fullOk && data === source);
+        if (!ok || data !== source || !hasMissingEntries()) return ok;
+        return loadFullTimetableFor(source);
       }));
-    } else if (missing()) {
-      pending.push(loadFullTimetable().then(ok => ok && data === source));
+    } else if (hasMissingEntries()) {
+      pending.push(loadFullTimetableFor(source));
     }
   }
   return pending.length ? Promise.all(pending).then(results => results.every(Boolean)) : null;
@@ -166,34 +170,38 @@ function ensureTimesForStops(stopIds) {
   return ensureTimetableBuckets("times", stopIds.map(id => stopIndexById.get(id)), data.stops.length);
 }
 
-function ensureTripsFor(tripIdxs) {
-  return ensureTimetableBuckets("trips", tripIdxs, data.tripCount);
+function ensureTripsFor(tripIndices) {
+  return ensureTimetableBuckets("trips", tripIndices, data.tripCount);
 }
 
 function tripIndicesAtStops(stopIds) {
-  const trips = new Set();
+  const tripIndices = new Set();
   for (const id of stopIds) {
     for (const rows of Object.values(data.times[id] ?? {})) {
-      for (const [, , , trip] of rows) trips.add(trip);
+      for (const [, , , tripIndex] of rows) tripIndices.add(tripIndex);
     }
   }
-  return trips;
+  return tripIndices;
 }
 
 // null は読み込み済み。発車表示では同名ののりばも始発・終バス判定に使う。
 function ensureStopDepartures(stopIds, includeSameName = false) {
-  const ids = includeSameName
+  return loadStopDepartures(stopIds, includeSameName, tripIndicesAtStops);
+}
+
+function loadStopDepartures(stopIds, includeSameName, selectTripIndices) {
+  const timeStopIds = includeSameName
     ? [...new Set(stopIds.flatMap(id => stopsByName.get(stopsById.get(id)?.name) ?? [id]))]
     : stopIds;
-  const times = ensureTimesForStops(ids);
-  const ensureTrips = () => ensureTripsFor(tripIndicesAtStops(stopIds));
-  const timetable = times ? times.then(ok => ok && (ensureTrips() ?? true)) : ensureTrips();
+  const timesRequest = ensureTimesForStops(timeStopIds);
+  const ensureTrips = () => ensureTripsFor(selectTripIndices(stopIds));
+  const timetableRequest = timesRequest ? timesRequest.then(ok => ok && (ensureTrips() ?? true)) : ensureTrips();
   // 発車表示は路線情報（路線名・行き先・運行日）も要る。まだ届いて
   // いなければ、その到着も「読み込み中」に含めて表示を待たせる。
-  if (routeInfoReady) return timetable;
-  const routes = ensureRouteInfo();
-  if (!routes) return timetable;
-  return timetable ? timetable.then(ok => routes.then(() => ok)) : routes.then(() => true);
+  if (routeInfoReady) return timetableRequest;
+  const routeRequest = ensureRouteInfo();
+  if (!routeRequest) return timetableRequest;
+  return timetableRequest ? timetableRequest.then(ok => routeRequest.then(() => ok)) : routeRequest.then(() => true);
 }
 
 // 発車表示の先行読み込みの対象（速度改善5）。バス停の全便分の
@@ -206,54 +214,45 @@ function soonTripIndices(stopIds) {
   const now = Date.now() / 1000;
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
   const nowMinutes = (now - midnight) / 60;
-  const rows = [];
+  const departures = [];
   for (const id of stopIds) {
-    for (const byGroup of Object.values(data.times[id] ?? {})) {
-      for (const [minutes, , , trip] of byGroup) rows.push([minutes, trip]);
+    for (const groupDepartures of Object.values(data.times[id] ?? {})) {
+      for (const [minutes, , , tripIndex] of groupDepartures) departures.push([minutes, tripIndex]);
     }
   }
-  if (!rows.length) return [];
-  rows.sort((a, b) => a[0] - b[0]);
-  const picked = new Set();
-  let start = rows.findIndex(([minutes]) => minutes >= nowMinutes - 120);
+  if (!departures.length) return [];
+  departures.sort((a, b) => a[0] - b[0]);
+  const selectedTrips = new Set();
+  let start = departures.findIndex(([minutes]) => minutes >= nowMinutes - 120);
   if (start < 0) start = 0;
-  let upcoming = 0;
-  for (let i = start; i < rows.length && picked.size < 48; i++) {
-    const [minutes, trip] = rows[i];
-    if (!picked.has(trip)) {
-      picked.add(trip);
-      if (minutes >= nowMinutes) upcoming++;
+  let upcomingCount = 0;
+  for (let i = start; i < departures.length && selectedTrips.size < 48; i++) {
+    const [minutes, tripIndex] = departures[i];
+    if (!selectedTrips.has(tripIndex)) {
+      selectedTrips.add(tripIndex);
+      if (minutes >= nowMinutes) upcomingCount++;
     }
-    if (upcoming >= 10) break;
+    if (upcomingCount >= 10) break;
   }
   // その日の最後の便（終バスの印に使う）も先に含める。
-  for (let i = Math.max(0, rows.length - 2); i < rows.length; i++) picked.add(rows[i][1]);
+  for (let i = Math.max(0, departures.length - 2); i < departures.length; i++) selectedTrips.add(departures[i][1]);
   // その日の残りが少ない時は、先頭（翌日の最初の便）も拾う。
-  if (upcoming < 10) {
-    for (let i = 0; i < rows.length && upcoming < 10; i++) {
-      if (!picked.has(rows[i][1])) {
-        picked.add(rows[i][1]);
-        upcoming++;
+  if (upcomingCount < 10) {
+    for (let i = 0; i < departures.length && upcomingCount < 10; i++) {
+      if (!selectedTrips.has(departures[i][1])) {
+        selectedTrips.add(departures[i][1]);
+        upcomingCount++;
       }
     }
   }
-  return [...picked];
+  return [...selectedTrips];
 }
 
 // 先行分（発車時刻＋次の数便の停車順＋路線情報）の読み込み。
 // ensureStopDepartures（全便分）と同じ「null = 済み、Promise =
 // 読み込み中」の約束で返す。
 function ensureStopDeparturesFirst(stopIds, includeSameName = false) {
-  const ids = includeSameName
-    ? [...new Set(stopIds.flatMap(id => stopsByName.get(stopsById.get(id)?.name) ?? [id]))]
-    : stopIds;
-  const times = ensureTimesForStops(ids);
-  const loadFirst = () => ensureTripsFor(soonTripIndices(stopIds));
-  const first = times ? times.then(ok => ok && (loadFirst() ?? true)) : loadFirst();
-  if (routeInfoReady) return first;
-  const routes = ensureRouteInfo();
-  if (!routes) return first;
-  return first ? first.then(ok => routes.then(() => ok)) : routes.then(() => true);
+  return loadStopDepartures(stopIds, includeSameName, soonTripIndices);
 }
 
 // 後追い読み込み（そのバス停の全便分の停車順）の開始を遅らせる
@@ -329,65 +328,73 @@ function loadFullTimetable() {
     // （keepPath なし＝版に紐づく分を全部消す）。
     purgeVersionedDataCache(fromRecovery ? undefined : "/data.json");
     if (full.version === data.version) {
-      data.times = full.times;
-      data.trips = full.trips;
-      // lite に分けていた路線情報・緯度経度も、本体からは補える。
-      if (!routeInfoReady) {
-        data.routes = full.routes;
-        data.heads = full.heads;
-        data.groups = full.groups;
-        data.stopRoutes = full.stopRoutes ?? [];
-        stopRoutes = data.stopRoutes;
-        routeInfoReady = true;
-      }
-      if (!geoReady) {
-        full.stops.forEach((fullStop, index) => {
-          const stop = data.stops[index];
-          if (stop) { stop.lat = fullStop.lat; stop.lon = fullStop.lon; }
-        });
-        geoReady = true;
-      }
-      buildTripIndexes();
+      mergeFullTimetable(full);
     } else {
-      data = full;
-      buildStopIndexes();
-      buildRouteCodeIndex();
-      buildTripIndexes();
-      // 時刻表の版が変わったら、旧版の対応表（便・路線）は別の便を
-      // 指しかねないので外し、新しい版を取り直す。
-      tripMap = [];
-      routeMap = [];
-      tripMapPromise = null;
-      routeMapPromise = null;
-      fares = {};
-      faresPromise = null;
-      faresState = "idle";
-      // 本体は路線情報・緯度経度も全部持っている。
-      routeInfoReady = true;
-      geoReady = true;
-      routeInfoPromise = null;
-      geoPromise = null;
-      tripMapKicked = false;
-      kickTripMap();
-      void ensureRouteMap();
-      showDataPeriod();
-      checkDataUpdate();
-      activeBus = null;
-      clearAlightAlarm();
-      $("details").hidden = true;
-      if (selection && !(targetStopIds(selection) ?? []).some(id => stopsById.has(id))) {
-        selection = null;
-        $("departures").hidden = true;
-      }
-      renderRecentStops();
-      renderPlaceFavorites();
-      renderUsual();
-      if (selection) renderDepartures();
-      renderRouteResults();
+      replaceTimetableVersion(full);
     }
     return true;
   })();
   return fullTimetableRequest;
+}
+
+function mergeFullTimetable(full) {
+  data.times = full.times;
+  data.trips = full.trips;
+  // lite に分けていた路線情報・緯度経度も、本体からは補える。
+  if (!routeInfoReady) {
+    data.routes = full.routes;
+    data.heads = full.heads;
+    data.groups = full.groups;
+    data.stopRoutes = full.stopRoutes ?? [];
+    stopRoutes = data.stopRoutes;
+    routeInfoReady = true;
+  }
+  if (!geoReady) {
+    full.stops.forEach((fullStop, index) => {
+      const stop = data.stops[index];
+      if (stop) { stop.lat = fullStop.lat; stop.lon = fullStop.lon; }
+    });
+    geoReady = true;
+  }
+  buildTripIndexes();
+}
+
+function replaceTimetableVersion(full) {
+  data = full;
+  buildStopIndexes();
+  buildRouteCodeIndex();
+  buildTripIndexes();
+  // 時刻表の版が変わったら、旧版の対応表（便・路線）は別の便を
+  // 指しかねないので外し、新しい版を取り直す。
+  tripMap = [];
+  routeMap = [];
+  tripMapPromise = null;
+  routeMapPromise = null;
+  fares = {};
+  faresPromise = null;
+  faresState = "idle";
+  // 本体は路線情報・緯度経度も全部持っている。
+  routeInfoReady = true;
+  geoReady = true;
+  routeInfoPromise = null;
+  geoPromise = null;
+  tripMapKicked = false;
+  kickTripMap();
+  void ensureRouteMap();
+  showDataPeriod();
+  checkDataUpdate();
+  activeBus = null;
+  clearAlightAlarm();
+  $("details").hidden = true;
+  if (selection && !(targetStopIds(selection) ?? []).some(id => stopsById.has(id))) {
+    selection = null;
+    $("departures").hidden = true;
+  }
+  renderRecentStops();
+  renderPlaceFavorites();
+  renderUsual();
+  if (selection) renderDepartures();
+  renderRouteResults();
 }
 
 // trip-map.json（便と RT の照合表）は発車案内の実データ表示に使う。
@@ -627,17 +634,17 @@ function buildStopIndexes() {
 function buildTripIndexes() {
   // バス停ごとに「通る路線」（降車のみの停車も含む）を用意する。
   // 便→路線は times の行から引けるので、便の停車列を走査して集める。
-  const tripRoute = new Map();
-  for (const per of Object.values(data.times)) {
-    for (const rows of Object.values(per)) {
-      for (const row of rows) tripRoute.set(row[3], row[1]);
+  const routeByTrip = new Map();
+  for (const departuresByGroup of Object.values(data.times)) {
+    for (const rows of Object.values(departuresByGroup)) {
+      for (const row of rows) routeByTrip.set(row[3], row[1]);
     }
   }
   stopRoutes = data.stops.map(() => null);
-  data.trips.forEach((calls, tripIndex) => {
-    const route = tripRoute.get(tripIndex);
+  data.trips.forEach((stopCalls, tripIndex) => {
+    const route = routeByTrip.get(tripIndex);
     if (route === undefined) return;
-    for (const [stopIndex] of calls) {
+    for (const [stopIndex] of stopCalls) {
       (stopRoutes[stopIndex] || (stopRoutes[stopIndex] = new Set())).add(route);
     }
   });
