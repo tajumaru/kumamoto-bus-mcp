@@ -1816,6 +1816,8 @@
   .notice-toggle[aria-expanded="true"]::after { content: "−"; }
   #event-pop .notice-toggle + .event-pop-card { margin-top: .7rem; }
 
+  /* 見た目だけ隠す（読み上げとフォーカスには残す） */
+  .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   #pickup-entry { display: block; margin: .6rem auto 0; background: transparent; border: 0; color: var(--primary); }
   #pickup-entry small, #pickup-view small { display: block; color: var(--muted); font-weight: normal; }
   body.simple-mode :is(#pickup-entry, #pickup-view) { display: none; }

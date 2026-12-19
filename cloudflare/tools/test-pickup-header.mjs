@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 
 const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+const homeJs = await readFile(new URL("../public/js/home.js", import.meta.url), "utf8");
+const simpleJs = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
 
 assert.match(css, /body:not\(\.simple-mode\):has\(#pickup-view:not\(\[hidden\]\)\)\s*>\s*header\s*,[^{}]*\{\s*display:\s*none;/,
   "通常モードの待つココでヘッダーを隠す");
@@ -16,6 +18,14 @@ assert.match(css, /\.pickup-track::before\s*\{[^{}]*background:\s*url\("\.\/pick
   "次のバスのカードに景色全体を表示する");
 assert.match(css, /:is\(h1,\s*h2,\s*h3\)\[tabindex="-1"\]:focus,\s*#my-route-pair:focus\s*\{\s*outline:\s*none;/,
   "見出しと経路の説明にフォーカス枠を出さない");
+assert.match(css, /\.visually-hidden\s*\{[^}]*position:\s*absolute;/,
+  "見た目だけ隠す共通ルールがある");
+assert.match(homeJs, /pickupTitle\.classList\.toggle\("visually-hidden", sending\)/,
+  "送る流れでは見出し「乗ったよ！」を見た目だけ隠し、待つココでは見せる");
+assert.match(homeJs, /\$\("pickup-title"\)\.classList\.remove\("visually-hidden"\)/,
+  "リンク・番号からの復元では見出しを必ず見せる");
+assert.match(simpleJs, /\$\("pickup-title"\)\.classList\.remove\("visually-hidden"\)/,
+  "ドア画面では見出しを必ず見せる");
 for (const id of ["pickup-title", "delay-record-title"]) {
   assert.match(html, new RegExp(`<h[123]\\b(?=[^>]*id="${id}")(?=[^>]*tabindex="-1")`),
     `${id} が見出しの共通ルールに該当する`);

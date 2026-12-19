@@ -3479,7 +3479,11 @@ function openPickupSearch(sending) {
   closePickup();
   if (!pickupNearbyGuard) pickupNearbyGuard = makeGenerationGuard();
   $("send-menu").hidden = true;
-  $("pickup-title").textContent = sending ? "乗ったよ！" : "待つココ";
+  const pickupTitle = $("pickup-title");
+  pickupTitle.textContent = sending ? "乗ったよ！" : "待つココ";
+  // 送る流れでは見出しを見せない（ドアから入った先なので不要。本人の判断 2026-12-19）。
+  // 読み上げ用の名前とフォーカス先としては残すため、文字自体は消さず見た目だけ隠す。
+  pickupTitle.classList.toggle("visually-hidden", sending);
   openBottomView("pickup-view", sending ? "bottom-create" : "bottom-home", "pickup-title");
   $("pickup-search").hidden = false;
   $("pickup-result").hidden = true;
@@ -3606,6 +3610,7 @@ async function restorePickup(link, params, failureMessage) {
   closePickup();
   $("send-menu").hidden = true;
   $("pickup-title").textContent = "待つココ";
+  $("pickup-title").classList.remove("visually-hidden");
   openBottomView("pickup-view", "bottom-home", "pickup-title");
   $("pickup-search").hidden = true;
   const panel = $("pickup-result");
