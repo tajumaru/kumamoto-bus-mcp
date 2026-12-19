@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 453;
+const APP_VERSION = 454;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -1110,6 +1110,7 @@ function leaveReturnView() {
 
 function openBottomView(viewId, tabId, focusId) {
   const viewIds = ["settings-view", "my-route-view", "favorites-view", "duty-view", "create-view"];
+  if ($("pickup-view")) viewIds.push("pickup-view");
   if (!viewIds.includes(viewId) || !$("home-view") || !viewIds.every(id => $(id)) || !$("bottom-bar") || !$(tabId) || !$(focusId)) return;
   leaveReturnView();
   if (!$("home-view").hidden) homeScrollTop = window.scrollY;
@@ -1121,6 +1122,8 @@ function openBottomView(viewId, tabId, focusId) {
   $("duty-view").hidden = viewId !== "duty-view";
   $("create-view").hidden = viewId !== "create-view";
   $("delay-record-view").hidden = viewId !== "delay-record-view";
+  if ($("pickup-view")) $("pickup-view").hidden = viewId !== "pickup-view";
+  if (viewId !== "pickup-view" && typeof closePickup === "function") closePickup();
   selectBottomTab($(tabId));
   window.scrollTo({ top: 0 });
   $(focusId).focus();
@@ -1144,6 +1147,8 @@ function showHomeView() {
   if (!$("home-view") || !$("settings-view") || !$("my-route-view") || !$("favorites-view") || !$("duty-view") || !$("create-view") || !$("home-view").hidden) return false;
   const favorites = $("place-favs");
   if (favorites && favorites.parentNode === $("favorites-view") && !$("home-place-favs")) return false;
+  if ($("pickup-view")) $("pickup-view").hidden = true;
+  if (typeof closePickup === "function") closePickup();
   $("duty-view").hidden = true;
   $("settings-view").hidden = true;
   if (!$("my-route-view").hidden) resetMyRouteForm();
@@ -1226,6 +1231,7 @@ function openFavoritesView() {
 }
 
 try {
+  $("pickup-entry")?.addEventListener("click", () => openPickup());
   $("bottom-favorites")?.addEventListener("click", openFavoritesView);
 
   $("bottom-settings-button")?.addEventListener("click", () => openSettingsView());

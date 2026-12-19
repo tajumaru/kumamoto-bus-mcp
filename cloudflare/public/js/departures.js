@@ -2023,3 +2023,100 @@ function alightTargetOf(bus) {
   return alightAlarm && alightAlarm.key === busKey(bus) ? alightAlarm.target : -1;
 }
 
+
+// 待つココ。発車のある別の停留所から運行グループと路線だけを引く。
+// 候補の停車位置・時刻は終点と降車専用区間も含む停車列で決める。
+let pickup = null;
+let pickupMetadata;
+function pickupCalls(name) {
+  if (!pickupMetadata || pickupMetadata.source !== data.trips) {
+    const byTrip = new Map();
+    for (const groups of Object.values(data.times)) {
+      for (const [group, rows] of Object.entries(groups)) {
+        for (const [, route, head, index] of rows) {
+          if (!byTrip.has(index)) byTrip.set(index, { route, head, groups: new Set() });
+          byTrip.get(index).groups.add(data.groups[group]);
+        }
+      }
+    }
+    pickupMetadata = { source: data.trips, byTrip };
+  }
+  const calls = [];
+  data.trips.forEach((pattern, index) => {
+    const meta = pickupMetadata.byTrip.get(index);
+    if (!meta) return;
+    pattern.forEach((call, position) => {
+      const stop = data.stops[call[0]];
+      if (stop.name === name && callAllowsDrop(call)) {
+        calls.push({ index, position, stopId: stop.id, minutes: call[1], ...meta });
+      }
+    });
+  });
+  return calls;
+}
+
+function pickupTiming(bus, now) {
+  const live = currentTrip(bus);
+  const timing = estimate(bus, bus.position, false, live);
+  // 便全体の遅れだけから位置を断定しない。停留所別の記録で確かめる。
+  let status = "";
+  if (vehiclePassedStop(bus)) status = "すでに通過しました";
+  else if (live.trip) {
+    const events = { ...live, trip: { ...live.trip, delay: null } };
+    const at = eventPosition(bus, events);
+    const arrival = estimate(bus, bus.position, false, events, true);
+    if (at > bus.position) status = "すでに通過しました";
+    else if (arrival.live && arrival.predicted <= now) status = "着きました";
+  }
+  const remaining = timing.predicted - now;
+  const ended = Boolean(status) || (remaining < 0 &&
+    (timing.live || now - timing.scheduled >= UNCONFIRMED_DEPARTURE_WINDOW_SEC));
+  return { ...bus, ...timing, remaining, ended, status };
+}
+
+function pickupCandidates(calls, now) {
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const days = [-1, 0, 1].map(offset => serviceDay(midnight + offset * daySeconds));
+  const buses = [];
+  for (const call of calls) {
+    for (const day of days) {
+      const scheduled = day.start + call.minutes * 60;
+      if (scheduled > now + 3 * 3600 || !Array.from(call.groups).some(group => runsOn(group, day))) continue;
+      const bus = pickupTiming({ ...call, day, scheduled }, now);
+      if (!bus.ended) buses.push(bus);
+    }
+  }
+  return buses.sort((a, b) => Math.abs(a.remaining) - Math.abs(b.remaining));
+}
+
+function pickupTracked(now) {
+  if (!pickup || !pickup.bus) return null;
+  if (!pickup.bus.status) pickup.bus = pickupTiming(pickup.bus, now);
+  return pickup.bus;
+}
+
+function pickupLabel(bus) {
+  const { routeName, chainOnly } = routeParts(bus);
+  return [stopsById.get(bus.stopId).agency, chainOnly ? "" : routeName].filter(Boolean).join(" ");
+}
+
+function pickupVia(bus, peers) {
+  const before = item => data.trips[item.index].slice(0, item.position)
+    .map(([index]) => data.stops[index].name);
+  const others = peers.filter(item => item !== bus).map(item => new Set(before(item)));
+  const stops = before(bus);
+  if (!stops.length) return "";
+  const via = stops.slice(1).find(name => others.every(names => !names.has(name)));
+  return stops[0] + "から" + (via ? "・" + via + "経由" : "");
+}
+
+function pickupMessage(bus) {
+  if (bus.status) return bus.status;
+  if (bus.remaining < 0) return "到着を確認できません";
+  if (bus.remaining < 60) return "まもなく着きます";
+  return "あと" + Math.ceil(bus.remaining / 60) + "分";
+}
+
+function pickupTimeNote(bus) {
+  return "時刻表では" + speechTimeText(bus.scheduled) + "着・遅れ不明";
+}

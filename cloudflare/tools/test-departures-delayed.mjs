@@ -221,4 +221,51 @@ assert.ok(batches[1].includes("sankobus:crowd-305"));
 assert.ok(run('realtime.trips["sankobus:crowd-305"]'));
 assert.equal(listed().predicted, now + 120);
 
+
+
+// 待つ停留所には発車行がない。途中の乗車専用と降車専用、終点を区別する。
+timetable.trips[0] = [[0, 472], [1, 474, 1], [1, 480]];
+timetable.trips[2] = [[0, 473], [1, 482], [0, 490]];
+now = scheduled;
+run("realtime.trips = {}; pickup = { calls: pickupCalls('先の停留所') }");
+const arrivals = () => run("pickupCandidates(pickup.calls, Date.now()/1000)");
+assert.deepEqual(Array.from(arrivals(), bus => [bus.index, bus.position]), [[0, 2], [2, 1]]);
+run("pickup.bus = pickupCandidates(pickup.calls, Date.now()/1000)[0]");
+context.report = { date: "20261210", delayAt: now, sequence: { 3: { arr: scheduled + 900, dep: scheduled + 960 } } };
+run('realtime.trips[tripMap[0][0][0]] = report');
+assert.equal(arrivals()[0].index, 2);
+const tracked = () => run("pickupTracked(Date.now()/1000)");
+assert.equal(tracked().index, 0);
+assert.equal(tracked().predicted, scheduled + 900);
+run("realtime.trips = {}");
+now = scheduled + 68 * 60 - 1;
+assert.ok(arrivals().some(bus => bus.index === 0));
+assert.equal(tracked().ended, false);
+assert.equal(run("pickupMessage(pickup.bus)"), "到着を確認できません");
+now++;
+assert.ok(!arrivals().some(bus => bus.index === 0));
+assert.equal(tracked().ended, true);
+assert.equal(tracked().index, 0);
+
+// 終点の定刻から1時間以上遅れても到着予測が未来なら更新する。
+context.report.delayAt = now;
+context.report.sequence[3] = { arr: now + 40, dep: now + 90 };
+run('realtime.trips[tripMap[0][0][0]] = report');
+assert.equal(run("rtQuietHours()"), false);
+assert.equal(run("rtDetailOpen()"), true);
+assert.equal(run("pickupMessage(pickup.bus)"), "まもなく着きます");
+now += 41;
+assert.equal(tracked().status, "着きました");
+assert.equal(tracked().index, 0);
+assert.equal(tracked().ended, true);
+assert.equal(tracked().day.key, "20261210");
+assert.equal(tracked().position, 2);
+assert.equal(tracked().stopId, timetable.stops[1].id);
+assert.equal(run("pickupTiming({ ...pickup.bus, position: 1 }, Date.now()/1000).status"), "");
+now += 50;
+assert.equal(run("pickupTiming({ ...pickup.bus, position: 1 }, Date.now()/1000).status"), "すでに通過しました");
+context.report.sequence = {};
+context.report.delay = 0;
+assert.equal(run("pickupTiming(pickup.bus, Date.now()/1000).status"), "");
+
 console.log("test-departures-delayed: ok");

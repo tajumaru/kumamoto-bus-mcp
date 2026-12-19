@@ -3454,3 +3454,131 @@ document.addEventListener("DOMContentLoaded", refreshEventPops);
 document.addEventListener("visibilitychange", refreshEventPops);
 window.addEventListener("pageshow", refreshEventPops);
 setInterval(refreshEventPops, 5 * 60 * 1000);
+
+function closePickup() {
+  pickup = null;
+}
+
+function openPickup() {
+  if (simpleMode) return;
+  closePickup();
+  openBottomView("pickup-view", "bottom-home", "pickup-title");
+  $("pickup-search").hidden = false;
+  $("pickup-result").hidden = true;
+  $("pickup-back").onclick = () => $("bottom-home").click();
+  const query = $("pickup-query");
+  query.value = "";
+  function search() {
+    const list = $("pickup-stops");
+    list.replaceChildren();
+    const term = query.value.trim();
+    if (!data || !stopSearch) {
+      list.textContent = "バス停を読み込んでいます。少し待ってから検索してください。";
+      return;
+    }
+    const names = term ? searchMyRouteStops(term).matches.map(item => item.name) : usualNames();
+    if (!term && names.length) list.append(element("h3", "いつものバス停"));
+    if (term && !names.length) list.textContent = "バス停が見つかりません。";
+    for (const name of names) {
+      const button = element("button", name, "pickup-row");
+      button.onclick = () => selectPickupStop(name);
+      list.append(button);
+    }
+  }
+  query.oninput = search;
+  $("pickup-form").onsubmit = event => {
+    event.preventDefault();
+    query.blur();
+    search();
+  };
+  search();
+}
+
+async function selectPickupStop(name) {
+  const state = { name, buses: [], limit: 20 };
+  pickup = state;
+  $("pickup-search").hidden = true;
+  $("pickup-back").onclick = openPickup;
+  const panel = $("pickup-result");
+  panel.hidden = false;
+  panel.className = "";
+  panel.textContent = "着くバスを調べています…";
+  window.scrollTo({ top: 0 });
+  if (!fullLoaded || fullLoadFailed || !await loadFullTimetable().catch(() => false)) {
+    if (pickup === state) panel.textContent = "時刻表を読み込めませんでした。もどって選び直してください。";
+    return;
+  }
+  if (pickup !== state) return;
+  state.calls = pickupCalls(name);
+  renderPickup();
+  syncRtPolling();
+  await ensureTripMap();
+  if (pickup === state) void refreshRealtime();
+}
+
+function renderPickup() {
+  if (!pickup || !pickup.calls || simpleMode) return;
+  const panel = $("pickup-result");
+  const now = Date.now() / 1000;
+  const bus = pickupTracked(now);
+  panel.replaceChildren(element("h2", pickup.name));
+  panel.className = bus ? "pickup-track" : "";
+  if (bus) {
+    panel.append(element("small", pickupLabel(bus)));
+    const main = element("strong", pickupMessage(bus));
+    if (!bus.status && bus.remaining >= 60) {
+      main.replaceChildren("あと", element("b", Math.ceil(bus.remaining / 60)), "分");
+      panel.append(element("p", "着くまで"));
+    }
+    panel.append(main);
+    if (!bus.status && !bus.live) panel.append(element("p", pickupTimeNote(bus)));
+    if (bus.live && !bus.status && bus.remaining >= 0) {
+      panel.append(element("h3", timeText(bus.predicted) + " ごろ着きます"));
+      if (bus.delay >= 60) panel.append(element("p", "約" + Math.round(bus.delay / 60) + "分おくれています"));
+      else if (Math.abs(bus.delay) < 60) panel.append(element("p", "定刻通り"));
+    }
+    if (!bus.ended) panel.append(element("small", "自動で更新しています"));
+    const again = element("button", "別のバスを選ぶ", "bar-go");
+    again.onclick = $("pickup-back").onclick;
+    panel.append(again);
+    return;
+  }
+  pickup.buses = pickupCandidates(pickup.calls, now);
+  panel.append(element("h3", "相手が乗っているバス"));
+  if (!pickup.buses.length) panel.append(element("p", "3時間以内に着くバスは見つかりません。"));
+  const peers = new Map();
+  const groups = pickup.buses.map(item => {
+    const key = timeText(item.predicted) + pickupLabel(item);
+    if (!peers.has(key)) peers.set(key, []);
+    peers.get(key).push(item);
+    return peers.get(key);
+  });
+  pickup.buses.slice(0, pickup.limit).forEach((item, i) => {
+    const row = element("button", undefined, "pickup-row");
+    const line = element("strong", dayPrefixOf(item.predicted, now) + timeText(item.predicted) + "着");
+    line.append(element("span", pickupMessage(item)));
+    row.append(line, element("small", pickupLabel(item)));
+    if (groups[i].length > 1) {
+      const via = pickupVia(item, groups[i]);
+      if (via) row.append(element("small", via));
+    }
+    if (!item.live) row.append(element("small", pickupTimeNote(item)));
+    row.onclick = () => {
+      pickup.bus = item;
+      $("pickup-back").onclick = () => selectPickupStop(pickup.name);
+      window.scrollTo({ top: 0 });
+      renderPickup();
+      void refreshRealtime();
+    };
+    panel.append(row);
+  });
+  if (pickup.buses.length > pickup.limit) {
+    const more = element("button", "もっと見る", "pickup-row");
+    more.onclick = () => {
+      pickup.limit += 20;
+      renderPickup();
+      void refreshRealtime();
+    };
+    panel.append(more);
+  }
+}
