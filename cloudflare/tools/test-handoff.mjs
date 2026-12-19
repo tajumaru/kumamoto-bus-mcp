@@ -50,11 +50,13 @@ const post = (store, path, body, ip = "203.0.113.10") => store.fetch(new Request
 {
   const storage = new FakeStorage();
   const store = new HandoffStore({ storage }, {});
+  const before = Date.now();
   const created = await post(store, "/api/handoff", { payload });
+  const after = Date.now();
   assert.equal(created.status, 200, "発行できる");
   const { code, expiresAt } = await created.json();
   assert.match(code, /^\d{4}$/, "番号は4桁の数字");
-  assert.ok(Math.abs(expiresAt - (Date.now() + HANDOFF_TTL_MS)) < 5000, "期限は10分後に付く");
+  assert.ok(before + HANDOFF_TTL_MS <= expiresAt && expiresAt <= after + HANDOFF_TTL_MS, "期限は10分後に付く");
   const record = storage.map.get(`c:${code}`);
   assert.ok(record, "番号が保存される");
   assert.equal(JSON.parse(record.payload).dests[0].name, "熊本市民病院", "材料がそのまま保存される");

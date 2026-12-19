@@ -73,16 +73,19 @@ function makeHarness() {
   return { open, calls, inputs };
 }
 
-// 明日の 13:00 キックオフを組み立てて、既定が入ることを見る
+// 試合前日の土曜に開き、明日の既定が入ることを見る
 {
-  const { open, calls, inputs } = makeHarness();
-  const fmt = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "numeric", day: "numeric" });
-  const parts = Object.fromEntries(fmt.formatToParts(Date.now() + 86400 * 1000).map(p => [p.type, p.value]));
-  const event = { style: "matchday", lines: [{ text: `${parts.year}年${parts.month}月${parts.day}日（日）13:00キックオフ｜えがお健康スタジアム` }] };
-  await open({ name: "えがお健康スタジアム" }, event);
-  assert.deepEqual(calls, [["day", true], ["mode", true], ["change", "12:00", "change"], ["nearby", "えがお健康スタジアム"]],
-    "試合カードからは 明日チップ→着きたい時間 12:00→検索 の順で入る");
-  assert.equal(inputs["arrive-by-time"].value, "12:00");
+  const originalNow = Date.now;
+  Date.now = () => Date.parse("2026-12-12T10:00:00+09:00");
+  try {
+    const { open, calls, inputs } = makeHarness();
+    await open({ name: "えがお健康スタジアム" }, match);
+    assert.deepEqual(calls, [["day", true], ["mode", true], ["change", "12:00", "change"], ["nearby", "えがお健康スタジアム"]],
+      "試合カードからは 明日チップ→着きたい時間 12:00→検索 の順で入る");
+    assert.equal(inputs["arrive-by-time"].value, "12:00");
+  } finally {
+    Date.now = originalNow;
+  }
 }
 // 試合でないイベント（通常の行き方ボタン）では既定を入れない
 {
