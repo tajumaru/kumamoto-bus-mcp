@@ -325,6 +325,31 @@ if (pageVersionMismatch()) {
 }
 if (!reloadForVersion) start();
 
+// iPhone で入力後も表示領域のずれが残る場合に、固定要素を見えている下端に合わせる。
+function visualBottomOffset(viewportHeight, viewportOffsetTop, innerHeight) {
+  const offset = viewportOffsetTop + viewportHeight - innerHeight;
+  return Math.abs(offset) < 1 ? 0 : offset;
+}
+
+if (window.visualViewport) {
+  const viewport = window.visualViewport;
+  const elements = ["bottom-bar", "to-top", "sw-update-bar", "version-notice"].map($).filter(Boolean);
+  let pending = false;
+  const syncBottom = () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      const offset = visualBottomOffset(viewport.height, viewport.offsetTop, window.innerHeight);
+      const transform = offset ? `translateY(${offset}px)` : "";
+      for (const element of elements) element.style.transform = transform;
+    });
+  };
+  viewport.addEventListener("resize", syncBottom);
+  viewport.addEventListener("scroll", syncBottom);
+  syncBottom();
+}
+
 // 「トップへ戻る」ボタン：ある程度スクロールした時だけ右下に出し、押すと先頭へ滑らかに戻る。
 // 固定ボタンは置きっぱなしだと本文のリンクやボタンに重なって隠してしまうため、
 // 出ているのは「スクロールしている間と、その直後だけ」にし、読み終わって
