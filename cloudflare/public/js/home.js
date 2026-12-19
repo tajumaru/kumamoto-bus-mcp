@@ -3480,6 +3480,11 @@ function openPickup() {
   const query = $("pickup-query");
   query.value = "";
   const list = $("pickup-stops");
+  function appendStop(results, name, label) {
+    const button = element("button", label);
+    button.onclick = () => selectPickupStop(name);
+    listItem(results, button);
+  }
   const nearby = $("pickup-nearby");
   nearby.onclick = async () => {
     const gen = pickupNearbyGuard.next();
@@ -3496,12 +3501,9 @@ function openPickup() {
           : "現在地を使えませんでした。名前で探してください。";
         return;
       }
-      list.replaceChildren(element("h3", "近くのバス停"));
-      for (const stop of stops) {
-        const button = element("button", familyStopButtonLabel(stop), "pickup-row");
-        button.onclick = () => selectPickupStop(stop.name);
-        list.append(button);
-      }
+      const results = element("ul", undefined, "results");
+      list.replaceChildren(results);
+      for (const stop of stops) appendStop(results, stop.name, familyStopButtonLabel(stop));
     } catch {
       if (pickupNearbyGuard.isCurrent(gen)) {
         list.textContent = "現在地を使えませんでした。名前で探してください。";
@@ -3521,11 +3523,10 @@ function openPickup() {
     const names = term ? searchMyRouteStops(term).matches.map(item => item.name) : usualNames();
     if (!term && names.length) list.append(element("h3", "いつものバス停"));
     if (term && !names.length) list.textContent = "バス停が見つかりません。";
-    for (const name of names) {
-      const button = element("button", name, "pickup-row");
-      button.onclick = () => selectPickupStop(name);
-      list.append(button);
-    }
+    if (!names.length) return;
+    const results = element("ul", undefined, "results");
+    list.append(results);
+    for (const name of names) appendStop(results, name, name);
   }
   query.oninput = search;
   $("pickup-form").onsubmit = event => {
@@ -3563,7 +3564,7 @@ function renderPickup() {
   const now = Date.now() / 1000;
   const bus = pickupTracked(now);
   panel.replaceChildren(element("h2", pickup.name));
-  panel.className = bus ? "pickup-track" : "";
+  panel.className = bus ? "route-group pickup-track" : "";
   if (bus) {
     panel.append(element("small", pickupLabel(bus)));
     const main = element("strong", pickupMessage(bus));
@@ -3595,7 +3596,7 @@ function renderPickup() {
     return peers.get(key);
   });
   pickup.buses.slice(0, pickup.limit).forEach((item, i) => {
-    const row = element("button", undefined, "pickup-row");
+    const row = element("button", undefined, "bus");
     const details = element("span", dayPrefixOf(item.predicted, now) + timeText(item.predicted) + "着");
     details.append(element("small", pickupLabel(item)));
     if (groups[i].length > 1) {
@@ -3614,7 +3615,7 @@ function renderPickup() {
     panel.append(row);
   });
   if (pickup.buses.length > pickup.limit) {
-    const more = element("button", "もっと見る", "pickup-row");
+    const more = element("button", "もっと見る", "bus");
     more.onclick = () => {
       pickup.limit += 20;
       renderPickup();
