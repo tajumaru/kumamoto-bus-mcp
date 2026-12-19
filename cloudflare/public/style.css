@@ -1821,6 +1821,8 @@
   body.simple-mode :is(#pickup-entry, #pickup-view) { display: none; }
   #pickup-nearby { display: grid; grid-template-columns: auto 1fr; row-gap: 0; }
   #pickup-nearby svg { grid-row: span 2; }
+  #pickup-code-form { margin-top: .75rem; }
+  .pickup-code-number { display: block; font-size: 3rem; letter-spacing: .15em; }
   #pickup-search::after {
     content: ""; display: block; height: min(68vw, 280px); margin-top: .75rem;
     background: url("./pickup-scene.webp") center / contain no-repeat;
