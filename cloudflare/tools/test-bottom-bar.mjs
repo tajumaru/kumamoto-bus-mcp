@@ -1,10 +1,20 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
+import { sliceFunction } from "./source-slice.mjs";
 
-const [html, css, core, route, simple, home, places] = await Promise.all(
-  ["index.html", "style.css", "js/core.js", "js/route.js", "js/simple.js", "js/home.js", "js/places.js"]
+const [startup, html, css, core, route, simple, home, places] = await Promise.all(
+  ["js/startup.js", "index.html", "style.css", "js/core.js", "js/route.js", "js/simple.js", "js/home.js", "js/places.js"]
     .map(file => readFile(new URL(`../public/${file}`, import.meta.url), "utf8")),
 );
+const visualBottomOffset = runInNewContext(`(${sliceFunction(startup, "visualBottomOffset")})`);
+assert.equal(visualBottomOffset(812, 0, 812), 0, "通常時");
+assert.equal(visualBottomOffset(481, 0, 812), -331, "キーボード表示中");
+assert.equal(visualBottomOffset(812, 331, 812), 331, "入力後に上端のずれが残る");
+for (const delta of [-1, -0.5, 0.5, 1]) {
+  assert.equal(visualBottomOffset(612 + delta, 200, 812), Math.abs(delta) < 1 ? 0 : delta);
+}
+
 const settings = html.match(/<main id="settings-view"[^>]*>([\s\S]*?)<\/main>/)?.[1];
 assert.match(settings, /<a href="\/support" id="settings-support" target="_blank" rel="noopener"><svg[^>]*>.*<\/svg>サポート・連絡先<\/a>\s*<\/section>\s*$/);
 assert.equal(html.match(/href="\/support"/g)?.length, 1);
