@@ -3570,14 +3570,14 @@ function renderPickup() {
     const main = element("strong", pickupMessage(bus));
     if (!bus.status && bus.remaining >= 60) {
       main.replaceChildren("あと", element("b", Math.ceil(bus.remaining / 60)), "分");
-      panel.append(element("p", "着くまで"));
+      main.className = "pickup-minutes";
     }
     panel.append(main);
     if (!bus.status && !bus.live) panel.append(element("p", pickupTimeNote(bus)));
     if (bus.live && !bus.status && bus.remaining >= 0) {
       panel.append(element("h3", timeText(bus.predicted) + " ごろ着きます"));
-      if (bus.delay >= 60) panel.append(element("p", "約" + Math.round(bus.delay / 60) + "分おくれています"));
-      else if (Math.abs(bus.delay) < 60) panel.append(element("p", "定刻通り"));
+      if (bus.delay >= 60) panel.append(element("p", "約" + Math.round(bus.delay / 60) + "分おくれています", "pickup-delay"));
+      else if (Math.abs(bus.delay) < 60) panel.append(element("p", "定刻通り", "pickup-delay"));
     }
     if (!bus.ended) panel.append(element("small", "自動で更新しています"));
     const again = element("button", "別のバスを選ぶ", "bar-go");
@@ -3597,14 +3597,15 @@ function renderPickup() {
   });
   pickup.buses.slice(0, pickup.limit).forEach((item, i) => {
     const row = element("button", undefined, "bus");
-    const line = element("strong", dayPrefixOf(item.predicted, now) + timeText(item.predicted) + "着");
-    line.append(element("span", pickupMessage(item)));
-    row.append(line, element("small", pickupLabel(item)));
+    const details = element("span", dayPrefixOf(item.predicted, now) + timeText(item.predicted) + "着");
+    details.append(element("small", pickupLabel(item)));
     if (groups[i].length > 1) {
       const via = pickupVia(item, groups[i]);
-      if (via) row.append(element("small", via));
+      if (via) details.append(element("small", via));
     }
-    if (!item.live) row.append(element("small", pickupTimeNote(item)));
+    if (!item.live) details.append(element("small", pickupTimeNote(item)));
+    const showMinutes = !item.status && item.remaining >= 60;
+    row.append(details, element(showMinutes ? "strong" : "small", pickupMessage(item)));
     row.onclick = () => {
       pickup.bus = item;
       window.scrollTo({ top: 0 });

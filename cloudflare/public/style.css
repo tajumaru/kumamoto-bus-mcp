@@ -1786,9 +1786,17 @@
   body.simple-mode :is(#pickup-entry, #pickup-view) { display: none; }
   #pickup-nearby { display: grid; grid-template-columns: auto 1fr; row-gap: 0; }
   #pickup-nearby svg { grid-row: span 2; }
-  #pickup-result .bus { display: block; width: 100%; text-align: left; }
-  #pickup-result .bus strong { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .4rem; font-size: 1.15rem; }
+  #pickup-result .bus { display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+    width: 100%; text-align: left; }
+  #pickup-result .bus > span { min-width: 0; overflow-wrap: anywhere; }
+  #pickup-result .bus strong { flex: none; font-size: 1.6rem; font-weight: 800; white-space: nowrap; }
+  #pickup-result .bus > small { flex: none; max-width: 45%; text-align: right; font-size: .85rem; }
   .pickup-track { text-align: center; overflow-wrap: anywhere; }
-  .pickup-track strong { display: block; margin: 1rem 0; font-size: min(7vw, 2rem); }
-  .pickup-track b { font-size: min(23vw, 7rem); line-height: 1; }
-  .pickup-track button { width: 100%; margin-top: 1rem; }
+  #pickup-result.pickup-track h2 { font-size: 1.2rem; margin-bottom: .25rem; }
+  .pickup-track strong { display: block; margin: 1.5rem 0; font-size: 1.5rem; }
+  .pickup-track .pickup-minutes { font-size: min(8vw, 2.5rem); }
+  .pickup-track b { margin: 0 .06em; font-size: min(23vw, 7rem); line-height: 1; }
+  .pickup-track h3 { font-size: 1.2rem; margin: .5rem 0; }
+  .pickup-track .pickup-delay { display: inline-block; margin: .25rem 0 1rem; padding: .25rem .8rem;
+    border-radius: 2rem; background: #f0f0f0; color: #333; font-size: .9rem; }
+  .pickup-track button { width: 100%; margin-top: 1rem; background: #000; color: white; }
