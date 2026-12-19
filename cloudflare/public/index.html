@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="473">
+<meta name="busdoko-app-version" content="474">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -1010,5 +1010,30 @@ function splashIsDay(now) {
 <script src="/js/realtime.js"></script>
 <script src="/js/data.js"></script>
 <script src="/js/startup.js"></script>
+<script>
+window.addEventListener("load", () => {
+  requestAnimationFrame(() => requestAnimationFrame(async () => {
+    try {
+      if (simpleMode || $("home-view").hidden) return;
+      await new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "/js/appbeport-promo.js";
+        script.onload = resolve;
+        script.onerror = reject;
+        document.head.appendChild(script);
+      });
+      if (simpleMode || $("home-view").hidden) return;
+      await AppBePortPromo.showIfEligible({
+        appId: "abp_8f6c73e7fe61cebf",
+        appKey: "key_b10adcca7b4534a101f9a7d9dd3bed29",
+        genre: "lifestyle",
+        maxPerHour: 1,
+        maxPerDay: 2,
+        testMode: false
+      });
+    } catch { /* PR が読み込めなくてもホームはそのまま使える */ }
+  }));
+}, { once: true });
+</script>
 </body>
 </html>
