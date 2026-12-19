@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="453">
+<meta name="busdoko-app-version" content="454">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -420,6 +420,7 @@ function splashIsDay(now) {
     </div>
     <p id="geo-status" class="muted" role="status" hidden></p>
     <ul class="results" id="stop-results"></ul>
+    <button type="button" id="pickup-entry" aria-controls="pickup-view">待つココ<small>バスの到着を見る</small></button>
   </section>
   <section>
     <div class="row route-head">
@@ -640,6 +641,19 @@ function splashIsDay(now) {
   <article id="record-sheet" aria-live="polite" hidden></article>
   <button type="button" id="record-print" hidden>印刷・PDF保存</button>
   <button type="button" id="record-image" hidden>画像で保存</button>
+</main>
+<main id="pickup-view" aria-labelledby="pickup-title" hidden>
+  <button id="pickup-back" type="button">‹ もどる</button>
+  <h1 id="pickup-title" tabindex="-1">待つココ</h1>
+  <section id="pickup-search">
+    <h2>待つバス停</h2>
+    <form class="bar" id="pickup-form">
+      <input type="search" id="pickup-query" aria-label="待つバス停" placeholder="バス停名を入力">
+      <button class="bar-go">検索</button>
+    </form>
+    <div id="pickup-stops"></div>
+  </section>
+  <section id="pickup-result" hidden></section>
 </main>
 <main id="duty-view" aria-labelledby="duty-title" hidden>
   <h2 id="duty-title" class="duty-heading" tabindex="-1"></h2>

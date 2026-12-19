@@ -55,6 +55,9 @@ function currentRtKeys(routeTripIds = []) {
     addBusTripIds(recentIds, recent);
   };
 
+  if (typeof pickup !== "undefined" && pickup) {
+    addBusTripIds(tripIds, pickup.bus ? [pickup.bus] : pickup.buses.slice(0, pickup.limit));
+  }
   const pinnedIds = [...tripIds];
   // かんたんモードの発車一覧は高速・特急・空港の絞り込みを使わない。
   if (selection) {
@@ -214,6 +217,7 @@ const RT_QUIET_RESUME_LEAD_SEC = 30 * 60;
 // （matchingBuses の走査を毎秒は回さない）。
 let rtQuietCache = { key: "", at: -Infinity, value: false };
 function rtQuietHours(now = Date.now() / 1000) {
+  if (typeof pickup !== "undefined" && pickup && (!pickup.bus || !pickupTracked(now).ended)) return false;
   if (!data || !fullLoaded || fullLoadFailed) return false;
   const targets = [];
   if (selection) targets.push(selection);
@@ -272,6 +276,7 @@ let rtPollTimer = null;
 let rtPollMs = 0;
 let rtRenderTimer = null;
 function rtDetailOpen() {
+  if (typeof pickup !== "undefined" && pickup) return true;
   if (simpleMode) return simpleView === "details";
   return Boolean(activeBus) && !$("details")?.hidden;
 }
@@ -352,6 +357,7 @@ function renderAlertsBanner(banner, alerts) {
 }
 
 function renderRealtime() {
+  if (typeof renderPickup === "function") renderPickup();
   const banner = $("alerts");
   const alerts = realtime.alerts.filter(alert => alert.header || alert.description);
   renderAlertsBanner(banner, alerts);

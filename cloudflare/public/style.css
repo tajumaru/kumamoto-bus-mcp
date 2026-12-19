@@ -1780,3 +1780,14 @@
   .notice-toggle::after { content: "＋"; }
   .notice-toggle[aria-expanded="true"]::after { content: "−"; }
   #event-pop .notice-toggle + .event-pop-card { margin-top: .7rem; }
+
+  #pickup-entry { display: block; margin: .6rem auto 0; background: transparent; border: 0; color: var(--primary); }
+  #pickup-entry small, #pickup-view small { display: block; color: var(--muted); font-weight: normal; }
+  body.simple-mode :is(#pickup-entry, #pickup-view) { display: none; }
+  .pickup-row { display: block; width: 100%; margin-top: .55rem; padding: .85rem; text-align: left;
+    border: 1px solid var(--line); border-radius: .85rem; background: white; color: var(--primary); }
+  .pickup-row strong { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .4rem; font-size: 1.15rem; }
+  .pickup-track { text-align: center; overflow-wrap: anywhere; }
+  .pickup-track strong { display: block; margin: 1rem 0; font-size: min(7vw, 2rem); }
+  .pickup-track b { font-size: min(23vw, 7rem); line-height: 1; }
+  .pickup-track button { width: 100%; margin-top: 1rem; }
