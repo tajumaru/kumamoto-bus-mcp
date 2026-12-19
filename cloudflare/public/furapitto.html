@@ -29,7 +29,7 @@
   .back-app.bottom { margin: 1.25rem 0 0; }
   .intro { padding: 1rem 1.1rem; background: white; border: 1px solid #ddd6c8; border-radius: 14px; }
   .spot { margin: 0 0 1rem; padding: 1rem 1.1rem; background: white; border: 1px solid #ddd6c8; border-radius: 14px; }
-  .spot strong { border-left: .32rem solid #83caeb; padding-left: .6rem; display: block; margin-bottom: .4rem; font-size: 1.05rem; }
+  .spot h2 { border-left: .32rem solid #83caeb; padding-left: .6rem; margin: 0 0 .4rem; font-size: 1.05rem; }
   .spot p { margin: 0 0 .6rem; }
   .spot p:last-child { margin-bottom: 0; }
   .spot ul { margin: 0 0 .6rem; padding-left: 1.2em; }
@@ -70,7 +70,12 @@
   @media (prefers-reduced-motion: reduce) { .road::before { animation: none; } }
   .footer-logo { position: absolute; left: 50%; top: calc(50% + .28rem); transform: translate(-50%, -50%); height: 2.1rem; width: auto; }
 
-.nobr { white-space: nowrap; }
+  @media screen and (prefers-reduced-motion: no-preference) {
+    .reveal { transition: opacity .45s ease-out, transform .45s ease-out; }
+    .reveal:not(.visible):not(:focus-within) { opacity: 0; transform: translateY(12px); }
+  }
+
+  .nobr { white-space: nowrap; }
 </style>
 <header>くまもとバスどこ？<small lang="en">KUMAMOTO BUSUDOKO</small></header>
 <main>
@@ -80,45 +85,32 @@
     <img src="furapitto-hero.webp" width="1200" height="675" alt="桜の下で手を振るのるくまと、バスと市電と熊本城のイラスト">
   </div>
   <a class="back-app" href="/">アプリに戻る</a>
-<h2>熊本のバス・電鉄・市電の新しい共通定期「ふらピッと」</h2>
-<p class="intro">2027年4月1日から、熊本のバス・熊本電鉄・熊本市電で使える新しい共通定期サービス「ふらピッと」が始まります（予定）。タッチ決済のカードやスマートフォンで乗り降りして、1か月の支払いに上限がある仕組みです。このページは公式発表をもとにまとめた紹介ページで、公式のページではありません。内容は2026年12月時点の発表に基づきます。</p>
+<h2>ふらピッと</h2>
+<p class="intro">2026年12月時点の発表内容です。</p>
 
 <section class="points">
   <h2>3つのポイント</h2>
   <div class="point">
     <h3><span>POINT 01</span>使った分だけ、上限でストップ</h3>
-    <p>乗った分だけ運賃が積み上がり、1か月の上限額に達したら、それ以上は対象の運賃がかかりません。あまり乗らなかった月は、乗った分だけの支払いで済みます</p>
+    <p>月の上限までは乗った分だけ払います。</p>
   </div>
   <div class="point">
     <h3><span>POINT 02</span>区間じゃなく、運賃の金額で決まる</h3>
-    <p>今までの定期券は「この区間だけ」という決まりでした。ふらピッとは、登録した運賃の金額が物差しになります（「金額式」といいます）。</p>
+    <p>別の路線でも使えます。</p>
   </div>
   <div class="point">
     <h3><span>POINT 03</span>乗り降りは、タッチだけ</h3>
-    <p>乗るときと降りるときに、車内の専用端末へ、登録したカードやスマートフォンをタッチするだけです。市電は降りるときだけタッチします。</p>
+    <p>カードやスマホが定期券代わりに。</p>
   </div>
 </section>
 
 <section class="spot">
-  <strong>「ふらピッと」とは</strong>
-  <p>クレジットカードなどの「タッチ決済」を使う、新しい形の定期サービスです。今までの定期券と大きく違う点が3つあります。</p>
-  <ul>
-    <li>事前に窓口や販売機で定期券を買いに行く必要がありません</li>
-    <li>乗った分だけ運賃が積み上がり、1か月の上限額に達したら、それ以上は対象の運賃がかかりません。あまり乗らなかった月は、乗った分だけの支払いで済みます</li>
-    <li>バス・電鉄・市電をまたいで使っても、1か月分がまとめて計算されます</li>
-  </ul>
+  <h2>運賃の仕組み</h2>
+  <p>金額式では、会社が違っても片道ごとに登録額までの運賃を月ごとに合算します。</p>
 </section>
 
 <section class="spot">
-  <strong>仕組み：区間ではなく「運賃の金額」で決まります</strong>
-  <p>今までの定期券は「この区間だけ」という決まりでした。ふらピッとは、登録した運賃の金額が物差しになります（「金額式」といいます）。</p>
-  <p>たとえば、通勤で使う区間の片道運賃を登録しておくと、その金額までの運賃なら、休日に別のバスや電車に乗ったときも定期の対象として数えられます。会社が違ってもかまいません。</p>
-  <p>1か月の計算は毎月1日から末日までです。月の途中から申し込むこともでき、その場合は登録した日以降の乗車分から積み上がります。</p>
-  <p class="note">公式FAQに載っている計算の例：片道250円で登録し、上限額が9,000円の場合、250円を超える300円の区間に1回乗ると、その回は300円が決済され、うち250円分が定期として積み上がります。上限額に達した後の利用では、差額の50円だけが追加で決済され、その月の支払いは合計9,050円になります。（これは計算の仕組みを説明するための例で、実際の上限額ではありません）</p>
-</section>
-
-<section class="spot">
-  <strong>券種と上限額</strong>
+  <h2>券種と上限額</h2>
   <table class="fare-table">
     <thead>
       <tr><th class="kind">券種</th><th>月額上限</th><th>備考</th></tr>
@@ -134,58 +126,42 @@
 </section>
 
 <section class="spot">
-  <strong>使えるカード・スマホ</strong>
-  <p>タッチ決済のマーク（リップルマーク）がついた、次のブランドのクレジットカード・デビットカード・プリペイドカードが使えます。</p>
-  <ul>
-    <li>Visa、Mastercard、JCB、American Express、Diners Club、Discover、銀聯</li>
-  </ul>
-  <p>クレジットカードがなくても、銀行口座からすぐ引き落とされるデビットカードや、事前にチャージするプリペイドカードで使えます。子どもや学生も利用できます。</p>
-  <p>そのカードを設定したスマートフォン（Apple Pay、Google Pay）やウェアラブル端末でも使えます（使えないブランドもあります）。</p>
+  <h2>使えるカード・スマホ</h2>
+  <p>タッチ決済対応のカード・スマホが使えます（一部ブランドを除く）。</p>
 </section>
 
 <section class="spot">
-  <strong>登録のしかた</strong>
-  <ul>
-    <li>三井住友カードの専用サイト「Pass Case エントリー」で、使うカードと券種を登録します</li>
-    <li>学生・障がい者など資格の確認がいる券種は、学生証などの証明書をスマートフォンで撮影して登録します</li>
-    <li>窓口でも登録できます（カードの種類によっては窓口での手続きが必要な場合があります）</li>
-    <li>基本的には自動で続くので、毎月の更新手続きはいりません（学生など有効期限のある券種は、更新が必要な場合があります）</li>
-  </ul>
-  <p class="note">利用履歴や領収書は、「Pass Case エントリー」で一覧を見たり印刷したりできる機能が準備中と案内されています。</p>
+  <h2>登録のしかた</h2>
+  <p>「Pass Case エントリー」でカードと券種を登録。一部カードは窓口で手続き。</p>
 </section>
 
 <section class="spot">
-  <strong>乗り方</strong>
-  <p>乗るときと降りるときに、車内の専用端末へ、登録したカードやスマートフォンをタッチするだけです。市電は降りるときだけタッチします。</p>
+  <h2>乗り方</h2>
+  <p>乗り降りの際に登録したカードやスマホをタッチ。市電は降りるときだけです。</p>
 </section>
 
 <section class="spot">
-  <strong>使える交通機関</strong>
+  <h2>使える交通機関</h2>
   <dl>
     <div class="row"><dt>バス</dt><dd>九州産交バス、産交バス、熊本電鉄バス、熊本バス、熊本都市バス</dd></div>
     <div class="row"><dt>電車</dt><dd>熊本電鉄の電車</dd></div>
     <div class="row"><dt>市電</dt><dd>熊本市電</dd></div>
   </dl>
-  <p class="note">高速バスなど、一部の路線は対象外です。どの路線が対象外か、具体的な一覧はまだ発表されていません。</p>
+  <p class="note">高速バスなど一部路線は対象外です。</p>
 </section>
 
 <section class="spot">
-  <strong>いつから始まりますか</strong>
-  <dl>
-    <div class="row"><dt>開始</dt><dd>2027年4月1日（木）予定</dd></div>
-    <div class="row"><dt>事前登録</dt><dd>2027年3月下旬から、Webと窓口で受付開始の予定</dd></div>
-  </dl>
-  <p class="note">受付の正確な開始日や手続きの詳しい流れは、決まり次第、公式サイトで案内されるとのことです。</p>
+  <h2>2027年4月1日（木）開始予定</h2>
+  <p>事前登録は2027年3月下旬からWeb・窓口で受付予定です。</p>
 </section>
 
 <section class="spot">
-  <strong>今の定期券（くまモンのICカード）はどうなりますか</strong>
-  <p>ふらピッとが始まってからも、しばらくの間は今までの定期券と並行して使えます。</p>
-  <p>バスと電鉄での「くまモンのICカード」の定期券は、2027年10月1日に利用を終える予定です。移行の詳しい手続きはまだ発表されていませんので、近づいたら公式の案内をご確認ください。</p>
+  <h2>くまモンのICカードの定期券</h2>
+  <p>開始後もしばらく使えます。バス・電鉄では2027年10月1日に利用終了予定です。</p>
 </section>
 
 <section class="spot">
-  <strong>まだ発表されていないこと</strong>
+  <h2>まだ発表されていないこと</h2>
   <ul>
     <li>大人・学生の具体的な上限額（いくらになるか）</li>
     <li>事前登録の正確な開始日と、登録手続きの詳しい流れ</li>
@@ -196,7 +172,7 @@
 </section>
 
 <section class="spot">
-  <strong>出典・公式リンク</strong>
+  <h2>出典・公式リンク</h2>
   <ul>
     <li><a href="https://furapitto-kumamoto.jp/">ふらピッと公式ポータルサイト</a></li>
     <li><a href="https://furapitto-kumamoto.jp/assets/pdf/faq.pdf">ふらピッと よくあるご質問（公式FAQ・PDF）</a></li>
@@ -231,4 +207,19 @@
     </g>
   </svg>
 </footer>
+<script>
+  if ('IntersectionObserver' in window && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('visible');
+        observer.unobserve(entry.target);
+      }
+    });
+    document.querySelectorAll('.points h2, .point, .spot').forEach(element => {
+      observer.observe(element);
+      element.classList.add('reveal');
+    });
+  }
+</script>
 </html>
