@@ -220,7 +220,7 @@ assert.ok(sliceFunction("restoreSharedBus(params)").includes("showBus(bus)"),
   params.set("alightTime", "610");
   assert.equal(sharedPickupFromLink(link, params, day1Start), null);
   let opened = false;
-  const panel = { prepend(message) { this.message = message; } };
+  const panel = { prepend(message) { this.message = message; }, classList: { add() {}, remove() {}, toggle() {} } };
   const restore = new Function("stopsById", "sharedPickupFromLink", "openPickup", "panel", `
     let pickup;
     const $ = () => panel, element = (_, text) => text;
