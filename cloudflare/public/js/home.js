@@ -3483,6 +3483,10 @@ function openPickupSearch(sending) {
   openBottomView("pickup-view", sending ? "bottom-create" : "bottom-home", "pickup-title");
   $("pickup-search").hidden = false;
   $("pickup-result").hidden = true;
+  const codeForm = $("pickup-code-form");
+  codeForm.hidden = sending;
+  $("pickup-code").value = "";
+  codeForm.onsubmit = sending ? null : submitPickupCode;
   const query = $("pickup-query");
   query.setAttribute("aria-label", sending ? "乗ったバス停" : "待つバス停");
   query.value = "";
@@ -3565,7 +3569,40 @@ async function selectPickupStop(name) {
   if (pickup === state) void refreshRealtime();
 }
 
-async function restorePickup(link, params) {
+async function submitPickupCode(event) {
+  event.preventDefault();
+  const input = $("pickup-code");
+  const code = input.value.trim();
+  input.blur();
+  resetPickupNearby();
+  const gen = pickupNearbyGuard.next();
+  const list = $("pickup-stops");
+  const message = element("p", "番号を確認しています…");
+  message.setAttribute("role", "status");
+  list.querySelector('[role="status"]')?.remove();
+  list.prepend(message);
+  const result = /^\d{4}$/.test(code) ? await claimPickupCode(code) : { reason: "not_found" };
+  if (!pickupNearbyGuard.isCurrent(gen) || $("pickup-search").hidden) return;
+  if (!result.ok) {
+    const wrong = "番号がちがうようです。確かめてください。";
+    message.textContent = ({
+      not_found: wrong,
+      used: wrong,
+      expired: "番号の期限が切れています。もう一度作ってもらってください。",
+      limited: "何度もまちがえたので、しばらく使えません。少し待ってください。",
+      destination: "この番号は行き先の番号です。行き先の取り込みは、かんたんモードの番号入力で使ってください。",
+    })[result.reason] || "つながりませんでした。もう一度押してください。";
+    return;
+  }
+  input.value = "";
+  const { stop, bus, day, time, route, head, alight, alightTime } = result.payload;
+  const params = new URLSearchParams({ stop, bus, day, time, route, head, alight, alightTime, pickup: "1" });
+  const link = { stopId: stop, index: bus, minutes: time, dayKey: day,
+    route: params.get("route"), head: params.get("head") };
+  await restorePickup(link, params, "そのバスは見つかりませんでした（運行が終わったか、日付が変わった可能性があります）。");
+}
+
+async function restorePickup(link, params, failureMessage) {
   closePickup();
   $("send-menu").hidden = true;
   $("pickup-title").textContent = "待つココ";
@@ -3587,7 +3624,7 @@ async function restorePickup(link, params) {
   if (pickup !== state) return;
   if (!bus) {
     openPickup();
-    $("pickup-stops").prepend(element("p", "リンクのバスは見つかりませんでした（運行が終わったか、日付が変わった可能性があります）。"));
+    $("pickup-stops").prepend(element("p", failureMessage || "リンクのバスは見つかりませんでした（運行が終わったか、日付が変わった可能性があります）。"));
     return;
   }
   state.name = stopsById.get(bus.stopId).name;
@@ -3721,15 +3758,50 @@ function selectSendBus(bus, name) {
     element("p", timeText(bus.scheduled) + "発　" + data.heads[bus.head] + "行き"), list);
   data.trips[bus.index].forEach((call, position) => {
     if (!alightSettable(bus, position, at) || !callAllowsDrop(call)) return;
-    const row = button("", () => {
+    const row = button("", async () => {
+      if (state.issuing) return;
+      state.issuing = true;
       for (const choice of list.querySelectorAll("button")) {
         choice.setAttribute("aria-pressed", String(choice === row));
       }
-      status.textContent = "";
+      status.textContent = "番号を作っています…";
+      row.after(status);
       const info = shareInfoFor(bus, position);
       info.url = pickupShareUrl(bus, position);
-      row.after(status);
-      void shareTextOrCopy("この便に乗ったよ！\n" + buildShareText(info), status);
+      const text = "この便に乗ったよ！\n" + buildShareText(info);
+      const payload = {
+        v: 1, kind: "pickup", stop: bus.stopId, bus: bus.index, day: bus.day.key,
+        time: data.trips[bus.index][bus.position][1], route: bus.route, head: bus.head,
+        alight: data.stops[call[0]].id, alightTime: call[1],
+      };
+      const issued = await createPickupCode(payload, bus.day.start);
+      if (pickup !== state) return;
+      state.issuing = false;
+      if (!issued) {
+        status.textContent = "番号は作れませんでした。リンクで送ってください";
+        const feedback = element("span");
+        status.append(feedback);
+        void shareTextOrCopy(text, feedback);
+        return;
+      }
+      const { code, expiresAt } = issued;
+      const until = timeText(expiresAt / 1000);
+      const share = text + `\nアプリ「くまもとバスどこ？」の「待つココ」で、番号 ${code} を入れてね（${until}まで有効）。`;
+      status.textContent = "";
+      panel.className = "";
+      panel.replaceChildren(element("h2", "待つココの番号"),
+        element("strong", code, "pickup-code-number"),
+        element("p", until.replace(":", "時") + "分まで有効"),
+        button("送る", () => shareTextOrCopy(share, status)),
+        button("番号をコピー", async () => {
+          try {
+            await navigator.clipboard.writeText(code);
+            status.textContent = "番号をコピーしました。";
+          } catch {
+            status.textContent = "コピーできませんでした。番号を直接伝えてください。";
+          }
+        }), status, button("便を選び直す", () => selectSendStop(name)));
+      window.scrollTo({ top: 0 });
     }, position === preset);
     row.className = "row";
     row.append(element("time", timeText(estimate(bus, position, false, live).predicted)),

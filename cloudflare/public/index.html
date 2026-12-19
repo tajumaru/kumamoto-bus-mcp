@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="463">
+<meta name="busdoko-app-version" content="464">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -678,6 +678,12 @@ function splashIsDay(now) {
       <span>近くのバス停から選ぶ</span>
       <small>現在地から近い順</small>
     </button>
+    <form id="pickup-code-form" hidden autocomplete="off">
+      <div class="bar">
+        <input id="pickup-code" inputmode="numeric" maxlength="4" aria-label="番号で見る" placeholder="番号で見る（4桁）">
+        <button class="bar-go">見る</button>
+      </div>
+    </form>
     <div id="pickup-stops"></div>
   </section>
   <section id="pickup-result" hidden></section>

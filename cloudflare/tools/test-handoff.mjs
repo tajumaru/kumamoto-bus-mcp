@@ -61,6 +61,9 @@ const post = (store, path, body, ip = "203.0.113.10") => store.fetch(new Request
   assert.ok(record, "番号が保存される");
   assert.equal(JSON.parse(record.payload).dests[0].name, "熊本市民病院", "材料がそのまま保存される");
 
+  const mismatch = await post(store, "/api/handoff/claim", { code, expect: "pickup" });
+  assert.equal(mismatch.status, 422);
+  assert.deepEqual(await mismatch.json(), { error: "kind_mismatch" }, "行き先の内容は返さない");
   const claimed = await post(store, "/api/handoff/claim", { code });
   assert.equal(claimed.status, 200, "受け取れる");
   assert.deepEqual((await claimed.json()).payload, payload, "材料がそのまま戻る");
@@ -224,6 +227,10 @@ function makeClient() {
     sliceFunction("destShortName") +
     sliceFunction("buildDestPayload") +
     sliceFunction("destLinkParts") +
+    sliceFunction("issueHandoff") +
+    sliceFunction("createPickupCode") +
+    sliceFunction("claimHandoffPayload") +
+    sliceFunction("claimPickupCode") +
     sliceFunction("createHandoffCode") +
     sliceFunction("claimHandoffCode") +
     sliceFunction("isLineInAppBrowser") +
@@ -231,10 +238,61 @@ function makeClient() {
     sliceFunction("makeGenerationGuard") +
     sliceFunction("applySimpleMode") +
     sliceFunction("submitSimpleCode") +
-    "\nreturn { createHandoffCode, claimHandoffCode, applyDestLink, loadSimpleDests, loadSimpleHomeStop, applySimpleMode, receive(code) { simpleCodeDigits = code; return submitSimpleCode(); }, mode: () => simpleMode };",
+    "\nreturn { createPickupCode, claimPickupCode, createHandoffCode, claimHandoffCode, applyDestLink, loadSimpleDests, loadSimpleHomeStop, applySimpleMode, receive(code) { simpleCodeDigits = code; return submitSimpleCode(); }, mode: () => simpleMode };",
   );
   return { $, api: factory(localStorage, document, navigator, fetch, $), storage, localStorage, document, bodyClasses };
 }
+
+// 便は何人でも開ける。行き先と同じ窓口でも取り違えない。
+{
+  const trip = { v: 1, kind: "pickup", stop: "A", bus: 0, day: "20261219",
+    time: 500, route: 1, head: 0, alight: "B", alightTime: 550 };
+  const { api, storage } = makeClient();
+  const start = Math.floor(Date.now() / 1000) - 500 * 60;
+  const { code, expiresAt } = await api.createPickupCode(trip, start);
+  assert.equal(expiresAt, (start + 610 * 60) * 1000);
+  const dest = await api.createHandoffCode(payload.dests);
+  assert.notEqual(dest.code, code);
+  assert.equal((await api.claimHandoffCode(code)).ok, false);
+  assert.equal((await api.claimPickupCode(dest.code)).reason, "destination");
+  assert.ok(storage.map.has("c:" + dest.code), "待つココでは行き先を消さない");
+  assert.ok(storage.map.has("x:" + dest.code), "期限切れの案内も残す");
+  assert.equal(storage.map.has("u:" + dest.code), false, "使用済みにしない");
+  const received = await api.claimHandoffCode(dest.code);
+  assert.deepEqual(received.dests, payload.dests, "同じ番号で行き先を受け取れる");
+  assert.equal((await api.claimHandoffCode(dest.code)).reason, "used");
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await api.claimPickupCode(code), { ok: true, payload: trip });
+    assert.equal(storage.map.has("u:" + code), false);
+  }
+  storage.map.get("c:" + code).expiresAt = Date.now() - 1;
+  assert.equal((await api.claimPickupCode(code)).reason, "expired");
+  assert.equal((await api.claimPickupCode(code)).reason, "expired");
+
+  const store = new HandoffStore({ storage: new FakeStorage() }, {});
+  const issue = (expiresAt, fields = {}) => post(store, "/api/handoff", {
+    payload: { ...trip, ...fields }, expiresAt,
+  });
+  const before = Date.now();
+  const limit = 4 * 3600000;
+  const capped = await (await issue(before + 2 * limit)).json();
+  assert.ok(before + limit <= capped.expiresAt && capped.expiresAt <= Date.now() + limit);
+  for (const invalid of [undefined, before - 1, "12345678901234", null]) {
+    assert.equal((await (await issue(invalid)).json()).error, "bad_payload");
+  }
+  for (const fields of [{ bus: "0" }, { alight: undefined }, { stop: "A".repeat(4096) }]) {
+    assert.equal((await issue(before + limit, fields)).status, 400);
+  }
+  for (let i = 0; i <= HANDOFF_ATTEMPT_LIMIT; i++) {
+    const response = await post(store, "/api/handoff/claim", { code: capped.code });
+    assert.equal(response.status, i < HANDOFF_ATTEMPT_LIMIT ? 200 : 429);
+  }
+}
+
+assert.match(pageHtml, /id="pickup-code" inputmode="numeric"/);
+assert.match(sliceFunction("openPickupSearch"), /codeForm.hidden = sending/);
+assert.match(sliceFunction("submitPickupCode"), /claimPickupCode\(code\)[\s\S]*restorePickup\(link, params, "そのバス/);
+assert.match(sliceFunction("selectSendBus"), /pickupShareUrl[\s\S]*createPickupCode[\s\S]*リンクで送ってください[\s\S]*番号をコピー/);
 
 {
   const { api, storage } = makeClient();

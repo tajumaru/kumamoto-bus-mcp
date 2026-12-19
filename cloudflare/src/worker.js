@@ -1769,13 +1769,8 @@ export class PushStore {
 // と同じ中身）を Worker に一時的に預け、4桁の番号だけを口頭や
 // LINE で伝える方式を足す。受け取る側は かんたんモードのホームで
 // 番号を入れると、その端末に保存される。
-// 個人情報の扱い：預かるのは行き先とバス停のペイロードだけ。
-// 有効期限は10分（本人の指定：保存の消滅期間は短く）。受け取りが
-// 完了したらその場で消し、期限を超えたものは受け取り時と新規
-// 発行時・アラームの掃除で消す。番号は推測されにくい乱数にし、試行回数に
-// 歯止めをかけて総当たりを防ぐ。
-// 期限まわりの期間は3つに分けて決める（監査第9弾・中3）：
-// - 受け取れる期限：発行から10分（HANDOFF_TTL_MS）。
+// 行き先は受け取り後に消し、便は期限まで何度でも開ける。
+// - 受け取れる期限：行き先は10分、便は指定時刻まで（最長4時間）。
 // - 期限切れを案内できる期間：期限からさらに10分
 //   （HANDOFF_EXPIRED_NOTICE_MS）。この間は、材料が掃除で消えて
 //   いても「期限切れ（410）」と案内する（墓標 x: が担う）。
@@ -1853,14 +1848,16 @@ export class HandoffStore {
       return Response.json({ error: "bad_request" }, { status: 400, headers: { "Cache-Control": "no-store" } });
     }
     const payload = body?.payload ?? body;
-    // 形の軽い検証だけ行う（中身の厳密な検証は受け取り側の
-    // クライアントがリンク取り込みと同じ関数で行う）。番号方式は
-    // 行き先が1件以上あることが前提（本人の決定 2026-12-08：
-    // 自宅だけを番号で渡すのはなし）。自宅のバス停は行き先と一緒
-    // に渡す任意項目として、材料に含まれて構わない。
+    // 便の照合はリンクと同じく受け取り側で行う。
+    const pickup = payload?.kind === "pickup";
     const dests = payload?.dests;
-    const valid = payload && typeof payload === "object" && payload.v === 1
-      && Array.isArray(dests) && dests.length >= 1 && dests.length <= 3;
+    const valid = payload?.v === 1 && (pickup
+      ? ["stop", "day", "alight"].every(key => typeof payload[key] === "string" && payload[key].length)
+        && ["bus", "time", "alightTime"].every(key => Number.isSafeInteger(payload[key]))
+        && ["route", "head"].every(key => Number.isSafeInteger(payload[key])
+          || (typeof payload[key] === "string" && payload[key].length))
+        && Number.isSafeInteger(body.expiresAt) && body.expiresAt > Date.now()
+      : payload.kind === undefined && Array.isArray(dests) && dests.length >= 1 && dests.length <= 3);
     const text = valid ? JSON.stringify(payload) : "";
     if (!valid || new TextEncoder().encode(text).length > HANDOFF_MAX_PAYLOAD_BYTES) {
       return Response.json({ error: "bad_payload" }, { status: 400, headers: { "Cache-Control": "no-store" } });
@@ -1887,7 +1884,7 @@ export class HandoffStore {
     if (!code) {
       return Response.json({ error: "busy" }, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
-    const expiresAt = now + HANDOFF_TTL_MS;
+    const expiresAt = pickup ? Math.min(body.expiresAt, now + 4 * 60 * 60 * 1000) : now + HANDOFF_TTL_MS;
     // 材料の expiresAt は受け取り可否の判定とアラームの掃除に使う。
     await this.state.storage.put(`c:${code}`, { payload: text, expiresAt });
     // 期限切れの墓標：材料が消えた後も、案内期間の間は「期限切れ」と
@@ -1947,18 +1944,20 @@ export class HandoffStore {
       }
       return Response.json({ error: "expired" }, { status: 410, headers: { "Cache-Control": "no-store" } });
     }
-    // 受け取りが完了したら即時に消す（同じ番号は二度使えない）。
-    // 消す代わりに「使用済み」の控えを元の期限まで残し、もう一度
-    // 入れた時に「番号違い」ではなく「もう使われています」と
-    // 案内できるようにする。墓標は役目を終えるので一緒に消す
-    // （期限後に「期限切れ」と「使用済み」が食い違わないように）。
-    await this.state.storage.delete(key);
-    await this.state.storage.delete(tombKey);
-    await this.state.storage.put(usedKey, { expiresAt: record.expiresAt });
     let payload = null;
     try { payload = JSON.parse(record.payload); } catch { /* 壊れた材料は error として返す */ }
     if (!payload) {
       return Response.json({ error: "bad_payload" }, { status: 500, headers: { "Cache-Control": "no-store" } });
+    }
+    if (payload.kind !== "pickup") {
+      // 待つココに誤入力しても、かんたんモードで使えるように残す。
+      if (body.expect === "pickup") {
+        return Response.json({ error: "kind_mismatch" }, { status: 422, headers: { "Cache-Control": "no-store" } });
+      }
+      // 行き先だけは1回限り。元の期限まで使用済みの控えを残す。
+      await this.state.storage.delete(key);
+      await this.state.storage.delete(tombKey);
+      await this.state.storage.put(usedKey, { expiresAt: record.expiresAt });
     }
     return Response.json({ payload }, { headers: { "Cache-Control": "no-store" } });
   }

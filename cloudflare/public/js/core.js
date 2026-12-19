@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 463;
+const APP_VERSION = 464;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -507,11 +507,20 @@ async function createHandoffCode(dests, homeStop = null) {
   const payload = buildDestPayload(dests, homeStop);
   // 番号方式は行き先が1件以上ある時だけ（自宅だけでは作らない）。
   if (!payload.dests.length) return null;
+  return issueHandoff(payload);
+}
+
+function createPickupCode(payload, dayStart) {
+  const arrival = (dayStart + payload.alightTime * 60) * 1000;
+  return issueHandoff(payload, Math.min(arrival + 3600000, Date.now() + 4 * 3600000));
+}
+
+async function issueHandoff(payload, expiresAt) {
   try {
     const response = await fetch("/api/handoff", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ payload }),
+      body: JSON.stringify({ payload, expiresAt }),
     });
     if (!response.ok) return null;
     const body = await response.json().catch(() => null);
@@ -526,20 +535,33 @@ async function createHandoffCode(dests, homeStop = null) {
 // used / limited / error）。保存そのものは呼び出し側が applyDestLink で
 // 行う（リンク取り込みと後処理を揃えるため）。
 async function claimHandoffCode(code) {
+  const result = await claimHandoffPayload(code);
+  if (!result.ok) return result;
+  const parts = result.payload.kind !== "pickup" && destLinkParts(result.payload);
+  if (!parts || (!parts.dests && !parts.home)) return { ok: false, reason: "error" };
+  return { ok: true, dests: parts.dests, home: parts.home };
+}
+
+async function claimPickupCode(code) {
+  const result = await claimHandoffPayload(code, "pickup");
+  if (result.ok && result.payload.kind !== "pickup") return { ok: false, reason: "destination" };
+  return result;
+}
+
+async function claimHandoffPayload(code, expect) {
   let response;
   try {
     response = await fetch("/api/handoff/claim", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, expect }),
     });
   } catch { return { ok: false, reason: "error" }; }
   if (response.status === 200) {
     const body = await response.json().catch(() => null);
-    const parts = body ? destLinkParts(body.payload) : null;
-    if (!parts || (!parts.dests && !parts.home)) return { ok: false, reason: "error" };
-    return { ok: true, dests: parts.dests, home: parts.home };
+    return body?.payload ? { ok: true, payload: body.payload } : { ok: false, reason: "error" };
   }
+  if (expect === "pickup" && response.status === 422) return { ok: false, reason: "destination" };
   if (response.status === 410) return { ok: false, reason: "expired" };
   if (response.status === 409) return { ok: false, reason: "used" };
   if (response.status === 404) return { ok: false, reason: "not_found" };
