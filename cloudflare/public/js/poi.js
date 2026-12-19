@@ -18,24 +18,18 @@ function placeLabelOf(place) {
   return place.label || placeShortLabel(place).main;
 }
 
-// 同梱の施設データ（poi.json）を名前で探す。照合は区切り文字を落とした
-// 緩いキー（poiMatchKey）で行い、表記ゆれ（ハイフンの有無など）や、
-// 生成時に付けた読み（漢字の名前をかなで探す）、駅の「〜駅」の形でも
-// 当たるようにする。ヒットが多すぎる汎用語（「熊本」「病院」など）は
-// 施設探しではなく地名探しとみなし、名前がちょうど一致するものがある
-// 場合だけ返す。それ以外は空を返し、呼び出し側が従来の地名検索に
-// 進む。読み込み失敗時も空を返す。
-// 「地名 施設名」の形は、施設名だけでも探し、地名に近い候補を前に
-// 出す（applyPoiPlaceHints）。
 function nearestStopName(lat, lon) {
   if (!data?.stops) return null;
-  let best = null;
-  let bestDistance = 500;
+  let nearestStop = null;
+  let nearestDistance = 500;
   for (const stop of data.stops) {
-    const d = distanceMeters(lat, lon, stop);
-    if (d < bestDistance) { bestDistance = d; best = stop; }
+    const distance = distanceMeters(lat, lon, stop);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestStop = stop;
+    }
   }
-  return best?.name ?? null;
+  return nearestStop?.name ?? null;
 }
 
 function poiLabel(name, branch, lat, lon) {
@@ -73,36 +67,45 @@ function poiEntryKeys(category, name, branch, yomi) {
 let poiSearchIndex = null;
 
 function poiIndexFor(poiData) {
+  function addUniqueKey(keys, key) {
+    if (!keys.includes(key)) keys.push(key);
+  }
+
+  function entryMatchKeys(category, name, branch, yomi) {
+    const looseKeys = poiEntryKeys(category, name, branch, yomi).map(poiMatchKey);
+    // 元のキーを残し、学校名の正式表記と略称を相互に引けるようにする。
+    // 読みは normalize で濁点が落ちた後の「こうとうかっこう」を使う。
+    for (const matchKey of [...looseKeys]) {
+      const alias = matchKey.replace(/高等学校|高校|こうとうかっこう|こうこう/g, part => ({
+        "高等学校": "高校", "高校": "高等学校",
+        "こうとうかっこう": "こうこう", "こうこう": "こうとうかっこう",
+      })[part]);
+      if (alias !== matchKey) addUniqueKey(looseKeys, alias);
+    }
+    return looseKeys;
+  }
+
   if (poiSearchIndex?.source === poiData) return poiSearchIndex.entries;
-  const byKey = new Map();
+  const entriesByLocation = new Map();
   for (const [category, entries] of Object.entries(poiData)) {
     if (!Array.isArray(entries)) continue;
     for (const [name, lat, lon, branch, yomi, address] of entries) {
       const salonAddress = category === "salon" ? address : undefined;
       const key = `${name}:${lat}:${lon}`;
-      const looseKeys = poiEntryKeys(category, name, branch, yomi).map(poiMatchKey);
-      // 元のキーを残し、学校名の正式表記と略称を相互に引けるようにする。
-      // 読みは normalize で濁点が落ちた後の「こうとうかっこう」を使う。
-      for (const loose of [...looseKeys]) {
-        const alias = loose.replace(/高等学校|高校|こうとうかっこう|こうこう/g, part => ({
-          "高等学校": "高校", "高校": "高等学校",
-          "こうとうかっこう": "こうこう", "こうこう": "こうとうかっこう",
-        })[part]);
-        if (alias !== loose && !looseKeys.includes(alias)) looseKeys.push(alias);
-      }
-      const existing = byKey.get(key);
+      const looseKeys = entryMatchKeys(category, name, branch, yomi);
+      const existing = entriesByLocation.get(key);
       if (existing) {
-        for (const loose of looseKeys) {
-          if (!existing.looseKeys.includes(loose)) existing.looseKeys.push(loose);
+        for (const matchKey of looseKeys) {
+          addUniqueKey(existing.looseKeys, matchKey);
         }
         if (!existing.branch && branch) existing.branch = branch;
         if (salonAddress && !existing.salonAddress) existing.salonAddress = salonAddress;
       } else {
-        byKey.set(key, { name, lat, lon, branch: branch || undefined, looseKeys, salonAddress });
+        entriesByLocation.set(key, { name, lat, lon, branch: branch || undefined, looseKeys, salonAddress });
       }
     }
   }
-  const indexEntries = [...byKey.values()];
+  const indexEntries = [...entriesByLocation.values()];
   poiSearchIndex = { source: poiData, entries: indexEntries };
   return indexEntries;
 }
@@ -124,14 +127,17 @@ function poiRankFor(looseKeys, looseNeedle) {
 // 近い候補を前に出すための材料にする。座標が無いバス停は読み飛ばす。
 function nearestStopNameWide(lat, lon) {
   if (!data?.stops) return null;
-  let best = null;
-  let bestDistance = Infinity;
+  let nearestStop = null;
+  let nearestDistance = Infinity;
   for (const stop of data.stops) {
     if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) continue;
-    const d = distanceMeters(lat, lon, stop);
-    if (d < bestDistance) { bestDistance = d; best = stop; }
+    const distance = distanceMeters(lat, lon, stop);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestStop = stop;
+    }
   }
-  return best?.name ?? null;
+  return nearestStop?.name ?? null;
 }
 
 // 「地名 施設名」の形で施設名だけが当たった時、地名の手がかりに合う
@@ -142,15 +148,15 @@ function applyPoiPlaceHints(matches, hints) {
   if (matches.length < 2) return;
   const looseHints = hints.map(hint => poiMatchKey(hint)).filter(Boolean);
   if (!looseHints.length) return;
-  let checked = 0;
+  let stopLookupCount = 0;
   for (const match of matches) {
     const branchKey = match.branch ? poiMatchKey(match.branch) : "";
     if (branchKey && looseHints.some(hint => branchKey.includes(hint))) {
       match.hint = true;
       continue;
     }
-    if (checked >= 30) continue;
-    checked++;
+    if (stopLookupCount >= 30) continue;
+    stopLookupCount++;
     const stopName = nearestStopNameWide(match.lat, match.lon);
     if (stopName && looseHints.some(hint => poiMatchKey(stopName).includes(hint))) {
       match.hint = true;
@@ -163,14 +169,17 @@ function applyPoiPlaceHints(matches, hints) {
   for (const match of matches) delete match.hint;
 }
 
+// 同梱の施設データ（poi.json）を名前で探す。照合は区切り文字を落とした
+// 緩いキー（poiMatchKey）で行い、表記ゆれ（ハイフンの有無など）や、
+// 生成時に付けた読み（漢字の名前をかなで探す）、駅の「〜駅」の形でも
+// 当たるようにする。ヒットが多すぎる汎用語（「熊本」「病院」など）は
+// 施設探しではなく地名探しとみなし、名前がちょうど一致するものがある
+// 場合だけ返す。それ以外は空を返し、呼び出し側が従来の地名検索に
+// 進む。読み込み失敗時も空を返す。
+// 「地名 施設名」の形は、施設名だけでも探し、地名に近い候補を前に
+// 出す（applyPoiPlaceHints）。
 async function searchPoiPlaces(query) {
-  let poiData;
-  try { poiData = await loadPoiData(); } catch { return []; }
-  const tokens = query.split(/\s+/).filter(Boolean);
-  const terms = tokens.length > 1 ? [query, tokens[tokens.length - 1]] : [query];
-  for (const term of terms) {
-    const looseNeedle = poiMatchKey(term);
-    if (!looseNeedle) continue;
+  function collectMatches(looseNeedle) {
     // 作品名の完全一致を、地図でも使う麦わらの一味像10体の共通別名にする。
     const matchesPirateGroup = looseNeedle === poiMatchKey("ワンピース");
     const matches = [];
@@ -183,8 +192,19 @@ async function searchPoiPlaces(query) {
         ...(entry.salonAddress && { salonAddress: entry.salonAddress }),
       });
     }
-    const exact = matches.some(match => match.rank === 0);
-    if (!matches.length || (matches.length > 10 && !exact)) continue;
+    return matches;
+  }
+
+  let poiData;
+  try { poiData = await loadPoiData(); } catch { return []; }
+  const tokens = query.split(/\s+/).filter(Boolean);
+  const terms = tokens.length > 1 ? [query, tokens[tokens.length - 1]] : [query];
+  for (const term of terms) {
+    const looseNeedle = poiMatchKey(term);
+    if (!looseNeedle) continue;
+    const matches = collectMatches(looseNeedle);
+    const hasExactMatch = matches.some(match => match.rank === 0);
+    if (!matches.length || (matches.length > 10 && !hasExactMatch)) continue;
     matches.sort((a, b) => a.rank - b.rank);
     // 現在地が分かっていれば、同じ段の中では近い順に寄せる（段の
     // 強さ自体は崩さない：名前が強く合う遠い店が、弱い一致の近所の
@@ -229,35 +249,66 @@ async function searchPoiPlaces(query) {
 // 進ませる。施設の種類の言葉（病院・駅など、カテゴリチップの文言）も
 // 対象にしない（種類で探す時はチップと地名検索に任せる）。
 async function searchStopPlaces(query) {
-  if (!stopSearch?.length) return [];
-  const raw = query.trim();
-  if (Object.values(poiCategories).some(category => category.label === raw)) return [];
-  const bases = [normalize(raw)];
-  if (raw.endsWith("駅") && raw.length > 1) bases.push(normalize(raw.slice(0, -1)));
-  if (bases[0].endsWith("えき") && bases[0].length > 2) bases.push(bases[0].slice(0, -2));
-  const variants = [...new Set(bases.filter(Boolean))];
-  if (!variants.length) return [];
-  // 名前ごとに最も強い段だけを残すが、その段に当たるバス停は全部
-  // 残す（監査ラウンド7・A6）。以前は名前につき索引の先頭1件だけに
-  // 畳んでいたため、別の地区にある同名のバス停が候補から消え、音声
-  // の自動確定でも別の地点が選ばれ得た。同一地点かどうかは座標が
-  // 付いてから下で判定する。
-  const byName = new Map();
-  for (const variant of variants) {
-    for (const entry of stopSearch) {
-      if (!entry.search.includes(variant)) continue;
-      const tier = stopMatchTier(entry, variant);
-      const name = entry.stop.name;
-      const group = byName.get(name);
-      if (!group || tier < group.tier) {
-        byName.set(name, { tier, stops: [entry.stop] });
-      } else if (tier === group.tier && !group.stops.includes(entry.stop)) {
-        group.stops.push(entry.stop);
+  function bestMatchesByName(variants) {
+    // 名前ごとに最も強い段だけを残すが、その段に当たるバス停は全部
+    // 残す（監査ラウンド7・A6）。以前は名前につき索引の先頭1件だけに
+    // 畳んでいたため、別の地区にある同名のバス停が候補から消え、音声
+    // の自動確定でも別の地点が選ばれ得た。同一地点かどうかは座標が
+    // 付いてから下で判定する。
+    const byName = new Map();
+    for (const variant of variants) {
+      for (const entry of stopSearch) {
+        if (!entry.search.includes(variant)) continue;
+        const tier = stopMatchTier(entry, variant);
+        const name = entry.stop.name;
+        const group = byName.get(name);
+        if (!group || tier < group.tier) {
+          byName.set(name, { tier, stops: [entry.stop] });
+        } else if (tier === group.tier && !group.stops.includes(entry.stop)) {
+          group.stops.push(entry.stop);
+        }
       }
     }
+    return [...byName.values()]
+      .flatMap(group => group.stops.map(stop => ({ stop, tier: group.tier })));
   }
-  const matches = [...byName.values()]
-    .flatMap(group => group.stops.map(stop => ({ stop, tier: group.tier })));
+
+  function distinctStopLocations(located) {
+    // 同名でも座標が離れたバス停は別の候補として残し、同一地点だけを
+    // 1件にまとめる（A6）。同一地点の判定は「近いもの同士が連なる
+    // 範囲」で行う：バスターミナルの乗り場群のように、端同士は100m
+    // を超えても乗り場の連なりで1地点になるものがあるため。
+    const distinctMatches = [];
+    const clustered = new Set();
+    for (const match of located) {
+      if (clustered.has(match)) continue;
+      distinctMatches.push(match);
+      clustered.add(match);
+      let frontier = [match];
+      while (frontier.length) {
+        const nextFrontier = [];
+        for (const other of located) {
+          if (clustered.has(other) || other.stop.name !== match.stop.name) continue;
+          if (frontier.some(near => distanceMeters(other.stop.lat, other.stop.lon, near.stop) < 100)) {
+            clustered.add(other);
+            nextFrontier.push(other);
+          }
+        }
+        frontier = nextFrontier;
+      }
+    }
+    return distinctMatches;
+  }
+
+  if (!stopSearch?.length) return [];
+  const trimmedQuery = query.trim();
+  if (Object.values(poiCategories).some(category => category.label === trimmedQuery)) return [];
+  const queryForms = [normalize(trimmedQuery)];
+  if (trimmedQuery.endsWith("駅") && trimmedQuery.length > 1) queryForms.push(normalize(trimmedQuery.slice(0, -1)));
+  if (queryForms[0].endsWith("えき") && queryForms[0].length > 2) queryForms.push(queryForms[0].slice(0, -2));
+  const variants = [...new Set(queryForms.filter(Boolean))];
+  if (!variants.length) return [];
+  const matches = bestMatchesByName(variants);
   if (!matches.some(match => match.tier <= 1)) return [];
   // 座標は別ファイル（stops-geo.json）から後付けされる。行き先候補は
   // 座標が要るので、ここで読み込みを待つ（取れなければ候補なし）。
@@ -274,30 +325,7 @@ async function searchStopPlaces(query) {
       ? distanceMeters(center.lat, center.lon, a.stop) -
         distanceMeters(center.lat, center.lon, b.stop)
       : 0));
-  // 同名でも座標が離れたバス停は別の候補として残し、同一地点だけを
-  // 1件にまとめる（A6）。同一地点の判定は「近いもの同士が連なる
-  // 範囲」で行う：バスターミナルの乗り場群のように、端同士は100m
-  // を超えても乗り場の連なりで1地点になるものがあるため。
-  const kept = [];
-  const clustered = new Set();
-  for (const match of located) {
-    if (clustered.has(match)) continue;
-    kept.push(match);
-    clustered.add(match);
-    let frontier = [match];
-    while (frontier.length) {
-      const next = [];
-      for (const other of located) {
-        if (clustered.has(other) || other.stop.name !== match.stop.name) continue;
-        if (frontier.some(near => distanceMeters(other.stop.lat, other.stop.lon, near.stop) < 100)) {
-          clustered.add(other);
-          next.push(other);
-        }
-      }
-      frontier = next;
-    }
-  }
-  return kept
+  return distinctStopLocations(located)
     .slice(0, 5)
     .map(({ stop, tier }) => ({
       name: stop.name, label: stop.name, display_name: stop.name,
@@ -1117,18 +1145,19 @@ function dutyReceptionEnded(duty, nowMs = Date.now()) {
   if (dutyDateRelation(duty?.date) !== "today") return false;
   const entries = [...(duty?.medical ?? []), ...(duty?.dental ?? [])];
   if (!entries.length) return false;
-  let latest = -1;
+  let latestEndMinutes = -1;
   for (const entry of entries) {
     const times = String(entry?.hours ?? "").match(/\d{1,2}:\d{2}/g);
     if (!times?.length) return false;
-    const [sh, sm] = times[0].split(":").map(Number);
-    const [eh, em] = times[times.length - 1].split(":").map(Number);
-    let end = eh * 60 + em;
-    if (end <= sh * 60 + sm) end += 24 * 60;
-    if (end > latest) latest = end;
+    const [startHour, startMinute] = times[0].split(":").map(Number);
+    const [endHour, endMinute] = times[times.length - 1].split(":").map(Number);
+    let endMinutes = endHour * 60 + endMinute;
+    // 終了時刻が開始時刻以前なら翌日の受付終了として扱う。
+    if (endMinutes <= startHour * 60 + startMinute) endMinutes += 24 * 60;
+    if (endMinutes > latestEndMinutes) latestEndMinutes = endMinutes;
   }
   const nowMinutes = Math.floor(((nowMs / 1000 + jst) % daySeconds) / 60);
-  return nowMinutes >= latest;
+  return nowMinutes >= latestEndMinutes;
 }
 
 async function paintDutyEntry() {
@@ -1223,50 +1252,21 @@ function paintDutyList(block, items) {
 // で見られる（ブロック一括の地図ボタンは置かない）。
 // かんたんモードは同じカードの考え方で、文字とボタンを大きくする。
 function dutyEntryNode(entry, place, distance, simple) {
-  const wrap = element("div", undefined, simple ? "simple-duty-entry" : "duty-entry");
-  const sub = [`${entry.subject}・${entry.hours}`];
-  if (Number.isFinite(distance)) sub.push(distanceLabel(distance));
-  const head = [element("span", entry.name, simple ? "simple-duty-name" : "duty-name")];
-  if (simple) {
-    if (entry.address) sub.push(entry.address);
-    head.push(element("span", sub.join("・"), "simple-duty-sub"));
-  } else {
-    head.push(element("span", sub.join("・"), "duty-sub"));
-    head.push(element("span", entry.address, "duty-addr"));
-  }
-  if (place) {
-    const target = { name: entry.name, label: entry.name, display_name: entry.name, lat: place.lat, lon: place.lon };
-    const btn = button("", () => {
-      if (simple) void simpleVoiceShowPlace(target, ++simpleVoiceRequest);
-      else selectDutyDestination(target);
-    });
-    btn.append(...head);
+  function headingNodes() {
+    const details = [`${entry.subject}・${entry.hours}`];
+    if (Number.isFinite(distance)) details.push(distanceLabel(distance));
+    const head = [element("span", entry.name, simple ? "simple-duty-name" : "duty-name")];
     if (simple) {
-      btn.classList.add("simple-duty-open-btn");
-      wrap.append(btn);
-    } else if (dutyMappable(place)) {
-      // 通常モードは施設名の横に地図バッチ（.icon-btn）を置き、その
-      // 施設だけを地図に出す。バッチは見出しボタンと兄弟にして
-      // （ボタンの中にボタンは入れられない）、伝播も止めるので、
-      // カード全体のタップ＝行き方の挙動は壊れない。
-      const row = element("div", undefined, "duty-head-row");
-      row.append(btn);
-      const mapBtn = button("", event => {
-        event.stopPropagation();
-        openDutyMap([{ entry, place }]);
-      });
-      mapBtn.classList.add("icon-btn", "duty-map-btn");
-      mapBtn.setAttribute("aria-label", `${entry.name}の地図を見る`);
-      mapBtn.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>';
-      row.append(mapBtn);
-      wrap.append(row);
+      if (entry.address) details.push(entry.address);
+      head.push(element("span", details.join("・"), "simple-duty-sub"));
     } else {
-      wrap.append(btn);
+      head.push(element("span", details.join("・"), "duty-sub"));
+      head.push(element("span", entry.address, "duty-addr"));
     }
-  } else {
-    wrap.append(...head);
+    return head;
   }
-  const tel = entry.phone ? (() => {
+
+  function phoneLink() {
     const link = element("a", undefined,
       simple ? "simple-duty-tel" : "duty-tel");
     // 番号の途中では折り返さない（かんたんモードの大きい文字では
@@ -1274,13 +1274,49 @@ function dutyEntryNode(entry, place, distance, simple) {
     link.append("電話する ", element("span", entry.phone, "tel-num"));
     link.href = `tel:${entry.phone.replace(/-/g, "")}`;
     return link;
-  })() : null;
+  }
+
+  const card = element("div", undefined, simple ? "simple-duty-entry" : "duty-entry");
+  const head = headingNodes();
+  if (place) {
+    const target = { name: entry.name, label: entry.name, display_name: entry.name, lat: place.lat, lon: place.lon };
+    const destinationButton = button("", () => {
+      if (simple) void simpleVoiceShowPlace(target, ++simpleVoiceRequest);
+      else selectDutyDestination(target);
+    });
+    destinationButton.append(...head);
+    if (simple) {
+      destinationButton.classList.add("simple-duty-open-btn");
+      card.append(destinationButton);
+    } else if (dutyMappable(place)) {
+      // 通常モードは施設名の横に地図バッチ（.icon-btn）を置き、その
+      // 施設だけを地図に出す。バッチは見出しボタンと兄弟にして
+      // （ボタンの中にボタンは入れられない）、伝播も止めるので、
+      // カード全体のタップ＝行き方の挙動は壊れない。
+      const row = element("div", undefined, "duty-head-row");
+      row.append(destinationButton);
+      const mapButton = button("", event => {
+        event.stopPropagation();
+        openDutyMap([{ entry, place }]);
+      });
+      mapButton.classList.add("icon-btn", "duty-map-btn");
+      mapButton.setAttribute("aria-label", `${entry.name}の地図を見る`);
+      mapButton.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>';
+      row.append(mapButton);
+      card.append(row);
+    } else {
+      card.append(destinationButton);
+    }
+  } else {
+    card.append(...head);
+  }
+  const tel = entry.phone ? phoneLink() : null;
   const notice = entry.notice
     ? element("p", entry.notice, simple ? "simple-duty-notice" : "duty-notice") : null;
   // カード内は両モードとも「お知らせ→電話ボタン」の順（プレビュー準拠）。
   for (const node of [notice, tel]) {
-    if (node) wrap.append(node);
+    if (node) card.append(node);
   }
-  return wrap;
+  return card;
 }
 
