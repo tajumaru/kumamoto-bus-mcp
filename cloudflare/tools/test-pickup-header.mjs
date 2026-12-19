@@ -6,6 +6,14 @@ const html = await readFile(new URL("../public/index.html", import.meta.url), "u
 
 assert.match(css, /body:not\(\.simple-mode\):has\(#pickup-view:not\(\[hidden\]\)\)\s*>\s*header\s*,[^{}]*\{\s*display:\s*none;/,
   "通常モードの待つココでヘッダーを隠す");
+assert.match(css, /body:has\(#pickup-view:not\(\[hidden\]\)\)\s+footer\s*,[^{}]*\{\s*display:\s*none;/,
+  "待つココでフッターを隠す");
+assert.match(css, /body:has\(#pickup-view:not\(\[hidden\]\)\)\s+\.road\s*,[^{}]*\{\s*display:\s*none;/,
+  "待つココで道路を隠す");
+assert.match(css, /#pickup-search::after\s*\{[^{}]*background:\s*url\("\.\/pickup-scene\.webp"\)\s+center\s*\/\s*contain/,
+  "バス停選びの下に景色全体を表示する");
+assert.match(css, /\.pickup-track::before\s*\{[^{}]*background:\s*url\("\.\/pickup-scene\.webp"\)\s+center\s*\/\s*contain/,
+  "次のバスのカードに景色全体を表示する");
 assert.match(css, /:is\(h1,\s*h2,\s*h3\)\[tabindex="-1"\]:focus,\s*#my-route-pair:focus\s*\{\s*outline:\s*none;/,
   "見出しと経路の説明にフォーカス枠を出さない");
 for (const id of ["pickup-title", "delay-record-title"]) {

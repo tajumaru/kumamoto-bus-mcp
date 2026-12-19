@@ -1551,6 +1551,8 @@
   body:has(#favorites-view:not([hidden])) footer,
   body:has(#create-view:not([hidden])) footer,
   body:has(#create-view:not([hidden])) .road,
+  body:has(#pickup-view:not([hidden])) footer,
+  body:has(#pickup-view:not([hidden])) .road,
   body:not(.simple-mode):has(#my-route-view:not([hidden])) .road,
   body:has(#favorites-view:not([hidden])) .road { display: none; }
   #settings-view button { display: block; width: 100%; min-height: 44px; }
@@ -1788,7 +1790,17 @@
   body.simple-mode :is(#pickup-entry, #pickup-view) { display: none; }
   #pickup-nearby { display: grid; grid-template-columns: auto 1fr; row-gap: 0; }
   #pickup-nearby svg { grid-row: span 2; }
-  .pickup-track { text-align: center; overflow-wrap: anywhere; }
+  #pickup-search::after {
+    content: ""; display: block; height: min(68vw, 280px); margin-top: .75rem;
+    background: url("./pickup-scene.webp") center / contain no-repeat;
+  }
+  .pickup-track { position: relative; text-align: center; overflow-wrap: anywhere; }
+  .pickup-track::before {
+    content: ""; position: absolute; inset: 0;
+    background: url("./pickup-scene.webp") center / contain no-repeat;
+    opacity: .5; pointer-events: none;
+  }
+  .pickup-track > * { position: relative; }
   #pickup-result.pickup-track h2 { font-size: 1.2rem; margin-bottom: .25rem; }
   .pickup-track strong { display: block; margin: 1.5rem 0; font-size: 1.5rem; }
   .pickup-track .pickup-minutes { font-size: min(8vw, 2.5rem); }
