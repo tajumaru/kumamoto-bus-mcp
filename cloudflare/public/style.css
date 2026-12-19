@@ -1818,7 +1818,15 @@
 
   /* 見た目だけ隠す（読み上げとフォーカスには残す） */
   .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-  #pickup-entry { display: block; margin: .6rem auto 0; background: transparent; border: 0; color: var(--primary); }
+  #pickup-entry:not([hidden]) {
+    display: flex; align-items: center; gap: .5rem; width: 100%; min-height: 44px;
+    margin-top: .6rem; padding: .35rem .5rem; text-align: left;
+    color: var(--primary); background: transparent; border: 0;
+    border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none;
+  }
+  #pickup-entry:not([hidden]):hover { background: var(--hover); }
+  #pickup-entry svg { flex: none; }
+  #pickup-entry .pickup-entry-arrow { margin-left: auto; }
   #pickup-entry small, #pickup-view small { display: block; color: var(--muted); font-weight: normal; }
   body.simple-mode :is(#pickup-entry, #pickup-view) { display: none; }
   #pickup-nearby { display: grid; grid-template-columns: auto 1fr; row-gap: 0; }

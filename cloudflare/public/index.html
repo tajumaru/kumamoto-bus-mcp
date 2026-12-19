@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="465">
+<meta name="busdoko-app-version" content="466">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -420,7 +420,11 @@ function splashIsDay(now) {
     </div>
     <p id="geo-status" class="muted" role="status" hidden></p>
     <ul class="results" id="stop-results"></ul>
-    <button type="button" id="pickup-entry" aria-controls="pickup-view">待つココ<small>バスの到着を見る</small></button>
+    <button type="button" id="pickup-entry" aria-controls="pickup-view">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
+      <span>待つココ<small>バスの到着を見る</small></span>
+      <span class="pickup-entry-arrow" aria-hidden="true">→</span>
+    </button>
   </section>
   <section>
     <div class="row route-head">
