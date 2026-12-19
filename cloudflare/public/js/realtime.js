@@ -56,7 +56,7 @@ function currentRtKeys(routeTripIds = []) {
   };
 
   if (typeof pickup !== "undefined" && pickup) {
-    addBusTripIds(tripIds, pickup.bus ? [pickup.bus] : pickup.buses.slice(0, pickup.limit));
+    addBusTripIds(tripIds, pickup.buses ? pickup.buses.slice(0, 3) : pickup.bus ? [pickup.bus] : []);
   }
   const pinnedIds = [...tripIds];
   // かんたんモードの発車一覧は高速・特急・空港の絞り込みを使わない。
@@ -217,7 +217,7 @@ const RT_QUIET_RESUME_LEAD_SEC = 30 * 60;
 // （matchingBuses の走査を毎秒は回さない）。
 let rtQuietCache = { key: "", at: -Infinity, value: false };
 function rtQuietHours(now = Date.now() / 1000) {
-  if (typeof pickup !== "undefined" && pickup && (!pickup.bus || !pickupTracked(now).ended)) return false;
+  if (typeof pickup !== "undefined" && pickup && !pickup.done) return false;
   if (!data || !fullLoaded || fullLoadFailed) return false;
   const targets = [];
   if (selection) targets.push(selection);

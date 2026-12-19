@@ -1786,11 +1786,6 @@
   body.simple-mode :is(#pickup-entry, #pickup-view) { display: none; }
   #pickup-nearby { display: grid; grid-template-columns: auto 1fr; row-gap: 0; }
   #pickup-nearby svg { grid-row: span 2; }
-  #pickup-result .bus { display: flex; align-items: center; justify-content: space-between; gap: .6rem;
-    width: 100%; text-align: left; }
-  #pickup-result .bus > span { min-width: 0; overflow-wrap: anywhere; }
-  #pickup-result .bus strong { flex: none; font-size: 1.6rem; font-weight: 800; white-space: nowrap; }
-  #pickup-result .bus > small { flex: none; max-width: 45%; text-align: right; font-size: .85rem; }
   .pickup-track { text-align: center; overflow-wrap: anywhere; }
   #pickup-result.pickup-track h2 { font-size: 1.2rem; margin-bottom: .25rem; }
   .pickup-track strong { display: block; margin: 1.5rem 0; font-size: 1.5rem; }
