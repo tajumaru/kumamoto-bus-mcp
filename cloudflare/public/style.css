@@ -270,7 +270,7 @@
     display: grid; gap: 1.875rem; max-width: 29rem; margin: clamp(2rem, 8.2vh, 5rem) auto;
   }
   #send-menu button {
-    width: 100%; min-height: 9.25rem; padding: 1rem .5rem;
+    width: 100%; min-height: clamp(6rem, 20vh, 9.25rem); padding: 1rem .5rem;
     background: var(--primary); color: #fff; border: 0; border-radius: 1.125rem;
     box-shadow: 0 6px 18px #0003;
     font-size: clamp(1.5rem, 9.2vw, 2.25rem); font-weight: 700; letter-spacing: .06em;
