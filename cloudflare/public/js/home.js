@@ -3821,15 +3821,105 @@ function selectSendBus(bus, name) {
             status.textContent = "コピーできませんでした。番号を直接伝えてください。";
           }
         }),
-        pickupPaperButton("選び直す", "便を選び直す", "M10 5 4 11l6 6M4 11h9q7 0 7 8", () => {
-          if (paper.classList.contains("torn")) return;
-          paper.classList.add("torn");
-          for (const control of actions.children) control.disabled = true;
-          void revokePickupCode(code);
-          setTimeout(() => {
-            if (pickup === state && paper.isConnected) selectSendStop(name);
-          }, 600);
-        }));
+        pickupPaperButton("選び直す", "便を選び直す", "M10 5 4 11l6 6M4 11h9q7 0 7 8", tearOff));
+
+      function tearOff() {
+        if (paper.classList.contains("torn")) return;
+        paper.classList.add("torn");
+        for (const control of actions.children) control.disabled = true;
+        void revokePickupCode(code);
+        setTimeout(() => {
+          if (pickup === state && paper.isConnected) selectSendStop(name);
+        }, 600);
+      }
+
+      const stops = [0,3,6,10,14,21,26,29,32,37,42,48,52,57,61,67,70,78,83,88,92,96,100];
+      let tracking = false;
+      let suppressClick = false;
+      paper.addEventListener("click", event => {
+        if (!suppressClick || event.detail === 0) return;
+        suppressClick = false;
+        event.stopPropagation();
+        event.preventDefault();
+      }, true);
+
+      paper.addEventListener("pointerdown", event => {
+        if (event.button !== 0 || event.isPrimary === false || tracking || paper.classList.contains("torn")) return;
+        suppressClick = false;
+        if (paper.classList.contains("tearing")) return;
+        const { pointerId, clientX: startX, clientY: startY } = event;
+        const rect = paper.getBoundingClientRect();
+        const fromLeft = startX < rect.left + rect.width / 2;
+        let progress = 0;
+        let tearing = false;
+
+        function renderTear(value) {
+          const upper = [];
+          const lower = [];
+          const front = value * 100;
+          stops.forEach((x, i) => {
+            const distance = fromLeft ? x : 100 - x;
+            const gap = value > 0 && distance <= front ? (i % 2 ? 9 : 5) : 0;
+            upper.push(x + "% " + (100 - gap) + "%");
+            lower.push(x + "% " + gap + "%");
+          });
+          top.style.clipPath = "polygon(0 0,100% 0," + upper.reverse().join(",") + ")";
+          actions.style.clipPath = "polygon(" + lower.join(",") + ",100% 100%,0 100%)";
+          actions.style.transformOrigin = fromLeft ? "right top" : "left top";
+          actions.style.transform = "translateY(" + value * .5 + "rem) rotate(" + value * (fromLeft ? -4 : 4) + "deg)";
+        }
+
+        function move(e) {
+          if (e.pointerId !== pointerId) return;
+          if (!tearing) {
+            const dx = Math.abs(e.clientX - startX);
+            if (dx < 14 || dx <= Math.abs(e.clientY - startY)) return;
+            tearing = true;
+            suppressClick = true;
+            paper.classList.add("tearing");
+          }
+          const distance = fromLeft ? e.clientX - rect.left : rect.right - e.clientX;
+          progress = Math.max(progress, Math.min(1, distance / rect.width));
+          renderTear(progress);
+        }
+
+        function reset() {
+          top.removeAttribute("style");
+          actions.removeAttribute("style");
+          paper.classList.remove("tearing");
+        }
+
+        function finish(e) {
+          if (e.pointerId !== pointerId) return;
+          tracking = false;
+          window.removeEventListener("pointermove", move);
+          window.removeEventListener("pointerup", finish);
+          window.removeEventListener("pointercancel", finish);
+          window.removeEventListener("blur", cancel);
+          if (!tearing) return;
+          if (e.type === "pointerup") {
+            move(e);
+            if (progress >= .8) {
+              reset();
+              tearOff();
+              return;
+            }
+          }
+          top.style.transition = actions.style.transition = "clip-path .18s ease, transform .18s ease";
+          renderTear(0);
+          setTimeout(reset, 180);
+        }
+
+        function cancel() {
+          finish({ pointerId, type: "blur" });
+        }
+
+        tracking = true;
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", finish);
+        window.addEventListener("pointercancel", finish);
+        window.addEventListener("blur", cancel);
+      });
       paper.append(top, actions);
       panel.replaceChildren(paper, status);
       window.scrollTo({ top: 0 });
