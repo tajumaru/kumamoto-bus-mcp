@@ -29,7 +29,7 @@
   .back-app.bottom { margin: 1.25rem 0 0; }
   .intro { padding: 1rem 1.1rem; background: white; border: 1px solid #ddd6c8; border-radius: 14px; }
   .spot { margin: 0 0 1rem; padding: 1rem 1.1rem; background: white; border: 1px solid #ddd6c8; border-radius: 14px; }
-  .spot strong { border-left: .32rem solid #83caeb; padding-left: .6rem; display: block; margin-bottom: .4rem; font-size: 1.05rem; }
+  .spot h2 { border-left: .32rem solid #83caeb; padding-left: .6rem; margin: 0 0 .4rem; font-size: 1.05rem; }
   .spot p { margin: 0 0 .6rem; }
   .spot p:last-child { margin-bottom: 0; }
   .spot ul { margin: 0 0 .6rem; padding-left: 1.2em; }
@@ -70,7 +70,12 @@
   @media (prefers-reduced-motion: reduce) { .road::before { animation: none; } }
   .footer-logo { position: absolute; left: 50%; top: calc(50% + .28rem); transform: translate(-50%, -50%); height: 2.1rem; width: auto; }
 
-.nobr { white-space: nowrap; }
+  @media screen and (prefers-reduced-motion: no-preference) {
+    .reveal { transition: opacity .45s ease-out, transform .45s ease-out; }
+    .reveal:not(.visible):not(:focus-within) { opacity: 0; transform: translateY(12px); }
+  }
+
+  .nobr { white-space: nowrap; }
 </style>
 <header>くまもとバスどこ？<small lang="en">KUMAMOTO BUSUDOKO</small></header>
 <main>
@@ -100,25 +105,12 @@
 </section>
 
 <section class="spot">
-  <strong>「ふらピッと」とは</strong>
-  <p>タッチ決済を使う共通定期です。</p>
-  <ul>
-    <li>定期券の事前購入は不要</li>
-    <li>バス・電鉄・市電の運賃を合算</li>
-    <li>月の途中なら登録日から集計</li>
-  </ul>
+  <h2>運賃の仕組み</h2>
+  <p>金額式では、会社が違っても片道ごとに登録額までの運賃を月ごとに合算します。</p>
 </section>
 
 <section class="spot">
-  <strong>運賃の仕組み</strong>
-  <p>金額式では、片道運賃を登録します。</p>
-  <p>会社が違っても登録額までが対象です。</p>
-  <p>毎月1日から末日までの対象運賃に上限があります。</p>
-  <p class="note">公式FAQの例（仮の上限額）では、片道250円で登録すると、300円の運賃のうち250円が対象です。上限の9,000円に達した後に300円の区間に1回乗ると、差額50円だけを払い、ほかに差額がなければ月の合計は9,050円です。</p>
-</section>
-
-<section class="spot">
-  <strong>券種と上限額</strong>
+  <h2>券種と上限額</h2>
   <table class="fare-table">
     <thead>
       <tr><th class="kind">券種</th><th>月額上限</th><th>備考</th></tr>
@@ -134,33 +126,22 @@
 </section>
 
 <section class="spot">
-  <strong>使えるカード・スマホ</strong>
-  <p>対象はタッチ決済マーク付きのクレジット・デビット・プリペイドカードです。</p>
-  <ul>
-    <li>Visa、Mastercard、JCB、American Express、Diners Club、Discover、銀聯</li>
-  </ul>
-  <p>子どもや学生も使えます。</p>
-  <p>Apple Pay、Google Pay、ウェアラブル端末にも対応（一部ブランドを除く）。</p>
+  <h2>使えるカード・スマホ</h2>
+  <p>タッチ決済対応のカード・スマホが使えます（一部ブランドを除く）。</p>
 </section>
 
 <section class="spot">
-  <strong>登録のしかた</strong>
-  <ul>
-    <li>三井住友カードの「Pass Case エントリー」でカードと券種を登録</li>
-    <li>資格確認には学生証などをスマホで撮影して登録</li>
-    <li>窓口でも受付（一部カードは窓口手続きが必要）</li>
-    <li>原則自動継続。学生などは更新が必要な場合あり</li>
-  </ul>
-  <p class="note">利用履歴や領収書の表示・印刷機能は準備中です。</p>
+  <h2>登録のしかた</h2>
+  <p>「Pass Case エントリー」でカードと券種を登録。一部カードは窓口で手続き。</p>
 </section>
 
 <section class="spot">
-  <strong>乗り方</strong>
-  <p>乗降時に登録したカードやスマホを専用端末にタッチ。市電は降りるときだけです。</p>
+  <h2>乗り方</h2>
+  <p>乗り降りの際に登録したカードやスマホをタッチ。市電は降りるときだけです。</p>
 </section>
 
 <section class="spot">
-  <strong>使える交通機関</strong>
+  <h2>使える交通機関</h2>
   <dl>
     <div class="row"><dt>バス</dt><dd>九州産交バス、産交バス、熊本電鉄バス、熊本バス、熊本都市バス</dd></div>
     <div class="row"><dt>電車</dt><dd>熊本電鉄の電車</dd></div>
@@ -170,22 +151,17 @@
 </section>
 
 <section class="spot">
-  <strong>開始予定</strong>
-  <dl>
-    <div class="row"><dt>開始</dt><dd>2027年4月1日（木）予定</dd></div>
-    <div class="row"><dt>事前登録</dt><dd>2027年3月下旬からWeb・窓口で受付予定</dd></div>
-  </dl>
-  <p class="note">詳細は公式サイトで案内予定です。</p>
+  <h2>2027年4月1日（木）開始予定</h2>
+  <p>事前登録は2027年3月下旬からWeb・窓口で受付予定です。</p>
 </section>
 
 <section class="spot">
-  <strong>くまモンのICカードの定期券</strong>
-  <p>開始後もしばらく使えます。</p>
-  <p>バス・電鉄では2027年10月1日に利用終了予定です。</p>
+  <h2>くまモンのICカードの定期券</h2>
+  <p>開始後もしばらく使えます。バス・電鉄では2027年10月1日に利用終了予定です。</p>
 </section>
 
 <section class="spot">
-  <strong>まだ発表されていないこと</strong>
+  <h2>まだ発表されていないこと</h2>
   <ul>
     <li>大人・学生の具体的な上限額（いくらになるか）</li>
     <li>事前登録の正確な開始日と、登録手続きの詳しい流れ</li>
@@ -196,7 +172,7 @@
 </section>
 
 <section class="spot">
-  <strong>出典・公式リンク</strong>
+  <h2>出典・公式リンク</h2>
   <ul>
     <li><a href="https://furapitto-kumamoto.jp/">ふらピッと公式ポータルサイト</a></li>
     <li><a href="https://furapitto-kumamoto.jp/assets/pdf/faq.pdf">ふらピッと よくあるご質問（公式FAQ・PDF）</a></li>
@@ -231,4 +207,19 @@
     </g>
   </svg>
 </footer>
+<script>
+  if ('IntersectionObserver' in window && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('visible');
+        observer.unobserve(entry.target);
+      }
+    });
+    document.querySelectorAll('.points h2, .point, .spot').forEach(element => {
+      observer.observe(element);
+      element.classList.add('reveal');
+    });
+  }
+</script>
 </html>
