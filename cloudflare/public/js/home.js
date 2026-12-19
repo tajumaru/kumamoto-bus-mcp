@@ -3465,7 +3465,6 @@ function openPickup() {
   openBottomView("pickup-view", "bottom-home", "pickup-title");
   $("pickup-search").hidden = false;
   $("pickup-result").hidden = true;
-  $("pickup-back").onclick = () => $("bottom-home").click();
   const query = $("pickup-query");
   query.value = "";
   function search() {
@@ -3498,7 +3497,6 @@ async function selectPickupStop(name) {
   const state = { name, buses: [], limit: 20 };
   pickup = state;
   $("pickup-search").hidden = true;
-  $("pickup-back").onclick = openPickup;
   const panel = $("pickup-result");
   panel.hidden = false;
   panel.className = "";
@@ -3539,7 +3537,7 @@ function renderPickup() {
     }
     if (!bus.ended) panel.append(element("small", "自動で更新しています"));
     const again = element("button", "別のバスを選ぶ", "bar-go");
-    again.onclick = $("pickup-back").onclick;
+    again.onclick = () => selectPickupStop(pickup.name);
     panel.append(again);
     return;
   }
@@ -3565,7 +3563,6 @@ function renderPickup() {
     if (!item.live) row.append(element("small", pickupTimeNote(item)));
     row.onclick = () => {
       pickup.bus = item;
-      $("pickup-back").onclick = () => selectPickupStop(pickup.name);
       window.scrollTo({ top: 0 });
       renderPickup();
       void refreshRealtime();
