@@ -1250,7 +1250,43 @@ def add_extra_places(places):
         places[category][tuple(entry)] = entry
 
 
-def classify(elements, places):
+def duplicate_coord_names():
+    """辞書にすると消える重複を、元の定義から拾う。"""
+    import ast
+    from collections import Counter
+
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+                and node.targets[0].id == "COORD_OVERRIDES"):
+            counts = Counter(ast.literal_eval(key) for key in node.value.keys)
+            return [name for name, count in counts.items() if count > 1]
+    raise ValueError("座標補正の定義が見つかりません")
+
+
+def report_coord_overrides(hits):
+    try:
+        duplicates = duplicate_coord_names()
+    except (OSError, SyntaxError, ValueError, TypeError, AttributeError) as exc:
+        duplicates = None
+        print(f"座標補正の重複を確認できませんでした（{exc}）", file=sys.stderr)
+
+    unused = [name for name, coords in hits.items() if not coords]
+    multiple = [name for name, coords in hits.items() if len(set(coords)) > 1]
+    if unused or multiple or duplicates:
+        print("座標補正に確認が必要な施設名があります。", file=sys.stderr)
+    elif duplicates is not None:
+        print("座標補正の施設名に問題は見つかりませんでした。", file=sys.stderr)
+    for name in unused:
+        print(f"  一度も一致しなかった施設名：{name}", file=sys.stderr)
+    for name in multiple:
+        print(f"  元の位置が異なる施設に同じ補正：{name}（{len(hits[name])}件）",
+              file=sys.stderr)
+    for name in duplicates or []:
+        print(f"  補正表に複数回書かれた施設名：{name}", file=sys.stderr)
+
+
+def classify(elements, places, coord_hits=None):
     """要素をタグでカテゴリに振り分け、places[カテゴリ] に貯める。"""
     for element in elements:
         tags = element.get("tags") or {}
@@ -1275,6 +1311,8 @@ def classify(elements, places):
             lon = center.get("lon")
         if lat is None or lon is None:
             continue
+        if coord_hits is not None and name in coord_hits:
+            coord_hits[name].append((lat, lon))
         lat, lon = COORD_OVERRIDES.get(name, (lat, lon))
         # 店舗名（branch タグ：例「熊本保田窪店」）があれば4要素目に
         # 付け、画面で「セブン-イレブン 熊本保田窪店」と区別できるように
@@ -1533,12 +1571,13 @@ def main():
           f"頂点 {vertices} 点）", file=sys.stderr)
     places = {category: {} for category in CATEGORIES}
     elements, park_elements = fetch_elements()
-    classify(elements, places)
+    coord_hits = {name: [] for name in COORD_OVERRIDES}
+    classify(elements, places, coord_hits)
     # 公園要素も本流の振り分けに通す。leisure=park ＋ historic=castle の
     # 二重タグ（熊本城・八代城）は城として sightseeing にも入るためで、
     # Overpass 方式では本流クエリ側で返っていた分にあたる。leisure=park
     # 自体は TAG_RULES に無いので park の二重計上にはならない。
-    classify(park_elements, places)
+    classify(park_elements, places, coord_hits)
     classify_parks(park_elements, places)
     check_counts(places, final=False)
     add_extra_places(places)
@@ -1565,6 +1604,7 @@ def main():
           f"所要 {time.time() - main_started:.0f} 秒）", file=sys.stderr)
     print(f"  除外: 県外 {DROP_COUNTS['outside']} 件、"
           f"汎用名 {DROP_COUNTS['generic']} 件", file=sys.stderr)
+    report_coord_overrides(coord_hits)
 
 
 if __name__ == "__main__":
