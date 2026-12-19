@@ -262,9 +262,9 @@
   /* 現在地ボタンは、他のボタンと同じピル型にそろえる（2026-12-06 洗練）。
      以前は金の下線つき文字リンクで、押しものに見えにくかった。地・枠・
      影は通常の button の流儀そのままに、幅いっぱいのピルにする。 */
-  #geo-button { display: flex; align-items: center; gap: .5rem; width: 100%;
+  #pickup-nearby, #geo-button { display: flex; align-items: center; gap: .5rem; width: 100%;
     margin-top: .6rem; padding: .75rem 1.1rem; font-weight: 600; text-align: left; }
-  #geo-button:disabled { opacity: .55; }
+  #pickup-nearby:disabled, #geo-button:disabled { opacity: .55; }
   /* ①のまとまり：入力→行き先カード→時間指定を1つの枠に収め、
      「行き先と時間を決める」段として見せる。枠の中では要素どうしを
      区切り線で割らず、余白だけで続ける（2026-12-06 本人指摘：
@@ -1784,9 +1784,10 @@
   #pickup-entry { display: block; margin: .6rem auto 0; background: transparent; border: 0; color: var(--primary); }
   #pickup-entry small, #pickup-view small { display: block; color: var(--muted); font-weight: normal; }
   body.simple-mode :is(#pickup-entry, #pickup-view) { display: none; }
-  .pickup-row { display: block; width: 100%; margin-top: .55rem; padding: .85rem; text-align: left;
-    border: 1px solid var(--line); border-radius: .85rem; background: white; color: var(--primary); }
-  .pickup-row strong { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .4rem; font-size: 1.15rem; }
+  #pickup-nearby { display: grid; grid-template-columns: auto 1fr; row-gap: 0; }
+  #pickup-nearby svg { grid-row: span 2; }
+  #pickup-result .bus { display: block; width: 100%; text-align: left; }
+  #pickup-result .bus strong { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .4rem; font-size: 1.15rem; }
   .pickup-track { text-align: center; overflow-wrap: anywhere; }
   .pickup-track strong { display: block; margin: 1rem 0; font-size: min(7vw, 2rem); }
   .pickup-track b { font-size: min(23vw, 7rem); line-height: 1; }
