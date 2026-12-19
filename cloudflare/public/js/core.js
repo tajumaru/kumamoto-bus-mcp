@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 446;
+const APP_VERSION = 447;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -87,18 +87,27 @@ const settingsValueRules = {
 const settingsJsonKeys = ["kumamoto-bus-favs-v1", "kumamoto-bus-place-favs", "kumamoto-bus-usual", "kumamoto-bus-recent"];
 
 function encodeSettingsText(text) {
-  const bytes = new TextEncoder().encode(text);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 4096) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 4096));
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return bytesToBase64Url(new TextEncoder().encode(text));
 }
 
 function decodeSettingsText(encoded) {
-  const binary = atob(encoded.replace(/-/g, "+").replace(/_/g, "/"));
-  const bytes = Uint8Array.from(binary, ch => ch.charCodeAt(0));
+  const bytes = base64UrlToBytes(encoded);
   return new TextDecoder().decode(bytes);
+}
+
+function collectTransferSettings(settings) {
+  const incoming = {};
+  for (const key of settingsTransferKeys) {
+    const value = settings[key];
+    if (typeof value !== "string") continue;
+    const allowedValues = settingsValueRules[key];
+    if (allowedValues && !allowedValues.includes(value)) continue;
+    if (settingsJsonKeys.includes(key)) {
+      try { if (!Array.isArray(JSON.parse(value))) continue; } catch { continue; }
+    }
+    incoming[key] = value;
+  }
+  return incoming;
 }
 
 // リンクを開いた側：#s= があれば中身を検証し、確認のうえで取り込む。
@@ -118,17 +127,7 @@ function importSettingsFromHash() {
     parsed = JSON.parse(decodeSettingsText(match[1]));
   } catch { return; /* 壊れたリンクは無視する */ }
   if (!parsed || parsed.v !== 1 || !parsed.s || typeof parsed.s !== "object") return;
-  const incoming = {};
-  for (const key of settingsTransferKeys) {
-    const value = parsed.s[key];
-    if (typeof value !== "string") continue;
-    const rule = settingsValueRules[key];
-    if (rule && !rule.includes(value)) continue;
-    if (settingsJsonKeys.includes(key)) {
-      try { if (!Array.isArray(JSON.parse(value))) continue; } catch { continue; }
-    }
-    incoming[key] = value;
-  }
+  const incoming = collectTransferSettings(parsed.s);
   if (!Object.keys(incoming).length) return;
   let accepted = false;
   try {
@@ -735,18 +734,18 @@ const tripSeenAt = new Map();
 // 使っている便が今回の応答から消えていても、最後に見てから150秒以内
 // なら前回のデータで表示を続ける（サーバー側の補完は接続先ごとの
 // キャッシュ頼みで効かないことがあるため、こちらでも補う）。
-function smoothRealtime(fresh, keys) {
-  const gen = fresh.generatedAt ?? Math.floor(Date.now() / 1000);
-  for (const id of Object.keys(fresh.trips)) tripSeenAt.set(id, gen);
-  for (const id of keys) {
-    if (id in fresh.trips) continue;
-    const seen = tripSeenAt.get(id);
-    if (seen !== undefined && gen - seen <= 150 && realtime.trips[id]) {
-      fresh.trips[id] = realtime.trips[id];
+function smoothRealtime(fresh, tripIds) {
+  const generatedAt = fresh.generatedAt ?? Math.floor(Date.now() / 1000);
+  for (const tripId of Object.keys(fresh.trips)) tripSeenAt.set(tripId, generatedAt);
+  for (const tripId of tripIds) {
+    if (tripId in fresh.trips) continue;
+    const lastSeenAt = tripSeenAt.get(tripId);
+    if (lastSeenAt !== undefined && generatedAt - lastSeenAt <= 150 && realtime.trips[tripId]) {
+      fresh.trips[tripId] = realtime.trips[tripId];
     }
   }
-  for (const [id, seen] of tripSeenAt) {
-    if (gen - seen > 150) tripSeenAt.delete(id);
+  for (const [tripId, lastSeenAt] of tripSeenAt) {
+    if (generatedAt - lastSeenAt > 150) tripSeenAt.delete(tripId);
   }
 }
 // 運行情報の鮮度表示。状態（live/stale/offline）と表示中データの
@@ -986,48 +985,48 @@ function initPrivacyVeil() {
   ];
   function pickVeilVariant() {
     if (!veilImg) return;
-    let pool = veilVariants;
+    let candidates = veilVariants;
     if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      pool = veilVariants.filter(v => v.cls !== "v-wave");
+      candidates = veilVariants.filter(variant => variant.cls !== "v-wave");
     }
-    const v = pool[Math.floor(Math.random() * pool.length)];
-    veilImg.src = v.src;
-    veilImg.className = v.cls;
+    const variant = candidates[Math.floor(Math.random() * candidates.length)];
+    veilImg.src = variant.src;
+    veilImg.className = variant.cls;
   }
 
   let timer;
-  function blocked() {
-    const field = document.activeElement;
-    return document.hidden || !qr.hidden || field?.matches("input, textarea") || field?.isContentEditable;
+  function isVeilBlocked() {
+    const activeElement = document.activeElement;
+    return document.hidden || !qr.hidden || activeElement?.matches("input, textarea") || activeElement?.isContentEditable;
   }
-  function restart() {
+  function restartVeilTimer() {
     clearTimeout(timer);
-    if (!on || !veil.hidden || blocked()) return;
-    timer = setTimeout(() => {
-      if (!blocked()) {
-        pickVeilVariant();
-        veil.hidden = false;
-      }
-    }, sec * 1000);
+    if (!on || !veil.hidden || isVeilBlocked()) return;
+    timer = setTimeout(showVeilIfAllowed, sec * 1000);
   }
-  function paint() {
+  function showVeilIfAllowed() {
+    if (isVeilBlocked()) return;
+    pickVeilVariant();
+    veil.hidden = false;
+  }
+  function renderVeilSettings() {
     toggle.setAttribute("aria-pressed", String(on));
     const state = toggle.querySelector(".display-state");
     if (state) state.textContent = on ? "オン" : "オフ";
     time.value = String(sec);
-    restart();
+    restartVeilTimer();
   }
-  function save() {
+  function saveVeilSettings() {
     try { localStorage.setItem(key, JSON.stringify({ on, sec })); } catch { /* 今回だけ反映 */ }
-    paint();
+    renderVeilSettings();
   }
   toggle.addEventListener("click", () => {
     on = !on;
-    save();
+    saveVeilSettings();
   });
   time.addEventListener("change", () => {
     sec = Number(time.value);
-    save();
+    saveVeilSettings();
   });
 
   // タッチから生成されるクリックも止め、下のボタンを押さない。
@@ -1035,7 +1034,7 @@ function initPrivacyVeil() {
     event.preventDefault();
     event.stopPropagation();
     veil.hidden = true;
-    restart();
+    restartVeilTimer();
   }
   veil.addEventListener("touchstart", dismiss, { passive: false });
   veil.addEventListener("mousedown", event => event.preventDefault());
@@ -1043,20 +1042,20 @@ function initPrivacyVeil() {
   veil.addEventListener("wheel", dismiss, { passive: false });
   document.addEventListener("keydown", event => {
     if (!veil.hidden) dismiss(event);
-    else restart();
+    else restartVeilTimer();
   }, true);
   for (const type of ["pointerdown", "click", "scroll", "focusin", "focusout"]) {
-    document.addEventListener(type, restart, true);
+    document.addEventListener(type, restartVeilTimer, true);
   }
   document.addEventListener("visibilitychange", () => {
     veil.hidden = true;
-    restart();
+    restartVeilTimer();
   });
   // QR画面を閉じた時点から数え直す。再描画で同じ値を書いた場合は無視する。
   new MutationObserver(records => {
-    if (records.some(record => (record.oldValue !== null) !== qr.hidden)) restart();
+    if (records.some(record => (record.oldValue !== null) !== qr.hidden)) restartVeilTimer();
   }).observe(qr, { attributeFilter: ["hidden"], attributeOldValue: true });
-  paint();
+  renderVeilSettings();
 }
 try {
   initPrivacyVeil();
