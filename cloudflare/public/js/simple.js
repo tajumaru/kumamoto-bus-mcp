@@ -175,7 +175,83 @@ let simpleLineNotice = lineImportNotice;
 
 function paintSimpleDests() {
   const notice = $("simple-dest-notice");
-  if (notice) {
+  if (notice) renderImportNotice(notice);
+  const wrap = $("simple-dests");
+  const list = $("simple-dest-list");
+  if (!wrap || !list) return;
+  const dests = loadSimpleDests();
+  list.replaceChildren();
+  wrap.hidden = !dests.length;
+  const deleteButton = $("simple-dest-delete");
+  if (!dests.length) simpleDestDeleteMode = false;
+  deleteButton.hidden = !dests.length;
+  deleteButton.setAttribute("aria-pressed", String(simpleDestDeleteMode));
+  deleteButton.onclick = () => {
+    simpleDestDeleteMode = !simpleDestDeleteMode;
+    simpleDestDeleteConfirm = null;
+    renderSimpleHome();
+  };
+  if (simpleDestDeleteConfirm &&
+      JSON.stringify(dests[simpleDestDeleteConfirm.index]) !== simpleDestDeleteConfirm.entry) {
+    simpleDestDeleteConfirm = null;
+  }
+  for (const [index, dest] of dests.entries()) {
+    const entry = JSON.stringify(dest);
+    if (simpleDestDeleteConfirm?.index === index) {
+      list.append(simpleDeleteConfirmBox(dest.label, () => {
+        const savedDests = loadSimpleDests();
+        // 描画後に保存内容が変わっていたら、別の行き先を消さない。
+        if (JSON.stringify(savedDests[index]) === entry) {
+          savedDests.splice(index, 1);
+          saveSimpleDests(savedDests);
+        }
+        simpleDestDeleteConfirm = null;
+        simpleDestDeleteMode = false;
+        renderSimpleViews();
+      }, () => {
+        simpleDestDeleteConfirm = null;
+        simpleDestDeleteMode = false;
+        renderSimpleHome();
+      }));
+      continue;
+    }
+    const destinationButton = element("button", undefined, "simple-dest-btn");
+    destinationButton.type = "button";
+    destinationButton.append(element("span", dest.label, "simple-dest-label"));
+    // ボタン名に場所の名前が含まれない時だけ、場所名を下に添える
+    // （「スーパーへ行く」の下に「ゆめタウンはません」）。
+    if (!dest.label.includes(dest.name)) {
+      destinationButton.append(element("span", dest.name, "simple-dest-sub"));
+    }
+    // 行き方を開く操作には時刻表が必要。保存済みのボタンは読み込み中も消せる。
+    if (!data && !simpleDestDeleteMode) destinationButton.disabled = true;
+    const confirmDelete = () => {
+      simpleDeleteConfirm = null;
+      simpleDestDeleteConfirm = { index, entry };
+      renderSimpleHome();
+    };
+    attachSimplePress(destinationButton, confirmDelete, () => {
+      if (simpleDestDeleteMode) return confirmDelete();
+      if (!data) return;
+      simpleDestDeleteConfirm = null;
+      stopSpeech();
+      simpleDestNotice = null;
+      simpleView = "voice";
+      // 行き方の組み立てと大きな表示は、声の行き方と同じ流れ
+      // （simpleVoiceShowPlace）を使う。出発地は現在地の最寄り
+      // （取れなければいつものバス停）で自動に決まるが、家族が
+      // 乗るバス停を決めてあればそちらから乗る。結果には大きな
+      // 時刻表示と「帰る」ボタンが出る。
+      void simpleVoiceShowPlace(
+        { name: dest.name, label: dest.name, lat: dest.lat, lon: dest.lon },
+        ++simpleVoiceRequest,
+        dest.boardName ?? null);
+      $("simple-voice").scrollIntoView({ block: "start" });
+    });
+    list.append(destinationButton);
+  }
+
+  function renderImportNotice(notice) {
     const hasDests = !!(simpleDestNotice && simpleDestNotice.length);
     if (hasDests || simpleHomeNotice) {
       // 行き先と自宅が両方届いた時は行き先の見出しを優先し、自宅
@@ -203,80 +279,6 @@ function paintSimpleDests() {
     } else if (lineNote) {
       lineNote.hidden = true;
     }
-  }
-  const wrap = $("simple-dests");
-  const list = $("simple-dest-list");
-  if (!wrap || !list) return;
-  const dests = loadSimpleDests();
-  list.replaceChildren();
-  wrap.hidden = !dests.length;
-  const deleteButton = $("simple-dest-delete");
-  if (!dests.length) simpleDestDeleteMode = false;
-  deleteButton.hidden = !dests.length;
-  deleteButton.setAttribute("aria-pressed", String(simpleDestDeleteMode));
-  deleteButton.onclick = () => {
-    simpleDestDeleteMode = !simpleDestDeleteMode;
-    simpleDestDeleteConfirm = null;
-    renderSimpleHome();
-  };
-  if (simpleDestDeleteConfirm &&
-      JSON.stringify(dests[simpleDestDeleteConfirm.index]) !== simpleDestDeleteConfirm.entry) {
-    simpleDestDeleteConfirm = null;
-  }
-  for (const [index, dest] of dests.entries()) {
-    const entry = JSON.stringify(dest);
-    if (simpleDestDeleteConfirm?.index === index) {
-      list.append(simpleDeleteConfirmBox(dest.label, () => {
-        const saved = loadSimpleDests();
-        // 描画後に保存内容が変わっていたら、別の行き先を消さない。
-        if (JSON.stringify(saved[index]) === entry) {
-          saved.splice(index, 1);
-          saveSimpleDests(saved);
-        }
-        simpleDestDeleteConfirm = null;
-        simpleDestDeleteMode = false;
-        renderSimpleViews();
-      }, () => {
-        simpleDestDeleteConfirm = null;
-        simpleDestDeleteMode = false;
-        renderSimpleHome();
-      }));
-      continue;
-    }
-    const btn = element("button", undefined, "simple-dest-btn");
-    btn.type = "button";
-    btn.append(element("span", dest.label, "simple-dest-label"));
-    // ボタン名に場所の名前が含まれない時だけ、場所名を下に添える
-    // （「スーパーへ行く」の下に「ゆめタウンはません」）。
-    if (!dest.label.includes(dest.name)) {
-      btn.append(element("span", dest.name, "simple-dest-sub"));
-    }
-    // 行き方を開く操作には時刻表が必要。保存済みのボタンは読み込み中も消せる。
-    if (!data && !simpleDestDeleteMode) btn.disabled = true;
-    const confirmDelete = () => {
-      simpleDeleteConfirm = null;
-      simpleDestDeleteConfirm = { index, entry };
-      renderSimpleHome();
-    };
-    attachSimplePress(btn, confirmDelete, () => {
-      if (simpleDestDeleteMode) return confirmDelete();
-      if (!data) return;
-      simpleDestDeleteConfirm = null;
-      stopSpeech();
-      simpleDestNotice = null;
-      simpleView = "voice";
-      // 行き方の組み立てと大きな表示は、声の行き方と同じ流れ
-      // （simpleVoiceShowPlace）を使う。出発地は現在地の最寄り
-      // （取れなければいつものバス停）で自動に決まるが、家族が
-      // 乗るバス停を決めてあればそちらから乗る。結果には大きな
-      // 時刻表示と「帰る」ボタンが出る。
-      void simpleVoiceShowPlace(
-        { name: dest.name, label: dest.name, lat: dest.lat, lon: dest.lon },
-        ++simpleVoiceRequest,
-        dest.boardName ?? null);
-      $("simple-voice").scrollIntoView({ block: "start" });
-    });
-    list.append(btn);
   }
 }
 
@@ -707,8 +709,8 @@ function buildSimpleVoiceSpeech(placeLabel, originName, directs, transfers) {
     return `${placeLabel}への次のバスは、${originName}から、${speechTimeText(bus.dep)}発、${data.heads[bus.head]}行きばい。${speechCountdownText(bus.dep, now)}。`;
   }
   if (transfers.length) {
-    const t = transfers[0];
-    return `${placeLabel}へは乗り換えがあるよ。${originName}から、${speechTimeText(t.dep1)}発、${data.heads[t.head1]}行きに乗って、${t.transferName}で乗り換えると、${speechTimeText(t.destArrival)}に着くよ。`;
+    const transfer = transfers[0];
+    return `${placeLabel}へは乗り換えがあるよ。${originName}から、${speechTimeText(transfer.dep1)}発、${data.heads[transfer.head1]}行きに乗って、${transfer.transferName}で乗り換えると、${speechTimeText(transfer.destArrival)}に着くよ。`;
   }
   return `${placeLabel}へ行くバスは、今日はもうなかよ。`;
 }
@@ -918,8 +920,8 @@ function buildSimpleReturnSpeech(originName, directs, transfers) {
     return `帰りのバスは、${originName}から、${speechTimeText(bus.dep)}発、${data.heads[bus.head]}行きばい。${speechCountdownText(bus.dep, now)}。`;
   }
   if (transfers.length) {
-    const t = transfers[0];
-    return `帰りは乗り換えがあるよ。${originName}から、${speechTimeText(t.dep1)}発、${data.heads[t.head1]}行きに乗って、${t.transferName}で乗り換えると、${speechTimeText(t.destArrival)}に着くよ。`;
+    const transfer = transfers[0];
+    return `帰りは乗り換えがあるよ。${originName}から、${speechTimeText(transfer.dep1)}発、${data.heads[transfer.head1]}行きに乗って、${transfer.transferName}で乗り換えると、${speechTimeText(transfer.destArrival)}に着くよ。`;
   }
   return "帰りのバスは、今日はもうなかよ。";
 }
@@ -1025,7 +1027,15 @@ function renderSimpleVoice() {
   candidatesBox.replaceChildren();
   busesBox.replaceChildren();
   if (actionsBox) actionsBox.replaceChildren();
-  if (simpleVoicePhase === "alighting") {
+  if (simpleVoicePhase === "alighting") return renderAlightingChoices();
+  if (simpleVoiceResult?.pendingPlace) return renderBoardingChoice();
+  if (simpleVoicePhase === "candidates") return renderPlaceChoices();
+  if (simpleVoicePhase === "result" && simpleVoiceResult) return renderBusResults();
+  title.textContent = simpleVoiceResult?.goingHome ? "自宅へのバス" : "行き方を探す";
+  message.textContent = simpleVoiceMessage;
+  message.hidden = !simpleVoiceMessage;
+
+  function renderAlightingChoices() {
     title.textContent = "帰りのバス";
     message.textContent = simpleVoiceMessage;
     message.hidden = false;
@@ -1038,9 +1048,9 @@ function renderSimpleVoice() {
       });
       candidatesBox.append(btn);
     }
-    return;
   }
-  if (simpleVoiceResult?.pendingPlace) {
+
+  function renderBoardingChoice() {
     const { pendingPlace, goingHome } = simpleVoiceResult;
     title.textContent = placeLabelOf(pendingPlace) + "へのバス";
     message.hidden = false;
@@ -1069,9 +1079,9 @@ function renderSimpleVoice() {
     });
     candidatesBox.append(input, results);
     input.focus();
-    return;
   }
-  if (simpleVoicePhase === "candidates") {
+
+  function renderPlaceChoices() {
     title.textContent = "行きたい場所";
     message.textContent = simpleVoiceMessage;
     message.hidden = false;
@@ -1089,9 +1099,9 @@ function renderSimpleVoice() {
       });
       candidatesBox.append(btn);
     }
-    return;
   }
-  if (simpleVoicePhase === "result" && simpleVoiceResult) {
+
+  function renderBusResults() {
     const { placeLabel, originName, directs, transfers } = simpleVoiceResult;
     const returning = simpleVoiceResult.direction === "back";
     title.textContent = returning ? "帰りのバス" : `${placeLabel}へのバス`;
@@ -1107,8 +1117,8 @@ function renderSimpleVoice() {
     const result = simpleVoiceResult;
     // 共有リンクの座標を直接使わず、同梱施設の名前と座標が一致した時だけ
     // 施設側の座標を使う。照合は各便で共用し、バスの表示は待たせない。
-    let diagramDestination;
-    async function publicDestination(place) {
+    let destinationPromise;
+    async function findPublicDestination(place) {
       try {
         const poiData = await loadPoiData();
         for (const entries of Object.values(poiData)) {
@@ -1123,11 +1133,11 @@ function renderSimpleVoice() {
     async function addDiagram(card, kind, item) {
       const place = result.place;
       if (returning || result.goingHome || !place || place.mapPick || place.lon == null) return;
-      if (!diagramDestination) diagramDestination = publicDestination(place);
-      const to = await diagramDestination;
+      if (!destinationPromise) destinationPromise = findPublicDestination(place);
+      const to = await destinationPromise;
       if (!to || simpleVoiceResult !== result) return;
-      const rides = itineraryGuideSteps(kind, item, null, now).filter(step => step.leg);
-      const leg = rides[rides.length - 1]?.leg;
+      const rideSteps = itineraryGuideSteps(kind, item, null, now).filter(step => step.leg);
+      const leg = rideSteps[rideSteps.length - 1]?.leg;
       if (!leg) return;
       const fromName = item.arrStopName;
       const from = walkDiagramAlightPoint(fromName, { leg, bus: itineraryLegBus(leg) });
@@ -1137,40 +1147,40 @@ function renderSimpleVoice() {
       addLazyWalkDiagramButton({ simpleResult: result }, card, button,
         { fromName, toName: placeLabel, toDescription: "到着です", from, to });
     }
-    for (const bus of directs) {
+    function createBusCard(departure, headIndex) {
       const card = element("div", undefined, "simple-bus");
       card.append(
-        element("span", dayPrefixOf(bus.dep, now) + timeText(bus.dep), "simple-bus-time"),
-        element("span", countdownText(bus.dep, now), "simple-bus-cd"),
-        element("span", `${data.heads[bus.head]}行き`, "simple-bus-dest"),
+        element("span", dayPrefixOf(departure, now) + timeText(departure), "simple-bus-time"),
+        element("span", countdownText(departure, now), "simple-bus-cd"),
+        element("span", `${data.heads[headIndex]}行き`, "simple-bus-dest"),
+      );
+      return card;
+    }
+
+    for (const bus of directs) {
+      const card = createBusCard(bus.dep, bus.head);
+      card.append(
         element("span", `${bus.arrStopName}に ${timeText(bus.arr)} 着`, "simple-bus-pos"),
       );
       void addDiagram(card, "direct", bus);
       busesBox.append(card);
     }
-    for (const t of transfers) {
-      const card = element("div", undefined, "simple-bus");
+    for (const transfer of transfers) {
+      const card = createBusCard(transfer.dep1, transfer.head1);
       card.append(
-        element("span", dayPrefixOf(t.dep1, now) + timeText(t.dep1), "simple-bus-time"),
-        element("span", countdownText(t.dep1, now), "simple-bus-cd"),
-        element("span", `${data.heads[t.head1]}行き`, "simple-bus-dest"),
-        element("span", `${t.transferName}で乗り換え`, "simple-bus-pos"),
-        element("span", `${data.heads[t.head2]}行き ${timeText(t.dep2)}発`, "simple-bus-pos"),
-        element("span", `${t.arrStopName}に ${timeText(t.destArrival)} 着`, "simple-bus-pos"),
+        element("span", `${transfer.transferName}で乗り換え`, "simple-bus-pos"),
+        element("span", `${data.heads[transfer.head2]}行き ${timeText(transfer.dep2)}発`, "simple-bus-pos"),
+        element("span", `${transfer.arrStopName}に ${timeText(transfer.destArrival)} 着`, "simple-bus-pos"),
       );
-      void addDiagram(card, "transfer", t);
+      void addDiagram(card, "transfer", transfer);
       // 実質の余裕（待ち − のりば間の徒歩）が3分以下なら、大きな
       // 文字で注意も出す（通常モードの「乗り換え注意」と同じ物差し）。
-      const caution = transferCautionText(t.wait, t.transferWalkMinutes);
+      const caution = transferCautionText(transfer.wait, transfer.transferWalkMinutes);
       if (caution) card.append(element("span", caution, "simple-bus-caution"));
       busesBox.append(card);
     }
     paintSimpleVoiceActions(actionsBox, simpleVoiceResult);
-    return;
   }
-  title.textContent = simpleVoiceResult?.goingHome ? "自宅へのバス" : "行き方を探す";
-  message.textContent = simpleVoiceMessage;
-  message.hidden = !simpleVoiceMessage;
 }
 
 // かんたんモード唯一の声の入口：「バス停を探す」の検索ボタンの
@@ -1723,20 +1733,20 @@ function familyStopSearchForm({ placeholder, ariaLabel, onSearch, onNearby, befo
 // 前方一致を先に置く。バス停索引（stopSearch）は名前と読みの
 // 両方を持つので、ひらがなでも探せる。
 function familySearchBoardStops(query) {
-  const q = normalize(query);
-  if (!q || !stopSearch) return [];
-  const seen = new Set();
+  const normalizedQuery = normalize(query);
+  if (!normalizedQuery || !stopSearch) return [];
+  const seenNames = new Set();
   const hits = [];
   for (const entry of stopSearch) {
-    if (!entry.search.includes(q)) continue;
+    if (!entry.search.includes(normalizedQuery)) continue;
     const name = entry.stop.name;
-    if (seen.has(name)) continue;
-    seen.add(name);
+    if (seenNames.has(name)) continue;
+    seenNames.add(name);
     hits.push({
       name,
       lat: Number(entry.stop.lat),
       lon: Number(entry.stop.lon),
-      rank: entry.nameKey.startsWith(q) || entry.yomiKey.startsWith(q) ? 0 : 1,
+      rank: entry.nameKey.startsWith(normalizedQuery) || entry.yomiKey.startsWith(normalizedQuery) ? 0 : 1,
     });
   }
   hits.sort((a, b) => a.rank - b.rank);
