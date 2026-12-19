@@ -14,7 +14,7 @@ const items = [...bar.matchAll(/<button[^>]* id="([^"]+)"([^>]*)>\s*<svg[^>]*>[\
 assert.deepEqual(items.map(([, id, , label]) => [id, label]), [
   ["bottom-home", "ホーム"],
   ["bottom-favorites", "お気に入り"],
-  ["bottom-create", "行き先を作る"],
+  ["bottom-create", "送る"],
   ["bottom-return", "自宅に帰る"],
   ["bottom-qr", "QR読み込み"],
   ["bottom-settings-button", "設定"],
@@ -75,6 +75,7 @@ const ids = [...items.map(([, id]) => id), "itinerary", "itin-detail", "itinerar
 ids.push("places", "nearby", "nearby-heading", "place-status", "place-actions", "route-reset",
   "route-origin-query", "route-origin-results", "route-origin-label", "route-origin-status",
   "route-origin-selected", "route-origin-form", "arrive-by-time", "time-day-today", "time-day-tomorrow");
+ids.push("pickup-view", "pickup-title", "send-menu", "send-family", "pickup-search", "pickup-result");
 const elements = new Map(ids.map(id => [id, new Control()]));
 const $ = id => elements.get(id);
 $("my-route-view").hidden = true;
@@ -108,7 +109,7 @@ let familyReset = 0;
 let scrollLocks = 0;
 const backHandler = route.match(/^\$\("itinerary-back"\)\?\.addEventListener\("click", \(\) => \{[\s\S]*?^\}\);/m)?.[0];
 assert.ok(backHandler);
-const familyWiring = simple.slice(simple.indexOf("function openFamilyModal()"), simple.indexOf('$("family-form").addEventListener'));
+const familyWiring = "function closePickup() {}\n" + simple.slice(simple.indexOf("function openFamilyModal()"), simple.indexOf('$("family-form").addEventListener'));
 const returnWiring = home.slice(home.indexOf("async function returnHome("), home.indexOf('$("settings-home-edit")?.addEventListener'));
 const favoritesRender = places.slice(places.indexOf("function renderPlaceFavorites()"), places.indexOf("// 場所を選んだ時だけ"));
 const placeCalls = [];
@@ -175,6 +176,8 @@ $("bottom-home").click();
 assert.deepEqual(scrolls, [0]);
 
 $("bottom-create").click();
+assert.equal($("send-menu").hidden, false);
+$("send-family").click();
 assert.equal($("create-view").hidden, false);
 assert.equal($("create-title").focused, true);
 assert.equal($("home-view").hidden, true);
@@ -185,7 +188,7 @@ assert.equal(scrollLocks, 0);
 assert.equal($("bottom-create").attributes.get("aria-current"), "true");
 $("bottom-home").click();
 assert.equal($("create-view").hidden, true);
-assert.deepEqual(scrolls.splice(1), [0, 0]);
+assert.deepEqual(scrolls.splice(1), [0, 0, 0]);
 assert.equal($("home-view").hidden, false);
 
 window.scrollY = 240;

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="460">
+<meta name="busdoko-app-version" content="461">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -644,6 +644,16 @@ function splashIsDay(now) {
 </main>
 <main id="pickup-view" aria-labelledby="pickup-title" hidden>
   <h1 id="pickup-title" tabindex="-1">待つココ</h1>
+  <section id="send-menu" class="route-group" hidden>
+    <button type="button" id="send-family">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      行き先を作る
+    </button>
+    <button type="button" id="send-bus">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="3" width="16" height="16" rx="3"/><path d="M4 12h16M7 19v3m10-3v3M7 15h2m6 0h2"/></svg>
+      便を送る
+    </button>
+  </section>
   <section id="pickup-search">
     <form id="pickup-form">
       <div class="bar">
@@ -961,7 +971,7 @@ function splashIsDay(now) {
   </button>
   <button type="button" id="bottom-create" class="bottom-bar-create">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-    <span>行き先を作る</span>
+    <span>送る</span>
   </button>
   <button type="button" id="bottom-return">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 9-8 9 8M5 10v10h14V10m-4 4H9m2.5-2.5L9 14l2.5 2.5"/></svg>

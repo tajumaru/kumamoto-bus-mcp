@@ -226,6 +226,10 @@ async function start() {
     // にそろえる。null や空文字が残ると、絞り込み条件として働いて
     // 全便が外れてしまうため。
     const linkParam = key => params.get(key) || undefined;
+    if (params.get("pickup") === "1") {
+      void restoreSharedBus(params);
+      return;
+    }
     selectStop({ stopId: linkParam("stop"), stopName: linkParam("name"), route: linkParam("route"),
       head: linkParam("head") }, false);
     // バス詳細の共有リンク（?bus=…）なら、そのバスの詳細を復元して

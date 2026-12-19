@@ -28,6 +28,8 @@ function applySimpleMode(on, save = true, view = "home") {
     closeSimpleCodePanel();
   }
   simpleMode = on;
+  const createLabel = $("bottom-create")?.querySelector?.("span");
+  if (createLabel) createLabel.textContent = on ? "行き先を作る" : "送る";
   $("mode-simple").setAttribute("aria-pressed", String(on));
   $("mode-normal").setAttribute("aria-pressed", String(!on));
   $("bottom-settings-button").setAttribute("aria-controls", on ? "simple-settings" : "settings-view");
@@ -2028,7 +2030,17 @@ function openFamilyModal() {
   $("family-step2").hidden = true;
 }
 
-$("bottom-create")?.addEventListener("click", openFamilyModal);
+$("bottom-create")?.addEventListener("click", () => {
+  if (simpleMode) return openFamilyModal();
+  closePickup();
+  $("pickup-title").textContent = "送る";
+  $("send-menu").hidden = false;
+  $("pickup-search").hidden = true;
+  $("pickup-result").hidden = true;
+  openBottomView("pickup-view", "bottom-create", "pickup-title");
+});
+$("send-family")?.addEventListener("click", openFamilyModal);
+$("send-bus")?.addEventListener("click", () => openPickupSearch(true));
 $("family-form").addEventListener("submit", event => {
   event.preventDefault();
   const query = $("family-query").value.trim();

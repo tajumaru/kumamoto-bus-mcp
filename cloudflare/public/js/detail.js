@@ -27,6 +27,28 @@ function busShareUrl(bus) {
   return `${SHARE_URL}/?${params}`;
 }
 
+function pickupShareUrl(bus, position) {
+  const url = new URL(busShareUrl(bus));
+  const [stopIndex, minutes] = data.trips[bus.index][position];
+  url.searchParams.set("pickup", "1");
+  url.searchParams.set("alight", data.stops[stopIndex].id);
+  url.searchParams.set("alightTime", String(minutes));
+  return url.href;
+}
+
+function sharedPickupFromLink(link, params, now) {
+  if (!serviceDayFromKey(link.dayKey) || !link.route || !link.head ||
+      !params.get("time") || !params.get("bus") || !params.get("alightTime")) return null;
+  const bus = sharedBusFromLink(link, now);
+  if (!bus) return null;
+  const stopId = params.get("alight");
+  const minutes = Number(params.get("alightTime"));
+  const position = data.trips[bus.index].findIndex((call, i) =>
+    i > bus.position && callAllowsDrop(call) && call[1] === minutes && data.stops[call[0]].id === stopId);
+  if (position < 0) return null;
+  return { ...bus, position, stopId, minutes, scheduled: bus.day.start + minutes * 60 };
+}
+
 // 共有文章の組み立て（材料は shareInfoFor が用意する。ここは文章化だけ）。
 function buildShareText(info) {
   const lines = [`${info.route ? `${info.route} ` : ""}${info.head}行きのバス`];
@@ -71,11 +93,11 @@ function buildShareText(info) {
 
 // 表示中の便から、共有文章の材料を集める。位置・到着見込み・遅れは
 // 画面表示と同じ currentTrip / eventPosition / estimate で出す。
-function shareInfoFor(bus) {
+function shareInfoFor(bus, sharePosition) {
   const calls = data.trips[bus.index];
   if (!calls?.length) return;
   const live = currentTrip(bus);
-  const target = alightTargetOf(bus);
+  const target = sharePosition ?? alightTargetOf(bus);
   const [routeName] = String(data.routes[bus.route]).split("：");
   const info = {
     route: routeName || "",
@@ -174,13 +196,14 @@ function sharedBusFromLink(link, now) {
   return { ...bus, ...estimate(bus, position, true) };
 }
 
-// 起動時、バス詳細の共有リンクなら詳細を復元して開く。バス停の
+// 待つココのリンクは発車一覧を経由せずに復元する。
+// 通常の詳細リンクでは、バス停の
 // 選択（selectStop）は呼び出し側で済んでいる前提で、復元できない
 // 時はそのバス停の発車一覧が落とし先になる（行き止まりにしない
 // よう、一言添える）。読み込みの間に別のバス停へ移っていたら
 // 復元はしない。
 async function restoreSharedBus(params) {
-  if (!params.has("bus") && !params.has("time")) return;
+  if (!params.has("pickup") && !params.has("bus") && !params.has("time")) return;
   const link = {
     stopId: params.get("stop") || undefined,
     index: Number(params.get("bus")),
@@ -189,6 +212,10 @@ async function restoreSharedBus(params) {
     route: params.get("route") || undefined,
     head: params.get("head") || undefined,
   };
+  if (params.get("pickup") === "1") {
+    if (!simpleMode) await restorePickup(link, params);
+    return;
+  }
   if (!link.stopId || !stopsById.has(link.stopId) || !selection) return;
   const target = selection;
   await ensureStopDepartures([link.stopId]);
