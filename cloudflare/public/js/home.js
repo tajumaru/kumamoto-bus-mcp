@@ -926,27 +926,32 @@ function myRouteBuses(from, to, now, scheduleStart = null) {
   const originIds = stopsByName.get(from) ?? [];
   const destinations = new Set(stopsByName.get(to) ?? []);
   if (!originIds.length || !destinations.size) return [];
-  const schedule = scheduleStart !== null;
+  const isTimetable = scheduleStart !== null;
   const midnight = scheduleStart ?? (Math.floor((now + jst) / daySeconds) * daySeconds - jst);
   const days = [serviceDay(midnight - daySeconds), serviceDay(midnight)];
-  const rides = new Map();
-  for (const id of originIds) {
-    for (const bus of busesAtStop(id, { destinations }, days)) {
+  const ridesByKey = new Map();
+  // 同じ便に複数の乗車候補がある場合、これから乗れる最も早い候補を優先する。
+  function shouldKeepRide(bus, existing) {
+    if (!existing) return true;
+    return (existing.bus.predicted < now && bus.predicted >= now) ||
+      (bus.predicted >= now && bus.predicted < existing.bus.predicted);
+  }
+  for (const originId of originIds) {
+    for (const bus of busesAtStop(originId, { destinations }, days)) {
       if (bus.scheduled >= midnight + daySeconds ||
-          (schedule ? bus.scheduled < midnight :
+          (isTimetable ? bus.scheduled < midnight :
             bus.predicted < now && !unconfirmedDeparture(bus, now) && !recentRtDeparture(bus, now))) continue;
       const alightPosition = data.trips[bus.index].findIndex(([index, , noDrop], position) =>
         position > bus.position && noDrop !== 1 && destinations.has(data.stops[index].id));
-      if (alightPosition < 0 || (!schedule && vehiclePassedStop(bus))) continue;
-      const key = `${bus.day.start}|${bus.index}` + (schedule ? `|${bus.scheduled}` : "");
-      const existing = rides.get(key);
-      if (!existing || (existing.bus.predicted < now && bus.predicted >= now) ||
-          (bus.predicted >= now && bus.predicted < existing.bus.predicted)) {
-        rides.set(key, { bus, alightPosition });
+      if (alightPosition < 0 || (!isTimetable && vehiclePassedStop(bus))) continue;
+      const rideKey = `${bus.day.start}|${bus.index}` + (isTimetable ? `|${bus.scheduled}` : "");
+      const existing = ridesByKey.get(rideKey);
+      if (shouldKeepRide(bus, existing)) {
+        ridesByKey.set(rideKey, { bus, alightPosition });
       }
     }
   }
-  return [...rides.values()].sort((a, b) =>
+  return [...ridesByKey.values()].sort((a, b) =>
     a.bus.predicted - b.bus.predicted || a.bus.scheduled - b.bus.scheduled);
 }
 
@@ -1628,14 +1633,61 @@ function closeHomePlaceModal() {
 
 $("home-place-close").addEventListener("click", closeHomePlaceModal);
 
+// 表示を選ぶまでは自宅の最寄りバス停名を DOM に置かない。
+function homeNearestStopLine(nearest) {
+  const line = element("p", "最寄りバス停：", "family-note");
+  let nameVisible = false;
+  const veil = button("", () => {
+    nameVisible = !nameVisible;
+    veil.textContent = nameVisible ? nearest.name : "";
+    veil.setAttribute("data-shown", nameVisible ? "true" : "false");
+    veil.setAttribute("aria-expanded", nameVisible ? "true" : "false");
+  });
+  veil.className = "home-nearest-veil";
+  veil.setAttribute("data-shown", "false");
+  veil.setAttribute("aria-expanded", "false");
+  veil.setAttribute("aria-label", "最寄りバス停の名前を表示");
+  line.append(veil);
+  return line;
+}
+
+function showHomeStopEditor(box, status) {
+  const results = element("div", undefined, "family-board-results");
+  const showStops = stops => {
+    results.replaceChildren();
+    status.textContent = !stops ? "現在地を使えませんでした。名前で探してください。"
+      : stops.length ? "自宅のバス停を選んでください。" : "該当するバス停が見つかりませんでした。";
+    for (const stop of stops || []) {
+      const stopButton = button(familyStopButtonLabel(stop), () => {
+        if (!saveSimpleHomeStop(stop)) {
+          status.textContent = "バス停を保存できませんでした。";
+          return;
+        }
+        paintSimpleHomeStop();
+        closeHomePlaceModal();
+      });
+      stopButton.className = "family-board-result-btn";
+      results.append(stopButton);
+    }
+  };
+  const form = familyStopSearchForm({
+    placeholder: "例：帯山中学前",
+    ariaLabel: "自宅のバス停の名前",
+    guard: homePlaceGuard,
+    onSearch: query => showStops(familySearchBoardStops(query)),
+    onNearby: showStops,
+  });
+  box.replaceChildren(form, status, results, button("変更をやめる", () => renderHomePlace(true)));
+}
+
 async function renderHomePlace(editStop = false) {
   const box = $("home-place-content");
   if (!box) return;
-  const gen = homePlaceGuard.next();
+  const generation = homePlaceGuard.next();
   box.replaceChildren(element("p", "読み込んでいます…", "muted"));
   // 家族から受け取ったバス停と、本人が登録した自宅の位置は別々に保存する。
   const home = editStop ? loadSimpleHomeStop() : await loadHomePlace();
-  if (!homePlaceGuard.isCurrent(gen)) return;
+  if (!homePlaceGuard.isCurrent(generation)) return;
   box.replaceChildren();
   if (!home) {
     showHomePlaceEditor(box);
@@ -1644,25 +1696,7 @@ async function renderHomePlace(editStop = false) {
   const panel = element("div", undefined, "route-group");
   // 見出しはモーダルの題（自宅）と重なるので置かない。
   const nearest = editStop ? home : data?.stops ? nearestHomeStop(home) : null;
-  if (nearest?.name) {
-    // 最寄りバス停は自宅の場所が割れる情報なので、最初は砂嵐で
-    // 隠し、さわった時だけ出す。隠している間は名前を DOM にも
-    // 置かない。開くたびに隠れた状態から始まる。
-    const line = element("p", "最寄りバス停：", "family-note");
-    let veilShown = false;
-    const veil = button("", () => {
-      veilShown = !veilShown;
-      veil.textContent = veilShown ? nearest.name : "";
-      veil.setAttribute("data-shown", veilShown ? "true" : "false");
-      veil.setAttribute("aria-expanded", veilShown ? "true" : "false");
-    });
-    veil.className = "home-nearest-veil";
-    veil.setAttribute("data-shown", "false");
-    veil.setAttribute("aria-expanded", "false");
-    veil.setAttribute("aria-label", "最寄りバス停の名前を表示");
-    line.append(veil);
-    panel.append(line);
-  }
+  if (nearest?.name) panel.append(homeNearestStopLine(nearest));
   const status = element("p", "", "family-board-none home-place-delete-status");
   status.setAttribute("role", "status");
   const remove = button("削除", async () => {
@@ -1677,7 +1711,7 @@ async function renderHomePlace(editStop = false) {
       }
       await clearHomePlace();
       refreshHomeReturnButtons();
-      if (homePlaceGuard.isCurrent(gen)) void renderHomePlace();
+      if (homePlaceGuard.isCurrent(generation)) void renderHomePlace();
     } catch {
       status.textContent = "自宅を削除できませんでした。";
       change.disabled = false;
@@ -1686,32 +1720,7 @@ async function renderHomePlace(editStop = false) {
   });
   const change = button("変更", () => {
     if (!editStop) return showHomePlaceEditor(box, home);
-    const results = element("div", undefined, "family-board-results");
-    const showStops = stops => {
-      results.replaceChildren();
-      status.textContent = !stops ? "現在地を使えませんでした。名前で探してください。"
-        : stops.length ? "自宅のバス停を選んでください。" : "該当するバス停が見つかりませんでした。";
-      for (const stop of stops || []) {
-        const pick = button(familyStopButtonLabel(stop), () => {
-          if (!saveSimpleHomeStop(stop)) {
-            status.textContent = "バス停を保存できませんでした。";
-            return;
-          }
-          paintSimpleHomeStop();
-          closeHomePlaceModal();
-        });
-        pick.className = "family-board-result-btn";
-        results.append(pick);
-      }
-    };
-    const form = familyStopSearchForm({
-      placeholder: "例：帯山中学前",
-      ariaLabel: "自宅のバス停の名前",
-      guard: homePlaceGuard,
-      onSearch: query => showStops(familySearchBoardStops(query)),
-      onNearby: showStops,
-    });
-    box.replaceChildren(form, status, results, button("変更をやめる", () => renderHomePlace(true)));
+    showHomeStopEditor(box, status);
   });
   change.className = "row home-place-method";
   remove.className = "family-board-clear";
@@ -1729,7 +1738,7 @@ function showHomePlaceEditor(box, home = null) {
   const status = element("p", "", "family-note");
   status.setAttribute("role", "status");
   const results = element("div");
-  const select = place => {
+  const selectHomePosition = place => {
     position = place;
     results.replaceChildren();
     status.textContent = "場所を選びました。保存してください。";
@@ -1747,7 +1756,7 @@ function showHomePlaceEditor(box, home = null) {
   search.type = "submit";
   bar.append(query, search);
   form.append(bar);
-  const startPick = message => {
+  const beginHomeAction = message => {
     results.replaceChildren();
     status.textContent = message;
     return homePlaceGuard.next();
@@ -1756,21 +1765,21 @@ function showHomePlaceEditor(box, home = null) {
     event.preventDefault();
     const text = query.value.trim();
     if (!text) return;
-    const gen = startPick("探しています…");
+    const generation = beginHomeAction("探しています…");
     const matches = await withLocalDeadline(searchLocalPlaces(text)).catch(() => []) ?? [];
-    if (!homePlaceGuard.isCurrent(gen)) return;
+    if (!homePlaceGuard.isCurrent(generation)) return;
     const places = dedupePlaces(matches).slice(0, 8);
     status.textContent = places.length ? "自宅にする場所を選んでください。" : "場所が見つかりませんでした。";
     for (const place of places) {
-      const item = button(placeLabelOf(place), () => select({ lat: Number(place.lat), lon: Number(place.lon) }));
+      const item = button(placeLabelOf(place), () => selectHomePosition({ lat: Number(place.lat), lon: Number(place.lon) }));
       item.classList.add("family-board-result-btn");
       results.append(item);
     }
   });
   const map = button("地図から選ぶ", () => {
-    const gen = startPick("");
+    const generation = beginHomeAction("");
     void openMapPick(map, undefined, place => {
-      if (homePlaceGuard.isCurrent(gen)) select(place);
+      if (homePlaceGuard.isCurrent(generation)) selectHomePosition(place);
     });
   });
   map.setAttribute("aria-haspopup", "dialog");
@@ -1778,25 +1787,28 @@ function showHomePlaceEditor(box, home = null) {
   map.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="var(--accent)" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>';
   map.append(element("span", "地図から選ぶ"), element("small", "名前が分からないとき"));
   const gps = button("今いる場所を自宅にする", async () => {
-    const gen = startPick("現在地を探しています…");
+    const generation = beginHomeAction("現在地を探しています…");
     const found = await currentPosition().catch(() => null);
-    if (!homePlaceGuard.isCurrent(gen)) return;
-    if (found) select(found);
+    if (!homePlaceGuard.isCurrent(generation)) return;
+    if (found) selectHomePosition(found);
     else status.textContent = "現在地を取得できませんでした。";
   });
   gps.className = "row home-place-method";
   gps.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>';
   gps.append(element("span", "今いる場所を自宅にする"));
+  function setControlsDisabled(disabled) {
+    for (const control of [query, search, map, gps, save, cancel]) control.disabled = disabled;
+  }
   const save = button("保存", async () => {
-    const gen = startPick("保存しています…");
-    for (const control of [query, search, map, gps, save, cancel]) control.disabled = true;
+    const generation = beginHomeAction("保存しています…");
+    setControlsDisabled(true);
     const saved = await saveHomePlace(position);
     if (saved) {
-      if (homePlaceGuard.isCurrent(gen)) closeHomePlaceModal();
+      if (homePlaceGuard.isCurrent(generation)) closeHomePlaceModal();
       refreshHomeReturnButtons();
-    } else if (homePlaceGuard.isCurrent(gen)) {
+    } else if (homePlaceGuard.isCurrent(generation)) {
       status.textContent = "自宅を保存できませんでした。もう一度お試しください。";
-      for (const control of [query, search, map, gps, save, cancel]) control.disabled = false;
+      setControlsDisabled(false);
     }
   });
   save.className = "home-place-save";
