@@ -2102,16 +2102,6 @@ function pickupLabel(bus) {
   return [PICKUP_AGENCY_NAMES[agency] || agency, chainOnly ? "" : routeName].filter(Boolean).join(" ");
 }
 
-function pickupVia(bus, peers) {
-  const before = item => data.trips[item.index].slice(0, item.position)
-    .map(([index]) => data.stops[index].name);
-  const others = peers.filter(item => item !== bus).map(item => new Set(before(item)));
-  const stops = before(bus);
-  if (!stops.length) return "";
-  const via = stops.slice(1).find(name => others.every(names => !names.has(name)));
-  return stops[0] + "から" + (via ? "・" + via + "経由" : "");
-}
-
 function pickupMessage(bus) {
   if (bus.status) return bus.status;
   if (bus.remaining < 0) return "到着を確認できません";

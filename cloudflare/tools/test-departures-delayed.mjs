@@ -253,7 +253,7 @@ context.report.sequence[3] = { arr: now + 40, dep: now + 90 };
 run('realtime.trips[tripMap[0][0][0]] = report');
 assert.equal(run("rtQuietHours()"), false);
 assert.equal(run("rtDetailOpen()"), true);
-assert.equal(run("pickupMessage(pickup.bus)"), "まもなく着きます");
+assert.equal(run("pickupMessage(pickupTracked(Date.now()/1000))"), "まもなく着きます");
 now += 41;
 assert.equal(tracked().status, "着きました");
 assert.equal(tracked().index, 0);
@@ -267,5 +267,38 @@ assert.equal(run("pickupTiming({ ...pickup.bus, position: 1 }, Date.now()/1000).
 context.report.sequence = {};
 context.report.delay = 0;
 assert.equal(run("pickupTiming(pickup.bus, Date.now()/1000).status"), "");
+
+// 到着後は次の便に切り替え、最後の便が終了したら結果を残す。
+const home = await read("../public/js/home.js");
+const panel = {
+  replaceChildren(...items) { this.items = items; },
+  append(item) { this.items.push(item); },
+};
+Object.assign(context, {
+  $: () => panel, openPickup() {}, speechTimeText: () => "8時",
+  element: (tag, text) => ({ tag, text, replaceChildren() {} }),
+});
+timetable.routes = ["A"];
+timetable.heads = ["終点"];
+const renderStart = home.indexOf("function renderPickup()");
+run(home.slice(renderStart, home.indexOf("\n}", renderStart) + 2));
+now = scheduled;
+run("realtime.trips = {}; renderPickup()");
+assert.equal(run("pickup.bus.index"), 0);
+assert.match(panel.items[1].text, /終点ゆき/);
+assert.equal(panel.items.filter(item => item.tag === "button").length, 1);
+assert.equal(panel.items.at(-1).onclick, context.openPickup);
+now += 480;
+context.report = { date: "20261210", delayAt: now, sequence: { 3: { arr: now } } };
+run("realtime.trips[tripMap[0][0][0]] = report; renderPickup()");
+assert.equal(run("pickup.bus.index"), 2);
+assert.equal(run("pickup.done"), false);
+now = scheduled + 70 * 60;
+run("renderPickup()");
+assert.equal(run("pickup.done"), true);
+assert.equal(panel.items.find(item => item.tag === "strong").text, "到着を確認できません");
+run("pickup = { calls: [] }; renderPickup()");
+assert.equal(run("pickup.done"), true);
+assert.equal(panel.items[1].text, "3時間以内に着くバスは見つかりません。");
 
 console.log("test-departures-delayed: ok");
