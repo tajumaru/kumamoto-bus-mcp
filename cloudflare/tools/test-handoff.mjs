@@ -46,6 +46,26 @@ const post = (store, path, body, ip = "203.0.113.10") => store.fetch(new Request
   body: JSON.stringify(body),
 }));
 
+// 発行した番号を破棄しても、存在しない番号と同じ応答になる。
+{
+  const storage = new FakeStorage();
+  const store = new HandoffStore({ storage }, {});
+  const { code } = await (await post(store, "/api/handoff", { payload })).json();
+  const revoke = "/api/handoff/revoke";
+  for (let i = 0; i < 2; i++) {
+    const response = await post(store, revoke, { code });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+  }
+  assert.equal(storage.map.has(`x:${code}`), false);
+  const missing = await post(store, "/api/handoff/claim", { code });
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json()).error, "not_found");
+  assert.equal((await post(store, revoke, { code: "1234a" })).status, 400);
+  for (let i = 3; i < HANDOFF_ATTEMPT_LIMIT; i++) await post(store, revoke, { code });
+  assert.equal((await post(store, revoke, { code })).status, 429);
+}
+
 // --- 発行→受け取り→即時削除 ---
 {
   const storage = new FakeStorage();
@@ -71,6 +91,9 @@ const post = (store, path, body, ip = "203.0.113.10") => store.fetch(new Request
   const again = await post(store, "/api/handoff/claim", { code });
   assert.equal(again.status, 409, "同じ番号は二度使えない");
   assert.equal((await again.json()).error, "used", "受け取り済みは番号違いと区別して used と返す");
+  await post(store, "/api/handoff/revoke", { code });
+  assert.equal(storage.map.has(`u:${code}`), false, "受け取り済みの控えも消える");
+  assert.equal((await post(store, "/api/handoff/claim", { code })).status, 404);
 }
 
 // --- 間違った番号・自宅だけの材料は発行しない ---

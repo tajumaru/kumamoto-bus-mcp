@@ -1894,18 +1894,23 @@ export class HandoffStore {
     return Response.json({ code, expiresAt }, { headers: { "Cache-Control": "no-store" } });
   }
 
-  async claim(request) {
+  async claimOrRevoke(request, revoke) {
     let body;
     try { body = await request.json(); } catch {
       return Response.json({ error: "bad_request" }, { status: 400, headers: { "Cache-Control": "no-store" } });
     }
-    const code = String(body?.code ?? "").replace(/\D/g, "");
+    const raw = body?.code;
+    const code = revoke ? (typeof raw === "string" ? raw : "") : String(raw ?? "").replace(/\D/g, "");
     if (!/^\d{4}$/.test(code)) {
       return Response.json({ error: "bad_code" }, { status: 400, headers: { "Cache-Control": "no-store" } });
     }
     // 総当たりへの歯止め：成否にかかわらず受け取りの試行を数える。
     if (!await this.attemptAllowed(request, "claim")) {
       return Response.json({ error: "limited" }, { status: 429, headers: { "Cache-Control": "no-store" } });
+    }
+    if (revoke) {
+      await this.state.storage.delete([`c:${code}`, `x:${code}`, `u:${code}`]);
+      return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
     }
     // 受け取り済みの番号は「番号違い」と区別して返す（控えは元の
     // 期限まで残す）。控えが期限切れなら消して通常の判定に進む。
@@ -1964,14 +1969,15 @@ export class HandoffStore {
 
   async fetch(request) {
     const pathname = new URL(request.url).pathname;
-    if (pathname !== "/api/handoff" && pathname !== "/api/handoff/claim") {
+    if (pathname !== "/api/handoff" && pathname !== "/api/handoff/claim" && pathname !== "/api/handoff/revoke") {
       return Response.json({ error: "not found" }, { status: 404 });
     }
     if (request.method !== "POST") {
       return new Response(null, { status: 405, headers: { Allow: "POST" } });
     }
     try {
-      return await (pathname === "/api/handoff" ? this.create(request) : this.claim(request));
+      if (pathname === "/api/handoff") return await this.create(request);
+      return await this.claimOrRevoke(request, pathname === "/api/handoff/revoke");
     } finally {
       await this.scheduleExpiryAlarm();
     }
@@ -2811,8 +2817,8 @@ export default {
       const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
       return stub.fetch(request);
     }
-    if (requestUrl.pathname === "/api/handoff" || requestUrl.pathname === "/api/handoff/claim") {
-      // 番号で渡す受け渡し（発行と受け取り）。接続元 IP の引き継ぎが
+    if (requestUrl.pathname === "/api/handoff" || requestUrl.pathname === "/api/handoff/claim" || requestUrl.pathname === "/api/handoff/revoke") {
+      // 番号で渡す受け渡し（発行・受け取り・破棄）。接続元 IP の引き継ぎが
       // 要るため、元のリクエストをそのまま DO へ渡す。
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
       const stub = env.HANDOFF_STORE.get(env.HANDOFF_STORE.idFromName("global"));

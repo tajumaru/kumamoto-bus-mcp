@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 467;
+const APP_VERSION = 468;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -513,6 +513,17 @@ async function createHandoffCode(dests, homeStop = null) {
 function createPickupCode(payload, dayStart) {
   const arrival = (dayStart + payload.alightTime * 60) * 1000;
   return issueHandoff(payload, Math.min(arrival + 3600000, Date.now() + 4 * 3600000));
+}
+
+async function revokePickupCode(code) {
+  try {
+    await fetch("/api/handoff/revoke", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }), keepalive: true,
+    });
+  } catch {
+    // 通信できないときも便の選び直しは続ける。
+  }
 }
 
 async function issueHandoff(payload, expiresAt) {
