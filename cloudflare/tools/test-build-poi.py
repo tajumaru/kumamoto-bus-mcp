@@ -108,7 +108,7 @@ class GenerationTest(unittest.TestCase):
                 poi.in_prefecture(33.3, 130.5)
 
     def run_generation(self, salons, remove_variety=False):
-        def populate(elements, places):
+        def populate(elements, places, coord_hits=None):
             for category in places:
                 if category == "company":
                     continue  # 手動追加のみ
