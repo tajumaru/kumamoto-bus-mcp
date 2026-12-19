@@ -322,92 +322,11 @@ function updateDetails() {
     foldItem.append(foldButton);
     list.append(foldItem);
   }
-  const summary = $("now-summary");
-  summary.classList.remove("no-live");
-  if (at >= 0 && at < activeBus.position) {
-    const remaining = remainingDistanceMeters(calls, at, activeBus.position);
-    const distance = remaining == null ? "" : `・${distanceText(remaining.meters)}（${remaining.road ? "道路" : "直線"}）`;
-    summary.textContent = `バスは今「${data.stops[calls[at][0]].name}」（ここまであと${activeBus.position - at}停留所${distance}）`;
-    summary.hidden = false;
-  } else if (at === activeBus.position && at >= 0) {
-    summary.textContent = "バスは今、乗るバス停にいます";
-    summary.hidden = false;
-  } else if (at > activeBus.position) {
-    summary.textContent = "バスは乗るバス停を通り過ぎました";
-    summary.hidden = false;
-  } else if (!live.trip && tripEnRouteBySchedule(activeBus)) {
-    // この便の運行情報自体が届いていない。黙って時刻表表示にすると
-    // 不具合に見えるので、理由を明示する。ただし定刻ではまだ走って
-    // いるはずの便だけが対象（出発前・終着後は無言で時刻表表示）。
-    summary.textContent = "このバスの運行情報は届いていません。時刻表で表示しています。";
-    summary.classList.add("no-live");
-    summary.hidden = false;
-  } else {
-    summary.hidden = true;
-  }
-  for (const [position, [index]] of calls.entries()) {
+  renderCurrentStopSummary();
+  for (const [position, [stopIndex]] of calls.entries()) {
     // 畳んでいる間は、畳んだ区間の行自体を出さない（畳み行が代表する）。
     if (foldPlan.fold && !routeFoldExpanded && position < foldPlan.count) continue;
-    const call = estimate(activeBus, position, false, live);
-    const boarding = position === activeBus.position;
-    const terminus = position === calls.length - 1;
-    // 広げた区間の行は、乗車位置より後ろでも「通過済み」として薄く出す。
-    const passed = position < activeBus.position || (foldPlan.fold && position < foldPlan.count);
-    const classes = [boarding && "boarding", !boarding && passed && "passed",
-      position === at && "now"].filter(Boolean).join(" ");
-    const item = element("li", undefined, classes || undefined);
-    const stopName = data.stops[index].name;
-    // 経由リストの停名はリンクにしない。スクロール中の誤タップで
-    // バス停画面へ飛んでしまうのを防ぎ、この画面は「このバスを追う」
-    // ことに絞る。停名＋ローマ字をただの文字として出す。
-    const nameNode = element("span", undefined, "tl-name");
-    nameNode.append(document.createTextNode(stopName));
-    const romaji = romajiNode(data.stops[index]);
-    if (romaji) nameNode.append(romaji);
-    // 停名とチップは .tl-main にまとめ、チップが多い行ではチップが
-    // 停名の下に回り込むようにする（停名だけが潰れないように）。
-    const main = element("span", undefined, "tl-main");
-    main.append(nameNode);
-    item.append(element("time", timeText(call.predicted)), element("span", undefined, "tl-dot"),
-      main);
-    if (position === at) main.append(element("span", "今ここ", "tl-chip now"));
-    if (boarding) {
-      main.append(element("span", "ここから乗車", "tl-chip"));
-      const wait = Math.round((call.predicted - Date.now() / 1000) / 60);
-      main.append(element("span", wait < 0 ? "発車済み" : wait === 0 ? "まもなく" : `あと${wait}分`, "tl-chip"));
-      if ((call.delay ?? 0) >= 300) main.append(element("span", delayText(call.delay), "tl-chip delay-late"));
-    }
-    if (terminus) main.append(element("span", "終点", "tl-chip end"));
-    // 運賃チップは、降車予定を設定した停留所の行にだけ出す（未設定の
-    // 間は出さない）。均一運賃の路線は従来どおりここでは出さない。
-    if (position === alightTarget && !fares.flat?.[activeBus.route]) {
-      const price = fareTo(activeBus.route, calls[activeBus.position][0], index);
-      if (price) main.append(element("span", `${price}円`, "tl-chip fare"));
-    }
-    // 「ここで降りる」と降車予定チップは運行情報が無くても出す
-    // （設定は時刻表だけで可能）。通過済みの停留所には出さない。
-    // 降車できない停車（乗車専用区間）にはボタンの代わりに注記を出す。
-    if (alightSettable(activeBus, position, at) && callAllowsDrop(calls[position])) {
-      if (position === alightTarget) {
-        item.classList.add("alight-target");
-        main.append(element("span", "降車予定", "tl-chip alight"));
-      } else {
-        const alightButton = element("button", "ここで降りる", "tl-alight");
-        alightButton.type = "button";
-        alightButton.addEventListener("click", () => setAlightAlarm(position));
-        main.append(alightButton);
-      }
-    } else if (position > activeBus.position && (at < 0 || position > at)
-        && !callAllowsDrop(calls[position])) {
-      main.append(element("span", "降車できません", "tl-chip nodrop"));
-    }
-    // 「乗ってから約○分」は降車予定の停留所の行にだけ小さく添える
-    // （知りたいのは最終的な到着の目安、という本人判断 2026-12-08）。
-    // ほかの行には出さない。降車予定が未設定の間はどの行にも出ない。
-    if (position === alightTarget) {
-      main.append(element("span", rideTimeLabel(boardingCall.predicted, call.predicted), "tl-ride"));
-    }
-    list.append(item);
+    appendRouteStop(position, stopIndex);
   }
   if (map) {
     vehicleLayer?.remove();
@@ -435,6 +354,99 @@ function updateDetails() {
     drawStopMarkers(calls, at, live);
   }
   renderAlightAlarm(live, at);
+
+  function renderCurrentStopSummary() {
+    const summary = $("now-summary");
+    summary.classList.remove("no-live");
+    if (at >= 0 && at < activeBus.position) {
+      const remaining = remainingDistanceMeters(calls, at, activeBus.position);
+      const distance = remaining == null ? "" : `・${distanceText(remaining.meters)}（${remaining.road ? "道路" : "直線"}）`;
+      summary.textContent = `バスは今「${data.stops[calls[at][0]].name}」（ここまであと${activeBus.position - at}停留所${distance}）`;
+      summary.hidden = false;
+    } else if (at === activeBus.position && at >= 0) {
+      summary.textContent = "バスは今、乗るバス停にいます";
+      summary.hidden = false;
+    } else if (at > activeBus.position) {
+      summary.textContent = "バスは乗るバス停を通り過ぎました";
+      summary.hidden = false;
+    } else if (!live.trip && tripEnRouteBySchedule(activeBus)) {
+      // この便の運行情報自体が届いていない。黙って時刻表表示にすると
+      // 不具合に見えるので、理由を明示する。ただし定刻ではまだ走って
+      // いるはずの便だけが対象（出発前・終着後は無言で時刻表表示）。
+      summary.textContent = "このバスの運行情報は届いていません。時刻表で表示しています。";
+      summary.classList.add("no-live");
+      summary.hidden = false;
+    } else {
+      summary.hidden = true;
+    }
+  }
+
+  function appendRouteStop(position, stopIndex) {
+    const call = estimate(activeBus, position, false, live);
+    const boarding = position === activeBus.position;
+    const terminus = position === calls.length - 1;
+    // 広げた区間の行は、乗車位置より後ろでも「通過済み」として薄く出す。
+    const passed = position < activeBus.position || (foldPlan.fold && position < foldPlan.count);
+    const classes = [boarding && "boarding", !boarding && passed && "passed",
+      position === at && "now"].filter(Boolean).join(" ");
+    const item = element("li", undefined, classes || undefined);
+    const stopName = data.stops[stopIndex].name;
+    // 経由リストの停名はリンクにしない。スクロール中の誤タップで
+    // バス停画面へ飛んでしまうのを防ぎ、この画面は「このバスを追う」
+    // ことに絞る。停名＋ローマ字をただの文字として出す。
+    const nameNode = element("span", undefined, "tl-name");
+    nameNode.append(document.createTextNode(stopName));
+    const romaji = romajiNode(data.stops[stopIndex]);
+    if (romaji) nameNode.append(romaji);
+    // 停名とチップは .tl-main にまとめ、チップが多い行ではチップが
+    // 停名の下に回り込むようにする（停名だけが潰れないように）。
+    const main = element("span", undefined, "tl-main");
+    main.append(nameNode);
+    item.append(element("time", timeText(call.predicted)), element("span", undefined, "tl-dot"),
+      main);
+    if (position === at) main.append(element("span", "今ここ", "tl-chip now"));
+    if (boarding) {
+      main.append(element("span", "ここから乗車", "tl-chip"));
+      const waitMinutes = Math.round((call.predicted - Date.now() / 1000) / 60);
+      main.append(element("span", waitMinutes < 0 ? "発車済み" : waitMinutes === 0 ? "まもなく" : `あと${waitMinutes}分`, "tl-chip"));
+      if ((call.delay ?? 0) >= 300) main.append(element("span", delayText(call.delay), "tl-chip delay-late"));
+    }
+    if (terminus) main.append(element("span", "終点", "tl-chip end"));
+    // 運賃チップは、降車予定を設定した停留所の行にだけ出す（未設定の
+    // 間は出さない）。均一運賃の路線は従来どおりここでは出さない。
+    if (position === alightTarget && !fares.flat?.[activeBus.route]) {
+      const price = fareTo(activeBus.route, calls[activeBus.position][0], stopIndex);
+      if (price) main.append(element("span", `${price}円`, "tl-chip fare"));
+    }
+    appendAlightControl(item, main, position);
+    // 「乗ってから約○分」は降車予定の停留所の行にだけ小さく添える
+    // （知りたいのは最終的な到着の目安、という本人判断 2026-12-08）。
+    // ほかの行には出さない。降車予定が未設定の間はどの行にも出ない。
+    if (position === alightTarget) {
+      main.append(element("span", rideTimeLabel(boardingCall.predicted, call.predicted), "tl-ride"));
+    }
+    list.append(item);
+  }
+
+  function appendAlightControl(item, main, position) {
+    // 「ここで降りる」と降車予定チップは運行情報が無くても出す
+    // （設定は時刻表だけで可能）。通過済みの停留所には出さない。
+    // 降車できない停車（乗車専用区間）にはボタンの代わりに注記を出す。
+    if (alightSettable(activeBus, position, at) && callAllowsDrop(calls[position])) {
+      if (position === alightTarget) {
+        item.classList.add("alight-target");
+        main.append(element("span", "降車予定", "tl-chip alight"));
+      } else {
+        const alightButton = element("button", "ここで降りる", "tl-alight");
+        alightButton.type = "button";
+        alightButton.addEventListener("click", () => setAlightAlarm(position));
+        main.append(alightButton);
+      }
+    } else if (position > activeBus.position && (at < 0 || position > at)
+        && !callAllowsDrop(calls[position])) {
+      main.append(element("span", "降車できません", "tl-chip nodrop"));
+    }
+  }
 }
 
 // 運賃（全区間均一）は、均一が確認できた路線だけ fares.json の flat に入っている。
@@ -462,12 +474,14 @@ function renderDetailFare(bus) {
 // undefined を返し、画面には何も出さない（推測で出さない）。
 function fareTo(route, originStop, destStop) {
   if (!fares.base || !fares.zones) return undefined;
-  const oz = fares.zones[originStop];
-  const dz = fares.zones[destStop];
-  if (oz === undefined || dz === undefined || oz < 0 || dz < 0) return undefined;
-  const over = fares.over?.[route]?.[oz];
-  if (over && dz in over) return over[dz] > 0 ? over[dz] : undefined;
-  return fares.base[oz]?.[dz];
+  const originZone = fares.zones[originStop];
+  const destinationZone = fares.zones[destStop];
+  if (originZone === undefined || destinationZone === undefined || originZone < 0 || destinationZone < 0) return undefined;
+  const routeOverrides = fares.over?.[route]?.[originZone];
+  if (routeOverrides && destinationZone in routeOverrides) {
+    return routeOverrides[destinationZone] > 0 ? routeOverrides[destinationZone] : undefined;
+  }
+  return fares.base[originZone]?.[destinationZone];
 }
 
 // 降車アラーム。降りるバス停を設定すると、バスがその2つ手前に来た
@@ -745,16 +759,21 @@ function recordDepartures(schedule, ids, day, runs) {
   return departures;
 }
 
-function recordSegments(departures, destination, minutes, keys) {
+// 乗車位置と同名の停留所も、乗車後に再び通る場合は降車候補になる。
+function recordDestinationIndex(departure, destination) {
+  return departure.stops.findIndex((stop, position) => position > 0 && stop.name === destination);
+}
+
+function recordSegments(departures, destination, minutes, tripKeys) {
   const segments = new Map();
   for (const departure of departures) {
     if (Math.abs(departure.minutes - minutes) > 30) continue;
-    const end = departure.stops.findIndex((stop, i) => i > 0 && stop.name === destination);
-    if (end < 0) continue;
-    for (const [tripId] of keys[departure.index] ?? []) {
-      const ids = segments.get(tripId) ?? new Set();
-      for (const stop of departure.stops.slice(0, end + 1)) ids.add(stop.id);
-      segments.set(tripId, ids);
+    const destinationIndex = recordDestinationIndex(departure, destination);
+    if (destinationIndex < 0) continue;
+    for (const [tripId] of tripKeys[departure.index] ?? []) {
+      const stopIds = segments.get(tripId) ?? new Set();
+      for (const stop of departure.stops.slice(0, destinationIndex + 1)) stopIds.add(stop.id);
+      segments.set(tripId, stopIds);
     }
   }
   return segments;
@@ -967,7 +986,7 @@ async function openDelayRecord(ids, bus) {
   const today = Math.floor((Date.now() / 1000 + jst) / daySeconds) * daySeconds - jst;
   const calls = bus && data.trips[bus.index];
   const target = bus ? alightTargetOf(bus) : -1;
-  const preferred = bus && data.stops[calls[target > bus.position ? target : calls.length - 1][0]].name;
+  const preferredDestination = bus && data.stops[calls[target > bus.position ? target : calls.length - 1][0]].name;
   let departures = [];
 
   function reset() {
@@ -980,12 +999,12 @@ async function openDelayRecord(ids, bus) {
 
   function updateTimes(initial) {
     const minutes = new Set();
-    for (const dep of departures) {
-      if (dep.stops.some((stop, i) => i > 0 && stop.name === to.value)) minutes.add(dep.minutes);
+    for (const departure of departures) {
+      if (recordDestinationIndex(departure, to.value) >= 0) minutes.add(departure.minutes);
     }
     time.replaceChildren();
-    for (const m of [...minutes].sort((a, b) => a - b)) {
-      time.add(new Option(Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0"), String(m)));
+    for (const minute of [...minutes].sort((a, b) => a - b)) {
+      time.add(new Option(Math.floor(minute / 60) + ":" + String(minute % 60).padStart(2, "0"), String(minute)));
     }
     if (minutes.has(initial)) time.value = String(initial);
     reset();
@@ -995,8 +1014,8 @@ async function openDelayRecord(ids, bus) {
   function updateDay(destination, minutes) {
     departures = recordDepartures(data, ids, serviceDayFromKey(date.value), runsOn);
     const names = new Set();
-    for (const dep of departures) {
-      for (const stop of dep.stops.slice(1)) names.add(stop.name);
+    for (const departure of departures) {
+      for (const stop of departure.stops.slice(1)) names.add(stop.name);
     }
     to.replaceChildren(new Option("選んでください", ""));
     for (const name of [...names].sort(new Intl.Collator("ja").compare)) to.add(new Option(name, name));
@@ -1041,7 +1060,7 @@ async function openDelayRecord(ids, bus) {
     if (pending && !await pending) throw new Error("時刻表の取得に失敗");
     if (!recordGuard.isCurrent(token)) return;
     if (bus && date.value === bus.day.key) {
-      updateDay(preferred, calls[bus.position][1]);
+      updateDay(preferredDestination, calls[bus.position][1]);
     } else {
       updateDay();
       if (bus) status.textContent = "この便の日付は対象外です。日付と区間を選んでください。";
