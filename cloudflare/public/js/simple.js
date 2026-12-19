@@ -2034,7 +2034,7 @@ $("bottom-create")?.addEventListener("click", () => {
   if (simpleMode) return openFamilyModal();
   closePickup();
   $("pickup-title").textContent = "送る";
-  $("pickup-title").classList.remove("visually-hidden");
+  $("pickup-title").classList.add("visually-hidden");
   $("send-menu").hidden = false;
   $("pickup-search").hidden = true;
   $("pickup-result").hidden = true;

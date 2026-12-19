@@ -20,12 +20,18 @@ assert.match(css, /:is\(h1,\s*h2,\s*h3\)\[tabindex="-1"\]:focus,\s*#my-route-pai
   "見出しと経路の説明にフォーカス枠を出さない");
 assert.match(css, /\.visually-hidden\s*\{[^}]*position:\s*absolute;/,
   "見た目だけ隠す共通ルールがある");
-assert.match(homeJs, /pickupTitle\.classList\.toggle\("visually-hidden", sending\)/,
-  "送る流れでは見出し「乗ったよ！」を見た目だけ隠し、待つココでは見せる");
-assert.match(homeJs, /\$\("pickup-title"\)\.classList\.remove\("visually-hidden"\)/,
-  "リンク・番号からの復元では見出しを必ず見せる");
-assert.match(simpleJs, /\$\("pickup-title"\)\.classList\.remove\("visually-hidden"\)/,
-  "ドア画面では見出しを必ず見せる");
+assert.match(homeJs, /pickupTitle\.classList\.add\("visually-hidden"\)/,
+  "バス停選び・乗ったよ！の見出しは見た目だけ隠す");
+assert.match(homeJs, /\$\("pickup-title"\)\.classList\.add\("visually-hidden"\)/,
+  "リンク・番号からの復元でも見出しは見た目だけ隠す");
+assert.match(simpleJs, /\$\("pickup-title"\)\.classList\.add\("visually-hidden"\)/,
+  "ドア画面（送る）でも見出しは見た目だけ隠す");
+assert.doesNotMatch(homeJs + simpleJs, /pickup-title"\)\.classList\.remove\("visually-hidden"\)|pickupTitle\.classList\.remove\("visually-hidden"\)|pickupTitle\.classList\.toggle\("visually-hidden",\s*false\)/,
+  "見出しを再表示する経路を残さない");
+for (const id of ["pickup-title", "create-title"]) {
+  assert.match(html, new RegExp(`<h[123]\\b(?=[^>]*id="${id}")(?=[^>]*class="visually-hidden")`),
+    `${id} は初期表示から見た目だけ隠す`);
+}
 for (const id of ["pickup-title", "delay-record-title"]) {
   assert.match(html, new RegExp(`<h[123]\\b(?=[^>]*id="${id}")(?=[^>]*tabindex="-1")`),
     `${id} が見出しの共通ルールに該当する`);
