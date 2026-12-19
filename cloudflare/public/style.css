@@ -1542,6 +1542,7 @@
   body:not(.simple-mode):has(#home-view.gohome:not([hidden])) > header,
   body:not(.simple-mode):has(#duty-view:not([hidden])) > header,
   body:not(.simple-mode):has(#delay-record-view:not([hidden])) > header,
+  body:not(.simple-mode):has(#pickup-view:not([hidden])) > header,
   body:not(.simple-mode):has(#settings-view:not([hidden])) > header,
   body:not(.simple-mode):has(#create-view:not([hidden])) > header,
   body:not(.simple-mode):has(#my-route-view:not([hidden])) > header,
@@ -1589,7 +1590,8 @@
     color: var(--primary-ink);
   }
   #settings-home-title svg { vertical-align: -4px; margin-right: .5rem; }
-  #settings-title:focus, #settings-home-title:focus, #favorites-title:focus, #my-route-title:focus, #duty-title:focus, #create-title:focus { outline: none; }
+  :is(h1, h2, h3)[tabindex="-1"]:focus,
+  #my-route-pair:focus { outline: none; }
   /* 行き先を作る画面：元はポップアップだった家族共有の用意を、
      他の画面と同じページ切り替えにした（2026-12-14）。箱は
      ページの中のカードとして出す（高さ制限と影は付けない）。 */
