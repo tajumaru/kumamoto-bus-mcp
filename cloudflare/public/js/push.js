@@ -19,7 +19,7 @@ let pushRegistration = null;
 let pushStops = (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(pushStopsKey));
-    return Array.isArray(saved) ? saved.filter(s => s && (s.name || s.id)) : [];
+    return Array.isArray(saved) ? saved.filter(entry => entry && (entry.name || entry.id)) : [];
   } catch { return []; }
 })();
 let pushNote = null;
@@ -142,13 +142,30 @@ function resolveDailyAnchor(entry) {
 // サーバー側で休眠した購読はこれで目覚める。確認通知は silent で抑止。
 async function refillDailyPush() {
   if (!pushRegistration || !fullLoaded) return;
-  const dailies = pushStops.filter(entry => entry.kind === "daily"
+  const dailyEntries = pushStops.filter(entry => entry.kind === "daily"
     && entry.anchorId && Number.isFinite(entry.trip) && Number.isFinite(entry.minutes));
-  if (!dailies.length) return;
+  if (!dailyEntries.length) return;
+
+  function buildRefillWatch(entry, upcoming) {
+    const watch = {
+      name: entry.name, id: entry.id, kind: "daily",
+      departAt: upcoming[0], upcoming,
+      leadMinutes: leadMinutesOf(entry),
+    };
+    if (entry.label) watch.label = entry.label;
+    if (entry.rtTrip) {
+      watch.rtTrip = entry.rtTrip;
+      watch.rtDate = serviceDay(upcoming[0] / 1000 - entry.minutes * 60).key;
+    }
+    if (entry.rtStopId) watch.rtStopId = entry.rtStopId;
+    if (entry.rtSeq != null) watch.rtSeq = entry.rtSeq;
+    return watch;
+  }
+
   let changed = false;
   let retainedStops;
   try {
-    if (await ensureTimesForStops(dailies.map(entry => entry.anchorId)) === false) return;
+    if (await ensureTimesForStops(dailyEntries.map(entry => entry.anchorId)) === false) return;
     let subscription = await pushRegistration.pushManager.getSubscription();
     if (!subscription) {
       // 許可済みなら聞き直さずに購読だけ作り直せる。未許可なら諦める
@@ -158,42 +175,33 @@ async function refillDailyPush() {
         userVisibleOnly: true, applicationServerKey: pushKeyBytes(pushPublicKey),
       });
     }
-    for (const entry of dailies) {
+    for (const entry of dailyEntries) {
       // ダイヤ改正で便番号がずれていれば、まず現在の時刻表で便を
       // 特定し直す。特定できなければ通知は休眠したままになるので、
       // 止まっていることを画面で伝えられるよう印を付けて保存する
       // （運行が無い期間だけの空振りとは区別する）。
-      const resolved = resolveDailyAnchor(entry);
-      if (resolved === null) {
+      const resolvedTrip = resolveDailyAnchor(entry);
+      if (resolvedTrip === null) {
         if (!entry.stale) { entry.stale = true; changed = true; }
         continue;
       }
-      let mustSend = false;
+      let tripChanged = false;
       if (entry.stale) { delete entry.stale; changed = true; }
-      if (resolved !== entry.trip) {
-        entry.trip = resolved;
+      if (resolvedTrip !== entry.trip) {
+        entry.trip = resolvedTrip;
         // RT 照合キーは旧便のものなので外す（次に送る分から付けない）。
         delete entry.rtTrip;
         delete entry.rtStopId;
         delete entry.rtSeq;
         changed = true;
-        mustSend = true;
+        tripChanged = true;
       }
       const upcoming = dailyUpcoming({ id: entry.anchorId, trip: entry.trip, minutes: entry.minutes });
       if (!upcoming.length) continue; // 運行が無い期間は休眠のまま置く
       // 便が変わった時は、発車リストが同じでも（RT 照合キーを外した
       // 分を反映するため）送り直す。
-      if (!mustSend && JSON.stringify(upcoming) === JSON.stringify(entry.upcoming ?? [])) continue;
-      const watch = {
-        name: entry.name, id: entry.id, kind: "daily",
-        departAt: upcoming[0], upcoming,
-        leadMinutes: leadMinutesOf(entry),
-      };
-      if (entry.label) watch.label = entry.label;
-      if (entry.rtTrip) watch.rtTrip = entry.rtTrip;
-      if (entry.rtTrip) watch.rtDate = serviceDay(upcoming[0] / 1000 - entry.minutes * 60).key;
-      if (entry.rtStopId) watch.rtStopId = entry.rtStopId;
-      if (entry.rtSeq != null) watch.rtSeq = entry.rtSeq;
+      if (!tripChanged && JSON.stringify(upcoming) === JSON.stringify(entry.upcoming ?? [])) continue;
+      const watch = buildRefillWatch(entry, upcoming);
       const response = await fetch("/api/push/subscribe", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ subscription: subscription.toJSON(), stop: watch, silent: true }),
@@ -243,87 +251,9 @@ function renderPushAction(actions, timetableReady) {
   // 登録済みなら解除する。パネルと登録内容の注記は従来どおり操作行に出す。
   const optionsOpen = !subscribed && pushOptionsFor !== null && samePushStop(pushOptionsFor, stop);
   pushNote = element("span", "", "muted");
-  const bell = button("", () => {
-    if (subscribed) void togglePush(bell, stop);
-    // 未登録でパネルが開いている時の再タップは、開閉ボタンとして
-    // 閉じる動きにする（押しても反応がない状態にしない。監査第6弾・B3）。
-    else if (optionsOpen) { pushOptionsFor = null; renderDepartures(); }
-    else { pushOptionsFor = stop; renderDepartures(); }
-  }, subscribed);
-  bell.classList.add("icon-btn", "push-icon");
-  bell.setAttribute("aria-label", subscribed ? "通知をやめる" : "近づいたら知らせる");
-  bell.setAttribute("aria-expanded", String(optionsOpen));
-  bell.innerHTML = `<svg width="21" height="21" viewBox="0 0 24 24" fill="${subscribed ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`;
-  if (!pushRegistration) {
-    bell.disabled = true;
-    bell.title = "通知はホーム画面に追加したアプリで使えます";
-  }
-  if (!subscribed && !timetableReady) bell.disabled = true;
-  if (subscribed) {
-    // 登録済みの種別（今日だけ／毎日）とタイミングを小さく添える
-    // （変更は一度やめて登録し直す形）。
-    actions.append(element("small",
-      entry.kind === "daily" ? "毎日お知らせ中" : "今日のバスだけお知らせ中", "muted"));
-    actions.append(element("small", `${leadMinutesOf(entry)}分前に知らせます`, "muted"));
-    if (entry.kind === "daily" && entry.stale) {
-      // ダイヤ改正で対象の便が特定できず、再充填できていない状態。
-      // 「お知らせ中」のまま黙っていると止まっていることに気付け
-      // ないので、止まっている旨と直し方をここに出す。
-      actions.append(element("small",
-        "ダイヤ改正で対象のバスが見つからず、通知は止まっています。一度「通知をやめる」で解除してから、新しい時刻表で登録し直してください。", "muted"));
-    }
-  } else if (optionsOpen) {
-    // 開いた時だけ出す設定パネル。要約ボタンは出さず、「いつ」
-    // （今日だけ／毎日）と「タイミング」（◯分前）の選択と
-    // 「設定する」をこの1つに集約する。
-    const panel = element("div", undefined, "push-panel");
-    const choices = element("div", undefined, "row");
-    choices.append(element("span", "いつ", "filter-label"));
-    const kind = element("select");
-    kind.setAttribute("aria-label", "通知の対象");
-    for (const [value, label] of [["once", "今日だけ"], ["daily", "毎日"]]) {
-      const option = element("option", label);
-      option.value = value;
-      kind.append(option);
-    }
-    kind.value = pushKindChoice;
-    kind.disabled = !pushRegistration;
-    const dailyNotice = element("p",
-      "「毎日」を選ぶと、登録時とアプリを開いて予約を更新するときに、通知先、バス停名、今後7日分の発車予定、通知のタイミング、便の情報をサーバーに送ります。発車予定は過ぎると消えます。登録情報は通知を解除するまで残ります。", "muted");
-    dailyNotice.hidden = kind.value !== "daily";
-    kind.addEventListener("change", () => {
-      pushKindChoice = kind.value;
-      dailyNotice.hidden = kind.value !== "daily";
-    });
-    choices.append(kind);
-    choices.append(element("span", "タイミング", "filter-label"));
-    const select = element("select");
-    select.setAttribute("aria-label", "通知するタイミング");
-    for (const minutes of pushLeadOptions) {
-      const option = element("option", `${minutes}分前`);
-      option.value = String(minutes);
-      select.append(option);
-    }
-    select.value = String(pushLeadMinutes);
-    select.disabled = !pushRegistration;
-    select.addEventListener("change", () => {
-      pushLeadMinutes = Number(select.value);
-      savePushLead();
-    });
-    choices.append(select);
-    panel.append(choices, dailyNotice);
-    const confirmRow = element("div", undefined, "row");
-    const confirm = button("設定する", () => void togglePush(confirm, stop));
-    if (!pushRegistration) {
-      confirm.disabled = true;
-      confirm.title = "通知はホーム画面に追加したアプリで使えます";
-    }
-    if (!timetableReady) confirm.disabled = true;
-    confirmRow.append(confirm);
-    confirmRow.append(button("閉じる", () => { pushOptionsFor = null; renderDepartures(); }));
-    panel.append(confirmRow);
-    actions.append(panel);
-  }
+  const bell = createPushBell(stop, subscribed, optionsOpen, timetableReady);
+  if (subscribed) appendPushStatus(actions, entry);
+  else if (optionsOpen) actions.append(createPushPanel(stop, timetableReady));
   actions.append(pushNote);
   // iOS のブラウザ内表示では通知が届かない（ホーム画面に追加した
   // アプリでのみ有効）。standalone でなく通知も使えない状態の時だけ
@@ -337,40 +267,112 @@ function renderPushAction(actions, timetableReady) {
   return bell;
 }
 
-async function togglePush(btn, stop) {
+function createPushBell(stop, subscribed, optionsOpen, timetableReady) {
+  const bell = button("", () => {
+    if (subscribed) void togglePush(bell, stop);
+    // 未登録でパネルが開いている時の再タップは、開閉ボタンとして
+    // 閉じる動きにする（押しても反応がない状態にしない。監査第6弾・B3）。
+    else if (optionsOpen) { pushOptionsFor = null; renderDepartures(); }
+    else { pushOptionsFor = stop; renderDepartures(); }
+  }, subscribed);
+  bell.classList.add("icon-btn", "push-icon");
+  bell.setAttribute("aria-label", subscribed ? "通知をやめる" : "近づいたら知らせる");
+  bell.setAttribute("aria-expanded", String(optionsOpen));
+  bell.innerHTML = `<svg width="21" height="21" viewBox="0 0 24 24" fill="${subscribed ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`;
+  setPushButtonAvailability(bell, subscribed || timetableReady);
+  return bell;
+}
+
+function setPushButtonAvailability(control, ready) {
+  if (!pushRegistration) {
+    control.disabled = true;
+    control.title = "通知はホーム画面に追加したアプリで使えます";
+  }
+  if (!ready) control.disabled = true;
+}
+
+function appendPushStatus(actions, entry) {
+  // 登録済みの種別（今日だけ／毎日）とタイミングを小さく添える
+  // （変更は一度やめて登録し直す形）。
+  actions.append(element("small",
+    entry.kind === "daily" ? "毎日お知らせ中" : "今日のバスだけお知らせ中", "muted"));
+  actions.append(element("small", `${leadMinutesOf(entry)}分前に知らせます`, "muted"));
+  if (entry.kind === "daily" && entry.stale) {
+    // ダイヤ改正で対象の便が特定できず、再充填できていない状態。
+    // 「お知らせ中」のまま黙っていると止まっていることに気付け
+    // ないので、止まっている旨と直し方をここに出す。
+    actions.append(element("small",
+      "ダイヤ改正で対象のバスが見つからず、通知は止まっています。一度「通知をやめる」で解除してから、新しい時刻表で登録し直してください。", "muted"));
+  }
+}
+
+function createPushSelect(label, options, selected) {
+  const select = element("select");
+  select.setAttribute("aria-label", label);
+  for (const [value, text] of options) {
+    const option = element("option", text);
+    option.value = value;
+    select.append(option);
+  }
+  select.value = selected;
+  select.disabled = !pushRegistration;
+  return select;
+}
+
+function createPushPanel(stop, timetableReady) {
+  const panel = element("div", undefined, "push-panel");
+  const choices = element("div", undefined, "row");
+  choices.append(element("span", "いつ", "filter-label"));
+  const kindSelect = createPushSelect("通知の対象",
+    [["once", "今日だけ"], ["daily", "毎日"]], pushKindChoice);
+  const dailyNotice = element("p",
+    "「毎日」を選ぶと、登録時とアプリを開いて予約を更新するときに、通知先、バス停名、今後7日分の発車予定、通知のタイミング、便の情報をサーバーに送ります。発車予定は過ぎると消えます。登録情報は通知を解除するまで残ります。", "muted");
+  dailyNotice.hidden = kindSelect.value !== "daily";
+  kindSelect.addEventListener("change", () => {
+    pushKindChoice = kindSelect.value;
+    dailyNotice.hidden = kindSelect.value !== "daily";
+  });
+  choices.append(kindSelect);
+  choices.append(element("span", "タイミング", "filter-label"));
+  const leadSelect = createPushSelect("通知するタイミング",
+    pushLeadOptions.map(minutes => [String(minutes), `${minutes}分前`]), String(pushLeadMinutes));
+  leadSelect.addEventListener("change", () => {
+    pushLeadMinutes = Number(leadSelect.value);
+    savePushLead();
+  });
+  choices.append(leadSelect);
+  panel.append(choices, dailyNotice);
+  const confirmRow = element("div", undefined, "row");
+  const confirm = button("設定する", () => void togglePush(confirm, stop));
+  setPushButtonAvailability(confirm, timetableReady);
+  confirmRow.append(confirm);
+  confirmRow.append(button("閉じる", () => { pushOptionsFor = null; renderDepartures(); }));
+  panel.append(confirmRow);
+  return panel;
+}
+
+async function togglePush(actionButton, stop) {
   const note = text => { if (pushNote) pushNote.textContent = text; };
-  btn.disabled = true;
   // 「設定する」を押した時点の選択（いつ／何分前）をここで確定させる。
   // 登録の応答を待つ間にパネルで変えられると、配信側へ送った値と
   // 端末に表示用に残す値が食い違っていた（レビュー第5弾・中4）。
   // 登録中はパネルの選択も止め、失敗で戻る時は元に戻す。
   const leadSnapshot = pushLeadMinutes;
   const kindSnapshot = pushKindChoice;
-  const panelSelects = () => document.querySelectorAll(".push-panel select");
-  for (const select of panelSelects()) select.disabled = true;
-  const releasePanel = () => { for (const select of panelSelects()) select.disabled = false; };
+  function setControlsDisabled(disabled) {
+    actionButton.disabled = disabled;
+    for (const select of document.querySelectorAll(".push-panel select")) select.disabled = disabled;
+  }
+  setControlsDisabled(true);
   const target = selection;
-  const source = data;
+  const timetableSnapshot = data;
   try {
     const subscription = await pushRegistration.pushManager.getSubscription();
     if (pushStops.some(other => samePushStop(other, stop))) {
-      if (subscription) {
-        // サーバー側の解除が成功した時だけ端末の表示を変える。
-        // 失敗したのに表示だけ消すと、サーバーに残った予約から
-        // 通知が届き続けてしまう。
-        let response = null;
-        try {
-          response = await fetch("/api/push/subscribe", {
-            method: "DELETE", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ endpoint: subscription.endpoint, stop }),
-          });
-        } catch { response = null; }
-        if (!response?.ok) {
-          note("通知の解除に失敗しました。");
-          btn.disabled = false;
-          releasePanel();
-          return;
-        }
+      if (subscription && !(await removePushWatch(subscription, stop))) {
+        note("通知の解除に失敗しました。");
+        setControlsDisabled(false);
+        return;
       }
       pushStops = pushStops.filter(other => !samePushStop(other, stop));
       if (!pushStops.length && subscription) await subscription.unsubscribe();
@@ -382,107 +384,55 @@ async function togglePush(btn, stop) {
     // ワンショット購読の対象は「次のバス」。今の表示（路線・行き先の
     // 絞り込み込み）で一番近い便を選び、その発車予定と RT 照合キーを
     // 一緒に送る。対象の便が無ければ、許可を聞く前にここで止める。
-    if (!target || target !== selection || source !== data) {
-      btn.disabled = false;
-      releasePanel();
+    if (!target || target !== selection || timetableSnapshot !== data) {
+      setControlsDisabled(false);
       return;
     }
-    if (await ensureStopDepartures(targetStopIds(target) ?? []) === false || source !== data || target !== selection) {
-      btn.disabled = false;
-      releasePanel();
+    if (await ensureStopDepartures(targetStopIds(target) ?? []) === false
+      || timetableSnapshot !== data || target !== selection) {
+      setControlsDisabled(false);
       return;
     }
-    const nowSec = Date.now() / 1000;
-    let candidates = matchingBuses(target, nowSec).matches
-      .filter(bus => bus.predicted >= nowSec);
-    if (kindSnapshot !== "daily") {
-      // 「今日だけ」は日本時間の当日に発車する便だけを対象にする。
-      // 終バス後は一覧に翌日の便が出るが、それを「今日だけ」で登録
-      // すると表示（今日のバスだけお知らせ中）と実態が食い違う
-      // （レビュー第5弾・中5）。
-      const midnight = Math.floor((nowSec + jst) / daySeconds) * daySeconds - jst;
-      candidates = candidates.filter(bus =>
-        bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds);
-    }
-    const next = candidates
-      .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled)[0];
-    if (!next) {
+    const nextBus = nextPushBus(target, kindSnapshot);
+    if (!nextBus) {
       note("本日の対象のバスはもうありません。");
-      btn.disabled = false;
-      releasePanel();
+      setControlsDisabled(false);
       return;
     }
     const permission = await Notification.requestPermission();
     if (permission !== "granted") {
       note("通知が許可されませんでした。ブラウザの設定で許可してください。");
-      btn.disabled = false;
-      releasePanel();
+      setControlsDisabled(false);
       return;
     }
-    const sub = subscription ?? await pushRegistration.pushManager.subscribe({
+    const activeSubscription = subscription ?? await pushRegistration.pushManager.subscribe({
       userVisibleOnly: true, applicationServerKey: pushKeyBytes(pushPublicKey),
     });
     const watch = {
       ...stop,
-      departAt: next.scheduled * 1000,
-      label: `${data.routes[next.route]} ${data.heads[next.head]}行き`,
+      departAt: nextBus.scheduled * 1000,
+      label: `${data.routes[nextBus.route]} ${data.heads[nextBus.head]}行き`,
       leadMinutes: leadSnapshot,
     };
-    if (source !== data) {
-      btn.disabled = false;
-      releasePanel();
+    if (timetableSnapshot !== data) {
+      setControlsDisabled(false);
       return;
     }
-    const [rtId, rtSequences] = (tripMap[next.index] ?? [])[0] ?? [];
-    if (rtId) {
-      watch.rtTrip = rtId;
-      // 対象便の運行日も記録する。通知側は予測の運行日と照合し、
-      // 別日の遅れで発車時刻がずれないようにする（レビュー第5弾・中6）。
-      watch.rtDate = next.day.key;
-      const seq = rtSequences?.[next.position];
-      if (seq != null) watch.rtSeq = seq;
-      const callStop = data.stops[data.trips[next.index][next.position][0]];
-      watch.rtStopId = callStop.id.slice(callStop.id.indexOf(":") + 1);
-    }
-    // 「毎日」の時は、対象便の今後7日分の発車エポックも一緒に送る。
-    // 端末側の購読一覧には、再充填に必要な便の特定情報を持たせる。
-    // 「今日だけ」は対象便の発車時刻も持たせ、過ぎたら登録表示を
-    // 落とせるようにする（pruneExpiredPushStops）。
+    addPushRealtimeKeys(watch, nextBus);
     let localEntry = { ...stop, departAt: watch.departAt };
     if (kindSnapshot === "daily") {
-      const anchor = {
-        id: next.stopId, trip: next.index,
-        minutes: (next.scheduled - next.day.start) / 60,
-      };
-      const upcoming = dailyUpcoming(anchor);
-      if (!upcoming.length) {
+      localEntry = prepareDailyPush(stop, nextBus, watch);
+      if (!localEntry) {
         note("このバスは今後7日以内に運行がありません。");
-        btn.disabled = false;
-        releasePanel();
+        setControlsDisabled(false);
         return;
       }
-      watch.kind = "daily";
-      watch.upcoming = upcoming;
-      watch.departAt = upcoming[0];
-      // 先頭発車の運行日（サービス日の開始＋発車分から復元）を記録する。
-      if (watch.rtTrip) watch.rtDate = serviceDay(upcoming[0] / 1000 - anchor.minutes * 60).key;
-      localEntry = {
-        ...stop, kind: "daily", anchorId: anchor.id, trip: anchor.trip,
-        minutes: anchor.minutes, label: watch.label, upcoming,
-        // ダイヤ改正で便の番号（trip）がずれても同じ便を探せるよう、
-        // 時刻表の版をまたいで使える手掛かり（路線名・行き先名）も
-        // 一緒に持つ。
-        routeName: data.routes[next.route], headName: data.heads[next.head],
-      };
-      if (watch.rtTrip) localEntry.rtTrip = watch.rtTrip;
-      if (watch.rtStopId) localEntry.rtStopId = watch.rtStopId;
-      if (watch.rtSeq != null) localEntry.rtSeq = watch.rtSeq;
     }
     const requestId = watch.kind === "daily" ? undefined
       : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
     const response = await fetch("/api/push/subscribe", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ subscription: sub.toJSON(), stop: watch, requestId }),
+      body: JSON.stringify({ subscription: activeSubscription.toJSON(), stop: watch, requestId }),
     });
     if (!response.ok) throw new Error("購読の登録に失敗しました");
     const result = await response.json();
@@ -495,8 +445,76 @@ async function togglePush(btn, stop) {
       : "登録しました。（確認の通知はサーバー設定後に届きます。）");
   } catch {
     note("通知の登録に失敗しました。");
-    btn.disabled = false;
-    releasePanel();
+    setControlsDisabled(false);
   }
 }
 
+async function removePushWatch(subscription, stop) {
+  // サーバー側の解除が成功した時だけ端末の表示を変える。
+  // 失敗したのに表示だけ消すと、サーバーに残った予約から
+  // 通知が届き続けてしまう。
+  try {
+    const response = await fetch("/api/push/subscribe", {
+      method: "DELETE", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint: subscription.endpoint, stop }),
+    });
+    return response.ok;
+  } catch { return false; }
+}
+
+function nextPushBus(target, kindSnapshot) {
+  const nowSec = Date.now() / 1000;
+  let candidates = matchingBuses(target, nowSec).matches
+    .filter(bus => bus.predicted >= nowSec);
+  if (kindSnapshot !== "daily") {
+    // 「今日だけ」は日本時間の当日に発車する便だけを対象にする。
+    // 終バス後は一覧に翌日の便が出るが、それを「今日だけ」で登録
+    // すると表示（今日のバスだけお知らせ中）と実態が食い違う
+    // （レビュー第5弾・中5）。
+    const midnight = Math.floor((nowSec + jst) / daySeconds) * daySeconds - jst;
+    candidates = candidates.filter(bus =>
+      bus.scheduled >= midnight && bus.scheduled < midnight + daySeconds);
+  }
+  return candidates
+    .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled)[0];
+}
+
+function addPushRealtimeKeys(watch, nextBus) {
+  const [rtId, rtSequences] = (tripMap[nextBus.index] ?? [])[0] ?? [];
+  if (rtId) {
+    watch.rtTrip = rtId;
+    // 対象便の運行日も記録する。通知側は予測の運行日と照合し、
+    // 別日の遅れで発車時刻がずれないようにする（レビュー第5弾・中6）。
+    watch.rtDate = nextBus.day.key;
+    const stopSequence = rtSequences?.[nextBus.position];
+    if (stopSequence != null) watch.rtSeq = stopSequence;
+    const callStop = data.stops[data.trips[nextBus.index][nextBus.position][0]];
+    watch.rtStopId = callStop.id.slice(callStop.id.indexOf(":") + 1);
+  }
+}
+
+function prepareDailyPush(stop, nextBus, watch) {
+  const anchor = {
+    id: nextBus.stopId, trip: nextBus.index,
+    minutes: (nextBus.scheduled - nextBus.day.start) / 60,
+  };
+  const upcoming = dailyUpcoming(anchor);
+  if (!upcoming.length) return null;
+  watch.kind = "daily";
+  watch.upcoming = upcoming;
+  watch.departAt = upcoming[0];
+  // 先頭発車の運行日（サービス日の開始＋発車分から復元）を記録する。
+  if (watch.rtTrip) watch.rtDate = serviceDay(upcoming[0] / 1000 - anchor.minutes * 60).key;
+  const localEntry = {
+    ...stop, kind: "daily", anchorId: anchor.id, trip: anchor.trip,
+    minutes: anchor.minutes, label: watch.label, upcoming,
+    // ダイヤ改正で便の番号（trip）がずれても同じ便を探せるよう、
+    // 時刻表の版をまたいで使える手掛かり（路線名・行き先名）も
+    // 一緒に持つ。
+    routeName: data.routes[nextBus.route], headName: data.heads[nextBus.head],
+  };
+  if (watch.rtTrip) localEntry.rtTrip = watch.rtTrip;
+  if (watch.rtStopId) localEntry.rtStopId = watch.rtStopId;
+  if (watch.rtSeq != null) localEntry.rtSeq = watch.rtSeq;
+  return localEntry;
+}
