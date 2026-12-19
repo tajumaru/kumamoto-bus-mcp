@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 474;
+const APP_VERSION = 475;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -990,6 +990,28 @@ try {
   }
   applyFont(document.documentElement.dataset.font || "normal");
 } catch (error) { console.warn("font", error); }
+
+function initAdsToggle() {
+  const toggle = $("ads-toggle");
+  if (!toggle) return;
+  const key = "kumamoto-bus-ads-off";
+  const state = toggle.querySelector(".display-state");
+  let adsOff = false;
+  try { adsOff = localStorage.getItem(key) === "1"; } catch { /* 未保存扱い */ }
+  function render() {
+    toggle.setAttribute("aria-pressed", String(adsOff));
+    if (state) state.textContent = adsOff ? "オン" : "オフ";
+  }
+  toggle.addEventListener("click", () => {
+    adsOff = !adsOff;
+    try { localStorage.setItem(key, adsOff ? "1" : "0"); } catch { /* 表示だけ切り替える */ }
+    render();
+  });
+  render();
+}
+try {
+  initAdsToggle();
+} catch (error) { console.warn("ads-toggle", error); }
 
 // のぞき見防止カバー。画面の描画や更新には触れず、上に重ねるだけ。
 function initPrivacyVeil() {

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="474">
+<meta name="busdoko-app-version" content="475">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -706,6 +706,13 @@ function splashIsDay(now) {
         <span>のぞき見防止</span>
         <span class="display-state">オフ</span>
       </button>
+      <button type="button" id="ads-toggle" aria-pressed="false">
+        <svg class="display-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 3l18 18M10 6l8-3v12M7 7H3v8h5l8 3M5 15l2 6h3l-2-6M21 9v3"/>
+        </svg>
+        <span>広告を出さない</span>
+        <span class="display-state">オフ</span>
+      </button>
     </div>
     <label class="veil-time">カバーが出るまで
       <select id="veil-time">
@@ -1015,6 +1022,9 @@ window.addEventListener("load", () => {
   requestAnimationFrame(() => requestAnimationFrame(async () => {
     try {
       if (simpleMode || $("home-view").hidden) return;
+      try {
+        if (localStorage.getItem("kumamoto-bus-ads-off") === "1") return;
+      } catch { /* 設定を読めない場合は従来どおり読み込む */ }
       await new Promise((resolve, reject) => {
         const script = document.createElement("script");
         script.src = "/js/appbeport-promo.js";
