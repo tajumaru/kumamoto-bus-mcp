@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="486">
+<meta name="busdoko-app-version" content="487">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -211,12 +211,6 @@ function splashIsDay(now) {
   <div class="led-text">
     <h1 class="led-title">くまもとバスどこ？</h1>
     <div class="led-sub">KUMAMOTO BUSDOKO</div>
-    <!-- 使われ具合：看板の小見出しの下に、数字だけをさりげなく置く
-         （本人の決め 2026-12-07：ヘッダーにさりげなく／言葉は一切
-         付けず数字だけ）。2026-12-13 本人指示で「今日の利用回数」に変更。
-         数字は /api/visits の日本時間の当日分。
-         取れない時は出さない。かんたんモードには出さない。 -->
-    <span id="usage-week" class="usage-week" aria-label="今日の利用回数" hidden></span>
   </div>
 </div>
 <header>
@@ -790,7 +784,6 @@ function splashIsDay(now) {
     <p class="family-title">家族に渡す行き先を用意します</p>
     <div id="family-step1">
       <h3 class="family-heading" tabindex="-1">1/3　行き先をえらぶ</h3>
-      <p class="family-note">相手のスマホのホームに、大きなボタンで出ます。</p>
       <div id="family-search">
         <form id="family-form">
           <div class="bar">
@@ -808,30 +801,25 @@ function splashIsDay(now) {
     </div>
     <div id="family-step2" hidden>
       <h3 class="family-heading" tabindex="-1">2/3　ボタンの名前</h3>
-      <p class="family-note" id="family-names-note">相手のスマホでは、この名前のボタンになります。そのままでも大丈夫です。</p>
       <div id="family-names"></div>
       <button type="button" id="family-prepare-handoff" class="family-primary">渡す画面へ</button>
       <button type="button" id="family-back" class="family-back-btn">もどる</button>
     </div>
     <div id="family-handoff-options" hidden>
       <h3 class="family-heading" tabindex="-1">3/3　渡す</h3>
-      <p class="family-note">相手のスマホのカメラで、このQRを読み取ってもらってください。</p>
       <div id="family-qr-box" hidden>
         <canvas id="family-qr-canvas" class="family-qr-canvas" role="img" aria-label="行き先を渡すQRコード"></canvas>
       </div>
       <p id="family-qr-status" class="muted" role="status" hidden></p>
-      <p class="family-note">QRやリンクは、写真や転送で残ると、後からでも読み取れます。渡す相手にだけ見せてください。</p>
       <div class="family-code-area" id="family-code-area">
         <button type="button" id="family-make-code" class="family-code-btn">番号で渡す</button>
         <div id="family-code-box" hidden>
           <p class="family-code-label">この番号を伝えてください（10分だけ有効です）</p>
           <p class="family-code-text" id="family-code-text"></p>
-          <p class="family-note">相手のかんたんモードで「QR読み込み」→「番号で受け取る」の順に押し、この番号を入れてもらいます。受け取ると、この番号は使えなくなります。</p>
         </div>
         <p id="family-code-status" class="muted" role="status" hidden></p>
       </div>
       <button type="button" id="family-edit" class="family-back-btn">直す（名前の画面へもどる）</button>
-      <p class="family-note">もどると、QRと番号は作り直しになります。</p>
     </div>
   </div>
 </main>

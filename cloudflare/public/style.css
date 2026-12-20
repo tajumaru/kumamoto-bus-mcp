@@ -47,15 +47,6 @@
   .led-text { position: relative; z-index: 1; }
   .led-title { font-weight: 900; font-size: clamp(1.55rem, 6vw, 2.1rem); letter-spacing: .05em; color: #f3ead2; transition: font-size .18s ease; }
   .led-sub { font-family: "Courier New", monospace; color: #c9a227; font-size: .8rem; letter-spacing: .34em; margin-top: .3rem; }
-  /* 使われ具合：数字だけを看板の小見出しの下にさりげなく置く
-     （本人の決め 2026-12-07：ヘッダーにさりげなく）。言葉は一切
-     付けず、数字だけを少し落とした明るさで出す。追従中（細い帯）
-     とかんたんモードでは出さない。 */
-  .usage-week { display: block; margin-top: .3rem; }
-  .usage-week[hidden] { display: none; }
-  .usage-week strong { color: #f3ead2; opacity: .68; font-size: .95rem; font-weight: 800; }
-  .led.is-stuck .usage-week { display: none; }
-  body.simple-mode .usage-week { display: none; }
   .norukuma-hitokoto {
     display: flex;
     align-items: center;
@@ -1476,8 +1467,9 @@
      「道路」にする。余白ぶんの高さの道路をフッターの直後に置き、
      バーはその上に浮く。中央線はバーの下の帯の中央に引く。 */
   /* 短い画面でも通常モードは画面いっぱいの高さを保つ。
-     道路のないお気に入りでは、body の下余白で補う。 */
+     道路のない画面では、body の下余白で補う。 */
   body:not(.simple-mode) { min-height: 100vh; padding-bottom: 0; }
+  body:not(.simple-mode):has(#create-view:not([hidden])),
   body:not(.simple-mode):has(#my-route-view:not([hidden])),
   body:not(.simple-mode):has(#favorites-view:not([hidden])) { padding-bottom: var(--bottom-bar-space); }
   .road { display: none; }
@@ -1621,19 +1613,15 @@
      ページの中のカードとして出す（高さ制限と影は付けない）。 */
   #create-view .family-box { width: auto; max-height: none; overflow: visible; box-shadow: none; }
   #create-view .family-heading { margin: .6rem 0 .25rem; }
-  #create-view .family-note { font-size: .9rem; line-height: 1.45; }
   #family-home { padding: .4rem .65rem; background: var(--warn); border-radius: .7rem; }
   #create-view .family-board { margin-top: .35rem; padding-top: .35rem; }
   #create-view .family-board-picked { min-width: 0; overflow-wrap: anywhere; font-size: .92rem; }
   #create-view .family-board-head .family-board-clear { flex: none; white-space: nowrap; color: inherit; background: white; border: 1px solid var(--muted); border-radius: 2rem; padding: .4rem .7rem; }
   #create-view .family-back-btn { background: transparent; border: 0; box-shadow: none; margin-top: .3rem; padding: .45rem; font-size: .9rem; }
-  #family-handoff-options .family-note { font-size: .83rem; line-height: 1.4; margin: .25rem 0; }
-  #family-edit + p { margin: 0; text-align: center; }
   #family-make-code { padding: .55rem; }
   #create-view .family-heading:focus { outline: none; }
   /* 初期候補5件や行き先3件のときも、検索と編集の操作領域を確保する。 */
   .family-box:has(#family-step1:not([hidden]) .family-result) > .family-title,
-  #family-step1:has(.family-result) > .family-note:first-of-type,
   .family-box:has(#family-step2:not([hidden]) .family-name-block:nth-child(3)) > .family-title { display: none; }
   #family-step1:has(.family-result) .family-heading,
   #family-step2:has(.family-name-block:nth-child(3)) .family-heading { margin-top: 0; }
