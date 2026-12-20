@@ -1253,7 +1253,7 @@ async function addWalkDiagramButton(itinerary, walkRow, lastRide) {
   if (!place) return;
 
   const fromName = item.arrStopName;
-  const button = element("button", "降りてからの図を見る", "walk-diagram-open");
+  const button = element("button", "降りたあとの歩き方を見る", "walk-diagram-open");
   button.type = "button";
   if (destination.privateHome === true) {
     const nearest = nearestHomeStop({ lat: place.lat, lon: place.lon });
@@ -1282,14 +1282,14 @@ async function addWalkDiagramButton(itinerary, walkRow, lastRide) {
   if (!walkRow) return;
   if (destination.publicFacility !== true) {
     if (place.mapPick || place.name === mapPickName) walkRow.append(element("span",
-      "地図で直接選んだ場所には、降りてからの図はありません。施設のピンを選ぶと図を見られます。", "guide-sub"));
+      "地図で直接選んだ場所には、降りたあとの歩き方はありません。施設のピンを選ぶと歩き方を確認できます。", "guide-sub"));
     return;
   }
   const to = walkDiagramPoint(place.lat, place.lon);
   const from = walkDiagramAlightPoint(fromName, lastRide ?? undefined);
   const toName = placeLabelParts(place).main;
   if (!from || !to || !toName) return;
-  addLazyWalkDiagramButton(itinerary, walkRow, button, { fromName, toName, toDescription: "到着です", from, to });
+  addLazyWalkDiagramButton(itinerary, walkRow, button, { fromName, toName, toDescription: "", from, to });
 }
 
 function addLazyWalkDiagramButton(itinerary, row, button, segment, cache = false) {
@@ -1345,10 +1345,22 @@ function openWalkDiagram(itinerary, { fromName, toName, toDescription, homeMinut
   const straight = entries.length === 2;
   const list = element("ol", undefined, "walk-diagram-list");
   const endpoint = (name, description) => {
-    const row = element("li", undefined, "walk-diagram-card");
-    row.append(element("strong", name), element("div", description, "guide-sub"));
+    const row = element("li", undefined, "walk-diagram-card walk-diagram-endpoint");
+    const icon = element("span");
+    const shape = description
+      ? '<circle cx="12" cy="8" r="6"/><path d="M9 8h6m-3 6v8m-4 0h8"/>'
+      : '<path d="M12 22S4 15 4 10a8 8 0 0 1 16 0c0 5-8 12-8 12Z"/><circle cx="12" cy="10" r="3"/>';
+    icon.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`;
+    const label = element("div");
+    label.append(element("strong", name));
+    if (description) label.append(element("div", description, "guide-sub"));
+    row.append(icon, label);
     return row;
   };
+  if (entries.length && homeMinutes === undefined) {
+    const meters = entries.slice(1).reduce((sum, { step }) => sum + step.metersFromPrev, 0);
+    list.append(element("li", `降りてから 約${Math.ceil(meters / 80)}分 歩きます`, "walk-diagram-segment"));
+  }
   list.append(endpoint(fromName, "ここで降ります"));
   const landmarks = [];
   for (const { step, point } of entries.slice(1)) {

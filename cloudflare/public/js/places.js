@@ -342,7 +342,7 @@ async function openMapPick(trigger, previous, onPick) {
   }
   confirm.textContent = onPick ? "ここを自宅にする" : "ここを行き先にする";
   status.hidden = !!onPick;
-  status.textContent = onPick ? "" : "降りてからの図は、施設のピンを選んで徒歩区間があるときに見られます。地図を直接タップした場所では出ません。";
+  status.textContent = onPick ? "" : "降りたあとの歩き方は、施設のピンを選んで徒歩区間があるときに見られます。地図を直接タップした場所では出ません。";
   nearestLabel.textContent = "地図を読み込んでいます…";
   nearestLabel.title = nearestLabel.textContent;
   confirm.disabled = true;
