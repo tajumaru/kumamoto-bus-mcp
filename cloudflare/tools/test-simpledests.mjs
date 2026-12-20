@@ -605,10 +605,12 @@ for (const id of [
   "family-form", "family-query", "family-status", "family-results", "family-picked",
   "family-to-names", "family-names", "family-prepare-handoff", "family-handoff-options",
   "family-edit", "family-qr-box", "family-qr-canvas", "family-qr-status", "family-back",
-  "family-names-note",
 ]) {
   assert.ok(pageHtml.includes(`id="${id}"`), `id="${id}" が index.html にない`);
 }
+const createView = pageHtml.match(/<main id="create-view"[^]*?<\/main>/)[0];
+assert.doesNotMatch(createView, /family-note/);
+assert.match(css, /body:not\(\.simple-mode\):has\(#create-view:not\(\[hidden\]\)\)[^{]*\{\s*padding-bottom: var\(--bottom-bar-space\);/);
 // リンクの文字列そのものは画面に出さない（出すのはボタンだけ）。
 assert.ok(!pageHtml.includes('id="family-link-url"'), "リンク文字列の表示欄が残っている");
 assert.ok(!simpleJs.includes('$("family-link-url")'), "リンク文字列を画面に書いている");

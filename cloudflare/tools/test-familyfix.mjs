@@ -112,8 +112,6 @@ function sliceFunction(name) {
 {
   assert.ok(!pageHtml.includes("お母さん"), "index.html に「お母さん」決め打ちが残っている");
   assert.ok(!simpleJs.includes("お母さん"), "simple.js に「お母さん」決め打ちが残っている");
-  assert.ok(pageHtml.includes("相手のスマホのホームに、大きなボタンで出ます。"),
-    "相手を限定しない文言になっていない");
 }
 
 // --- 6. 取り消しは✕のアイコンボタン ---
