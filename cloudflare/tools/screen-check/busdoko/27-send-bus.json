@@ -1,4 +1,5 @@
 {
+  "clock_start": "2027-03-18T12:00:00+09:00",
   "out_dir": "out/27-send-bus",
   "url": "http://127.0.0.1:8787/",
   "viewport": { "width": 375, "height": 812 },
