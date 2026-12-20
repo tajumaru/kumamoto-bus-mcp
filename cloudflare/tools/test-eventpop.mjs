@@ -350,7 +350,14 @@ const nightline = eventsJson.events?.[1];
     "nightbus-title": element("p"), "nightbus-close": element("button") };
   boxes["nightbus-modal"].hidden = true;
   const normal = boxes["event-pop"];
-  const renderers = new Function("$", "element", "button", "readCurrents", "localStorage",
+  const label = new Function([
+    sliceBetween(departuresSource, "const jpHolidays", "]);"),
+    sliceBetween(homeSource, "function dutyCardLabel", FEND),
+    "return dutyCardLabel;",
+  ].join(NL))();
+  let localTime = new Date("2026-12-15T12:00");
+  let dutyOpened = false;
+  const renderers = new Function("currentDutyCardLabel", "openDutyEntry", "$", "element", "button", "readCurrents", "localStorage",
     "eventDirectionsButton", "openEventDirections", "lockBodyScroll", "unlockBodyScroll", "openEventTrip", [
     "let nightBusOpener = null;",
     "let eventListOpen = false; function updateNoticeShelf() {}",
@@ -388,7 +395,7 @@ const nightline = eventsJson.events?.[1];
   };
   let searched;
   let tripOpened;
-  const paint = renderers(id => boxes[id], element, testButton, () => {
+  const paint = renderers(() => label(localTime), () => { dutyOpened = true; }, id => boxes[id], element, testButton, () => {
     const parts = eventNowParts(now);
     const dismissed = JSON.parse(stored.get("dismissed") ?? "{}");
     return [definition].flat()
@@ -503,6 +510,33 @@ const nightline = eventsJson.events?.[1];
   assert.equal(normal.children.length, 1);
   normal.children[0].click();
   assert.equal(normal.children.length, definition.length + 1);
+  localTime = new Date("2026-12-18T17:00");
+  paint();
+  assert.equal(normal.children.at(-1).children[0].text, "🏥 週末の当番医");
+  normal.children[0].click();
+  assert.equal(normal.children.length, 2);
+  normal.children[1].children[0].click();
+  assert.ok(dutyOpened);
+
+  definition = [];
+  for (const [time, expected] of [
+    ["2026-12-18T16:59", ""],
+    ["2026-12-18T17:00", "週末の当番医"],
+    ["2026-12-19T00:00", "週末の当番医"],
+    ["2026-12-20T23:59", "週末の当番医"],
+    ["2026-12-22T12:00", ""],
+    ["2026-11-03T12:00", "当番医"],
+    ["2026-12-30T12:00", "年末年始の当番医"],
+    ["2027-01-01T17:00", "年末年始の当番医"],
+    ["2027-01-03T23:59", "年末年始の当番医"],
+    ["2027-01-04T00:00", ""],
+  ]) {
+    localTime = new Date(time);
+    paint();
+    assert.equal(normal.hidden, !expected, time);
+    assert.equal(normal.children.length, expected ? 1 : 0, time);
+    if (expected) assert.equal(normal.children[0].children[0].text, "🏥 " + expected, time);
+  }
 }
 
 // --- 配線と文言 ---

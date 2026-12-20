@@ -3109,12 +3109,32 @@ function eventPopRow(item, onSelect) {
 
 const eventPopSignatures = new WeakMap();
 
-function prepareEventPop(box, currents, openKey = false) {
+// バスの運行日ではなく端末の暦日で判定する。
+function dutyCardLabel(now) {
+  const monthDay = (now.getMonth() + 1) * 100 + now.getDate();
+  if (monthDay >= 1229 || monthDay <= 103) return "年末年始の当番医";
+  const day = now.getDay();
+  if (day === 0 || day === 6 || (day === 5 && now.getHours() >= 17)) return "週末の当番医";
+  const key = String(now.getFullYear() * 10000 + monthDay);
+  return jpHolidays.has(key) ? "当番医" : "";
+}
+
+let dutyCardTimer;
+function currentDutyCardLabel() {
+  const now = new Date();
+  const next = new Date(now);
+  next.setHours(now.getDay() === 5 && now.getHours() < 17 ? 17 : 24, 0, 0, 0);
+  clearTimeout(dutyCardTimer);
+  dutyCardTimer = setTimeout(paintEventPop, next - now);
+  return dutyCardLabel(now);
+}
+
+function prepareEventPop(box, currents, openKey = false, dutyLabel = "") {
   // 閉じる操作が記録する日は署名に含め、同じ日の時刻の変化は無視する。
   // 開閉状態は、その画面で開閉するイベント分だけ署名に含める
   // （かんたん側で開いても通常側のカードは作り直さない）。
-  const signature = currents.length
-    ? JSON.stringify([currents.map(({ event, parts }) => [event, parts.key]), openKey])
+  const signature = currents.length || dutyLabel
+    ? JSON.stringify([currents.map(({ event, parts }) => [event, parts.key]), openKey, dutyLabel])
     : null;
   if (eventPopSignatures.get(box) === signature) return false;
   eventPopSignatures.set(box, signature);
@@ -3134,8 +3154,9 @@ function paintEventPop() {
     .filter(({ event }) => event.kind === "notice")
     .map(({ event }) => event.style === "matchday" ? eventDetailsOpen(event) : eventIsOpen(event));
   if (currents.length > 1) openKey.push(eventListOpen);
-  if (!prepareEventPop(box, currents, openKey)) return;
-  box.hidden = !currents.length;
+  const dutyLabel = currentDutyCardLabel();
+  if (!prepareEventPop(box, currents, openKey, dutyLabel)) return;
+  box.hidden = !currents.length && !dutyLabel;
   updateNoticeShelf();
   if (currents.length > 1) {
     const toggle = button(`お知らせ ${currents.length}件`, () => {
@@ -3146,12 +3167,19 @@ function paintEventPop() {
     toggle.classList.add("notice-toggle");
     toggle.setAttribute("aria-expanded", String(eventListOpen));
     box.append(toggle);
-    if (!eventListOpen) return;
   }
-  for (const { event, parts } of currents) {
+  const visible = currents.length > 1 && !eventListOpen ? [] : currents;
+  for (const { event, parts } of visible) {
     box.append(event.kind === "notice"
       ? (event.style === "matchday" ? eventMatchdayCard(event, parts) : eventNoticeCard(event, parts))
       : eventTripCard(event, parts));
+  }
+  if (dutyLabel) {
+    const card = element("div", undefined, "event-pop-card");
+    const entry = button("🏥 " + dutyLabel, openDutyEntry);
+    entry.classList.add("event-notice-entry");
+    card.append(entry);
+    box.append(card);
   }
 }
 
