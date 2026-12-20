@@ -157,7 +157,7 @@ const match = eventsJson.events.find(({ id }) => id === "roasso-kanazawa-2026121
 {
   assert.equal(match.kind, "notice");
   assert.equal(match.style, "matchday");
-  assert.ok(eventsJson.events.filter(event => event !== match).every(event => event.style === undefined || event.style === "christmas"));
+  assert.ok(eventsJson.events.filter(event => event !== match).every(event => event.style === undefined));
   assert.equal(match.expiresOn, match.to);
   assert.match(match.accent ?? "", /^#[0-9a-f]{6}$/i, "ロアッソ戦にはチームカラーの差し色が付いている");
   const readEvents = new Function("eventsData", "eventNowParts", "eventInWindow",
@@ -183,10 +183,8 @@ const match = eventsJson.events.find(({ id }) => id === "roasso-kanazawa-2026121
   }
   // オフライン時に取得される旧版の定義も翌運行日に再表示しない。
   loaded.events = structuredClone(eventsJson.events);
-  // 2026-12-14 03:00 では試合の告知は消え、その日から始まる
-  // クリスマスマーケット2件だけが出る。
-  assert.deepEqual(current(Date.parse("2026-12-14T03:00:00+09:00")).map(({ event }) => event.id),
-    ["xmas-market-hanabata-2026", "xmas-market-station-2026"]);
+  // 試合終了後の翌運行日にはホームに告知が出ない。
+  assert.deepEqual(current(Date.parse("2026-12-14T03:00:00+09:00")), []);
   assert.ok(!loaded.events.some(({ id }) => id === match.id));
 }
 
@@ -498,7 +496,9 @@ const nightline = eventsJson.events?.[1];
   assert.ok(normal.hidden);
   assert.equal(JSON.parse(stored.get("dismissed"))[match.id], "20261213");
   now = Date.parse("2026-12-14T15:00:00+09:00");
-  definition = eventsJson.events.filter(e => e.style === "christmas");
+  definition = ["a", "b"].map(id => ({ ...match, id, style: "christmas",
+    from: "2026-12-14", to: "2026-12-25", expiresOn: "2026-12-25", weekdays: [0],
+    showFromMin: 0, showToMin: 1440 }));
   paint();
   assert.equal(normal.children.length, 1);
   normal.children[0].click();
