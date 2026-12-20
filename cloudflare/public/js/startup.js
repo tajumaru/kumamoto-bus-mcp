@@ -231,7 +231,7 @@ async function start() {
       return;
     }
     selectStop({ stopId: linkParam("stop"), stopName: linkParam("name"), route: linkParam("route"),
-      head: linkParam("head") }, false);
+      head: linkParam("head") }, false, { shared: true });
     // バス詳細の共有リンク（?bus=…）なら、そのバスの詳細を復元して
     // 開く。復元できない時は、選択済みのバス停の発車一覧が落とし先
     // になる（restoreSharedBus 側で一言添える）。

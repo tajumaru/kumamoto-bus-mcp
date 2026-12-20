@@ -1155,8 +1155,6 @@ function renderFavoritesView() {
   stops.forEach((card, index) => {
     const editControls = myRouteEditing ? favoriteEditControls(stops, index) : null;
     appendStopCard(legacy, card.name, now, myRouteEditing, editControls, () => {
-      showHomeView();
-      selectBottomTab($("bottom-home"));
       selectStop({ stopName: card.name });
     }, false);
   });

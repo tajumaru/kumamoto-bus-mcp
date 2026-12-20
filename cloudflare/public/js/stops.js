@@ -43,8 +43,44 @@ function clearAlightAlarm() {
   alightAlarm = null;
 }
 
-function selectStop(target, updateUrl = true) {
+let stopReturn = null;
+
+$("stop-back")?.addEventListener("click", () => {
+  const previous = stopReturn;
+  stopReturn = null;
+  stopSpeech();
+  selection = null;
+  activeBus = undefined;
+  $("details").hidden = true;
+  $("departures").hidden = true;
+  history.replaceState(null, "", previous ? previous.url : location.pathname);
+  if (!previous) {
+    $("bottom-home").click();
+    return;
+  }
+  if (previous.favorites) openFavoritesView();
+  for (const section of previous.sections) section.hidden = false;
+  window.scrollTo({ top: previous.top });
+});
+
+function selectStop(target, updateUrl = true, { shared = false } = {}) {
   if (!target.ids?.length && !stopsById.has(target.stopId) && !stopsByName.has(target.stopName)) return;
+  // お気に入りは別の main。ホーム内の検索・行き方・旅程は同時に表示される。
+  const favorites = $("favorites-view");
+  const fromFavorites = favorites && !favorites.hidden;
+  if (shared) {
+    stopReturn = null;
+  } else if (fromFavorites || $("departures").hidden) {
+    const sections = ["stop-search-section", "route-panel", "itinerary", "itin-detail"]
+      .map(id => $(id)).filter(section => section && !section.hidden);
+    stopReturn = fromFavorites || sections.length
+      ? { favorites: fromFavorites, sections, top: window.scrollY, url: location.href }
+      : null;
+  }
+  if (fromFavorites) {
+    showHomeView();
+    selectBottomTab($("bottom-home"));
+  }
   stopSpeech();
   recordUsual(target);
   recordRecent(target);
