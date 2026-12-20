@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 485;
+const APP_VERSION = 486;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -1179,7 +1179,7 @@ function leaveReturnView() {
 }
 
 function openBottomView(viewId, tabId, focusId) {
-  const viewIds = ["settings-view", "my-route-view", "favorites-view", "duty-view", "create-view"];
+  const viewIds = ["settings-view", "my-route-view", "favorites-view", "duty-view", "create-view", "delay-record-view"];
   if ($("pickup-view")) viewIds.push("pickup-view");
   if (!viewIds.includes(viewId) || !$("home-view") || !viewIds.every(id => $(id)) || !$("bottom-bar") || !$(tabId) || !$(focusId)) return;
   leaveReturnView();

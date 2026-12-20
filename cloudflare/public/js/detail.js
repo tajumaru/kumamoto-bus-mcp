@@ -748,7 +748,7 @@ async function showBus(bus) {
   void ensureFares();
   const recordButton = $("detail-record");
   recordButton.hidden = simpleMode;
-  recordButton.onclick = () => openDelayRecord(targetStopIds({ stopId: bus.stopId }), bus);
+  recordButton.onclick = () => openDelayRecord(null, bus);
   renderDetailFare(bus);
   renderDetailTrend(bus);
   $("detail-status").hidden = true;
@@ -1009,11 +1009,7 @@ async function openDelayRecord(ids, bus) {
   const time = $("record-time");
   const run = $("record-run");
   const status = $("record-status");
-  const from = stopsById.get(bus ? bus.stopId : ids[0]).name;
-  const today = Math.floor((Date.now() / 1000 + jst) / daySeconds) * daySeconds - jst;
-  const calls = bus && data.trips[bus.index];
-  const target = bus ? alightTargetOf(bus) : -1;
-  const preferredDestination = bus && data.stops[calls[target > bus.position ? target : calls.length - 1][0]].name;
+  let from;
   let departures = [];
 
   function reset() {
@@ -1051,7 +1047,7 @@ async function openDelayRecord(ids, bus) {
   }
 
   openBottomView("delay-record-view", "bottom-home", "delay-record-title");
-  $("record-from").textContent = from;
+  $("record-from").textContent = "";
   $("record-back").onclick = () => {
     showHomeView();
     window.scrollTo({ top: homeScrollTop });
@@ -1072,17 +1068,24 @@ async function openDelayRecord(ids, bus) {
     }
   };
   date.replaceChildren();
-  for (let i = 0; i <= 30; i++) {
-    const { key } = serviceDay(today - i * daySeconds);
-    date.add(new Option(key.slice(0, 4) + "/" + key.slice(4, 6) + "/" + key.slice(6), key));
-    if (bus && key === bus.day.key) date.value = key;
-  }
   date.disabled = true;
   to.replaceChildren();
   time.replaceChildren();
   const token = reset();
   status.textContent = "時刻表を読み込んでいます…";
   try {
+    if (bus) ids = targetStopIds({ stopId: bus.stopId });
+    from = stopsById.get(bus ? bus.stopId : ids[0]).name;
+    const today = Math.floor((Date.now() / 1000 + jst) / daySeconds) * daySeconds - jst;
+    const calls = bus && data.trips[bus.index];
+    const target = bus ? alightTargetOf(bus) : -1;
+    const preferredDestination = bus && data.stops[calls[target > bus.position ? target : calls.length - 1][0]].name;
+    for (let i = 0; i <= 30; i++) {
+      const { key } = serviceDay(today - i * daySeconds);
+      date.add(new Option(key.slice(0, 4) + "/" + key.slice(4, 6) + "/" + key.slice(6), key));
+      if (bus && key === bus.day.key) date.value = key;
+    }
+    $("record-from").textContent = from;
     const pending = ensureStopDepartures(ids);
     if (pending && !await pending) throw new Error("時刻表の取得に失敗");
     if (!recordGuard.isCurrent(token)) return;

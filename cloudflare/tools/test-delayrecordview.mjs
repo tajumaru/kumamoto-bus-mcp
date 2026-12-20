@@ -1,3 +1,4 @@
+import { strictElements } from "./strict-elements.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -52,5 +53,61 @@ draw({ date: "20261218", from: "競輪場前", to: "東水前寺", time: "7:05",
 assert.deepEqual([canvas.width, canvas.height], [2480, 1680]);
 for (const label of ["2026年12月18日（金）", "競輪場前 → 東水前寺", "7時05分 発", "約3分"]) {
   assert.ok(labels.includes(label), label);
+}
+
+// 詳細のボタンから実際の画面切り替えを通して記録を調べる。
+{
+  const core = readFileSync(new URL("../public/js/core.js", import.meta.url), "utf8");
+  const departures = readFileSync(new URL("../public/js/departures.js", import.meta.url), "utf8");
+  function extract(js, name) {
+    const start = js.indexOf("function " + name + "(");
+    assert.ok(start >= 0, name);
+    return js.slice(start, js.indexOf("\n}", start) + 2);
+  }
+  const ids = [
+    "home-view", "settings-view", "my-route-view", "favorites-view", "duty-view", "create-view",
+    "pickup-view", "bottom-bar", "bottom-home", "delay-record-view", "delay-record-title", "detail-record",
+    ...["day", "to", "time", "run", "status", "sheet", "print", "image", "from", "back"].map(id => "record-" + id),
+  ];
+  const $ = strictElements(Object.fromEntries(ids.map(id => [id, {
+    hidden: id !== "home-view", focus() {},
+    replaceChildren(first) { this.value = first?.value; },
+    add(option) { this.value ??= option.value; },
+  }])));
+  const bus = { stopId: "bus:a", index: 2, position: 1, day: { key: "20261217" } };
+  const wire = source.slice(source.indexOf('const recordButton = $("detail-record")'), source.indexOf("renderDetailFare(bus);", source.indexOf("const recordButton =")));
+  new Function("$", "bus", "data", "tripMap", `
+    const simpleMode = false, alightAlarm = null, jst = 32400, daySeconds = 86400;
+    const stopsById = new Map(data.stops.map(stop => [stop.id, stop]));
+    const stopsByLabel = new Map(), groupKey = stop => stop.name;
+    const window = { scrollTo() {} }, leaveReturnView = () => {}, selectBottomTab = () => {};
+    let homeScrollTop, generation = 0;
+    const recordGuard = { next: () => ++generation, isCurrent: n => n === generation };
+    function Option(text, value) { this.value = value; }
+    const serviceDay = () => bus.day, serviceDayFromKey = key => key, runsOn = group => group === "weekday";
+    const ensureStopDepartures = () => true, ensureTripMap = () => true;
+    const fetch = async () => Response.json({ date: bus.day.key, rows: [] });
+    ${functions}
+    ${extract(core, "openBottomView")}
+    ${extract(departures, "targetStopIds")}
+    ${extract(departures, "alightTargetOf")}
+    async ${extract(source, "openDelayRecord")}
+    ${wire}
+  `)($, bus, schedule, keys);
+  await $("detail-record").onclick();
+  assert.equal($("delay-record-view").hidden, false, "詳細から遅れの記録が開く");
+  assert.equal($("home-view").hidden, true);
+  assert.equal($("record-to").value, "d");
+  assert.equal($("record-time").value, "480");
+  await $("record-run").onclick();
+  assert.equal($("record-status").textContent, "記録がありません");
+
+  $("delay-record-view").hidden = true;
+  $("home-view").hidden = false;
+  bus.index = 99;
+  await $("detail-record").onclick();
+  assert.equal($("delay-record-view").hidden, false);
+  assert.equal($("record-status").textContent, "時刻表を読み込めませんでした。");
+  assert.equal($("record-run").disabled, true);
 }
 console.log("delay record view tests passed");
