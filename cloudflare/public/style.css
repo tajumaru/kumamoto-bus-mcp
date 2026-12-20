@@ -1365,7 +1365,7 @@
   #simple-stop-voice-button { flex: none; align-self: center; }
   #simple-stop-voice-button.listening { color: var(--alert); animation: voice-pulse 1.2s ease-in-out infinite; }
   .simple-stop-voice-status { font-size: 1.3rem; font-weight: 800; line-height: 1.5; }
-  .simple-voice-message { font-size: 1.35rem; font-weight: 800; line-height: 1.5; }
+  .simple-voice-message { overflow-wrap: anywhere; font-size: 1.6rem; font-weight: 800; line-height: 1.5; }
   .simple-voice-sub { display: block; font-size: 1.1rem; font-weight: 700; color: var(--muted); margin-top: .2rem; }
   /* 行き方結果の下の「帰る」「行きを見る」：結果のカードと同じ
      大きさの、画面幅いっぱいの大きなボタン。行きと帰りで同じ
