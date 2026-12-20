@@ -34,7 +34,7 @@ for (const page of ['privacy', 'terms', 'support']) {
   assert.match(html, /くまもとバスどこ？/);
   if (page === 'support') {
     assert.match(html, /yuake\.doa@gmail\.com/);
-    assert.match(html, /threads\.net\/@yuuya_tasima/);
+    assert.match(html, /instagram\.com\/noru\.kuma/);
     assert.doesNotMatch(html, /未決定/);
   }
 }
