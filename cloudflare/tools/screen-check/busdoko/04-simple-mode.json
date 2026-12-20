@@ -19,6 +19,11 @@
    "selector": "#settings-view"
   },
   {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const end=Date.now()+5000;while(document.querySelector('.startup-splash')?.checkVisibility({visibilityProperty:true})){if(Date.now()>=end)return false;await new Promise(r=>setTimeout(r,100));}return true;})()"
+  },
+  {
    "action": "shot",
    "name": "settings"
   },
@@ -34,6 +39,11 @@
   {
    "action": "assert_visible",
    "selector": "#simple-home"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const end=Date.now()+5000;while(document.querySelector('.startup-splash')?.checkVisibility({visibilityProperty:true})){if(Date.now()>=end)return false;await new Promise(r=>setTimeout(r,100));}return true;})()"
   },
   {
    "action": "shot",
@@ -61,5 +71,6 @@
  "viewport": {
   "height": 844,
   "width": 390
- }
+ },
+ "disable_bus_ads": true
 }
