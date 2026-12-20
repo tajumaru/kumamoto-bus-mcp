@@ -1655,6 +1655,12 @@
   #favorites-view, #my-route-view { padding: .8rem; }
   /* 入力欄とボタンを一緒に下バーの上までスクロールする。 */
   #my-route-form .bar, #route-origin-form .bar { scroll-margin-bottom: var(--bottom-bar-space); }
+  .my-route-head { display: flex; align-items: center; gap: .4rem; margin-bottom: .7rem; }
+  #my-route-title { flex: 1; margin: 0; font-size: 1.3rem; }
+  #my-route-cancel { flex: none; min-height: 44px; padding: 0 .2rem; border: 0; background: transparent; box-shadow: none; color: inherit; font-size: .9rem; }
+  #my-route-form:has(#my-route-search:not([hidden])) { padding: .9rem; }
+  #my-route-query-label { display: block; margin-bottom: .4rem; }
+  #my-route-search-results:empty { margin: 0; }
   #my-route-search { width: 100%; min-width: 0; }
   #my-route-search-results { margin: .3rem 0; }
   #my-route-search-results button {
