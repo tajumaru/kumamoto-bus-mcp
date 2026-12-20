@@ -77,8 +77,8 @@ assert.ok(placesJs.includes('status.textContent = "距離と徒歩時間は直�
 
 // --- ③ かんたんモードの読み上げ ---
 assert.ok(simpleJs.includes("renderSimpleResults(true);"), "検索で施設まで探せない");
-assert.match(simpleJs, /は見つからなかったよ。バス停の名前や、施設の名前.*?speakSimpleText\(simpleVoiceMessage\)/s);
-assert.ok(simpleJs.includes('speakSimpleText("聞き取れなかったよ。もう一度、ボタンを押して話してね。");'),
+assert.match(simpleJs, /が見つからなかったよ。バス停の名前や、施設の名前.*?speakSimpleText\(simpleVoiceMessage\)/s);
+assert.ok(simpleJs.includes('simpleVoiceRetry("聞き取れなかったよ。もう一度、ボタンを押して話してね。");'),
   "声の失敗を読み上げていない");
 
 // --- ⑤ 狭幅の受け入れ（CSS の形） ---

@@ -27,6 +27,14 @@ function sliceFunction(name) {
   return html.slice(start, html.indexOf("\n}\n", start) + 3);
 }
 
+const categoryStart = html.indexOf("const poiCategoryWords =");
+assert.ok(categoryStart >= 0);
+const categoryKey = new Function(
+  html.slice(categoryStart, html.indexOf("\n};", categoryStart) + 3) +
+  sliceFunction("poiCategoryWordMatch") + sliceFunction("poiCategoryKeyForQuery") +
+  "return poiCategoryKeyForQuery;"
+)();
+
 const place = (label, tier, lat = 32.8, lon = 130.7) =>
   ({ name: label, label, display_name: label, lat, lon, matchTier: tier });
 
@@ -34,8 +42,20 @@ const place = (label, tier, lat = 32.8, lon = 130.7) =>
 // かんたん音声の関数群を切り出して評価するハーネス。
 function makeHarness(overrides = {}) {
   const calls = { spoken: [], renders: 0, openedStops: [], resultsRendered: 0, placeSearches: 0 };
+  const nodes = {};
   const mocks = {
-    $: () => ({ scrollIntoView() {} }),
+    $: id => nodes[id] ??= {
+      scrollIntoView() { calls.target = id; },
+      replaceChildren() { this.children = []; },
+      append(child) { this.children.push(child); },
+    },
+    element: (tag, label, className) => ({
+      tag, label, className, addEventListener(type, fn) { this[type] = fn; },
+    }),
+    loadSimpleDests: overrides.loadSimpleDests ?? (() => []),
+    normalize: text => text,
+    placeSupplements: () => new Map(),
+    stopSpeech() {},
     searchLocalPlaces: async (...args) => {
       calls.placeSearches++;
       return (overrides.searchLocalPlaces ?? (async () => []))(...args);
@@ -57,8 +77,7 @@ function makeHarness(overrides = {}) {
     speakSimpleText: text => { calls.spoken.push(text); },
     timeText: () => "8:05",
     voicePlaceQuery: overrides.voicePlaceQuery ?? (text => text),
-    // 業種ワード（設計書A1）は既定では無効にし、ケース側で有効化する。
-    poiCategoryKeyForQuery: overrides.poiCategoryKeyForQuery ?? (() => null),
+    poiCategoryKeyForQuery: categoryKey,
     categoryWordCandidates: overrides.categoryWordCandidates ?? (async () => []),
     simpleStopVoiceChoice: overrides.simpleStopVoiceChoice ?? (() => ({ pick: null, candidates: [] })),
     simpleOpenStop: name => { calls.openedStops.push(name); },
@@ -67,7 +86,7 @@ function makeHarness(overrides = {}) {
     ...Object.keys(mocks),
     "let data = null; let stopsByName = new Map(); let simpleMode = true; let simpleView = 'home';\n" +
     "let simpleVoicePhase = 'idle'; let simpleVoiceMessage = ''; let simpleVoiceCandidates = [];\n" +
-    "let simpleVoiceResult = null; let simpleVoiceRequest = 0; let simpleVoiceStopFallback = [];\n" +
+    "let simpleVoiceResult = null; let simpleVoiceRequest = 0; let simpleVoiceFailures = 0, simpleVoiceIsStop = false;\n" +
     sliceFunction("placeShortLabel") +
     sliceFunction("placeLabelOf") +
     sliceFunction("distanceMeters") +
@@ -86,12 +105,17 @@ function makeHarness(overrides = {}) {
     sliceFunction("buildSimpleVoiceSpeech") +
     sliceFunction("simpleVoiceStopDestinationIds") +
     sliceFunction("buildSimpleReturnSpeech") +
+    sliceFunction("renderSimpleVoice") +
+    sliceFunction("simpleVoiceOffer") +
+    sliceFunction("simpleVoiceAsk") +
+    sliceFunction("simpleVoiceAnswer") +
+    sliceFunction("simpleVoiceRetry") +
     sliceFunction("startSimpleVoiceUnified") +
     sliceFunction("startSimpleVoiceRoute") +
     sliceFunction("simpleVoiceShowPlace") +
     sliceFunction("simpleVoiceShowReturn") +
     sliceFunction("simpleVoiceShowOutbound") +
-    "\nreturn { startSimpleVoiceUnified, startSimpleVoiceRoute, simpleVoiceChoice, simpleVoiceDestinationIds," +
+    "\nreturn { renderSimpleVoice, answer: simpleVoiceAnswer, disable() { simpleMode = false; }, startSimpleVoiceUnified, startSimpleVoiceRoute, simpleVoiceChoice, simpleVoiceDestinationIds," +
     " simpleVoiceOriginName, buildSimpleVoiceSpeech, buildSimpleReturnSpeech, simpleVoiceStopDestinationIds," +
     " showReturn: () => simpleVoiceShowReturn(++simpleVoiceRequest)," +
     " showOutbound: () => simpleVoiceShowOutbound()," +
@@ -99,7 +123,16 @@ function makeHarness(overrides = {}) {
     " state: () => ({ phase: simpleVoicePhase, message: simpleVoiceMessage," +
     " candidates: simpleVoiceCandidates, result: simpleVoiceResult, view: simpleView }) };",
   );
-  return { api: factory(...Object.values(mocks)), calls };
+  const api = factory(...Object.values(mocks));
+  function click(label) {
+    api.renderSimpleVoice();
+    const buttons = nodes["simple-voice-candidates"].children;
+    assert.deepEqual(buttons.map(b => b.label), ["はい", "ちがう"]);
+    assert.ok(buttons.every(b => b.className === "simple-stop-btn"));
+    assert.equal(nodes["simple-voice-message"].textContent, calls.spoken.at(-1));
+    buttons.find(b => b.label === label).click();
+  }
+  return { api, calls, click };
 }
 
 const flush = async () => {
@@ -232,6 +265,10 @@ const routeStopsByName = new Map([["目的地前", ["s:d1"]]]);
   });
   api.setData(routeData, routeStopsByName);
   await api.startSimpleVoiceRoute("熊本城");
+  assert.equal(api.state().phase, "confirm");
+  assert.equal(api.state().message, "熊本城で合ってる？");
+  assert.equal(api.state().result, null);
+  api.answer(true);
   await flush();
   const state = api.state();
   assert.equal(state.view, "voice", "声の結果画面へ移る");
@@ -253,7 +290,7 @@ const routeStopsByName = new Map([["目的地前", ["s:d1"]]]);
   assert.equal(state.phase, "candidates", "あいまいな時は候補ボタンになる");
   assert.equal(state.candidates.length, 2);
   assert.equal(state.result, null, "候補の段階では行き方を組み立てない");
-  assert.ok(calls.spoken.some(text => text.includes("選んでね")), "候補の案内が読み上げられる");
+  assert.ok(calls.spoken.some(text => text === "イオン熊本ですか？"), "候補の案内が読み上げられる");
 }
 // 見つからない場合：理由と次の行動を大きな案内（message）で出す。
 {
@@ -262,8 +299,8 @@ const routeStopsByName = new Map([["目的地前", ["s:d1"]]]);
   await api.startSimpleVoiceRoute("そらとぶバス");
   await flush();
   const state = api.state();
-  assert.equal(state.phase, "message");
-  assert.ok(state.message.includes("「そらとぶバス」は見つからなかったよ"), state.message);
+  assert.equal(state.view, "home");
+  assert.ok(state.message.includes("行き先が見つからなかったよ"), state.message);
   assert.ok(calls.spoken.includes(state.message), "見つからない案内も読み上げる");
 }
 // 業種の言葉（設計書A1）：「近くの温泉」の声でカテゴリ一覧が大きな
@@ -271,26 +308,53 @@ const routeStopsByName = new Map([["目的地前", ["s:d1"]]]);
 {
   const onsenA = place("日帰り温泉の宿", undefined, 32.8010, 130.7010);
   const onsenB = place("山の湯", undefined, 32.8050, 130.7050);
-  const { api } = makeHarness({
+  const { api, calls, click } = makeHarness({
+    usualNames: () => ["熊本駅"],
     searchLocalPlaces: async () => [],
-    poiCategoryKeyForQuery: query => (query === "近くの温泉" ? "onsen" : null),
     categoryWordCandidates: async key => (key === "onsen" ? [onsenA, onsenB] : []),
   });
   api.setData(routeData, routeStopsByName);
-  await api.startSimpleVoiceRoute("近くの温泉");
+  await api.startSimpleVoiceUnified("近くの温泉");
   await flush();
   const state = api.state();
   assert.equal(state.phase, "candidates", "業種の言葉は候補ボタンになる");
   assert.deepEqual(state.candidates, [onsenA, onsenB], "カテゴリ一覧が近い順のまま候補になる");
   assert.equal(state.result, null, "カテゴリ候補では自動で行き方へ進まない");
+  assert.equal(calls.spoken.at(-1), "日帰り温泉の宿ですか？");
+  click("ちがう");
+  assert.equal(api.state().message, "山の湯ですか？");
+  click("はい");
+  assert.equal(api.state().message, "山の湯で合ってる？");
+  assert.equal(calls.spoken.at(-1), api.state().message);
+  assert.equal(api.state().result, null);
+  click("はい");
+  await flush();
+  assert.equal(api.state().result.placeLabel, "山の湯");
 }
-// 業種の言葉でも、店名の完全一致があればそちらが自動確定する
-// （名前で探した人を邪魔しない）。
+// 業種名と同じバス停があっても登録済みの病院から聞き返す。
+{
+  const { api, calls, click } = makeHarness({
+    voicePlaceQuery: text => text.replace(/に行きたい$/, ""),
+    simpleStopVoiceChoice: () => ({ pick: { name: "病院" }, candidates: [] }),
+    loadSimpleDests: () => [{ name: "中央病院", lat: 32.82, lon: 130.72, boardName: "目的地前" }],
+    categoryWordCandidates: async key => key === "hospital" ? [place("東病院")] : [],
+  });
+  api.setData(routeData, routeStopsByName);
+  await api.startSimpleVoiceUnified("病院に行きたい");
+  assert.equal(api.state().message, "中央病院ですか？");
+  click("はい");
+  assert.equal(api.state().message, "中央病院で合ってる？");
+  assert.equal(api.state().result, null);
+  click("はい");
+  await flush();
+  assert.equal(api.state().result.originName, "目的地前");
+  assert.deepEqual(calls.openedStops, []);
+}
+// 完全一致があっても業種の言葉なら聞き返す。
 {
   const exact = place("湯らっくす", 0, 32.8000, 130.7000);
   const { api } = makeHarness({
     searchLocalPlaces: async () => [exact],
-    poiCategoryKeyForQuery: () => "onsen",
     categoryWordCandidates: async () => [place("山の湯", undefined, 32.8050, 130.7050)],
     currentPosition: async () => null,
     usualNames: () => ["いつものバス停"],
@@ -301,8 +365,10 @@ const routeStopsByName = new Map([["目的地前", ["s:d1"]]]);
   await api.startSimpleVoiceRoute("温泉");
   await flush();
   const state = api.state();
-  assert.equal(state.phase, "result", "完全一致があればカテゴリ候補より先に確定する");
-  assert.equal(state.result.placeLabel, "湯らっくす");
+  assert.equal(state.message, "湯らっくすですか？");
+  api.answer(true);
+  api.answer(false);
+  assert.equal(api.state().message, "山の湯ですか？");
 }
 // 出発地が決まらない場合：行き方は組み立てず、理由を出す。
 {
@@ -313,6 +379,10 @@ const routeStopsByName = new Map([["目的地前", ["s:d1"]]]);
   });
   api.setData(routeData, routeStopsByName);
   await api.startSimpleVoiceRoute("熊本城");
+  assert.equal(api.state().phase, "confirm");
+  assert.equal(api.state().message, "熊本城で合ってる？");
+  assert.equal(api.state().result, null);
+  api.answer(true);
   await flush();
   const state = api.state();
   assert.equal(state.phase, "message");
@@ -330,6 +400,10 @@ const routeStopsByName = new Map([["目的地前", ["s:d1"]]]);
   });
   api.setData(routeData, routeStopsByName);
   await api.startSimpleVoiceRoute("熊本城");
+  assert.equal(api.state().phase, "confirm");
+  assert.equal(api.state().message, "熊本城で合ってる？");
+  assert.equal(api.state().result, null);
+  api.answer(true);
   await flush();
   const state = api.state();
   assert.equal(state.phase, "result");
@@ -346,6 +420,9 @@ const routeStopsByName = new Map([["目的地前", ["s:d1"]]]);
   api.setData(routeData, routeStopsByName);
   await api.startSimpleVoiceUnified("桜町バスターミナル");
   await flush();
+  assert.deepEqual(calls.openedStops, []);
+  assert.equal(api.state().message, "桜町バスターミナルで合ってる？");
+  api.answer(true);
   assert.deepEqual(calls.openedStops, ["桜町バスターミナル"], "バス停が定まればそのバス停を開く");
   assert.equal(calls.placeSearches, 0, "バス停が定まれば場所は探さない");
   assert.equal(api.state().phase, "idle", "行き方の流れには進まない");
@@ -362,6 +439,10 @@ const routeStopsByName = new Map([["目的地前", ["s:d1"]]]);
   });
   api.setData(routeData, routeStopsByName);
   await api.startSimpleVoiceUnified("熊本城");
+  assert.equal(api.state().phase, "confirm");
+  assert.equal(api.state().message, "熊本城で合ってる？");
+  assert.equal(api.state().result, null);
+  api.answer(true);
   await flush();
   assert.deepEqual(calls.openedStops, [], "バス停は開かない");
   assert.equal(api.state().phase, "result", "場所が定まれば行き方の結果になる");
@@ -381,7 +462,7 @@ const routeStopsByName = new Map([["目的地前", ["s:d1"]]]);
   assert.equal(state.candidates.length, 2);
   assert.equal(calls.resultsRendered, 0, "バス停候補の一覧には戻さない");
 }
-// 場所として見つからず、バス停の候補が残っていればホームの候補ボタンへ渡す。
+// 場所として見つからず、バス停の候補が残っていれば一件ずつ聞き返す。
 {
   const { api, calls } = makeHarness({
     simpleStopVoiceChoice: () => ({ pick: null, candidates: [{ name: "桜町バスターミナル" }, { name: "桜町北" }] }),
@@ -391,25 +472,41 @@ const routeStopsByName = new Map([["目的地前", ["s:d1"]]]);
   await api.startSimpleVoiceUnified("さくらまち");
   await flush();
   const state = api.state();
-  assert.equal(state.view, "home", "バス停候補はホームで選んでもらう");
-  assert.equal(state.phase, "idle");
-  assert.equal(calls.resultsRendered, 1, "ホームの候補ボタン（大きなボタン）が描かれる");
-  assert.deepEqual(calls.openedStops, [], "候補の段階ではバス停を開かない");
+  assert.equal(state.message, "桜町バスターミナルですか？");
+  api.answer(false);
+  assert.equal(api.state().message, "桜町北ですか？");
+  api.answer(true);
+  assert.deepEqual(calls.openedStops, []);
+  api.answer(true);
+  assert.deepEqual(calls.openedStops, ["桜町北"]);
 }
-// どちらにも無ければ、見つからない理由を声の画面の大きな案内で出す。
+// 全候補を断っても一回。三回目はボタン一覧へ戻る。
 {
   const { api, calls } = makeHarness({
-    simpleStopVoiceChoice: () => ({ pick: null, candidates: [] }),
-    searchLocalPlaces: async () => [],
+    searchLocalPlaces: async q => q === "店" ? [place("東店", 2), place("西店", 2)] : [],
   });
-  api.setData(routeData, routeStopsByName);
-  await api.startSimpleVoiceUnified("そらとぶバス");
-  await flush();
-  const state = api.state();
-  assert.equal(state.view, "voice");
-  assert.equal(state.phase, "message");
-  assert.ok(state.message.includes("は見つからなかったよ"), state.message);
-  assert.equal(calls.resultsRendered, 0);
+  await api.startSimpleVoiceUnified("店");
+  api.answer(false);
+  api.answer(false);
+  assert.equal(calls.target, "simple-form");
+  const first = calls.spoken.at(-1);
+  await api.startSimpleVoiceUnified("不明");
+  assert.notEqual(calls.spoken.at(-1), first);
+  assert.equal(calls.target, "simple-form");
+  await api.startSimpleVoiceUnified("不明");
+  assert.equal(api.state().view, "home");
+  assert.equal(calls.target, "simple-dests");
+  assert.equal(calls.spoken.at(-1), "ボタンで選ぶ画面にしますね");
+  assert.equal(api.state().result, null);
+  assert.deepEqual(calls.openedStops, []);
+}
+{
+  const { api, calls } = makeHarness();
+  api.disable();
+  await api.startSimpleVoiceUnified("病院");
+  assert.equal(calls.placeSearches, 0);
+  assert.equal(calls.renders, 0);
+  assert.deepEqual(calls.spoken, []);
 }
 
 // --- 帰りの組み立て（simpleVoiceShowReturn／行きと帰りの入れ替わり） ---
@@ -433,6 +530,10 @@ const returnStopsByName = new Map([["最寄りバス停", ["s:o1"]], ["目的地
   });
   api.setData(returnData, returnStopsByName);
   await api.startSimpleVoiceRoute("熊本城");
+  assert.equal(api.state().phase, "confirm");
+  assert.equal(api.state().message, "熊本城で合ってる？");
+  assert.equal(api.state().result, null);
+  api.answer(true);
   await flush();
   const result = api.state().result;
   assert.equal(result.direction, "out", "行きの結果には向き（out）が付く");
@@ -460,6 +561,10 @@ const returnStopsByName = new Map([["最寄りバス停", ["s:o1"]], ["目的地
   });
   api.setData(returnData, returnStopsByName);
   await api.startSimpleVoiceRoute("熊本城");
+  assert.equal(api.state().phase, "confirm");
+  assert.equal(api.state().message, "熊本城で合ってる？");
+  assert.equal(api.state().result, null);
+  api.answer(true);
   await flush();
   const outbound = api.state().result;
   await api.showReturn();
@@ -491,6 +596,10 @@ const returnStopsByName = new Map([["最寄りバス停", ["s:o1"]], ["目的地
   });
   api.setData(returnData, returnStopsByName);
   await api.startSimpleVoiceRoute("熊本城");
+  assert.equal(api.state().phase, "confirm");
+  assert.equal(api.state().message, "熊本城で合ってる？");
+  assert.equal(api.state().result, null);
+  api.answer(true);
   await flush();
   assert.equal(api.state().result.destStopName, "目的地前",
     "便が無ければ行き先の最寄りのバス停が帰りの出発点になる");
@@ -556,8 +665,8 @@ assert.ok(simpleJs.includes("recognition.continuous = false"), "continuous が�
 assert.ok(simpleJs.includes("voicePlaceQuery(text)"), "言い回しの除去を使っていない");
 assert.ok(simpleJs.includes("searchLocalPlaces(query)"), "同梱候補の解決を使っていない");
 assert.ok(simpleJs.includes("void startSimpleVoiceUnified(text)"), "認識結果が統合解決に接続していない");
-assert.ok(simpleJs.includes("startSimpleVoiceRoute(voicePlaceQuery(text) || text)"), "場所の解決へ言い回し除去つきでつながっていない");
-assert.ok(simpleJs.includes("simpleStopVoiceChoice(text)"), "バス停の解決が統合解決に接続していない");
+assert.ok(simpleJs.includes("startSimpleVoiceRoute(query,"), "場所の解決へ言い回し除去つきでつながっていない");
+assert.ok(simpleJs.includes("simpleStopVoiceChoice(query)"), "バス停の解決が統合解決に接続していない");
 assert.ok(!simpleJs.includes("route-voice"), "通常モードの声の入口と混ざっている");
 // 画面遷移に声の画面が含まれている。
 assert.ok(simpleJs.includes('$("simple-voice").hidden = simpleView !== "voice"'),
@@ -574,4 +683,4 @@ assert.ok(simpleJs.includes("void simpleVoiceShowReturn(++simpleVoiceRequest)"),
 assert.ok(simpleJs.includes("simpleVoiceShowOutbound();"), "「行きを見る」が行きの復元に接続していない");
 assert.ok(simpleJs.includes('returning ? "帰りのバス"'), "帰りの結果の題が出し分けられていない");
 
-console.log("test-simplevoice: OK（決め方5＋ID群＋出発地4＋読み上げ3＋流れ5＋統合5＋帰り5＋配線）");
+console.log("test-simplevoice: OK");

@@ -224,7 +224,7 @@ function makeClient() {
     function selectBottomTab() {}
     const simpleKey = "kumamoto-bus-simple";
     let simpleMode = false, simpleView = "home";
-    let simpleVoiceRequest = 0, simpleDutyRequest = 0;
+    let simpleVoiceRequest = 0, simpleVoiceFailures = 0, simpleDutyRequest = 0;
     let simpleCodeDigits = "", simpleCodeBusy = false, simpleCodeSession = 0;
     let simpleDestNotice, simpleHomeNotice, simpleLineNotice;
     const simpleCodeGuard = makeGenerationGuard();

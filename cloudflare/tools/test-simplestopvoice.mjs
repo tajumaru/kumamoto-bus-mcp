@@ -115,10 +115,10 @@ assert.ok(simpleJs.includes("voiceStopGuard(recognition"), "10秒の見張りを
 assert.ok(simpleJs.includes("recognition.continuous = false"), "continuous が明示されていない");
 // 認識結果は統合解決（バス停→場所の順）に渡る。
 assert.ok(simpleJs.includes("void startSimpleVoiceUnified(text)"), "声の語が統合解決に接続していない");
-assert.ok(simpleJs.includes("simpleStopVoiceChoice(text)"), "声の語がバス停の解決に接続していない");
-assert.ok(simpleJs.includes("simpleOpenStop(stopChoice.pick.name)"), "定まったバス停を開いていない");
+assert.ok(simpleJs.includes("simpleStopVoiceChoice(query)"), "声の語がバス停の解決に接続していない");
+assert.ok(simpleJs.includes("simpleOpenStop(chosen.name)"), "定まったバス停を開いていない");
 // バス停に定まらなければ、行き方の流れへつなぐ。
-assert.ok(simpleJs.includes("startSimpleVoiceRoute(voicePlaceQuery(text) || text)"), "行き方の流れに接続していない");
+assert.ok(simpleJs.includes("startSimpleVoiceRoute(query,"), "行き方の流れに接続していない");
 // 候補が複数の時は通常の候補ボタン（大きなボタン）に流す。
 assert.ok(simpleJs.includes("renderSimpleResults()"), "候補ボタンの表示に接続していない");
 // 許可拒否の時は「聞き取れなかった」とは言わず、許可へ案内する。

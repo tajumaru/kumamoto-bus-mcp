@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="489">
+<meta name="busdoko-app-version" content="490">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -352,6 +352,7 @@ function splashIsDay(now) {
         <button type="submit" class="simple-search-btn">検索</button>
         <button type="button" id="simple-stop-voice-button" class="icon-btn" aria-label="声で探す" aria-pressed="false" disabled hidden><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button>
       </form>
+      <p id="simple-voice-privacy" class="simple-hint" hidden>声で探すとき、音声が端末の外に送られることがあります。</p>
       <p id="simple-stop-voice-status" class="simple-stop-voice-status" role="status" hidden></p>
       <div id="simple-results"></div>
     </div>
