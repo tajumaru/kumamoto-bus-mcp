@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const src = await readFile(new URL("../public/js/realtime.js", import.meta.url), "utf8");
-const start = src.indexOf("function shortenAlertDescription");
+const start = src.indexOf("function isTouchPaymentNotice");
 assert.ok(start >= 0);
-const shorten = new Function("return " + src.slice(start, src.indexOf("\n}\n", start) + 2))();
+const shorten = new Function(src.slice(start, src.indexOf("function renderAlertsBanner", start)) + "\nreturn shortenAlertDescription;")();
 
 assert.equal(shorten("小山団地 20:39発 五丁行きは前運行市内交通渋滞による遅延のため始発より約20分遅れて運行いたします。お急ぎのところ申し訳ございませんが何卒よろしくお願い申し上げます。"),
   "小山団地 20:39発の五丁行きは、約20分遅れます。");

@@ -320,10 +320,14 @@ function rtLocalTick() {
 // まま差し替える。
 let alertsBannerSignature = null;
 
+// 注意事項などの追記がある場合は表示を残す。
+function isTouchPaymentNotice(text) {
+  return typeof text === "string" && /^【タッチ決済対応】熊本のバスでは、クレジットカード等のタッチ決済で運賃がお支払いいただけます。小銭不要でスムーズに移動が可能です。ぜひご利用ください。?$/.test(text);
+}
+
 function shortenAlertDescription(text) {
   if (typeof text !== "string" || /[\r\n\u2028\u2029]|運休|再開|迂回/.test(text)) return text;
-  // 注意事項などの追記を消さないよう、タグ付きの定型文だけを短縮する。
-  if (/^【タッチ決済対応】熊本のバスでは、クレジットカード等のタッチ決済で運賃がお支払いいただけます。小銭不要でスムーズに移動が可能です。ぜひご利用ください。?$/.test(text)) {
+  if (isTouchPaymentNotice(text)) {
     return "クレジットカードをタッチするだけで運賃が払えます。小銭はいりません。";
   }
 
@@ -347,8 +351,9 @@ function shortenAlertDescription(text) {
 }
 
 function renderAlertsBanner(banner, alerts) {
-  const related = relatedAlerts(alerts);
-  const ordered = [...alerts].sort((a, b) => Number(related.has(b)) - Number(related.has(a)));
+  const visible = alerts.filter(alert => !isTouchPaymentNotice(alert.description));
+  const related = relatedAlerts(visible);
+  const ordered = visible.sort((a, b) => Number(related.has(b)) - Number(related.has(a)));
   const signature = JSON.stringify(ordered.map(alert =>
     [alert.header || "", alert.description || "", related.has(alert) ? 1 : 0]));
   if (signature === alertsBannerSignature) return;

@@ -21,7 +21,7 @@ function makeNode(tag) {
     querySelectorAll() { return this.children.filter(c => c.tag === "details"); },
   };
 }
-const element = tag => makeNode(tag);
+const element = (tag, text) => ({ ...makeNode(tag), text });
 const renderAlertsBanner = new Function(
   "element", "selection", "data",
   `function updateNoticeShelf() {}\n${relFn}\n${bannerSrc}\nreturn renderAlertsBanner;`,
@@ -90,4 +90,29 @@ console.log("test-alertsbanner: ok");
   const bodies = merged.children.filter(c => c.tag === "p");
   assert.equal(bodies.length, 2, "まとめた項目に本文が2つ入っていない");
 }
+
+// タッチ決済の定型文だけを除き、表示内容が同じなら作り直さない。
+const touch = {
+  header: "タッチ決済がご利用いただけます",
+  description: "【タッチ決済対応】熊本のバスでは、クレジットカード等のタッチ決済で運賃がお支払いいただけます。小銭不要でスムーズに移動が可能です。ぜひご利用ください。",
+};
+const delay = { header: "バスの遅れ", description: "10分遅れています。" };
+renderAlertsBanner(banner, [touch]);
+assert.equal(banner.hidden, true);
+assert.equal(banner.querySelectorAll().length, 0);
+
+renderAlertsBanner(banner, [touch, delay]);
+assert.equal(banner.hidden, false);
+assert.equal(banner.querySelectorAll().length, 1);
+assert.deepEqual(banner.children[1].children.map(node => node.text), [delay.header, delay.description]);
+const rebuilds = banner.rebuilds;
+renderAlertsBanner(banner, [delay]);
+assert.equal(banner.hidden, false);
+assert.equal(banner.rebuilds, rebuilds);
+assert.equal(banner.children[1].children[0].text, delay.header);
+
+renderAlertsBanner(banner, [{ ...touch, description: touch.description.slice(0, -1) }]);
+assert.equal(banner.hidden, true);
+renderAlertsBanner(banner, [{ ...touch, description: touch.description + "一部の路線は対象外です。" }]);
+assert.equal(banner.hidden, false);
 console.log("test-alertsbanner OK");
