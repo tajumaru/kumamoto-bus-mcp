@@ -334,6 +334,35 @@ function makeRouteEnv(stopList, tripList, times, walkByName = new Map(), place =
 }
 
 const at = minutes => start + minutes * 60;
+// 保田窪一丁目 7:25 発。降車後の徒歩も含めて到着を比較する。
+{
+  const place = { lat: 32.80126, lon: 130.71281 };
+  const ids = new Set(["a", "b"]);
+  for (const [first, later, destination, expected] of [
+    [380, 120, place, "水道町"],
+    [120, 380, place, "九品寺交差点"],
+    [380, 120, null, "九品寺交差点"],
+    [300, 120, place, "九品寺交差点"], // 徒歩込みで同着
+  ]) {
+    const stops = [
+      { id: "o", name: "保田窪一丁目" },
+      { id: "a", name: "九品寺交差点", lat: place.lat + first / 111000, lon: place.lon },
+      { id: "b", name: "水道町", lat: place.lat + later / 111000, lon: place.lon },
+      { id: "x", name: "乗換駅", lat: 32.8, lon: 130.75 },
+    ];
+    for (const transfer of [false, true]) {
+      const trips = transfer ? [[[0, 445], [3, 450]], [[3, 455], [1, 465], [2, 467]]]
+        : [[[0, 445], [1, 465], [2, 467]]];
+      const times = { o: { 0: [[445, 0, 0, 0]] }, a: {}, b: {}, x: transfer ? { 0: [[455, 1, 1, 1]] } : {} };
+      const env = makeRouteEnv(stops, trips, times, new Map(), destination);
+      for (const deadline of [null, at(469)]) {
+        const cards = await env.collectRouteCards("保田窪一丁目", ids, at(440), deadline, {});
+        assert.equal(cards[0]?.node.arrStopName, expected, JSON.stringify({ first, later, destination, transfer, deadline }));
+      }
+    }
+  }
+}
+
 
 // 水前寺駅前を別ののりばで再訪する同一便。先に通る上保田窪には戻れない。
 {
