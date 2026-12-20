@@ -44,6 +44,7 @@ const { paintEventPop, paintKansuiEntry, updateNoticeShelf } = new Function("$",
   const button = (text, click) => ({ ...element("button", text), click });
   const bousaiData = {}, kansuiActive = () => true, kansuiSpots = () => [{}, {}];
   const currentEventPops = () => currents, eventTripCard = event => event;
+  const currentDutyCardLabel = () => "";
   const eventPopSignatures = new WeakMap();
   ${extract("function updateNoticeShelf()")}
   ${extract("function prepareEventPop(")}
