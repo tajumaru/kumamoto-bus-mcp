@@ -1504,6 +1504,7 @@
   @media (prefers-reduced-motion: reduce) {
     body:not(.simple-mode) .road::before { animation: none; }
   }
+  body.text-input-focused #bottom-bar { display: none; }
   #bottom-bar {
     --bottom-bar-gap: calc(.75rem + env(safe-area-inset-bottom, 0px));
     position: fixed;
