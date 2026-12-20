@@ -41,6 +41,8 @@ def build(name, steps):
         "viewport": {"width": 375, "height": 812},  # iPhone 13 Mini 相当
         "steps": steps,
     }
+    if name == "19-visual-favorites":
+        cfg["disable_bus_ads"] = True
     path = os.path.join(HERE, f"{name}.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=1)

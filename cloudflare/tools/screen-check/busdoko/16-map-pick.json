@@ -56,5 +56,6 @@
  "viewport": {
   "height": 844,
   "width": 390
- }
+ },
+ "disable_bus_ads": true
 }

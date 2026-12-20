@@ -133,5 +133,6 @@
    "action": "shot",
    "name": "card-detail"
   }
- ]
+ ],
+ "disable_bus_ads": true
 }

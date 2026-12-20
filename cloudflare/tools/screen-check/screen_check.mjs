@@ -81,6 +81,14 @@ try {
   });
   const page = await browser.newPage({ viewport });
   if (config.clock_start) await page.clock.install({ time: new Date(config.clock_start) });
+  // 外部のPRが操作中に開かないよう、初回表示前にアプリの「広告を出さない」を選ぶ。
+  if (config.disable_bus_ads) {
+    await page.addInitScript(origin => {
+      if (location.origin === origin && window === window.top) {
+        localStorage.setItem("kumamoto-bus-ads-off", "1");
+      }
+    }, new URL(url).origin);
+  }
   if (config.mock_push_key) {
     // initPush は鍵を受け取った直後に一度だけ登録を調べる。
     // 即時応答で初回の Service Worker 登録を追い越さないようにする。

@@ -124,5 +124,6 @@
    "expect": true,
    "js": "(()=>{const a=window.__audit;return !!a && a.counts.severeOverlaps===0;})()"
   }
- ]
+ ],
+ "disable_bus_ads": true
 }
