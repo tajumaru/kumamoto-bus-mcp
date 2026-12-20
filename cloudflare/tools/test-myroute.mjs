@@ -7,7 +7,7 @@ const [home, departures, places, realtime, route, core] = await Promise.all(
 );
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 assert.match(html, /<button type="button" id="my-route-clear"[^>]* hidden>消す<\/button>/);
-assert.match(html, /<form id="my-route-form" hidden>\s*<button type="button" id="my-route-cancel">キャンセル<\/button>\s*<div id="my-route-search">/);
+assert.match(html, /<form id="my-route-form" hidden>\s*<div id="my-route-search">/);
 
 function fn(source, name) {
   const start = source.indexOf(`function ${name}(`);
@@ -19,7 +19,7 @@ const css = await readFile(new URL("../public/style.css", import.meta.url), "utf
 assert.match(css, /:has\(#my-route-view:not\(\[hidden\]\)\)[^{]*\{ padding-bottom: var\(--bottom-bar-space\);/);
 assert.doesNotMatch(css, /my-route-form-open/);
 assert.match(css, /#my-route-search-results button\s*\{[^}]*width: 100%;[^}]*min-height: 48px;/);
-assert.match(html, /<main id="my-route-view" aria-labelledby="my-route-title" hidden>\s*<h2 id="my-route-title" tabindex="-1">いつものバスを登録する<\/h2>\s*<form id="my-route-form"/);
+assert.match(html, /<main id="my-route-view" aria-labelledby="my-route-title" hidden>\s*<div class="my-route-head">\s*<h2 id="my-route-title" tabindex="-1">いつものバスを登録する<\/h2>\s*<button type="button" id="my-route-cancel">キャンセル<\/button>\s*<\/div>\s*<form id="my-route-form"/);
 
 let focused;
 class Node extends EventTarget {
