@@ -1984,7 +1984,7 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
     // 出さない。直通より遅く出られる・早く着ける候補は残す。
     const dominatedByDirect = (dep, total) => directs.some(direct => direct.dep >= dep &&
       direct.arr + destWalkSeconds(direct.arrStopName) <= total);
-    for (const transfer of await transferOptions(originName, destinationIds, earliest ?? now, deadline, arrivalLimit, isCurrent, withLive)) {
+    for (const transfer of await transferOptions(originName, destinationIds, earliest ?? now, deadline, arrivalLimit, isCurrent, withLive, destWalkSeconds)) {
       if (!isCurrent()) return [];
       addTransferCard(transfer, dominatedByDirect);
     }
@@ -2003,7 +2003,7 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
         direct.arr + destWalkSeconds(direct.arrStopName));
     }
     const arrivesAfterBestDirect = (dep, total) => total > bestDirectTotal;
-    for (const transfer of await transferOptions(originName, destinationIds, withLive ? earliest ?? now : now, null, undefined, isCurrent, withLive)) {
+    for (const transfer of await transferOptions(originName, destinationIds, withLive ? earliest ?? now : now, null, undefined, isCurrent, withLive, destWalkSeconds)) {
       if (!isCurrent()) return [];
       if (earliest !== null && transfer.dep1 < earliest) continue;
       addTransferCard(transfer, arrivesAfterBestDirect);
@@ -2049,7 +2049,7 @@ async function nearestMissCards(originName, destinationIds, now, deadline, marks
   // 乗り換えは、指定時刻の3時間前から出る便を起点に探す（市内の
   // 乗り換え旅程はその範囲に収まる）。
   const anchor = Math.max(earliest ?? now, deadline - 3 * 3600);
-  for (const t of await transferOptions(originName, destinationIds, anchor, null, undefined, isCurrent, withLive)) {
+  for (const t of await transferOptions(originName, destinationIds, anchor, null, undefined, isCurrent, withLive, destWalkSeconds)) {
     if (!isCurrent()) return [];
     const total = t.destArrival + destWalkSeconds(t.arrStopName);
     if (total <= deadline) continue;
