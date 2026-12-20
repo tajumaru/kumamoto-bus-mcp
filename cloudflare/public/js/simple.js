@@ -1144,7 +1144,7 @@ function renderSimpleVoice() {
       const fromName = item.arrStopName;
       const from = walkDiagramAlightPoint(fromName, { leg, bus: itineraryLegBus(leg) });
       if (!from || (from[0] === to[0] && from[1] === to[1])) return;
-      const button = element("button", "降りてからの図を見る", "walk-diagram-open");
+      const button = element("button", "降りたあとの歩き方を見る", "walk-diagram-open");
       button.type = "button";
       addLazyWalkDiagramButton({ simpleResult: result }, card, button,
         { fromName, toName: placeLabel, toDescription: "到着です", from, to });

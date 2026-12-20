@@ -94,7 +94,7 @@ const otherStop = { name: alightName, lat: b[0], lon: b[1] };
 
 async function renderDiagram({
   nearest = { name: "最寄りバス停", distance: 81 },
-  destinationPoint = c, road = true, stale = false, hidden = false, simple = false,
+  geometry = [a, b, c], destinationPoint = c, road = true, stale = false, hidden = false, simple = false,
   destination = { place: home, privateHome: true }, kind = "direct",
   walkDestMinutes = 2, stops = [otherStop, publicStop], hasRide = true,
   simpleResult = null, openTwice = false, retry = false, transfer = null, switchPending = false,
@@ -158,7 +158,7 @@ async function renderDiagram({
       if (stale) switchItinerary();
       return {
         ok: road || (retry && urls.length > 1),
-        json: async () => ({ routes: [{ geometry: { coordinates: [a, b, c].map(([lat, lon]) => [lon, lat]) } }] }),
+        json: async () => ({ routes: [{ geometry: { coordinates: geometry.map(([lat, lon]) => [lon, lat]) } }] }),
       };
     },
     lockBodyScroll() {},
@@ -178,7 +178,7 @@ async function renderDiagram({
   switchItinerary = env.switchItinerary;
   let row = walkRow;
   if (simpleResult) {
-    env.addLazyWalkDiagramButton({ simpleResult }, row, element("button", "降りてからの図を見る", "walk-diagram-open"),
+    env.addLazyWalkDiagramButton({ simpleResult }, row, element("button", "降りたあとの歩き方を見る", "walk-diagram-open"),
       { fromName: alightName, toName: "中央病院", from: a, to: c });
   } else if (destination?.privateHome && !transfer) {
     await env.addWalkDiagramButton(itinerary, walkRow);
@@ -201,7 +201,7 @@ async function renderDiagram({
   return { urls, button, row, rows: content.children[0]?.children, firstStatus, status,
     direction: content.children[1], directionCalls, modal: nodes["walk-diagram-modal"], close: env.closeWalkDiagram,
     finalButton: transfer && nodes["itinerary-steps"].children[5]?.children.at(-1).children
-      .find(node => node.text === "降りてからの図を見る"),
+      .find(node => node.text === "降りたあとの歩き方を見る"),
     async switchAndOpen() { env.showItinerary(kind, item); await transferButton().click(); },
   };
 }
@@ -213,6 +213,15 @@ assert.deepEqual(simpleDiagram.directionCalls, [{
   latlngs: [a, b, c], names: { fromName: alightName, toName: "中央病院" },
 }]);
 
+const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+assert.match(html, /id="walk-diagram-title"[^>]*>降りたあとの歩き方<\/p>/);
+function endpointText(row, heading = "バス停を探す") {
+  const [icon, label] = row.children;
+  const svg = html.split("</svg>" + heading)[0].split("<svg ").at(-1);
+  assert.equal(icon.innerHTML, "<svg " + svg.replaceAll("1em", "24") + "</svg>");
+  return label.children.map(node => node.text);
+}
+
 const expectedStart = ["降車バス停", "ここで降ります"];
 const diagram = await renderDiagram();
 assert.deepEqual(diagram.urls, [
@@ -221,10 +230,10 @@ assert.deepEqual(diagram.urls, [
 for (const coordinate of [home.lat, home.lon, home.name, encodeURIComponent(home.name)]) {
   assert.ok(!diagram.urls[0].includes(String(coordinate)));
 }
-assert.deepEqual(diagram.rows[0].children.map(node => node.text), expectedStart);
+assert.deepEqual(endpointText(diagram.rows[0]), expectedStart);
 assert.deepEqual(diagram.rows.slice(1, -2).map(row => row.children.at(-1)?.text ?? row.text),
   ["約2分 歩く", "右に曲がる", "約1分 歩く"]);
-assert.deepEqual(diagram.rows.at(-2).children.map(node => node.text), ["最寄りバス停", "自宅の最寄りのバス停"]);
+assert.deepEqual(endpointText(diagram.rows.at(-2)), ["最寄りバス停", "自宅の最寄りのバス停"]);
 assert.equal(diagram.rows.at(-1).text, "ここから自宅まで 約2分");
 assert.ok(!JSON.stringify(diagram.rows).includes(home.name));
 assert.equal(diagram.direction.text, "方向あってる？");
@@ -239,7 +248,7 @@ for (const [distance, minutes] of [[0, 1], [80, 1], [81, 2], [160, 2], [161, 3]]
   const same = await renderDiagram({ nearest: { name: "降車バス停", distance } });
   assert.deepEqual(same.urls, []);
   assert.equal(same.rows.length, 2);
-  assert.deepEqual(same.rows[0].children.map(node => node.text), expectedStart);
+  assert.deepEqual(endpointText(same.rows[0]), expectedStart);
   assert.equal(same.rows[1].text, `ここから自宅まで 約${minutes}分`);
   assert.equal(same.rows[1].className, "walk-diagram-segment");
   assert.match(same.direction.text, /方向ははっきりしません/);
@@ -269,14 +278,21 @@ assert.equal(dropped.button, undefined);
 assert.ok(dropped.row.children.some(node => node.text?.includes("地図で直接選んだ場所")));
 assert.deepEqual(dropped.urls, []);
 
+const rounded = await renderDiagram({
+  destination: publicDestination, geometry: [a, point(90, 0), point(90, 107)],
+});
+assert.equal(rounded.rows[0].className, "walk-diagram-segment");
+assert.deepEqual(rounded.rows.filter(row => row.className === "walk-diagram-segment").map(row => row.text),
+  ["降りてから 約3分 歩きます", "約2分 歩く", "約2分 歩く"]);
+
 const expectedPublicUrl =
   `https://router.project-osrm.org/route/v1/foot/${a[1]},${a[0]};${d[1]},${d[0]}?overview=full&geometries=geojson`;
 for (const kind of ["direct", "transfer"]) {
   const result = await renderDiagram({ destination: publicDestination, kind, openTwice: true });
-  assert.ok(result.button);
+  assert.equal(result.button.text, "降りたあとの歩き方を見る");
   assert.deepEqual(result.urls, [expectedPublicUrl]);
-  assert.deepEqual(result.rows[0].children.map(node => node.text), expectedStart);
-  assert.deepEqual(result.rows.at(-1).children.map(node => node.text), [facility.name, "到着です"]);
+  assert.deepEqual(endpointText(result.rows[1]), expectedStart);
+  assert.deepEqual(endpointText(result.rows.at(-1), "行き先から探す"), [facility.name]);
   assert.equal(result.direction, undefined);
 }
 
@@ -373,8 +389,8 @@ for (const fixture of [{ tram: true }, { sameName: true }, {}]) {
   const result = await renderDiagram({ ...transferOptions, transfer: transferFixture(fixture), openTwice: true });
   assert.deepEqual(result.urls, [transferUrl]);
   assert.equal(result.button.text, "乗り換えの徒歩の図を見る");
-  assert.deepEqual(result.rows[0].children.map(node => node.text), expectedStart);
-  assert.deepEqual(result.rows.at(-1).children.map(node => node.text),
+  assert.deepEqual(endpointText(result.rows[1]), expectedStart);
+  assert.deepEqual(endpointText(result.rows.at(-1)),
     [`${fixture.sameName ? alightName : "乗車バス停"}（2のりば）`, "ここで乗り換えます"]);
   assert.equal(result.direction, undefined);
   result.close();
