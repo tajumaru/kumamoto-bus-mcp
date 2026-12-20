@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """BusDoko 画面テスト一式を順に実行する。
 
+引数にファイル名を並べると、その画面だけ実行する（例: python3 run-all.py 11-settings-tiles.json）。
+
 やること:
   1. このリポジトリ自身のコードで predcheck データを生成する
      （アプリ本体は同じリポジトリの cloudflare/ を使う。外部 clone は使わない）
@@ -51,6 +53,12 @@ def run(cmd, **kw):
 
 
 def main():
+    selected = sys.argv[1:]
+    files = sorted(os.path.basename(p) for p in glob.glob(os.path.join(HERE, "[0-9]*.json")))
+    if selected:
+        if not set(selected) <= set(files):
+            sys.exit("対象の JSON ファイル名を指定してください")
+        files = sorted(set(selected))
     # 1. このリポジトリのコードで predcheck データを生成
     r = run(["node", os.path.join(REPO, "cloudflare/tools/build-predcheck.mjs")])
     if r.returncode != 0:
@@ -98,7 +106,6 @@ def main():
         print("当番医データの事前取得に失敗（テスト側の待ちで吸収します）")
 
     # 3. テスト実行
-    files = sorted(os.path.basename(p) for p in glob.glob(os.path.join(HERE, "[0-9]*.json")))
     gate = [f for f in files if f not in REFERENCE]
     reference = [f for f in files if f in REFERENCE]
     results = []

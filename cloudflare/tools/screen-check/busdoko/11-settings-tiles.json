@@ -21,7 +21,7 @@
   {
    "action": "assert_eval",
    "expect": true,
-   "js": "(()=>document.querySelectorAll('.display-tiles > button').length===4)()"
+   "js": "(()=>document.querySelectorAll('.display-tiles > button').length===5 && !!document.querySelector('.display-tiles > button#ads-toggle'))()"
   },
   {
    "action": "assert_eval",
@@ -33,6 +33,11 @@
    "selector": ".display-tiles"
   },
   {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const end=Date.now()+5000;while(document.querySelector('.startup-splash')?.checkVisibility({visibilityProperty:true})){if(Date.now()>=end)return false;await new Promise(r=>setTimeout(r,100));}return true;})()"
+  },
+  {
    "action": "shot",
    "name": "tiles"
   }
@@ -41,5 +46,6 @@
  "viewport": {
   "height": 844,
   "width": 390
- }
+ },
+ "disable_bus_ads": true
 }

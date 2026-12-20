@@ -120,5 +120,6 @@
    "action": "shot",
    "name": "badge"
   }
- ]
+ ],
+ "disable_bus_ads": true
 }
