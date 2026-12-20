@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 483;
+const APP_VERSION = 484;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -969,6 +969,21 @@ function listItem(parent, ...contents) {
   parent.append(node);
   return node;
 }
+
+function initKeyboardTabBar() {
+  const inputTypes = ["text", "search", "tel", "number", "email", "url", "password"];
+  function updateBar() {
+    const el = document.activeElement;
+    const editing = el && !el.readOnly && el.inputMode !== "none" &&
+      (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && inputTypes.includes(el.type)));
+    document.body.classList.toggle("text-input-focused", Boolean(editing));
+  }
+  document.addEventListener("focusin", updateBar);
+  // 入力欄同士の移動では、次のフォーカスが決まってから判定する。
+  document.addEventListener("focusout", () => setTimeout(updateBar, 0));
+  updateBar();
+}
+initKeyboardTabBar();
 
 // 配色は熊本城ブラック固定（:root の変数がその配色）。切り替えは持たない。
 const fontKey = "kumamoto-bus-font";
