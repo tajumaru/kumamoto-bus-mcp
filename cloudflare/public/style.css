@@ -178,6 +178,7 @@
      ホームのモックと同じ 1.55rem を明示する。カードの余白は
      section, aside の padding: 1rem で既に統一されている。 */
   h2 { font-size: 1.55rem; }
+  .search-heading { display: flex; align-items: center; gap: .2em; }
   .led h1 { margin: 0; }
   main, footer { max-width: 54rem; margin: auto; padding: 1rem; }
   /* 追従中の細い帯の下に、scrollIntoView で先頭へ寄せた要素が隠れないように。 */
