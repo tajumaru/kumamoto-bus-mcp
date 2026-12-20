@@ -1010,6 +1010,10 @@
   details.alert summary { cursor: pointer; font-weight: 650; }
   .rel-badge { display: inline-block; margin-left: .5rem; padding: .05rem .45rem; border-radius: 999px; background: var(--primary); color: var(--primary-ink); font-size: .72rem; font-weight: 700; vertical-align: .12em; }
   details.alert p { margin: .45rem 0 0; }
+  #alerts { padding-block: .4rem; }
+  #alerts h2 { font-size: 1.15rem; margin: 0 0 .15rem; }
+  #alerts details.alert { padding-block: 0; }
+  #alerts details.alert summary { min-height: 44px; padding-block: .25rem; }
   .bus .line { font-size: 1.08rem; font-weight: 650; margin: .2rem 0; }
   /* 「地図を見る」は詳細見出しのアイコン列（☆・共有・旗と同じ .icon-btn）に
      ピンのアイコンで同格に置く。地図を開いている間は、星やベルと同じく
