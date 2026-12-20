@@ -1,3 +1,10 @@
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: same-origin
+  Strict-Transport-Security: max-age=31536000
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://firebasestorage.googleapis.com https://disaportaldata.gsi.go.jp https://tilecache.rainviewer.com; connect-src 'self' https://router.project-osrm.org https://routing.openstreetmap.de https://asobeport-e327a.web.app https://api.open-meteo.com https://api.rainviewer.com https://nominatim.openstreetmap.org https://overpass-api.de https://overpass.kumi.systems; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'
+
 /sw.js
   Cache-Control: no-cache
 
