@@ -71,6 +71,13 @@
 
   function updateStatus() {
     if (!cells) return;
+    // エリアが1つも無い＝直近45分に観測されたバスが無い（深夜など）。
+    // 「遅れが無い」とは別のことなので、文言を分ける。
+    if (cells.length === 0) {
+      status.textContent = "今は走っているバスがありません";
+      map.invalidateSize();
+      return;
+    }
     const local = position && cells.find(cell => cell.bounds.contains(position));
     let worst = 0;
     let nearest = local && local.minutes >= 3 ? local : null;
