@@ -357,7 +357,8 @@ const nightline = eventsJson.events?.[1];
   ].join(NL))();
   let localTime = new Date("2026-12-15T12:00");
   let dutyOpened = false;
-  const renderers = new Function("currentDutyCardLabel", "openDutyEntry", "$", "element", "button", "readCurrents", "localStorage",
+  let available = false;
+  const renderers = new Function("availableDutyData", "currentDutyCardLabel", "openDutyEntry", "$", "element", "button", "readCurrents", "localStorage",
     "eventDirectionsButton", "openEventDirections", "lockBodyScroll", "unlockBodyScroll", "openEventTrip", [
     "let nightBusOpener = null;",
     "let eventListOpen = false; function updateNoticeShelf() {}",
@@ -374,7 +375,9 @@ const nightline = eventsJson.events?.[1];
     sliceBetween(homeSource, "function eventPopRow", FEND),
     sliceBetween(homeSource, "const eventPopSignatures", ";"),
     sliceBetween(homeSource, "function prepareEventPop", FEND),
-    sliceBetween(homeSource, "function paintEventPop", FEND),
+    'const dutyDayKeys = () => ({ today: "2026-12-18" });',
+    sliceBetween(homeSource, "let dutyCardDay", FEND),
+    sliceBetween(homeSource, "function renderEventPop", FEND),
     sliceBetween(homeSource, "function applyEventAccent", FEND),
     sliceBetween(homeSource, "function eventTripCard", FEND),
     sliceBetween(homeSource, "function openNightBus", FEND),
@@ -383,7 +386,7 @@ const nightline = eventsJson.events?.[1];
     sliceBetween(homeSource, "function eventMatchdayCard", FEND),
     sliceBetween(homeSource, "function eventNoticePanel", FEND),
     sliceBetween(homeSource, "function appendEventOfficialLink", FEND),
-    "return () => { paintEventPop(); };",
+    "return paintEventPop;",
   ].join(NL));
   let definition = event;
   let now = Date.parse("2026-12-11T15:00:00+09:00");
@@ -395,7 +398,7 @@ const nightline = eventsJson.events?.[1];
   };
   let searched;
   let tripOpened;
-  const paint = renderers(() => label(localTime), () => { dutyOpened = true; }, id => boxes[id], element, testButton, () => {
+  const paint = renderers(async () => available, () => label(localTime), () => { dutyOpened = true; }, id => boxes[id], element, testButton, () => {
     const parts = eventNowParts(now);
     const dismissed = JSON.parse(stored.get("dismissed") ?? "{}");
     return [definition].flat()
@@ -511,12 +514,19 @@ const nightline = eventsJson.events?.[1];
   normal.children[0].click();
   assert.equal(normal.children.length, definition.length + 1);
   localTime = new Date("2026-12-18T17:00");
-  paint();
+  await paint();
+  assert.equal(normal.children.length, definition.length + 1);
+  available = true;
+  await paint();
   assert.equal(normal.children.at(-1).children[0].text, "🏥 週末の当番医");
   normal.children[0].click();
   assert.equal(normal.children.length, 2);
   normal.children[1].children[0].click();
   assert.ok(dutyOpened);
+  available = false;
+  await paint();
+  assert.equal(normal.children.length, 1, "受付終了後はお知らせだけ残す");
+  available = true;
 
   definition = [];
   for (const [time, expected] of [
@@ -532,7 +542,7 @@ const nightline = eventsJson.events?.[1];
     ["2027-01-04T00:00", ""],
   ]) {
     localTime = new Date(time);
-    paint();
+    await paint();
     assert.equal(normal.hidden, !expected, time);
     assert.equal(normal.children.length, expected ? 1 : 0, time);
     if (expected) assert.equal(normal.children[0].children[0].text, "🏥 " + expected, time);
