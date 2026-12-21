@@ -1324,7 +1324,6 @@
   /* かんたんモードのフッターは従来どおり無地の1行クレジットのままにする
      （車体の意匠と車輪は通常モードだけ）。 */
   body.simple-mode .footer-wheel { display: none; }
-  .simple-exit-btn { display: block; width: 100%; font-size: 1.25rem; font-weight: 800; padding: 1rem; border-radius: 1rem; }
   .simple-stop-btn { display: block; width: 100%; text-align: left; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   .simple-hint { font-size: .95rem; color: var(--muted); margin: 0 0 .2rem; }
   .simple-del-confirm { background: white; border: 2px solid var(--alert); border-radius: 1rem; padding: 1rem 1.2rem; margin: .5rem 0; }

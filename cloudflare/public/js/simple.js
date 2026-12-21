@@ -48,7 +48,7 @@ function applySimpleMode(on, save = true, view = "home") {
     renderSimpleViews();
     window.scrollTo({ top: 0 });
   } else {
-    for (const id of ["simple-settings", "simple-qr", "simple-exit", "simple-home", "simple-departures", "simple-details", "simple-voice", "simple-duty-view", "simple-return-view"]) {
+    for (const id of ["simple-settings", "simple-qr", "simple-home", "simple-departures", "simple-details", "simple-voice", "simple-duty-view", "simple-return-view"]) {
       $(id).hidden = true;
     }
     window.scrollTo({ top: 0 });
@@ -69,7 +69,6 @@ function renderSimpleViews() {
   if (simpleView !== "qr" && $("simple-qr").hidden === false) stopSimpleCamera();
   $("simple-qr").hidden = simpleView !== "qr";
   $("simple-settings").hidden = simpleView !== "settings";
-  $("simple-exit").hidden = simpleView === "settings" || simpleView === "qr";
   $("simple-home").hidden = simpleView !== "home";
   $("simple-departures").hidden = simpleView !== "departures";
   $("simple-details").hidden = simpleView !== "details";
@@ -1659,7 +1658,6 @@ $("simple-normal").addEventListener("click", () => applySimpleMode(false));
 $("simple-home-edit").addEventListener("click", () => openHomePlaceModal());
 $("simple-home-stop-edit").addEventListener("click", () => openHomePlaceModal("simple-home-stop"));
 
-$("simple-off").addEventListener("click", () => applySimpleMode(false));
 $("simple-dep-back").addEventListener("click", () => {
   eventTripGuard.invalidate();
   showBusGuard.invalidate();
