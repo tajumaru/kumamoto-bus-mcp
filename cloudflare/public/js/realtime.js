@@ -374,7 +374,7 @@ function paintCachedAlerts() {
     if (banner) renderAlertsBanner(banner, cached.alerts);
   } catch { /* 読めなければ初回表示なしで通常どおり */ }
 }
-if (typeof document.addEventListener === "function") {
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
   document.addEventListener("DOMContentLoaded", paintCachedAlerts);
 }
 
