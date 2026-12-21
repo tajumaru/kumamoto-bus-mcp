@@ -2573,7 +2573,26 @@ export function parseWeatherForecast(forecast, nowMs) {
     || typeof office !== "string" || !office.trim()) return null;
 
   const date = `${today.slice(0, 4)}-${today.slice(4, 6)}-${today.slice(6, 8)}`;
-  return { date, weatherCode, reportDatetime, office };
+  const tomorrow = jstDateKey(nowMs + 86400000);
+  const nextCode = codes[times.findIndex(time => jstDateKey(time) === tomorrow)];
+  const tomorrowCode = typeof nextCode === "string" && /^\d{3}$/.test(nextCode) ? nextCode : null;
+  const pop = maxDailyPop(report.timeSeries[1], today);
+  return { date, weatherCode, tomorrowCode, pop, reportDatetime, office };
+}
+
+function maxDailyPop(series, today) {
+  if (!Array.isArray(series?.areas) || !Array.isArray(series.timeDefines)) return null;
+  const pops = series.areas.find(entry => entry?.area?.code === "430010")?.pops;
+  if (!Array.isArray(pops) || pops.length !== series.timeDefines.length) return null;
+
+  let max = null;
+  for (const [i, value] of pops.entries()) {
+    if (typeof value !== "string" || !/^\d+$/.test(value) || Number(value) > 100) continue;
+    const time = series.timeDefines[i];
+    const ms = typeof time === "string" ? Date.parse(time) : NaN;
+    if (Number.isFinite(ms) && jstDateKey(ms) === today) max = Math.max(max ?? 0, Number(value));
+  }
+  return max;
 }
 
 async function fetchWeatherForecast(fetcher, nowMs) {
@@ -2585,7 +2604,7 @@ async function fetchWeatherForecast(fetcher, nowMs) {
 
 async function weatherResponse() {
   const nowMs = Date.now();
-  const cacheKey = new Request(`https://weather.internal/api/weather/v1/${jstDateKey(nowMs)}`);
+  const cacheKey = new Request(`https://weather.internal/api/weather/v2/${jstDateKey(nowMs)}`);
   const cache = typeof caches !== "undefined" ? caches.default : null;
   if (cache) {
     const hit = await cache.match(cacheKey);

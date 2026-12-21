@@ -2102,17 +2102,33 @@ function weatherMarksFor(code) {
 
 async function loadWeather() {
   const line = $("weather-line");
-  if (!line || simpleMode) return;
-  let marks = null;
+  if (!line) return;
+  let data;
   try {
-    const data = await getJson("/api/weather", { cache: "no-store" });
-    marks = weatherMarksFor(data?.weatherCode);
+    data = await getJson("/api/weather", { cache: "no-store" });
   } catch {
     // 取得に失敗したら前回の予報も隠す。
   }
-  line.firstElementChild.textContent = marks ?? "";
-  if (marks) line.setAttribute("aria-label", `今日の天気 ${marks}（気象庁）`);
+  const marks = weatherMarksFor(data?.weatherCode);
   line.hidden = !marks;
+  if (!marks) {
+    line.firstElementChild.textContent = "";
+    return;
+  }
+  const parts = [marks];
+  const labels = [`今日の天気 ${marks}`];
+  if (Number.isFinite(data.pop)) {
+    const pop = `降水確率${data.pop}%`;
+    parts.push(pop);
+    labels.push(pop);
+  }
+  const tomorrow = weatherMarksFor(data.tomorrowCode);
+  if (tomorrow) {
+    parts.push(`明日${tomorrow}`);
+    labels.push(`明日の天気 ${tomorrow}`);
+  }
+  line.firstElementChild.textContent = parts.join(" ");
+  line.setAttribute("aria-label", `${labels.join("、")}（気象庁）`);
 }
 
 // 戻ってきた時に注意報の帯が遅れて出て「ちらつく」のを防ぐため、
