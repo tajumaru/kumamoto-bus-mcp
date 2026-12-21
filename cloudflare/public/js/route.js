@@ -1071,7 +1071,7 @@ function itineraryMapModel(kind, item, walk, now) {
 async function fetchWalkRouteLatLngs(from, to) {
   try {
     const response = await fetch(
-      `https://router.project-osrm.org/route/v1/foot/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson`,
+      `https://routing.openstreetmap.de/routed-foot/route/v1/driving/${from[1]},${from[0]};${to[1]},${to[0]}?overview=full&geometries=geojson`,
       { signal: timeoutSignal(8000) });
     if (!response.ok) return null;
     const result = await response.json();
