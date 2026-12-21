@@ -319,6 +319,10 @@ function toggleRouteFold() {
   updateDetails();
 }
 
+function updateDetailDelayMap(delay) {
+  $("detail-delay-map").hidden = simpleMode || !Number.isFinite(delay) || delay < 180;
+}
+
 function updateDetails() {
   if (!activeBus) return;
   const calls = data.trips[activeBus.index];
@@ -329,6 +333,7 @@ function updateDetails() {
   const live = currentTrip(activeBus);
   // 「乗ってから約○分」の起点は、乗車バス停の予測時刻（遅れ込み）。
   const boardingCall = estimate(activeBus, activeBus.position, false, live);
+  updateDetailDelayMap(boardingCall.delay);
   const at = eventPosition(activeBus, live);
   const alightTarget = alightTargetOf(activeBus);
   // 畳みの状態は便ごとに持つ。便が替わったら畳んだ状態から始める。

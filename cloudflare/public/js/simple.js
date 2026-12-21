@@ -30,6 +30,7 @@ function applySimpleMode(on, save = true, view = "home") {
   }
   const returningToNormal = simpleMode && !on;
   simpleMode = on;
+  if (returningToNormal && typeof refreshDelayMapEntry === "function") void refreshDelayMapEntry();
   if (returningToNormal && typeof paintEventPop === "function") paintEventPop();
   const createLabel = $("bottom-create")?.querySelector?.("span");
   if (createLabel) createLabel.textContent = on ? "行き先を作る" : "送る";
