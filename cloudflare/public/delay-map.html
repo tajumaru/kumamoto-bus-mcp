@@ -8,6 +8,7 @@
   html, body { height: 100%; margin: 0; }
   body { display: flex; flex-direction: column; font: 1rem/1.5 sans-serif; color: #222; }
   header { padding: .75rem 1rem; background: #111; color: white; }
+  .back-app { display: block; margin: 0 0 .6rem; padding: .75rem; border-radius: 2rem; background: white; color: #111; font-weight: bold; text-align: center; text-decoration: none; }
   h1 { margin: 0; font-size: 1.25rem; }
   time { float: right; line-height: 1.875rem; font-size: .85rem; color: #ddd; }
   #status { margin: .35rem 0 0; font-size: .9rem; }
@@ -20,6 +21,7 @@
     margin-right: .3em; vertical-align: -.12em; background: var(--color); border-radius: 2px; }
 </style>
 <header>
+  <a class="back-app" href="/">アプリに戻る</a>
   <time id="stamp"></time>
   <h1>遅れマップ</h1>
   <p id="status" role="status">読み込み中…</p>
