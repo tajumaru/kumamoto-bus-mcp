@@ -25,10 +25,10 @@ morning[0].timeSeries[0].areas = [
 const beforeMidnight = Date.parse("2026-12-09T23:59:59+09:00");
 const afterMidnight = Date.parse("2026-12-10T00:00:00+09:00");
 assert.deepEqual(parseWeatherForecast(evening, beforeMidnight), {
-  date: "2026-12-09", weatherCode: "200", reportDatetime: evening[0].reportDatetime, office: "熊本地方気象台",
+  date: "2026-12-09", weatherCode: "200", tomorrowCode: "212", pop: null, reportDatetime: evening[0].reportDatetime, office: "熊本地方気象台",
 });
 assert.deepEqual(parseWeatherForecast(evening, Date.parse("2026-12-10T02:00:00+09:00")), {
-  date: "2026-12-10", weatherCode: "212", reportDatetime: evening[0].reportDatetime, office: "熊本地方気象台",
+  date: "2026-12-10", weatherCode: "212", tomorrowCode: "200", pop: null, reportDatetime: evening[0].reportDatetime, office: "熊本地方気象台",
 });
 assert.equal(parseWeatherForecast(morning, Date.parse("2026-12-10T08:00:00+09:00"))?.weatherCode, "110");
 const utcMorning = structuredClone(morning);
@@ -42,6 +42,28 @@ assert.equal(parseWeatherForecast(missingArea, beforeMidnight), null);
 const broken = structuredClone(evening);
 broken[0].timeSeries[0].timeDefines[0] = "不正な日時";
 assert.equal(parseWeatherForecast(broken, beforeMidnight), null);
+
+const rainy = structuredClone(morning);
+const rain = {
+  timeDefines: ["2026-12-09T15:00:00Z", "2026-12-10T06:00:00+09:00", "2026-12-10T12:00:00+09:00", "2026-12-10T15:00:00Z"],
+  areas: [
+    { area: { code: "430020" }, pops: ["100", "100", "100", "100"] },
+    { area: { code: "430010" }, pops: ["40", "90x", "10", "80"] },
+  ],
+};
+rainy[0].timeSeries.push(rain);
+assert.equal(parseWeatherForecast(rainy, afterMidnight).pop, 40);
+assert.equal(parseWeatherForecast(rainy, afterMidnight + 86400000).tomorrowCode, null);
+rainy[0].timeSeries[0].areas[0].weatherCodes[1] = "bad";
+assert.equal(parseWeatherForecast(rainy, afterMidnight).tomorrowCode, null);
+assert.equal(parseWeatherForecast(rainy, afterMidnight + 86400000), null);
+rain.areas[1].pops = ["0", "", "101", "80"];
+assert.equal(parseWeatherForecast(rainy, afterMidnight).pop, 0);
+rain.areas[1].pops.pop();
+for (const malformed of [rain, {}, { areas: {}, timeDefines: [] }, null]) {
+  rainy[0].timeSeries[1] = malformed;
+  assert.equal(parseWeatherForecast(rainy, afterMidnight).pop, null);
+}
 
 const originalFetch = globalThis.fetch;
 const originalNow = Date.now;
@@ -65,6 +87,7 @@ try {
   };
   const ok = await worker.fetch(request, {});
   assert.equal(ok.status, 200);
+  assert.ok(cache.has("https://weather.internal/api/weather/v2/20261209"));
   assert.equal(ok.headers.get("Cache-Control"), "public, max-age=1800");
   assert.deepEqual(await ok.json(), { ...parseWeatherForecast(evening, beforeMidnight), fetchedAt: beforeMidnight });
   assert.equal((await (await worker.fetch(request, {})).json()).weatherCode, "200");
@@ -110,6 +133,27 @@ for (const [code, expected] of [
   ["101", "☀️"], ["202", "☁️"], ["303", "☔"], ["999", null], ["2x0", null], [null, null],
 ]) {
   assert.equal(weatherMarksFor(code), expected, String(code));
+}
+
+const renderWeather = new Function("$", "getJson", "simpleMode", "weatherMarksFor",
+  `async ${sliceFunction("loadWeather")}\nreturn loadWeather();`);
+for (const simpleMode of [false, true]) {
+  const line = {
+    firstElementChild: {},
+    setAttribute(name, value) { this[name] = value; },
+  };
+  const render = data => renderWeather(() => line, async () => data, simpleMode, weatherMarksFor);
+  await render({ weatherCode: "100", pop: 10, tomorrowCode: "300" });
+  assert.equal(line.hidden, false);
+  assert.equal(line.firstElementChild.textContent, "☀️ 降水確率10% 明日☔");
+  assert.equal(line["aria-label"], "今日の天気 ☀️、降水確率10%、明日の天気 ☔（気象庁）");
+  await render({ weatherCode: "100", pop: 0 });
+  assert.equal(line.firstElementChild.textContent, "☀️ 降水確率0%");
+  await render({ weatherCode: "100", pop: null, tomorrowCode: "300" });
+  assert.equal(line["aria-label"], "今日の天気 ☀️、明日の天気 ☔（気象庁）");
+  await render({ weatherCode: "999", pop: 10, tomorrowCode: "300" });
+  assert.equal(line.hidden, true);
+  assert.equal(line.firstElementChild.textContent, "");
 }
 
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
