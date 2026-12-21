@@ -63,7 +63,7 @@
     width: auto;
     height: 30px;
   }
-  .temp-row { display: flex; align-items: baseline; gap: .5rem; margin: .2rem 1rem 0; }
+  .temp-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; margin: .2rem 1rem 0; }
   .temp-line {
     margin: 0;
     color: #cfc7ab;
@@ -648,7 +648,6 @@
   .bousai-portal { display: inline-block; margin-top: .45rem; font-size: .85rem; font-weight: 700; color: inherit; }
 
   #weather-line > span + span { margin-left: .25rem; font-size: .65rem; }
-  body.simple-mode #weather-line { display: none; }
   /* かんたんモードの防災の帯：大きな文字で、行き先ボタン等より上。 */
   #simple-bousai { border-radius: 1rem; margin-bottom: 1rem; }
   #simple-bousai.bousai-advisory { background: #f7d54d; color: var(--ink); }
