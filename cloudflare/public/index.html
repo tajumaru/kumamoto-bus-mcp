@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="498">
+<meta name="busdoko-app-version" content="499">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -248,6 +248,11 @@ function splashIsDay(now) {
     </div>
     <div id="nearby-home-body"></div>
   </section>
+  <a id="delay-map-entry" href="/delay-map">
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>
+    <span>遅れマップ<small>今、遅れているエリアを地図で見る</small></span>
+    <span class="duty-entry-arrow" aria-hidden="true">→</span>
+  </a>
   <p id="status" role="status">時刻表を読み込んでいます…</p>
   <aside id="data-update" aria-label="時刻表データ更新のお知らせ" hidden>
     <span id="data-update-text"></span>
