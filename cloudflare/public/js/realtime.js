@@ -374,7 +374,9 @@ function paintCachedAlerts() {
     if (banner) renderAlertsBanner(banner, cached.alerts);
   } catch { /* 読めなければ初回表示なしで通常どおり */ }
 }
-document.addEventListener("DOMContentLoaded", paintCachedAlerts);
+if (typeof document.addEventListener === "function") {
+  document.addEventListener("DOMContentLoaded", paintCachedAlerts);
+}
 
 function renderAlertsBanner(banner, alerts) {
   const visible = alerts.filter(alert => !isTouchPaymentNotice(alert.description));
