@@ -128,6 +128,9 @@ if (!guideSeen()) {
 }
 
 async function finishStartupSplash() {
+  // 出した記録を残し、同じ利用中の再読み込み（遅れマップ等の別ページ
+  // から戻った時）ではスプラッシュを出さないようにする。
+  try { sessionStorage.setItem("kumamoto-bus-splash-seen", "1"); } catch {}
   const splash = document.querySelector(".startup-splash");
   if (!splash) return;
   const [splashAnimation] = splash.getAnimations();
