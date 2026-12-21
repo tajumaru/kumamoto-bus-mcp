@@ -142,6 +142,7 @@
   .header-note { margin-top: .65rem; }
   .header-note { display: flex; align-items: center; gap: .5rem; }
   .service-type { margin: 0; font-weight: 700; }
+  body.simple-mode.svc-weekday .service-type { display: none; }
   .mode-switch { display: flex; flex: none; margin-left: auto; border: 1px solid var(--line); border-radius: 999px; }
   .simple-mode:has(#simple-home[hidden]) .mode-switch { display: none; }
   .mode-switch button {
