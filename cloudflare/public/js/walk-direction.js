@@ -301,6 +301,7 @@ function showWalkDirectionPhoto(file) {
 }
 
 function closeWalkDirection() {
+  closeWalkCompass();
   const session = walkDirectionSession;
   if (!session) return;
   stopWalkDirectionCamera(session);
@@ -338,4 +339,146 @@ document.addEventListener("visibilitychange", () => {
   } else {
     startWalkDirectionWatch(walkDirectionSession);
   }
+});
+
+// 徒歩の図と同じ経路を、歩き出す前に確認する。
+let walkCompassSession = null;
+
+function smoothWalkCompassHeading(previous, next) {
+  if (!Number.isFinite(previous)) return next;
+  const delta = (next - previous + 540) % 360 - 180;
+  return (previous + delta * 0.2 + 360) % 360;
+}
+
+function walkCompassVerdict(bearing, heading) {
+  if (!Number.isFinite(bearing) || !Number.isFinite(heading)) return "方向は分かりません";
+  const difference = walkDirectionAngle(bearing, heading);
+  if (difference <= 25) return "合ってます";
+  if (difference > 155) return "逆かもしれません";
+  return "道の線に向きを合わせて";
+}
+
+function renderWalkCompass(session) {
+  const { heading, position } = session;
+  const available = Number.isFinite(heading);
+  const rotating = available && session.follow;
+  const rotation = `rotate(${rotating ? -heading : 0}deg)`;
+  $("walk-compass-map").style.transform = rotation;
+  const toggle = $("walk-compass-toggle");
+  toggle.disabled = !available;
+  toggle.setAttribute("aria-pressed", String(rotating));
+  toggle.querySelector("svg").style.transform = rotation;
+  $("walk-compass-mode").textContent = rotating ? "スマホの向きが上" : "北が上";
+
+  const answer = position ? walkCompassVerdict(session.bearing, heading) : "現在地が分かりません";
+  if ($("walk-compass-answer").textContent !== answer) $("walk-compass-answer").textContent = answer;
+}
+
+function updateWalkCompassMap(session) {
+  const { map, route, position } = session;
+  if (!map) return;
+  const bounds = L.latLngBounds(route);
+  if (position) {
+    const here = [position.lat, position.lon];
+    bounds.extend(here);
+    session.dot.setLatLng(here).addTo(map);
+  } else {
+    session.dot.remove();
+  }
+  // 回転後も経路全体が見えるよう、表示枠の内接円に収める。
+  const padding = Math.ceil(map.getSize().x * 0.28);
+  map.fitBounds(bounds, { padding: [padding, padding], maxZoom: 19, animate: false });
+}
+
+async function startWalkCompassOrientation(session) {
+  const orientation = window.DeviceOrientationEvent;
+  try {
+    if (orientation?.requestPermission && await orientation.requestPermission() !== "granted") return;
+  } catch {
+    return;
+  }
+  if (session !== walkCompassSession) return;
+  session.onHeading = event => {
+    const raw = readWalkDirectionHeading(event);
+    if (!Number.isFinite(raw)) return;
+    const screenAngle = window.screen?.orientation?.angle ?? window.orientation ?? 0;
+    session.heading = smoothWalkCompassHeading(session.heading, (raw + screenAngle + 360) % 360);
+    renderWalkCompass(session);
+    clearTimeout(session.headingExpiry);
+    session.headingExpiry = setTimeout(() => {
+      session.heading = NaN;
+      renderWalkCompass(session);
+    }, 5000);
+  };
+  window.addEventListener("deviceorientationabsolute", session.onHeading);
+  window.addEventListener("deviceorientation", session.onHeading);
+}
+
+async function openWalkCompass(route) {
+  if (walkCompassSession) return;
+  const session = { route, heading: NaN, follow: true, trigger: document.activeElement };
+  walkCompassSession = session;
+  // iOS の許可は Leaflet の読み込みを待たず、タップの中で求める。
+  void startWalkCompassOrientation(session);
+  $("walk-diagram-modal").inert = true;
+  $("walk-compass-error").hidden = true;
+  $("walk-compass-modal").hidden = false;
+  $("walk-compass-close").focus();
+  renderWalkCompass(session);
+  function setPosition(position) {
+    if (session !== walkCompassSession) return;
+    clearTimeout(session.positionExpiry);
+    const age = position && Date.now() - position.at;
+    session.position = position && isUsableWalkDirectionPosition(position) && age >= 0 && age <= 30000
+      ? position : null;
+    session.bearing = walkDirectionCameraBearing(route, session.position, Date.now());
+    if (session.position) session.positionExpiry = setTimeout(() => setPosition(null), 30001 - age);
+    updateWalkCompassMap(session);
+    renderWalkCompass(session);
+  }
+  session.watch = navigator.geolocation?.watchPosition(({ coords, timestamp }) => {
+    setPosition({ lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy, at: timestamp });
+  }, () => setPosition(null), { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+
+  const ready = await ensureLeaflet();
+  if (session !== walkCompassSession) return;
+  const container = $("walk-compass-map");
+  if (!ready) {
+    $("walk-compass-error").hidden = false;
+    return;
+  }
+  const map = session.map = L.map(container, {
+    zoomControl: false, attributionControl: false, keyboard: false, dragging: false, zoomAnimation: false,
+  });
+  placeMapTileLayer().addTo(map);
+  L.polyline(route, { color: "#1665cf", weight: 5, opacity: 0.75 }).addTo(map);
+  const marker = { color: "#fff", weight: 3, fillOpacity: 1, radius: 9 };
+  L.circleMarker(route[route.length - 1], { ...marker, fillColor: "#b3261e" }).addTo(map);
+  session.dot = L.circleMarker(route[0], { ...marker, fillColor: "#1665cf" });
+  map.on("resize", () => updateWalkCompassMap(session));
+  updateWalkCompassMap(session);
+}
+
+function closeWalkCompass() {
+  const session = walkCompassSession;
+  if (!session) return;
+  walkCompassSession = null;
+  if (session.onHeading) {
+    window.removeEventListener("deviceorientationabsolute", session.onHeading);
+    window.removeEventListener("deviceorientation", session.onHeading);
+  }
+  if (session.watch != null) navigator.geolocation.clearWatch(session.watch);
+  clearTimeout(session.headingExpiry);
+  clearTimeout(session.positionExpiry);
+  session.map?.remove();
+  $("walk-compass-modal").hidden = true;
+  $("walk-diagram-modal").inert = false;
+  session.trigger?.focus();
+}
+
+$("walk-compass-close").addEventListener("click", closeWalkCompass);
+$("walk-compass-toggle").addEventListener("click", () => {
+  if (!walkCompassSession) return;
+  walkCompassSession.follow = !walkCompassSession.follow;
+  renderWalkCompass(walkCompassSession);
 });

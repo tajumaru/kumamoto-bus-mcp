@@ -1393,6 +1393,12 @@ function openWalkDiagram(itinerary, { fromName, toName, toDescription, homeMinut
   if (homeMinutes !== undefined) {
     content.append(element("p", "最寄りのバス停から自宅までは道順が分からないため、方向ははっきりしません。", "guide-sub"));
   }
+  if (latlngs.length >= 2) {
+    const compass = element("button", "コンパスで方向を確認", "walk-diagram-open");
+    compass.type = "button";
+    compass.addEventListener("click", () => openWalkCompass(latlngs));
+    content.append(compass);
+  }
   walkDiagramOpener = opener;
   modal.hidden = false;
   lockBodyScroll();

@@ -1893,3 +1893,13 @@
   .send-list button { width: 100%; margin-top: .5rem; }
   .send-list .bus { text-align: left; }
   .send-list [role="status"] { overflow-wrap: anywhere; }
+
+  #walk-compass-frame { position: relative; overflow: hidden; isolation: isolate; width: min(100%, 56vh); aspect-ratio: 1; margin: auto; border-radius: .6rem; background: var(--bg); }
+  /* 一辺を対角線より長くして、45度回しても四隅を覆う。 */
+  #walk-compass-map { position: absolute; inset: -22%; pointer-events: none; }
+  #walk-compass-frame a { position: absolute; bottom: 0; left: 0; background: var(--surface); color: var(--ink); font-size: .7rem; padding: 0 .25rem; }
+  #walk-compass-toggle { position: absolute; right: .7rem; bottom: 1.6rem; width: 52px; height: 52px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: var(--surface); border: 2px solid var(--line); box-shadow: 0 2px 6px #0004; }
+  #walk-compass-toggle[aria-pressed="true"] { border-color: var(--accent); }
+  #walk-compass-answer { text-align: center; font-weight: 800; font-size: 1.2rem; margin: .6rem 0; }
+  .walk-compass-here { color: #1665cf; }
+  .walk-compass-goal { color: var(--alert); }

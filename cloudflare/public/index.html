@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="503">
+<meta name="busdoko-app-version" content="504">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -936,6 +936,28 @@ function splashIsDay(now) {
       <button type="button" id="walk-diagram-close">閉じる</button>
     </div>
     <div id="walk-diagram-content"></div>
+  </div>
+</div>
+<div id="walk-compass-modal" class="family-modal" role="dialog" aria-modal="true" aria-labelledby="walk-compass-title" hidden>
+  <div class="family-box">
+    <div class="family-head">
+      <p id="walk-compass-title" class="family-title">コンパスで方向を確認</p>
+      <button type="button" id="walk-compass-close">閉じる</button>
+    </div>
+    <p class="family-note">スマホを水平に持ち、上端を進む方向に向けてください。</p>
+    <div id="walk-compass-frame">
+      <div id="walk-compass-map"></div>
+      <p id="walk-compass-error" hidden>地図を読み込めませんでした</p>
+      <button type="button" id="walk-compass-toggle" aria-label="スマホの向きを上にする" aria-pressed="false" disabled>
+        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+          <path fill="var(--alert)" d="M16 1 23 16H9Z"/>
+          <path fill="var(--muted)" d="M16 31 23 16H9Z"/>
+        </svg>
+      </button>
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+    </div>
+    <p id="walk-compass-answer" role="status"></p>
+    <div class="family-note"><span id="walk-compass-mode"></span> · <span class="walk-compass-here">●</span> 現在地 · <span class="walk-compass-goal">●</span> 行き先</div>
   </div>
 </div>
 <div id="walk-direction-modal" class="family-modal" role="dialog" aria-modal="true" aria-labelledby="walk-direction-title" hidden>

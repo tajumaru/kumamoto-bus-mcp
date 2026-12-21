@@ -75,7 +75,7 @@ function cameraEnvironment({ orientation = {}, mediaDevices } = {}) {
         hidden: id === "walk-direction-camera-view",
         disabled: false,
         srcObject: null,
-        addEventListener() {},
+        addEventListener(type, handler) { this[type] = handler; },
         removeAttribute() {},
         focus() {},
         play: async () => {},
@@ -117,6 +117,58 @@ for (const [bearing, heading, angle, result] of [
 assert.equal(walkDirectionCameraBearing(straight, positions([40])[0], now), 0);
 assert.ok(Number.isNaN(walkDirectionCameraBearing(straight, positions([210])[0], now)));
 assert.ok(Number.isNaN(walkDirectionCameraBearing(straight, positions([40], { age: 31000 })[0], now)));
+
+const { walkCompassVerdict, smoothWalkCompassHeading } = cameraEnvironment().context;
+const eastBearing = walkDirectionCameraBearing(corner, positions([100], { east: 30 })[0], now);
+assert.equal(eastBearing, 90);
+for (const [bearing, heading, expected] of [
+  [eastBearing, 65, "合ってます"], [0, 335, "合ってます"], [-10, 5, "合ってます"],
+  [0, 26, "道の線に向きを合わせて"], [0, 205, "道の線に向きを合わせて"],
+  [0, 156, "逆かもしれません"], [-90, 90, "逆かもしれません"],
+  [NaN, 0, "方向は分かりません"], [0, NaN, "方向は分かりません"],
+]) assert.equal(walkCompassVerdict(bearing, heading), expected);
+assert.equal(smoothWalkCompassHeading(NaN, 85), 85);
+assert.equal(smoothWalkCompassHeading(359, 4), 0);
+assert.equal(smoothWalkCompassHeading(1, 356), 0);
+
+for (const permission of ["granted", "denied", "pending"]) {
+  let resolvePermission;
+  const compass = cameraEnvironment({ orientation: {
+    requestPermission: () => new Promise(resolve => { resolvePermission = resolve; }),
+  } });
+  const { context, $, listeners } = compass;
+  Object.assign(context, { ensureLeaflet: async () => false, clearTimeout, setTimeout });
+  Object.assign($("walk-compass-toggle"), { setAttribute() {}, querySelector: () => ({ style: {} }) });
+  let cleared;
+  context.navigator.geolocation = {
+    watchPosition(success) {
+      const [latitude, longitude] = point(40);
+      success({ coords: { latitude, longitude, accuracy: 5 }, timestamp: now });
+      return 0;
+    },
+    clearWatch(id) { cleared = id; },
+  };
+  const opened = context.openWalkCompass(straight);
+  assert.equal(typeof resolvePermission, "function");
+  if (permission === "pending") context.closeWalkCompass();
+  resolvePermission(permission === "denied" ? "denied" : "granted");
+  await opened;
+  if (permission === "granted") {
+    listeners.get("deviceorientationabsolute")({ absolute: true, alpha: 350 });
+    assert.equal($("walk-compass-map").style.transform, "rotate(-10deg)");
+    assert.equal($("walk-compass-answer").textContent, "合ってます");
+    $("walk-compass-toggle").click();
+    assert.equal($("walk-compass-map").style.transform, "rotate(0deg)");
+    $("walk-compass-toggle").click();
+    assert.equal($("walk-compass-map").style.transform, "rotate(-10deg)");
+  } else {
+    assert.equal(listeners.size, 0);
+    assert.equal($("walk-compass-answer").textContent, "方向は分かりません");
+  }
+  context.closeWalkCompass();
+  assert.equal(cleared, 0);
+  assert.equal(listeners.size, 0);
+}
 
 function assertTextView({ $, listeners, session }) {
   assert.equal(session.camera, null);

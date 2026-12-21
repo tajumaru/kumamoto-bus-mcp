@@ -1,62 +1,58 @@
 Reading additional input from stdin. Close stdin to start the turn.
 OpenAI Codex v0.179.0
 --------
-workdir: /home/hatch/workspace/kumamoto-bus/.work/delaymap-homelink
+workdir: /home/hatch/workspace/kumamoto-bus/.work/walk-compass
 model: gpt-6.3-astra
 provider: openai
 approval: never
 sandbox: danger-full-access
 reasoning effort: low
 reasoning summaries: none
-session id: 01a297d0-46d0-7a81-941a-939de0f5976d
+session id: 01a29848-8c79-7b03-8004-e69d1993e04b
 --------
 user
-Read BRIEF.md in this directory and do exactly what it says. Work in this worktree on branch feat/delaymap-homelink. Create the PR when done.
+Read BRIEF.md in this directory and do exactly what it says. Work in this worktree on its current branch. Create the PR when done.
 codex
-I’ll read `BRIEF.md` and check the worktree and branch before making changes.
+I’ll read `BRIEF.md` and check the current branch before making changes.
 exec
-/bin/bash -lc 'cat BRIEF.md; git status -sb; git remote -v; ls -a' in /home/hatch/workspace/kumamoto-bus/.work/delaymap-homelink
- succeeded in 2773ms:
-# Brief: Add a home entry row that opens the delay map (/delay-map)
+/bin/bash -lc 'cat BRIEF.md; git status -sb; ls' in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+ succeeded in 284ms:
+# Brief: Compass-style direction check in the walk diagram (no camera, works standing still)
 
 ## Background
-The delay map page (cloudflare/public/delay-map.html, live since v494) is currently reachable only by direct URL. The owner approved adding an entry from the normal-mode home (2026-12-21).
+BusDoko's walk diagram （降りたあとの歩き方） has a 「方向あってる？」 check (walk-direction.js), but it judges from the camera view plus GPS movement history — it needs the user to actually walk ~20 m before it can judge. The owner wants a compass-style check usable the moment the user gets off the bus, standing still: an arrow that follows the phone's orientation and points toward the destination side of the route, with a plain verdict.
 
-## Fix
-- Add ONE full-width row on the normal-mode home that opens /delay-map. Follow the home's existing grammar for guide rows (same shape as the other full-width icon rows on home — look at how the existing guide/notice rows are built and match it; icon + label, whole row tappable).
-- Label: 「遅れマップ」. Sub-label (small, muted, same style as sibling rows if they have one): 「今、遅れているエリアを地図で見る」.
-- Placement: in the same group as the other guide-type entries on home (near the duty/bousai guide entries), NOT in the search zone and not above 現在地付近のバス. If that group is the event-pop/notice shelf area, place the row just below it as a static row. Choose the spot that matches the existing layout best and say where you put it in the PR body.
-- It is a plain link to /delay-map (a normal anchor navigation is fine; the page is a standalone page like /christmas).
-- Simple mode （かんたんモード): do not add it there.
-- Do not change the delay-map page itself.
+## What to build (owner approved this shape)
+- Add a compass direction entry to the walk diagram, available for the general destination walk (the same diagrams where route geometry `latlngs` exists), not only the go-home / simple flows where the current button appears. Keep the existing camera-based 「方向あってる？」 exactly as is.
+- The compass view shows:
+  - A large arrow that rotates with the phone's heading (DeviceOrientationEvent; `webkitCompassHeading` on iOS, absolute alpha otherwise). iOS requires `DeviceOrientationEvent.requestPermission()` from a user gesture — the opening tap is that gesture. If permission is denied or orientation is unavailable, show 「方向は分かりません」 honestly and no fake arrow.
+  - The arrow points toward the next route point ahead of the user's current position (reuse the existing helpers in walk-direction.js — `projectWalkDirectionPoint`, `walkDirectionBearing` — do not duplicate the geometry). If the position is unknown, say so honestly instead of pointing somewhere.
+  - A one-line verdict under the arrow: within ±25° of the target bearing → 「合ってます」; more than 155° off → 「逆かもしれません」; in between → neutral guidance (e.g. point the phone and follow the arrow). Follow the app's honest-unknown wording pattern.
+- Smooth the heading enough that the arrow does not jitter (simple averaging is fine — pick a conservative value and note it in the PR body).
+- Lifecycle: stop orientation/position listeners when the view closes, with the same care as the existing camera session cleanup. No new network calls. No changes to the route search or the diagram content itself.
+- Reachability: match where the walk diagram is reachable today; do not add simple-mode-specific work.
 
 ## Version bump
 Bump by 1 from current main (verify public/sw.js when you start; parallel PRs are landing, collisions are adjusted mechanically at review). Sync the 4 points.
 
 ## Local verification
-Only affected suites (test-sw and any home-structure test that enumerates home rows). Full suite is CI's job.
+Only affected suites (walk-direction related tests — add pure-function tests for the bearing/verdict math in the existing style — plus test-sw). Full suite is CI's job.
 
 ## PR body
-Japanese, plain language: where the row was added, the label, that simple mode is unchanged, and the tokens used.
+Japanese, plain language: what was added, where it appears, the honest-unknown behavior, and the tokens used.
 
 ## Pre-decided forks (do not stop for these)
-- If home rows are built in JS rather than static HTML, build it the same way as its sibling rows.
-- Icon: reuse an existing map/pin icon already used in the app; do not add new image assets.
-- Stop only if adding the row breaks a home layout test in a way that needs a design decision.
-## feat/delaymap-homelink...origin/main
+- Reuse the existing walk-direction screen/shell if it fits; a small dedicated section inside walk-direction.js is equally fine.
+- If the diagram's `latlngs` for some flow is a straight-line fallback, still show the compass against that geometry (it is the same geometry the diagram shows).
+- Stop only if DeviceOrientation cannot be wired without changing the existing camera check's behavior.
+## feat/walk-compass...origin/main
  M codex-run.log
-origin	https://github.com/tajumaru/kumamoto-bus-mcp.git (fetch)
-origin	https://github.com/tajumaru/kumamoto-bus-mcp.git (push)
-.
-..
-.git
-.github
-.gitignore
 BRIEF.md
 README.md
 build_db.py
 cloudflare
 codex-run.log
+codex-run2.log
 docs
 fav-shot.mjs
 favorites.png
@@ -70,393 +66,8 @@ start.sh
 test_bus.py
 
 exec
-/bin/bash -lc "git fetch origin main; git show origin/main:cloudflare/public/sw.js | head -12; cd cloudflare; ls; ls public | head -40; rg -n 'bousai|duty|event-pop|現在地付近のバス' public/index.html |head -40; which gh; find .. -name AGENTS.md" in /home/hatch/workspace/kumamoto-bus/.work/delaymap-homelink
- succeeded in 5623ms:
-From https://github.com/tajumaru/kumamoto-bus-mcp
- * branch            main       -> FETCH_HEAD
-// Kumamoto BusDoko の Service Worker。
-// 画面と時刻表データを stale-while-revalidate でキャッシュし、
-// 2回目以降の起動を速くする。表示は手元のキャッシュを使い、
-// 裏側でネットワークから取り直して次回表示に備える
-// （data.json はダイヤ改正で差し替わるため、この方式が必須）。
-// キャッシュ対象には、起動時に先読みする検索用の軽量データ
-// （stops-lite.json）も含まれる。fetch ハンドラが同一オリジンの
-// GET を扱うほか、install 時にも lite を先に入れておく。
-// /events.json は取得時に最新の定義を使えるようネットワークを優先する。
-// /api/ はリアルタイム情報なので絶対にキャッシュしない。
-// あわせて、サーバーからの Web Push を受けて通知を表示する
-// （push / notificationclick ハンドラ）。
-ARCHITECTURE.md
-README.md
-analysis
-package-lock.json
-package.json
-public
-src
-tools
-wrangler.toml
-_headers
-castle-moon-v1.png
-castle-sun-v1.png
-christmas.html
-cover-blue.webp
-cover-bus.webp
-cover-wave.webp
-data.json
-delay-map.html
-events.json
-fares.json
-fonts
-furapitto-hero.webp
-furapitto.html
-icon-180-v4.png
-icon-192-v4.png
-icon-512-v4.png
-illumination.html
-index.html
-js
-kansui.json
-manifest.webmanifest
-norukuma-doctor.png
-norukuma-face-dots.png
-norukuma-face-round.png
-norukuma-face-villain.png
-og.png
-pickup-scene.webp
-poi.json
-privacy.html
-record-norukuma.webp
-roasso-result.json
-route-map.json
-sitemap.xml
-stop
-stops-geo.json
-stops-lite.json
-stops-routes.json
-style.css
-support.html
-231:  <button type="button" id="duty-entry" aria-controls="duty-view" hidden>
-232:    <img class="duty-entry-icon" src="/norukuma-doctor.png" alt="">
-233:    <span id="duty-entry-label"></span>
-234:    <span class="duty-entry-arrow" aria-hidden="true">→</span>
-237:    <aside id="bousai-banner" aria-label="防災情報（気象庁の警報・注意報）" hidden></aside>
-242:    <aside id="event-pop" aria-label="期間限定のお知らせ" hidden></aside>
-244:  <!-- 出かける前の確認ゾーン：防災の帯の下に現在地付近のバスを寄せる
-250:      <h2>現在地付近のバス</h2>
-320:    <div id="simple-bousai" hidden></div>
-345:    <div id="simple-duty" hidden>
-346:      <button type="button" class="simple-duty-btn" id="simple-duty-open">今日あいてる病院</button>
-403:  <section class="simple-view" id="simple-duty-view" hidden>
-404:    <button type="button" class="simple-back" id="simple-duty-back">← もどる</button>
-405:    <h2 id="simple-duty-title" tabindex="-1">今日あいてる病院</h2>
-406:    <p id="simple-duty-message" class="simple-duty-message" role="status"></p>
-407:    <div id="simple-duty-list"></div>
-408:    <p class="simple-duty-caution">当番は変わることがあります。行く前に、電話で確認してください。</p>
-689:<main id="duty-view" aria-labelledby="duty-title" hidden>
-690:  <h2 id="duty-title" class="duty-heading" tabindex="-1"></h2>
-691:  <div id="duty-view-list"></div>
-/usr/bin/gh
-
-exec
-/bin/bash -lc "cd cloudflare; git rev-list --count HEAD..origin/main; git show origin/main:cloudflare/public/sw.js|grep -m2 'v[0-9]'; grep -m2 'v[0-9]' public/sw.js; sed -n '225,301p' public/index.html; rg -n 'duty-entry|event-pop|nearby-section' public/style.css|head -32; ls tools|grep -E 'home|sw|layout'; rg -n 'icon-(map|pin)|#(map|pin)|📍|🗺' public/index.html | head; gh auth status 2>&1|head -3" in /home/hatch/workspace/kumamoto-bus/.work/delaymap-homelink
- succeeded in 2804ms:
-0
-const CACHE_NAME = "busdoko-v495";
-      await appCache.add(new Request("/castle-moon-v1.png", { cache: "reload" }));
-const CACHE_NAME = "busdoko-v495";
-      await appCache.add(new Request("/castle-moon-v1.png", { cache: "reload" }));
-  <div class="temp-row">
-    <a id="weather-line" href="https://www.jma.go.jp/bosai/forecast/#area_code=430010" hidden><span></span><span>（気象庁）</span></a>
-    <p id="temp-line" class="temp-line" hidden></p>
-  </div>
-</header>
-<main id="home-view">
-  <button type="button" id="duty-entry" aria-controls="duty-view" hidden>
-    <img class="duty-entry-icon" src="/norukuma-doctor.png" alt="">
-    <span id="duty-entry-label"></span>
-    <span class="duty-entry-arrow" aria-hidden="true">→</span>
-  </button>
-  <section id="notice-shelf" aria-label="お知らせ" hidden>
-    <aside id="bousai-banner" aria-label="防災情報（気象庁の警報・注意報）" hidden></aside>
-    <aside id="shelter-entry" aria-label="避難所" hidden></aside>
-    <section id="shelter-panel" aria-label="避難所の一覧" hidden></section>
-    <aside id="kansui-entry" aria-label="冠水に注意の場所" hidden></aside>
-    <aside id="alerts" aria-label="運行情報" hidden></aside>
-    <aside id="event-pop" aria-label="期間限定のお知らせ" hidden></aside>
-  </section>
-  <!-- 出かける前の確認ゾーン：防災の帯の下に現在地付近のバスを寄せる
-       （承認済みプレビュー 2026-12-07）。雨の知らせは文言ではなく、
-       地図のレーダーボタンと同じ傘の印だけを見出しの脇に出す
-       （本人の決め 2026-12-07：文言は場所を取る）。 -->
-  <section id="nearby-home-section" hidden>
-    <div class="row nearby-home-head">
-      <h2>現在地付近のバス</h2>
-      <span id="nearby-home-stop"></span>
-      <span id="rain-mark" class="rain-mark" role="img" aria-label="雨が降っています" title="雨が降っています" hidden>☂</span>
-    </div>
-    <div id="nearby-home-body"></div>
-  </section>
-  <p id="status" role="status">時刻表を読み込んでいます…</p>
-  <aside id="data-update" aria-label="時刻表データ更新のお知らせ" hidden>
-    <span id="data-update-text"></span>
-    <button type="button" id="data-update-close">閉じる</button>
-  </aside>
-  <section id="guide-card" aria-label="使い方" hidden>
-    <p class="guide-title">使い方</p>
-    <p class="guide-step"><span class="guide-num">1</span>バス停を入れる</p>
-    <p class="guide-step"><span class="guide-num">2</span>バスを選ぶ</p>
-    <p class="guide-step"><span class="guide-num">3</span>「ここで降りる」を押すと、近づいたら知らせます</p>
-    <button type="button" id="guide-simple">大きな文字で見たい方はこちら</button>
-    <button type="button" id="guide-close">わかった</button>
-  </section>
-  <aside id="install-guide" aria-label="ホーム画面への追加のご案内" hidden>
-    <p class="install-title">ホーム画面に追加すると、毎朝1タップで開けます。バスが近づいたときに通知で知らせることもできます。</p>
-    <p id="install-ios">iPhone／iPad の場合：下の共有ボタン（四角から上向き矢印が出たマーク）を押して、「ホーム画面に追加」を選んでください。</p>
-    <p id="install-android">Android の場合：右上のメニュー（点が縦に3つのボタン）を開いて、「ホーム画面に追加」または「アプリをインストール」を選んでください。</p>
-    <button type="button" id="install-guide-close">閉じる</button>
-  </aside>
-  <section id="return-keep-section" hidden>
-    <div id="return-keep"></div>
-  </section>
-  <section class="simple-view" id="simple-exit" hidden>
-    <button type="button" class="simple-exit-btn" id="simple-off">通常モードに戻る</button>
-  </section>
-  <section class="simple-view" id="simple-settings" hidden>
-    <h2>設定</h2>
-    <button type="button" id="simple-home-edit" aria-haspopup="dialog">自宅の登録・変更</button>
-    <button type="button" id="simple-normal">通常モードに戻る</button>
-  </section>
-  <section class="simple-view" id="simple-qr" hidden>
-    <h2>QR読み込み</h2>
-    <button type="button" id="simple-qr-code">番号で受け取る</button>
-    <p id="simple-qr-status" role="status"></p>
-    <video id="simple-camera" muted playsinline hidden></video>
-    <div id="simple-code-panel" role="group" aria-label="番号を入れる" class="simple-code-box" hidden>
-      <div class="simple-code-head">
-        <button type="button" id="simple-code-close">やめる</button>
-      </div>
-      <div id="simple-code-display" class="simple-code-display" role="status" aria-label="まだ番号が入っていません">
-        <span class="simple-code-slot is-empty">－</span>
-        <span class="simple-code-slot is-empty">－</span>
-        <span class="simple-code-slot is-empty">－</span>
-        <span class="simple-code-slot is-empty">－</span>
-      </div>
-      <div class="simple-code-pad" id="simple-code-pad" role="group" aria-label="番号のボタン">
-22:  body.roasso-win:not(.simple-mode) #duty-entry { color: #f7f2df; border-bottom-color: rgba(247, 242, 223, .55); }
-28:  body.roasso-win:not(.simple-mode) #duty-entry:not([hidden]):hover { background: rgba(255, 255, 255, .14); }
-183:  #duty-entry:not([hidden]) {
-189:  #duty-entry:not([hidden]):hover { background: var(--hover); }
-190:  body.simple-mode #duty-entry { display: none; }
-191:  .duty-entry-icon { height: 34px; width: auto; flex: none; }
-192:  .duty-entry-arrow { margin-left: auto; }
-702:  #event-pop { padding: 0; background: none; border-radius: 0; }
-703:  .event-pop-card { display: flex; flex-direction: column; gap: .15rem; padding: .8rem 1rem; background: #eef2fa; border: 2px solid #33507e; border-radius: 18px; overflow: hidden; box-shadow: inset 6px 0 0 var(--event-accent, transparent); }
-704:  .event-pop-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-705:  .event-pop-title { font-weight: 900; font-size: 1.15rem; margin: 0; color: var(--event-accent, inherit); }
-706:  .event-pop-close { font-size: .85rem; padding: .35rem .6rem; min-height: 44px; white-space: nowrap; }
-707:  .event-pop-lead { font-size: .95rem; font-weight: 700; margin: .15rem 0 0; }
-708:  .event-pop-list { display: flex; flex-direction: column; gap: .5rem; margin-top: .6rem; }
-709:  .event-pop-row { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; background: white; border: 1px solid var(--line); border-radius: 12px; padding: .6rem .8rem; color: inherit; font-size: 1rem; font-weight: 800; min-height: 44px; }
-710:  button.event-pop-row { cursor: pointer; }
-711:  .event-pop-row-sub { font-size: .85rem; font-weight: 400; color: var(--muted); }
-712:  .event-pop-note { font-size: .9rem; font-weight: 700; line-height: 1.6; margin: .5rem 0 0; }
-714:  .event-pop-card + .event-pop-card { margin-top: .7rem; }
-717:  .event-pop-card.event-christmas { color: #f7f1dc; border: 1.5px solid #c9a227; box-shadow: none;
-725:  .event-pop-card.event-christmas .event-notice-entry { color: #f7f1dc; background: transparent; }
-728:  .event-pop-card.event-christmas .event-notice-panel { color: var(--ink); }
-729:  .event-pop-card.event-christmas .event-pop-close { background: transparent; color: #f7f1dc; border: 1px solid rgba(247, 241, 220, .65); border-radius: 999px; }
-920:  .duty-entry { display: flex; flex-direction: column; background: white; border-radius: 14px; padding: .875rem 1rem; box-shadow: 0 1px 3px rgba(60, 50, 20, .12); }
-921:  .duty-entry button { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none; color: inherit; }
-922:  .duty-entry button:hover { background: transparent; }
-928:  .duty-entry .duty-map-btn { flex: none; flex-direction: row; align-items: center; justify-content: center; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: .35rem; color: var(--muted); }
-1391:  .simple-duty-entry { display: flex; flex-direction: column; background: white; border-radius: 14px; padding: 1.1rem 1.2rem; box-shadow: 0 1px 3px rgba(60, 50, 20, .12); margin: .6rem 0; }
-1392:  .simple-duty-entry button { min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; padding: .8rem .9rem; background: #fffdf4; border: 2px solid var(--line); border-radius: .75rem; box-shadow: 0 2px 6px rgba(60, 50, 20, .10); color: inherit; }
-1393:  .simple-duty-entry button:hover { background: #fff8e6; }
-1712:  #home-view.gohome > :is(#stop-search-section, #duty-entry, #notice-shelf, .major-stops, #usual-section, #guide-card, #install-guide, #data-update) { display: none; }
-1802:  #event-pop .notice-toggle + .event-pop-card { margin-top: .7rem; }
-test-homeplace.mjs
-test-homepolish.mjs
-test-sw.mjs
-github.com
-  ✓ Logged in to github.com account tajumaru (/home/hatch/.config/gh/hosts.yml)
-  - Active account: true
-
-exec
-/bin/bash -lc "cd cloudflare; rg -n '495' public/{index.html,sw.js,js} |head; sed -n '181,193p' public/style.css; rg -n 'nearby-home-section|#home-view >|#notice-shelf' public/style.css|tail -20; rg -n '📍|🗺|mapIcon|pinIcon|MAP_ICON' public/js|head; rg -l 'nearby-home-section|notice-shelf' tools/test*; rg -n '地図' public/index.html|head" in /home/hatch/workspace/kumamoto-bus/.work/delaymap-homelink
- succeeded in 19ms:
-public/sw.js:14:const CACHE_NAME = "busdoko-v495";
-public/index.html:5:<meta name="busdoko-app-version" content="495">
-public/js/core.js:11:const APP_VERSION = 495;
-public/js/detail.js:925:  ctx.translate(745, ctx.measureText(route).width > 360 ? 495 : 475);
-  .major-stop-list a { display: flex; align-items: center; min-height: 44px; padding: .35rem .5rem; color: var(--primary); }
-  .major-stop-list a:hover { background: var(--hover); }
-  #duty-entry:not([hidden]) {
-    display: flex; align-items: center; gap: .5rem; width: 100%; min-height: 44px;
-    margin-bottom: .5rem; padding: .35rem .5rem; text-align: left;
-    color: var(--primary); background: transparent; border: 0;
-    border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none;
-  }
-  #duty-entry:not([hidden]):hover { background: var(--hover); }
-  body.simple-mode #duty-entry { display: none; }
-  .duty-entry-icon { height: 34px; width: auto; flex: none; }
-  .duty-entry-arrow { margin-left: auto; }
-  aside { background: var(--warn); }
-1712:  #home-view.gohome > :is(#stop-search-section, #duty-entry, #notice-shelf, .major-stops, #usual-section, #guide-card, #install-guide, #data-update) { display: none; }
-1786:  #notice-shelf { background: transparent; padding: 0; }
-1787:  #notice-shelf > :is(#bousai-banner, #shelter-entry, #shelter-panel, #kansui-entry) {
-1790:  #notice-shelf > #bousai-banner { border-radius: 1rem 1rem 0 0; }
-1791:  #notice-shelf > :is(#bousai-banner, #shelter-entry, #shelter-panel, #kansui-entry):not(:has(~ :is(#shelter-entry, #shelter-panel, #kansui-entry):not([hidden]))) {
-public/js/places.js:651:  return pinIcon("map-pin-duty", 23);
-public/js/places.js:708:  return pinIcon("map-pin-shelter", 26);
-public/js/map.js:26:function pinIcon(className, size) {
-public/js/map.js:36:  if (variant === "boarding") return pinIcon("map-pin-stop boarding", 23);
-public/js/map.js:37:  if (variant === "end") return pinIcon("map-pin-stop end", 19);
-public/js/map.js:38:  if (variant === "passed") return pinIcon("map-pin-stop passed", 11);
-public/js/map.js:39:  return pinIcon("map-pin-stop", 15);
-public/js/map.js:42:  return pinIcon("map-pin-me", 17);
-tools/test-noticeshelf.mjs
-tools/test-topzone.mjs
-246:       地図のレーダーボタンと同じ傘の印だけを見出しの脇に出す
-462:      <span>地図から選ぶ</span>
-481:    <!-- 行き先カード：選んだ場所は①の中で一番強く見せる。☆と地図は
-492:        <button type="button" id="place-map-open" class="icon-btn" aria-label="この場所の地図を見る"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg></button>
-555:        <button type="button" id="map-toggle" class="icon-btn map-icon" aria-label="地図を見る" aria-expanded="false"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg></button>
-589:        <button type="button" id="itinerary-map-open" class="icon-btn map-icon" aria-label="地図を見る"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg></button>
-627:        <button type="button" id="itin-detail-map-open" class="icon-btn map-icon" aria-label="地図を見る"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg></button>
-848:  地図・地名・施設検索 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>。
-853:  <p class="footer-simple">データ：バスきたくまさん（熊本県バス協会）・各事業者（熊本バス GTFS <a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）／地図 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></p>
-886:      <div id="place-map" aria-label="行き先と最寄りバス停の地図"></div>
-
-exec
-/bin/bash -lc "cd cloudflare; rg -n '495|VERSION|version' tools/test-sw.mjs|head -16; rg -n 'nearby|home-view|duty-entry' tools/test-{topzone,noticeshelf,homepolish}.mjs|head -25; git grep -n -w 495 -- src tools |cut -c1-120|head; head -18 public/style.css; sed -n '458,463p' public/index.html" in /home/hatch/workspace/kumamoto-bus/.work/delaymap-homelink
- succeeded in 332ms:
-26:const expectedCache = "busdoko-v495";
-175:// 印（meta）と JS の APP_VERSION を照合して読み直すので、三者が常に
-181:  const pageVersion = Number(html.match(/<meta name="busdoko-app-version" content="(\d+)">/)?.[1]);
-182:  const jsVersion = Number(core.match(/const APP_VERSION = (\d+);/)?.[1]);
-185:  assert.equal(jsVersion, swVersion, "core.js の APP_VERSION が SW の版と一致する");
-tools/test-noticeshelf.mjs:5:const html = read("index.html").match(/<main id="home-view">([\s\S]*?)<\/main>/)[1];
-tools/test-noticeshelf.mjs:6:const shelf = html.match(/id="duty-entry"[^]*?<\/button>\s*<section id="notice-shelf" aria-label="お知らせ" hidden>([^]*?)<\/section>\s*<!--[^]*?-->\s*<section id="nearby-home-section"/)[1];
-tools/test-topzone.mjs:30:const nearbyCardSource = sliceFunction("paintNearbyHomeCard", homeSource);
-tools/test-topzone.mjs:31:assert.doesNotMatch(nearbyCardSource, /予測/, "現在地付近カードでは予測ラベルを出さない");
-tools/test-topzone.mjs:32:assert.match(nearbyCardSource, /timeText\(next\.predicted\)/, "表示時刻には予測時刻を使う");
-tools/test-topzone.mjs:33:assert.match(nearbyCardSource, /countdownText\(next\.predicted, now\)/, "あと何分にも予測時刻を使う");
-tools/test-topzone.mjs:73:assert.ok(pageHtml.includes('id="nearby-home-section"'),
-tools/test-topzone.mjs:74:  "現在地付近のバスのセクション（#nearby-home-section）が index.html にない");
-tools/test-topzone.mjs:75:assert.ok(pageHtml.indexOf('id="bousai-banner"') < pageHtml.indexOf('id="nearby-home-section"'),
-tools/test-topzone.mjs:96:assert.ok(!/<section id="nearby-home-section"[^>]*class="[^"]*simple-view/.test(pageHtml),
-tools/test-itinmap.mjs:66:    [[0, 480], [3, 490], [4, 495]],
-/* Kumamoto BusDoko の画面スタイル（段階2で index.html から分離）。
-   見た目は分離前と同一。スプラッシュも含め全ルールをここに置く:
-   <head> の <link rel="stylesheet"> はレンダリングブロックのため、
-   読み込みが終わるまで描画されず FOUC は起きない。 */
-  :root { color-scheme: light; font-family: system-ui, sans-serif;
-    --ink: #26241f; --bg: #eceae4; --surface: #fbf9f3; --primary: #33322e; --primary-dark: #26251f;
-    --primary-ink: #f3efe4; --accent: #c9a227; --line: #d8d2bd; --muted: #6f6a5c; --warn: #f5edd3; --hover: #e8e2cf; --alert: #b3261e; --alert-bg: #fbeae8; --alert-ink: #7c1a14;
-    color: var(--ink); background: var(--bg); }
-  :root[data-font="large"] { font-size: 112.5%; }
-  * { box-sizing: border-box; }
-  body { margin: 0; }
-  /* 勝利の日と翌日は、通常モードのどの画面でも背景を赤くする。
-     当初はホーム画面だけだったが、お気に入り・設定・帰る画面が
-     白いままなのは変だと本人の指摘（2026-12-14）で全画面に広げた。 */
-  body.roasso-win:not(.simple-mode) {
-    background: #cd2129 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Crect width='72' height='72' fill='%23cd2129'/%3E%3Cpath d='M0 0 L36 0 L18 31 Z' fill='%23c11d24'/%3E%3Cpath d='M36 0 L72 0 L54 31 Z' fill='%23d82831'/%3E%3Cpath d='M18 31 L54 31 L36 62 Z' fill='%23c61f27'/%3E%3Cpath d='M0 0 L18 31 L0 62 Z' fill='%23d2262f'/%3E%3Cpath d='M72 0 L72 62 L54 31 Z' fill='%23bf1c23'/%3E%3Cpath d='M0 62 L36 62 L18 72 L0 72 Z' fill='%23d2262f'/%3E%3Cpath d='M36 62 L72 62 L72 72 L54 72 Z' fill='%23c11d24'/%3E%3C/svg%3E");
-  }
-  /* ロアッソ勝利の日は背景が赤くなるため、背景の上に直接乗る文字
-      </div>
-    </form>
-    <button type="button" id="place-map-pick" class="row" style="width: 100%; margin-top: .5rem" aria-haspopup="dialog">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="var(--accent)" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>
-      <span>地図から選ぶ</span>
-      <small style="margin-left: auto">名前が分からないとき</small>
-
-codex
-The notice shelf sits directly above 「現在地付近のバス」, and the layout test checks that order. I’ll put the link immediately below the nearby buses section, before search, and bump all four version references from 495 to 496.
-exec
-/bin/bash -lc "cd cloudflare; sed -i 's/busdoko-v495/busdoko-v496/' public/sw.js tools/test-sw.mjs
-sed -i 's/APP_VERSION = 495/APP_VERSION = 496/' public/js/core.js
-python3 - <<'PY'
-from pathlib import Path
-p=Path('public/index.html')
-s=p.read_text().replace('content=\"495\"','content=\"496\"')
-icon=s.split('id=\"map-toggle\"',1)[1].split('<svg',1)[1].split('</svg>',1)[0]
-s=s.replace('  <p id=\"status\"',f'''  <a id=\"delay-map-entry\" href=\"/delay-map\">
-    <svg{icon}</svg>
-    <span>遅れマップ<small>今、遅れているエリアを地図で見る</small></span>
-    <span class=\"duty-entry-arrow\" aria-hidden=\"true\">→</span>
-  </a>
-  <p id=\"status\"''',1)
-p.write_text(s)
-p=Path('public/style.css')
-s=p.read_text().replace('#duty-entry, #notice-shelf','#duty-entry, #delay-map-entry, #notice-shelf')
-s=s.replace('#duty-entry',':is(#duty-entry, #delay-map-entry)',5)
-s=s.replace('  .duty-entry-icon {','''  #delay-map-entry { text-decoration: none; font-weight: 700; }
-  #delay-map-entry svg { flex: none; }
-  #delay-map-entry small { display: block; font-size: .85rem; font-weight: 400; color: var(--muted); }
-  body.roasso-win #delay-map-entry small { color: inherit; }
-  .duty-entry-icon {''')
-p.write_text(s)
-PY
-git diff --check -- .; rg 'delay-map-entry' public/style.css; for suite in sw noticeshelf topzone homepolish; do node tools/test-"'$suite.mjs 2>&1|head -8; done' in /home/hatch/workspace/kumamoto-bus/.work/delaymap-homelink
- succeeded in 803ms:
-  body.roasso-win:not(.simple-mode) :is(#duty-entry, #delay-map-entry) { color: #f7f2df; border-bottom-color: rgba(247, 242, 223, .55); }
-  body.roasso-win:not(.simple-mode) :is(#duty-entry, #delay-map-entry):not([hidden]):hover { background: rgba(255, 255, 255, .14); }
-  :is(#duty-entry, #delay-map-entry):not([hidden]) {
-  :is(#duty-entry, #delay-map-entry):not([hidden]):hover { background: var(--hover); }
-  body.simple-mode :is(#duty-entry, #delay-map-entry) { display: none; }
-  #delay-map-entry { text-decoration: none; font-weight: 700; }
-  #delay-map-entry svg { flex: none; }
-  #delay-map-entry small { display: block; font-size: .85rem; font-weight: 400; color: var(--muted); }
-  body.roasso-win #delay-map-entry small { color: inherit; }
-  #home-view.gohome > :is(#stop-search-section, #duty-entry, #delay-map-entry, #notice-shelf, .major-stops, #usual-section, #guide-card, #install-guide, #data-update) { display: none; }
-test-sw: OK（sw.js の構文、キャッシュ分岐、push / notificationclick ハンドラを確認）
-notice shelf OK
-test-topzone: ok
-test-homepolish: ok
-
-exec
-/bin/bash -lc "cd cloudflare; rg -n '#duty-entry' tools/test*|head; git diff --stat -- .; git add public/{index.html,style.css,js/core.js,sw.js} tools/test-sw.mjs && git commit -m '通常モードのホームに遅れマップへの案内を追加（v496）' && git push -u origin feat/delaymap-homelink && gh pr create --base main --head feat/delaymap-homelink --title '通常モードのホームに「遅れマップ」へのリンクを追加' --body '通常モードのホームで、お知らせ欄に続く「現在地付近のバス」のすぐ下、検索欄の前に「遅れマップ」を1行追加しました。補足は「今、遅れているエリアを地図で見る」です。行のどこを押しても /delay-map が開きます。
-
-当番医の案内と同じ形にし、既存の地図ピンを使いました。色は文字に "'`--primary`、補足に `--muted`、区切り線に `--line`、マウスを重ねたときの背景に `--hover` を使っています。
-
-かんたんモードと遅れマップ本体は変更していません。バージョンは4か所とも v496 に更新しました。
-
-手元で test-sw、test-noticeshelf、test-topzone、test-homepolish が通りました。'"'" in /home/hatch/workspace/kumamoto-bus/.work/delaymap-homelink
- succeeded in 10132ms:
- cloudflare/public/index.html |  7 ++++++-
- cloudflare/public/js/core.js |  2 +-
- cloudflare/public/style.css  | 16 ++++++++++------
- cloudflare/public/sw.js      |  2 +-
- cloudflare/tools/test-sw.mjs |  2 +-
- 5 files changed, 19 insertions(+), 10 deletions(-)
-[feat/delaymap-homelink d1fac53] 通常モードのホームに遅れマップへの案内を追加（v496）
- 5 files changed, 19 insertions(+), 10 deletions(-)
-remote: 
-remote: Create a pull request for 'feat/delaymap-homelink' on GitHub by visiting:        
-remote:      https://github.com/tajumaru/kumamoto-bus-mcp/pull/new/feat/delaymap-homelink        
-remote: 
-To https://github.com/tajumaru/kumamoto-bus-mcp.git
- * [new branch]      feat/delaymap-homelink -> feat/delaymap-homelink
-branch 'feat/delaymap-homelink' set up to track 'origin/feat/delaymap-homelink'.
-https://github.com/tajumaru/kumamoto-bus-mcp/pull/736
-
-codex
-Created [PR #736](https://github.com/tajumaru/kumamoto-bus-mcp/pull/736) on `feat/delaymap-homelink`.
-
-- Added 「遅れマップ」 directly below 「現在地付近のバス」.
-- Reused the existing pin icon and guide-row styling.
-- Left simple mode and the delay-map page unchanged.
-- Bumped all four version references to v496.
-
-All four affected local test suites passed. Full-suite verification is left to CI as requested.
+/bin/bash -lc "git remote -v; git fetch origin main; cd cloudflare; ls; head public/sw.js; git show origin/main:cloudflare/public/sw.js | head; find . -iname '*walk-direction*'; rg -n 'WalkDirection|walk-direction' public --glob '"'!walk-direction.js'"' | head -60; which gh" in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+turn interrupted
+2026-12-21T11:07:18.354748Z ERROR codex_core::session: failed to record rollout items: thread 01a29848-8c79-7b03-8004-e69d1993e04b not found
 tokens used
-13,643
-Created [PR #736](https://github.com/tajumaru/kumamoto-bus-mcp/pull/736) on `feat/delaymap-homelink`.
-
-- Added 「遅れマップ」 directly below 「現在地付近のバス」.
-- Reused the existing pin icon and guide-row styling.
-- Left simple mode and the delay-map page unchanged.
-- Bumped all four version references to v496.
-
-All four affected local test suites passed. Full-suite verification is left to CI as requested.
+3,225
