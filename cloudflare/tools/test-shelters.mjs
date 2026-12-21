@@ -131,12 +131,13 @@ const clientFactory = new Function(
     sliceBetween(homeSource, "function shelterVisibleData", FEND),
     sliceBetween(homeSource, "function shelterEntryModel", FEND),
     sliceBetween(homeSource, "function shelterSorted", FEND),
+    sliceBetween(homeSource, "function shelterEntryLabel", FEND),
     sliceBetween(homeSource, "function shelterDistanceLabel", FEND),
     sliceBetween(homeSource, "function shelterStartedLabel", FEND),
-    "return { shelterVisibleData, shelterEntryModel, shelterSorted, shelterDistanceLabel, shelterStartedLabel };",
+    "return { shelterVisibleData, shelterEntryModel, shelterSorted, shelterEntryLabel, shelterDistanceLabel, shelterStartedLabel };",
   ].join(NL),
 );
-const { shelterVisibleData, shelterEntryModel, shelterSorted, shelterDistanceLabel, shelterStartedLabel } = clientFactory();
+const { shelterVisibleData, shelterEntryModel, shelterSorted, shelterEntryLabel, shelterDistanceLabel, shelterStartedLabel } = clientFactory();
 
 // 鮮度ルールと出し分け：開設中が1件以上ある時だけ入口を出す。
 // 開設中が無ければ、指定の一覧があっても入口を出さない（開いて
@@ -166,6 +167,8 @@ const { shelterVisibleData, shelterEntryModel, shelterSorted, shelterDistanceLab
   const sorted = shelterSorted(list, position);
   assert.equal(sorted[0].name, "同じ場所", "現在地が分かれば近い順のはず");
   assert.equal(sorted[0].distance, 0);
+  assert.equal(shelterEntryLabel(sorted[0]), "近いところ：同じ場所（約10m）");
+  assert.equal(shelterEntryLabel(shelterSorted(list, null)[0]), "遠い");
   assert.equal(shelterSorted(list, null)[0].name, "遠い", "現在地が無ければ元の順を保つはず");
   assert.equal(shelterDistanceLabel(0), "約10m");
   assert.equal(shelterDistanceLabel(850), "約850m");
