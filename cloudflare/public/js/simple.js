@@ -74,6 +74,20 @@ function renderSimpleViews() {
   $("simple-voice").hidden = simpleView !== "voice";
   $("simple-duty-view").hidden = simpleView !== "duty";
   $("simple-return-view").hidden = simpleView !== "return";
+  if (simpleView === "voice") {
+    $("simple-delay-panel-voice").hidden = !SimpleStopVoiceRecognition || simpleVoicePhase !== "result";
+  }
+  // 別の便や行き帰りの切り替えに、前の回答を持ち越さない。
+  for (const view of ["departures", "details", "voice"]) {
+    const status = $("simple-delay-" + view);
+    if (!status || !status.micEnabled) continue;
+    const context = simpleView !== view ? null : view === "voice" ? simpleVoiceResult
+      : view === "details" ? activeBus : selection;
+    if (status.voiceContext !== context) {
+      status.voiceContext = context;
+      status.hidden = true;
+    }
+  }
   if (simpleView === "home") renderSimpleHome();
   else if (simpleView === "departures") renderSimpleDepartures();
   else if (simpleView === "details") renderSimpleDetails();
@@ -644,7 +658,7 @@ function renderSimpleDetails() {
 // をそのまま使い、認識の開始・停止の規律も共通部品
 // （claimVoiceSession / voiceStopGuard）に乗る。あいまいな時は
 // 一件ずつ聞き返し、最後に必ず本人に確認する。
-let simpleVoicePhase = "idle"; // idle | searching | candidates | confirm | boarding | alighting | result | message
+let simpleVoicePhase = "idle"; // idle | searching | candidates | confirm | boarding | situation | alighting | result | message
 let simpleVoiceMessage = "";
 let simpleVoiceCandidates = [];
 let simpleVoiceResult = null; // { placeLabel, originName, directs, transfers }
@@ -705,13 +719,16 @@ function simpleVoiceOriginName(position) {
 // speechCountdownText、熊本弁）に合わせる。
 function buildSimpleVoiceSpeech(placeLabel, originName, directs, transfers) {
   const now = Date.now() / 1000;
+  const time = seconds => dayPrefixOf(seconds, now) + speechTimeText(seconds);
   if (directs.length) {
     const bus = directs[0];
-    return `${placeLabel}への次のバスは、${originName}から、${speechTimeText(bus.dep)}発、${data.heads[bus.head]}行きばい。${speechCountdownText(bus.dep, now)}。`;
+    const arrival = Number.isFinite(bus.arr) ? time(bus.arr) + "に着くよ。" : "到着時刻は分かりません。";
+    return `${placeLabel}への次のバスは、${originName}から、${time(bus.dep)}発、${data.heads[bus.head]}行きばい。${speechCountdownText(bus.dep, now)}。${arrival}`;
   }
   if (transfers.length) {
     const transfer = transfers[0];
-    return `${placeLabel}へは乗り換えがあるよ。${originName}から、${speechTimeText(transfer.dep1)}発、${data.heads[transfer.head1]}行きに乗って、${transfer.transferName}で乗り換えると、${speechTimeText(transfer.destArrival)}に着くよ。`;
+    const arrival = Number.isFinite(transfer.destArrival) ? time(transfer.destArrival) + "に着くよ。" : "到着時刻は分かりません。";
+    return `${placeLabel}へは乗り換えがあるよ。${originName}から、${time(transfer.dep1)}発、${data.heads[transfer.head1]}行きに乗って、${transfer.transferName}で乗り換えると、${arrival}${speechCountdownText(transfer.dep1, now)}。`;
   }
   return `${placeLabel}へ行くバスは、今日はもうなかよ。`;
 }
@@ -740,9 +757,124 @@ function speakSimpleText(text, done) {
   }
 }
 
+function simpleSituationSpeech(bus, next, now, passed, alert, tram) {
+  const time = seconds => dayPrefixOf(seconds, now) + speechTimeText(seconds);
+  let answer = "";
+  if (tram) {
+    answer = "市電は時刻表だけで、遅れは分かりません。";
+  } else if (bus) {
+    answer = time(bus.scheduled) + "発の" + data.heads[bus.head] + "行きは、";
+    if (passed) answer += "もう出発したよ。";
+    else {
+      answer += Number.isFinite(bus.delay) ? speechDelayText(bus.delay) : "遅れは分かりません。";
+      if (bus.predicted >= now) {
+        answer += (bus.live ? "" : "時刻表では") + speechCountdownText(bus.predicted, now) + "。";
+      }
+    }
+  } else answer = "遅れは分かりません。";
+  if (alert) answer += "運休に関するお知らせが出ているよ。";
+  if (!next) return answer + "次の便の時刻は分かりません。画面を見てね。";
+  const head = tram ? "" : data.heads[next.head] + "行き、";
+  return answer + "次の便は" + head + (next.live ? "" : "時刻表では") +
+    time(next.predicted) + "発、" + speechCountdownText(next.predicted, now) + "。";
+}
+
+async function simpleVoiceSituation(tram) {
+  const request = ++simpleVoiceRequest;
+  simpleVoiceFailures = 0;
+  const view = simpleView;
+  const result = view === "voice" && simpleVoicePhase === "result" ? simpleVoiceResult : null;
+  const detail = view === "details" ? activeBus : null;
+  const target = result ? { stopName: result.originName }
+    : view === "departures" || detail ? selection : null;
+  if (!target && !tram) {
+    simpleView = "voice";
+    simpleVoiceResult = null;
+    simpleVoicePhase = "situation";
+    simpleVoiceMessage = "どのバス停で待ってる？";
+    renderSimpleViews();
+    $("simple-voice").scrollIntoView({ block: "start" });
+    speakSimpleText(simpleVoiceMessage);
+    return;
+  }
+  const status = $(view === "home" ? "simple-stop-voice-status" : "simple-delay-" + view);
+  const current = () => simpleMode && simpleView === view && request === simpleVoiceRequest &&
+    (result ? simpleVoiceResult === result : !target || selection === target) &&
+    (!detail || activeBus === detail);
+  function say(text) {
+    if (!current()) return;
+    status.textContent = text;
+    status.hidden = false;
+    speakSimpleText(text);
+  }
+  const card = result && (result.directs[0] || result.transfers[0]);
+  if (tram || (card && card.ride1 && card.ride1.tram)) {
+    const now = Date.now() / 1000;
+    const following = result && result.directs.filter(item => item !== card && item.ride1 &&
+      item.ride1.tram && item.dep >= now && item.dep > card.dep).sort((a, b) => a.dep - b.dep)[0];
+    return say(simpleSituationSpeech(null, following && { predicted: following.dep }, now, false, false, true));
+  }
+  function unknown() {
+    if (!current()) return;
+    const text = simpleSituationSpeech(null, null);
+    if (!result || !stopsByName.has(result.originName)) return say(text);
+    simpleOpenStop(result.originName);
+    const notice = $("simple-delay-departures");
+    notice.hidden = false;
+    notice.textContent = text;
+    speakSimpleText(text);
+  }
+  if (result && !card) return unknown();
+  status.hidden = false;
+  status.textContent = "運行情報を調べよるよ…";
+  const pending = ensureStopDepartures(targetStopIds(target) ?? [], true);
+  if (pending && !await pending) return unknown();
+  if (!current()) return;
+  // 行き方は到着順なので、便と乗車時刻で先頭カードを特定する。
+  // 次の便も同じ系統・行き先で、同じ降車地点まで行く便に絞る。
+  const filter = { ...target };
+  if (card) {
+    filter.route = card.route ?? card.route1;
+    filter.head = card.head ?? card.head1;
+    filter.destinations = new Set(stopsByName.get(card.transferName || card.arrStopName));
+  } else if (detail) {
+    filter.route = detail.route;
+    filter.head = detail.head;
+  }
+  const now = Date.now() / 1000;
+  const { all, matches } = matchingBuses(filter, now);
+  const order = (a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled;
+  const first = card ? all.find(bus => bus.index === (card.index ?? card.index1) &&
+    bus.scheduled === (card.dep ?? card.dep1))
+    : detail || matches.filter(bus => keepDeparture(bus, now)).sort(order)[0];
+  if (!first) return unknown();
+  const others = all.filter(bus => bus.predicted >= now &&
+    (bus.index !== first.index || bus.day.start !== first.day.start)).sort(order);
+  await ensureTripMap();
+  if (!current()) return;
+  const ids = [first, ...others.slice(0, 3)].flatMap(bus => (tripMap[bus.index] ?? []).map(([id]) => id));
+  if (ids.length) await refreshRealtime(ids);
+  if (!current()) return;
+  const at = Date.now() / 1000;
+  const update = bus => ({ ...bus, ...estimate(bus, bus.position, true) });
+  const bus = update(first);
+  const passed = vehiclePassedStop(bus) || eventPosition(bus, currentTrip(bus)) > bus.position;
+  const next = others.map(update).filter(item => item.predicted >= at &&
+    (passed || item.predicted >= bus.predicted)).sort(order).find(item => !vehiclePassedStop(item));
+  const alert = realtime.alerts.some(item =>
+    /運休/.test(item.header + " " + item.description) &&
+    ((item.stops ?? []).includes(bus.stopId) ||
+      (item.routes ?? []).some(id => (routeMap[bus.route] ?? []).includes(id))));
+  say(simpleSituationSpeech(bus, next, at, passed, alert));
+}
+
 // 業種の言葉は、同じ名前のバス停があっても施設から探す。
 async function startSimpleVoiceUnified(text) {
   if (!simpleMode) return;
+  const words = text.replace(/[\s？?！!。、]/g, "");
+  if (/(遅れ|おくれ|あと(?:何|なん)分|来ない|こない|来ん|遅い|もう(?:行|い)っ(?:ちゃっ)?た|運休)/.test(words)) {
+    return simpleVoiceSituation(words.includes("市電"));
+  }
   const query = voicePlaceQuery(text) || text;
   const stopChoice = simpleStopVoiceChoice(query);
   if (stopChoice.pick && !poiCategoryKeyForQuery(query)) {
@@ -1064,11 +1196,27 @@ function renderSimpleVoice() {
   const actionsBox = $("simple-voice-actions");
   if (!title || !message || !candidatesBox || !busesBox) return;
   // 時刻の更新で入力中の文字やキーボードを消さない。
-  if (simpleVoicePhase === "boarding" && candidatesBox.querySelector("input")) return;
+  if ((simpleVoicePhase === "boarding" || simpleVoicePhase === "situation") && candidatesBox.querySelector("input")) return;
   candidatesBox.replaceChildren();
   busesBox.replaceChildren();
   if (actionsBox) actionsBox.replaceChildren();
   if (simpleVoicePhase === "alighting") return renderAlightingChoices();
+  if (simpleVoicePhase === "situation") {
+    title.textContent = "バスの遅れ";
+    message.textContent = simpleVoiceMessage;
+    message.hidden = false;
+    const choose = name => {
+      simpleOpenStop(name);
+      if (simpleView === "departures") void simpleVoiceSituation(false);
+    };
+    for (const name of usualNamesAll().slice(0, 5)) {
+      const button = element("button", name, "simple-stop-btn");
+      button.type = "button";
+      button.addEventListener("click", () => choose(name));
+      candidatesBox.append(button);
+    }
+    return stopInput(choose);
+  }
   if (simpleVoiceResult?.pendingPlace) return renderBoardingChoice();
   if (simpleVoicePhase === "candidates" || simpleVoicePhase === "confirm") return renderPlaceChoices();
   if (simpleVoicePhase === "result" && simpleVoiceResult) return renderBusResults();
@@ -1108,15 +1256,17 @@ function renderSimpleVoice() {
       return;
     }
     message.textContent = "乗るバス停の名前を入れてね。ひらがなでも探せるよ。";
+    stopInput(name => void simpleVoiceShowPlace(pendingPlace, ++simpleVoiceRequest, name, goingHome));
+  }
+
+  function stopInput(choose) {
     const input = element("input");
     input.type = "search";
     input.placeholder = "乗るバス停";
     input.setAttribute("aria-label", "乗るバス停");
     const results = element("div");
     input.addEventListener("input", () => {
-      renderSimpleStopChoices(results, input.value, name => {
-        void simpleVoiceShowPlace(pendingPlace, ++simpleVoiceRequest, name, goingHome);
-      });
+      renderSimpleStopChoices(results, input.value, choose);
     });
     candidatesBox.append(input, results);
     input.focus();
@@ -1216,15 +1366,19 @@ function renderSimpleVoice() {
   }
 }
 
-// かんたんモード唯一の声の入口：「バス停を探す」の検索ボタンの
-// 横のマイク（.icon-btn のバッチ）。話した内容はバス停→場所の
-// 順に解決する（startSimpleVoiceUnified）。認識の開始・停止の
-// 規律は共通部品（claimVoiceSession / voiceStopGuard）に乗る。
-// 対応していない端末ではボタン自体を出さない。
+// ホームと各結果画面で認識の開始・停止、許可の案内を共用する。
 const SimpleStopVoiceRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (SimpleStopVoiceRecognition && $("simple-stop-voice-button") && $("simple-stop-voice-status")) {
-  const stopVoiceButton = $("simple-stop-voice-button");
-  const stopVoiceStatus = $("simple-stop-voice-status");
+  bindSimpleMic("home", $("simple-stop-voice-button"), $("simple-stop-voice-status"));
+  for (const view of ["departures", "details", "voice"]) {
+    const panel = $("simple-delay-panel-" + view);
+    panel.hidden = view === "voice";
+    bindSimpleMic(view, panel.querySelector("button"), $("simple-delay-" + view));
+  }
+}
+
+function bindSimpleMic(view, stopVoiceButton, stopVoiceStatus) {
+  stopVoiceStatus.micEnabled = true;
   stopVoiceButton.hidden = false;
   $("simple-voice-privacy").hidden = false;
   let stopVoiceRecognition = null;
@@ -1246,6 +1400,12 @@ if (SimpleStopVoiceRecognition && $("simple-stop-voice-button") && $("simple-sto
     stopVoiceReset();
   };
   const stopVoiceFail = () => {
+    if (view !== "home") {
+      stopVoiceStatus.textContent = "聞き取れなかったよ。もう一度、ボタンを押して話してね。";
+      stopVoiceStatus.hidden = false;
+      speakSimpleText(stopVoiceStatus.textContent);
+      return;
+    }
     simpleVoiceRetry("聞き取れなかったよ。もう一度、ボタンを押して話してね。");
   };
   stopVoiceButton.addEventListener("click", () => {
@@ -1260,7 +1420,11 @@ if (SimpleStopVoiceRecognition && $("simple-stop-voice-button") && $("simple-sto
       return;
     }
     stopSpeech();
-    stopVoiceStatus.textContent = simpleVoiceFailures === 0 ? "どちらへ行きたいですか？"
+    const request = ++simpleVoiceRequest;
+    const context = stopVoiceStatus.voiceContext;
+    const current = () => simpleMode && simpleView === view && request === simpleVoiceRequest &&
+      stopVoiceStatus.voiceContext === context;
+    stopVoiceStatus.textContent = view !== "home" ? "バスのことを聞いてね。" : simpleVoiceFailures === 0 ? "どちらへ行きたいですか？"
       : simpleVoiceFailures === 1 ? "行きたい場所の名前は何ですか？" : "近くに何がありますか？";
     stopVoiceStatus.hidden = false;
     const recognition = new SimpleStopVoiceRecognition();
@@ -1277,7 +1441,7 @@ if (SimpleStopVoiceRecognition && $("simple-stop-voice-button") && $("simple-sto
     recognition.addEventListener("result", event => {
       // 古いセッションの結果が遅れて届いてもバス停の解決に使わない。
       if (stopVoiceRecognition !== recognition) return;
-      if (!simpleMode || simpleView !== "home") return endStopVoice(recognition);
+      if (!current()) return endStopVoice(recognition);
       const text = event.results[0]?.[0]?.transcript?.trim();
       if (!text) {
         stopVoiceFail();
@@ -1302,7 +1466,7 @@ if (SimpleStopVoiceRecognition && $("simple-stop-voice-button") && $("simple-sto
       // 古いセッションのエラーで状態表示を書き換えない。
       if (stopVoiceRecognition !== recognition) return;
       // 自分で止めた時（もう一度押した時）はエラー扱いしない。
-      if (event.error === "aborted") return;
+      if (!current() || event.error === "aborted") return;
       // 許可が無い時は、言い方を変えても解決しない。「聞き取れ
       // なかった」とは言わず、許可へ案内する。
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
@@ -1322,7 +1486,7 @@ if (SimpleStopVoiceRecognition && $("simple-stop-voice-button") && $("simple-sto
       if (started || stopVoiceRecognition !== recognition) return;
       started = true;
       clearTimeout(timer);
-      if (!simpleMode || simpleView !== "home") return endStopVoice(recognition);
+      if (!current()) return endStopVoice(recognition);
       stopVoiceButton.classList.add("listening");
       try {
         recognition.start();

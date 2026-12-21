@@ -134,6 +134,41 @@
   {
    "action": "shot",
    "name": "fallback"
+  },
+  {
+   "action": "eval",
+   "js": "window.mockTranscript = 'ぜんぜん来ない'"
+  },
+  {
+   "action": "click",
+   "selector": "#simple-stop-voice-button"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#simple-voice-message:has-text(\"どのバス停で待ってる？\")",
+   "timeout": 15000
+  },
+  {
+   "action": "click",
+   "selector": "#simple-voice-candidates button:text-is(\"熊本駅前\")"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#simple-delay-departures:has-text(\"次の便\")",
+   "timeout": 30000
+  },
+  {
+   "action": "eval",
+   "js": "window.mockTranscript = 'あと何分'"
+  },
+  {
+   "action": "click",
+   "selector": "#simple-delay-panel-departures button"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#simple-delay-departures:has-text(\"次の便\")",
+   "timeout": 30000
   }
  ],
  "url": "http://127.0.0.1:8787/",
