@@ -1691,6 +1691,8 @@
   #my-route-add:disabled, .my-route-actions button:disabled { opacity: .6; }
   #my-route-form { padding: .8rem; border: 1px solid var(--line); border-radius: .75rem; background: white; }
   .my-route-choices { display: flex; flex-wrap: wrap; gap: .5rem; }
+  #my-route-hours { display: grid; grid-template-columns: repeat(4, 1fr); }
+  #my-route-hours button { width: 100%; }
   #my-route-picker button { min-height: 46px; padding: .45rem .65rem; border-radius: 2rem; }
   #my-route-no-time, #my-route-save { width: 100%; margin-bottom: .65rem; }
   #my-route-picker button[aria-pressed="true"], #my-route-save { background: #15181a; color: white; }
