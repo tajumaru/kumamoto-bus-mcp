@@ -177,6 +177,14 @@ $("place-fav-toggle")?.addEventListener("click", () => {
   if (place && !routeDestination.privateHome) togglePlaceFavorite(place);
 });
 
+function updateRouteOptionsVisibility(alreadyHome) {
+  const time = $("route-time");
+  if (time) time.hidden = alreadyHome;
+  $("nearby").hidden = alreadyHome;
+  // 行き先が未選択の時と地図から選んだ時は、元々見出しを出さない。
+  $("nearby-heading").hidden = alreadyHome || !routeDestination?.place || !!routeDestination.fromMapPick;
+}
+
 function showNearby(place, { fromMapPick = false, privateHome = false, publicFacility = false } = {}) {
   if (publicFacility === true) place = { ...place, publicFacility: true };
   if (privateHome) place = { ...place, name: place.label };
@@ -232,7 +240,6 @@ function showNearby(place, { fromMapPick = false, privateHome = false, publicFac
     clearStatusError(status);
     status.textContent = "距離と徒歩時間は直線距離からの目安です。";
   }
-  $("nearby-heading").hidden = fromMapPick;
   if (!fromMapPick) {
     destinations.forEach(({ stop, distance }, index) => {
       const item = button(`${stop.name} — 約${Math.round(distance)}m・徒歩 約${Math.max(1, Math.ceil(distance / 80))}分`,
@@ -243,6 +250,7 @@ function showNearby(place, { fromMapPick = false, privateHome = false, publicFac
   }
   routeDestination = {
     place,
+    fromMapPick,
     privateHome,
     publicFacility,
     ids,
@@ -251,6 +259,8 @@ function showNearby(place, { fromMapPick = false, privateHome = false, publicFac
     stops: destinations,
   };
   routeOrigin = null;
+  // 現在地が取れない場合も、前の行き先で隠した項目をすぐに戻す。
+  updateRouteOptionsVisibility(false);
   // 出発地パネルを出す。初期値は現在地（GPS の最寄りバス停）。
   $("route-panel").hidden = false;
   $("route-origin-form").hidden = true;

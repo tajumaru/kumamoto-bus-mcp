@@ -220,6 +220,7 @@ assert.ok(localFnSource.includes("searchPoiPlaces(query)") &&
 // 実際のフォーム送信が検索中の表示を抜けることを確かめる。
 const submitSource = sliceBetween('$("place-form").addEventListener("submit",', "\n});");
 const searchHelpers = [
+  "updateRouteOptionsVisibility",
   "timeoutSignal", "anySignal", "placeSearchSignal", "withLocalDeadline",
   "isAdminAreaResult", "fetchNominatim", "waitPlaceSlot", "overpassQuery",
   "overpassPlaces", "overpassNameSearch", "withPlaceSearchAbort",
@@ -266,7 +267,11 @@ for (const stalled of ["fetch", "body", "overpass"]) {
     return stalled === "fetch" ? pending : { ok: true, json: () => pending };
   }, pending, cache, schedule);
 
+  getNode("route-time").hidden = getNode("nearby").hidden = true;
   const completion = submit({ preventDefault() {} });
+  assert.equal(getNode("route-time").hidden, false, "再検索で時間指定を戻す");
+  assert.equal(getNode("nearby").hidden, false);
+  assert.equal(getNode("nearby-heading").hidden, true, "行き先が未選択の間は見出しを出さない");
   while (timers.length) {
     timers.sort((a, b) => a.at - b.at);
     const { callback, at } = timers.shift();

@@ -2411,12 +2411,14 @@ async function renderRouteResults(refreshBusTimes = true) {
   $("itinerary").hidden = true;
   const staleDetail = $("itin-detail");
   if (staleDetail) staleDetail.hidden = true;
+  const alreadyHome = Boolean(isAlreadyHome(routeDestination, routeOrigin));
+  updateRouteOptionsVisibility(alreadyHome);
   if (!routeDestination) return;
   if (!routeOrigin) {
     box.append(element("p", "出発地が決まると、ここに行き方が出ます。", "muted"));
     return;
   }
-  if (isAlreadyHome(routeDestination, routeOrigin)) {
+  if (alreadyHome) {
     box.append(element("p", "もう自宅の近くです"));
     return;
   }
@@ -2887,11 +2889,11 @@ $("place-form").addEventListener("submit", async event => {
   const places = $("places");
   places.replaceChildren();
   $("nearby").replaceChildren();
-  $("nearby-heading").hidden = true;
   $("place-actions").hidden = true;
   $("route-panel").hidden = true;
   routeDestination = null;
   routeOrigin = null;
+  updateRouteOptionsVisibility(false);
   const request = beginPlaceSearch();
   // オンライン地名検索全体の制限時間。Nominatim（最大8秒）→施設名の
   // 探し直し→Overpass（最大20秒×2か所）を素通しすると、「地名を

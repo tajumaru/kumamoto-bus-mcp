@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="512">
+<meta name="busdoko-app-version" content="514">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -488,7 +488,7 @@ function splashIsDay(now) {
         <button type="button" id="place-map-open" class="icon-btn" aria-label="この場所の地図を見る"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg></button>
       </div>
     </div>
-    <div class="route-time">
+    <div class="route-time" id="route-time">
       <p class="route-time-heading">時間を指定する</p>
       <div class="seg" role="group" aria-label="時間の探し方">
         <button type="button" id="time-mode-depart" aria-pressed="true">出発する時間</button>
