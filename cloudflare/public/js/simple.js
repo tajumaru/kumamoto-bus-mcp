@@ -28,7 +28,9 @@ function applySimpleMode(on, save = true, view = "home") {
     stopSimpleCamera();
     closeSimpleCodePanel();
   }
+  const returningToNormal = simpleMode && !on;
   simpleMode = on;
+  if (returningToNormal && typeof paintEventPop === "function") paintEventPop();
   const createLabel = $("bottom-create")?.querySelector?.("span");
   if (createLabel) createLabel.textContent = on ? "行き先を作る" : "送る";
   $("mode-simple").setAttribute("aria-pressed", String(on));
