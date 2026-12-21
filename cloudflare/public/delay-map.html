@@ -28,11 +28,11 @@
   <div id="map" aria-label="バスの遅れが出ているエリア"></div>
   <aside>
     <div class="scale">
-      <span style="--color:#f2c230">3〜5分</span>
-      <span style="--color:#ef8a2a">5〜10分</span>
-      <span style="--color:#d43a2f">10分以上</span>
+      <span style="--color:#f2c230">平均3〜5分</span>
+      <span style="--color:#ef8a2a">平均5〜8分</span>
+      <span style="--color:#d43a2f">平均8分以上</span>
     </div>
-    遅れが出ているエリアだけ色を付けています
+    遅れが出ているエリアだけ色を付けています（エリアの平均）
   </aside>
 </main>
 <script src="/vendor/leaflet/leaflet.js"></script>
@@ -51,40 +51,47 @@
   let cells = null;
 
   function aggregate(trips, stops, now) {
-    const delays = new Map();
-    for (const trip of Object.values(trips)) {
-      for (const [id, stop] of Object.entries(trip.stops || {})) {
-        if (stop.arr != null && stop.arr <= now && stop.delay >= 180) {
-          delays.set(id, Math.max(delays.get(id) || 0, stop.delay));
-        }
-      }
-    }
-
+    const byId = new Map(stops.map(stop => [stop.id, stop]));
     const grid = new Map();
     const divisions = 200; // 1度を200分割（0.005度）
-    for (const stop of stops) {
-      const delay = delays.get(stop.id.slice(stop.id.indexOf(":") + 1));
-      if (!delay) continue;
-      const row = Math.floor(stop.lat * divisions);
-      const col = Math.floor(stop.lon * divisions);
-      const key = row + "," + col;
-      const previous = grid.get(key);
-      if (previous && previous.delay >= delay) continue;
-      const bounds = L.latLngBounds([row / divisions, col / divisions],
-        [(row + 1) / divisions, (col + 1) / divisions]);
-      grid.set(key, { bounds, delay, name: stop.name, minutes: Math.floor(delay / 60) });
+    for (const [tripId, trip] of Object.entries(trips)) {
+      const prefix = tripId.slice(0, tripId.indexOf(":") + 1);
+      for (const [id, { arr, delay }] of Object.entries(trip.stops || {})) {
+        if (arr == null || arr < now - 45 * 60 || arr > now || !Number.isFinite(delay)) continue;
+        const stop = byId.get(prefix + id);
+        if (!stop) continue;
+        const row = Math.floor(stop.lat * divisions);
+        const col = Math.floor(stop.lon * divisions);
+        const key = row + "," + col;
+        let cell = grid.get(key);
+        if (!cell) {
+          const bounds = L.latLngBounds([row / divisions, col / divisions],
+            [(row + 1) / divisions, (col + 1) / divisions]);
+          cell = { bounds, total: 0, count: 0, max: delay };
+          grid.set(key, cell);
+        }
+        cell.total += delay;
+        cell.count++;
+        cell.max = Math.max(cell.max, delay);
+      }
     }
-    return Array.from(grid.values());
+    return Array.from(grid.values()).filter(cell => cell.count >= 3).map(cell => {
+      const average = cell.total / cell.count;
+      return { bounds: cell.bounds, minutes: Math.floor(average / 60),
+        maxMinutes: Math.floor(cell.max / 60) };
+    });
   }
 
   function updateStatus() {
     if (!cells) return;
+    const local = position && cells.find(cell => cell.bounds.contains(position));
     let worst = 0;
-    let nearest = null;
+    let nearest = local && local.minutes >= 3 ? local : null;
     let distance = 1000;
     for (const cell of cells) {
+      if (cell.minutes < 3) continue;
       worst = Math.max(worst, cell.minutes);
-      if (!position) continue;
+      if (!position || local) continue;
       // マスの中心ではなく、現在地に一番近いマス内の点まで測る。
       const b = cell.bounds;
       const meters = position.distanceTo([
@@ -97,10 +104,10 @@
       }
     }
     if (position) {
-      status.textContent = nearest ? "あなたのエリアは今、約" + nearest.minutes + "分の遅れが出ています"
+      status.textContent = nearest ? "あなたのエリアは今、平均約" + nearest.minutes + "分の遅れが出ています"
         : "あなたのエリアに目立つ遅れはありません";
     } else {
-      status.textContent = worst ? "熊本市内で一番の遅れは約" + worst + "分です"
+      status.textContent = worst ? "熊本市内で一番遅れているエリアは平均約" + worst + "分です"
         : "熊本市内に目立つ遅れはありません";
     }
     map.invalidateSize();
@@ -125,10 +132,12 @@
       cells = aggregate(rt.trips, data.stops, now / 1000);
       areas.clearLayers();
       for (const cell of cells) {
-        const color = colors[cell.delay >= 600 ? 2 : cell.delay >= 300 ? 1 : 0];
+        if (cell.minutes < 3) continue;
+        const color = colors[cell.minutes >= 8 ? 2 : cell.minutes >= 5 ? 1 : 0];
         const popup = document.createElement("span");
-        popup.textContent = cell.name + " 付近 約" + cell.minutes + "分遅れ";
-        L.rectangle(cell.bounds, { color, weight: 1, fillOpacity: 0.45 })
+        popup.append("このエリアの平均 約" + cell.minutes + "分遅れ", document.createElement("br"),
+          "一番遅いバスは約" + cell.maxMinutes + "分遅れ");
+        L.rectangle(cell.bounds, { color, weight: 0, fillOpacity: 0.35 })
           .bindPopup(popup).addTo(areas);
       }
       stamp.textContent = new Date(now + 9 * 3600000).toISOString().slice(11, 16) + " 時点の情報";
