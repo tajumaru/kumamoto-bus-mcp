@@ -634,6 +634,9 @@
      気象庁公式へのリンク。 */
   .bousai-banner { display: block; text-decoration: none; }
   #bousai-banner.bousai-advisory { background: #f7d54d; color: var(--ink); padding: .55rem 1rem; }
+  #bousai-banner.bousai-compact { padding: .45rem 1rem; }
+  .bousai-compact .bousai-main { flex-direction: row; align-items: baseline; }
+  .bousai-compact .bousai-name { font-size: 1rem; font-weight: 700; }
   #bousai-banner.bousai-warning { background: var(--alert); color: #fff; }
   #bousai-banner.bousai-special { background: #4a148c; color: #fff; }
   .bousai-main { display: flex; flex-direction: column; gap: .15rem; color: inherit; text-decoration: none; }
