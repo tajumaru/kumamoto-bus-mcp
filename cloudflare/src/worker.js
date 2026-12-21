@@ -2794,6 +2794,15 @@ const delayMapResultTtlMs = 60 * 1000;
 
 async function delayMapResponse(env, requestUrl) {
   try {
+    // Cloudflare のエッジキャッシュ（データセンター単位で共有）。
+    // Worker のモジュール変数は実行場所ごとに分かれるため、こちらが
+    // 本命。テスト環境（Node）には caches が無いので、その時は飛ばす。
+    const edgeCache = typeof caches !== "undefined" ? caches.default : null;
+    const cacheKey = edgeCache ? new Request(new URL("/api/delay-map", requestUrl.origin)) : null;
+    if (edgeCache) {
+      const hit = await edgeCache.match(cacheKey);
+      if (hit) return hit;
+    }
     const nowMs = Date.now();
     if (delayMapResultCache.body && nowMs - delayMapResultCache.at < delayMapResultTtlMs) {
       return Response.json(delayMapResultCache.body,
@@ -2819,7 +2828,9 @@ async function delayMapResponse(env, requestUrl) {
     const cells = aggregateDelayCells(trips, stops, generatedAt / 1000);
     const body = { generatedAt, cells };
     delayMapResultCache = { at: generatedAt, body };
-    return Response.json(body, { headers: { "Cache-Control": "public, max-age=60" } });
+    const response = Response.json(body, { headers: { "Cache-Control": "public, max-age=60" } });
+    if (edgeCache) await edgeCache.put(cacheKey, response.clone());
+    return response;
   } catch {
     return Response.json({ error: "遅れマップのデータを取得できませんでした" },
       { status: 502, headers: { "Cache-Control": "no-store" } });
