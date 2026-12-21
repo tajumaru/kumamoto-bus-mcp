@@ -214,7 +214,7 @@ function showNearby(place, { fromMapPick = false, privateHome = false, publicFac
     .flatMap(name => stopsByName.get(name) ?? []));
   const list = $("nearby");
   list.replaceChildren();
-  // 行き先の名前は①の行き先カード（名前＋「への行き方です」）が担う。
+  // 行き先の名前は①の行き先カードが担う。
   // 地図ピッカーからの確定は、ピンの周辺のバス停一覧（そのバス停を
   // 起点にした表示）ではなく、現在地から出発してピンの近くのバス停
   // で降りる行き方案内を主役にする（本人の指摘 2026-12-06）。一覧は
