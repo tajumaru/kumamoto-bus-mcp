@@ -3,7 +3,7 @@ import { PredcheckStore } from "./predcheck-store.mjs";
 export { PredcheckStore };
 import { DelayRecordStore } from "./delay-record-store.mjs";
 export { DelayRecordStore };
-import { aggregateDelayCells, aggregateUsualCells, USUAL_BANDS, USUAL_DAYS } from "./delay-map.mjs";
+import { radarVehicles, aggregateDelayCells, aggregateUsualCells, USUAL_BANDS, USUAL_DAYS } from "./delay-map.mjs";
 
 const decoder = new TextDecoder();
 export const operators = ["kumabus", "toshibus", "sankobus", "dentetsu"];
@@ -2771,11 +2771,11 @@ async function sheltersResponse() {
   return response;
 }
 
-// バス停の座標は10分、集計結果は60秒、Worker 内で使い回す。
+// バス停の座標は10分、遅れの集計結果は60秒、車両位置は30秒、Worker 内で使い回す。
 let delayMapStopsCache = { at: 0, stops: null };
-let delayMapResultCache = { at: 0, body: null };
+const delayMapResultCache = { ttl: 60, body: null };
+const radarResultCache = { ttl: 30, body: null };
 const delayMapStopsTtlMs = 10 * 60 * 1000;
-const delayMapResultTtlMs = 60 * 1000;
 
 async function delayMapStops(env, requestUrl) {
   const nowMs = Date.now();
@@ -2826,29 +2826,30 @@ async function delayMapResponse(env, requestUrl) {
     // Worker のモジュール変数は実行場所ごとに分かれるため、こちらが
     // 本命。テスト環境（Node）には caches が無いので、その時は飛ばす。
     const edgeCache = typeof caches !== "undefined" ? caches.default : null;
-    const cacheKey = edgeCache ? new Request(new URL("/api/delay-map", requestUrl.origin)) : null;
+    const cacheKey = edgeCache ? new Request(new URL(requestUrl.pathname, requestUrl.origin)) : null;
     if (edgeCache) {
       const hit = await edgeCache.match(cacheKey);
       if (hit) return hit;
     }
-    const nowMs = Date.now();
-    if (delayMapResultCache.body && nowMs - delayMapResultCache.at < delayMapResultTtlMs) {
-      return Response.json(delayMapResultCache.body,
-        { headers: { "Cache-Control": "public, max-age=60" } });
+    const radar = requestUrl.pathname === "/api/radar";
+    const memo = radar ? radarResultCache : delayMapResultCache;
+    const headers = { "Cache-Control": "public, max-age=" + memo.ttl };
+    if (memo.body && Date.now() - memo.body.generatedAt < memo.ttl * 1000) {
+      return Response.json(memo.body, { headers });
     }
     const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
     const rtPromise = stub.fetch(new Request("https://rt.internal/api/rt"));
-    const [rt, stops] = await Promise.all([rtPromise, delayMapStops(env, requestUrl)]);
+    const [rt, stops] = await Promise.all([rtPromise, radar ? null : delayMapStops(env, requestUrl)]);
     if (!rt.ok) throw new Error("遅れマップのデータを取得できませんでした");
     const { trips } = await rt.json();
     if (!trips || typeof trips !== "object" || Array.isArray(trips)) {
       throw new Error("遅れマップのデータが不正です");
     }
     const generatedAt = Date.now();
-    const cells = aggregateDelayCells(trips, stops, generatedAt / 1000);
-    const body = { generatedAt, cells };
-    delayMapResultCache = { at: generatedAt, body };
-    const response = Response.json(body, { headers: { "Cache-Control": "public, max-age=60" } });
+    memo.body = radar
+      ? { generatedAt, vehicles: radarVehicles(trips) }
+      : { generatedAt, cells: aggregateDelayCells(trips, stops, generatedAt / 1000) };
+    const response = Response.json(memo.body, { headers });
     if (edgeCache) await edgeCache.put(cacheKey, response.clone());
     return response;
   } catch {
@@ -2930,7 +2931,7 @@ export default {
       const stub = env.HANDOFF_STORE.get(env.HANDOFF_STORE.idFromName("global"));
       return stub.fetch(request);
     }
-    if (requestUrl.pathname === "/api/delay-map" || requestUrl.pathname === "/api/delay-map/usual") {
+    if (requestUrl.pathname === "/api/radar" || requestUrl.pathname === "/api/delay-map" || requestUrl.pathname === "/api/delay-map/usual") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       return delayMapResponse(env, requestUrl);
     }

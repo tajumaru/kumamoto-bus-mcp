@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { radarVehicles } from "../src/delay-map.mjs";
+import worker from "../src/worker.js";
+
+const vehicle = { lat: 32.8, lon: 130.7 };
+const trips = {
+  "kumabus:a:b": { vehicle, delay: -90 },
+  "dentetsu:2": { vehicle },
+  "toshibus:3": { vehicle, delay: Infinity },
+  "sankobus:4": { vehicle, delay: 0 },
+  missing: {}, partial: { vehicle: { lat: 32 } },
+  invalid: { vehicle: { ...vehicle, lon: NaN } },
+  string: { vehicle: { ...vehicle, lat: "32" } },
+};
+const vehicles = radarVehicles(trips);
+assert.deepEqual(vehicles, [
+  { id: "kumabus:a:b", op: "kumabus", ...vehicle, delaySec: -90 },
+  { id: "dentetsu:2", op: "dentetsu", ...vehicle, delaySec: null },
+  { id: "toshibus:3", op: "toshibus", ...vehicle, delaySec: null },
+  { id: "sankobus:4", op: "sankobus", ...vehicle, delaySec: 0 },
+]);
+
+const url = "https://example.org/api/radar";
+const request = fetch => worker.fetch(new Request(url + "?test"), {
+  RT_STORE: { idFromName: name => name, get: () => ({ fetch }) },
+});
+assert.equal((await worker.fetch(new Request(url, { method: "POST" }), {})).status, 405);
+for (const result of [new Response(null, { status: 503 }), Response.json({ trips: [] })]) {
+  const error = await request(() => result);
+  assert.equal(error.status, 502);
+  assert.equal(error.headers.get("Cache-Control"), "no-store");
+  assert.ok((await error.json()).error);
+}
+let cached;
+globalThis.caches = { default: {
+  match: key => { assert.equal(key.url, url); return cached; },
+  put: (key, response) => { assert.equal(key.url, url); cached = response; },
+} };
+const response = await request(req => {
+  assert.equal(req.url, "https://rt.internal/api/rt");
+  return Response.json({ trips });
+});
+assert.equal(response.headers.get("Cache-Control"), "public, max-age=30");
+const body = await response.json();
+assert.ok(Number.isFinite(body.generatedAt));
+assert.deepEqual(body.vehicles, vehicles);
+assert.equal(await request(), cached);
+delete globalThis.caches;
+assert.deepEqual(await (await request()).json(), body);
+
+const page = readFileSync(new URL("../public/delay-map.html", import.meta.url), "utf8");
+for (const match of page.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function(match[1]);
+assert.match(page, /value="delay".*遅れマップ[\s\S]*value="radar".*レーダー/);
+assert.ok(page.includes('new URLSearchParams(location.search).get("mode") === "radar"'));
+assert.ok(page.includes('fetch("/api/radar")'));
+assert.ok(page.includes('map.on("zoomend moveend", drawRadar)'));
+assert.ok(page.includes("const clusterPx = 30"));
+assert.ok(page.includes("prefers-reduced-motion: reduce"));
+const track = new Function("let tracks = new Map();\n" +
+  page.slice(page.indexOf("  const fadeMs"), page.indexOf("  const operators")) +
+  page.slice(page.indexOf("  function trackPositions"), page.indexOf("  function drawRadar")) +
+  "return trackPositions;")();
+const bus = vehicles[0];
+assert.equal(track([bus], 0)[0].faded, false);
+assert.equal(track([bus], 180000)[0].faded, false);
+assert.equal(track([bus], 180001)[0].faded, true);
+assert.equal(track([bus], 300000)[0].faded, true);
+assert.deepEqual(track([bus], 300001), []);
+assert.deepEqual(track([bus], 330000), []);
+assert.equal(track([{ ...bus, lon: 131 }], 360000)[0].faded, false);
+console.log("radar tests passed");
