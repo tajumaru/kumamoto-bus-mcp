@@ -151,11 +151,6 @@ function updatePlaceFavoriteToggle() {
     if (box) box.hidden = true;
     return;
   }
-  // 自宅に帰るでは行き先（自宅）は決まっているので、行き先カードは出さない。
-  if (routeDestination.privateHome) {
-    box.hidden = true;
-    return;
-  }
   box.hidden = false;
   // 名前と「（○○近く）」の補足を分けて出す。1つに繋げると長い
   // 名前が括弧の途中で折れて読みにくい（実機報告 2026-12-12）。
