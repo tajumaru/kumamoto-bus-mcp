@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="509">
+<meta name="busdoko-app-version" content="510">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -65,7 +65,7 @@ function splashIsDay(now) {
   }
 }
 </script>
-<script>try { document.documentElement.dataset.font = localStorage.getItem("kumamoto-bus-font") || "normal"; document.documentElement.dataset.romaji = localStorage.getItem("kumamoto-bus-romaji") || "off"; document.documentElement.dataset.simple = localStorage.getItem("kumamoto-bus-simple") === "on" ? "on" : "off"; document.documentElement.dataset.splash = splashIsDay(new Date()) ? "day" : "night"; } catch (e) { document.documentElement.dataset.font = "normal"; document.documentElement.dataset.romaji = "off"; document.documentElement.dataset.simple = "off"; document.documentElement.dataset.splash = "night"; }</script>
+<script>try { document.documentElement.dataset.font = localStorage.getItem("kumamoto-bus-font") || "normal"; document.documentElement.dataset.romaji = localStorage.getItem("kumamoto-bus-romaji") || "off"; document.documentElement.dataset.simple = localStorage.getItem("kumamoto-bus-simple") === "on" ? "on" : "off"; document.documentElement.dataset.splash = splashIsDay(new Date()) ? "day" : "night"; if (sessionStorage.getItem("kumamoto-bus-splash-seen") === "1") document.documentElement.dataset.splashSkip = "1"; } catch (e) { document.documentElement.dataset.font = "normal"; document.documentElement.dataset.romaji = "off"; document.documentElement.dataset.simple = "off"; document.documentElement.dataset.splash = "night"; }</script>
 <link rel="stylesheet" href="/style.css">
 <link rel="preload" href="./stops-lite.json" as="fetch" crossorigin="anonymous">
 </head>

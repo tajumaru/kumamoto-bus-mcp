@@ -96,6 +96,8 @@
     overflow: hidden; pointer-events: none; background: linear-gradient(180deg, #171713, #0b0b0d);
     animation: startup-timeout 2s ease forwards; }
   .startup-splash.is-ready { animation: startup-fade .18s ease forwards; }
+  /* 同じ利用中（別ページから戻った時）はスプラッシュを出さない。 */
+  :root[data-splash-skip="1"] .startup-splash { display: none; }
   :root[data-splash="day"] .startup-splash { background: linear-gradient(180deg, #ffffff, #fefaf1 68%, #fdf5df); }
   .startup-art { position: relative; margin-top: max(2rem, 7vh); width: min(236px, 60vw); }
   .startup-art img { width: 100%; display: block; position: relative; }
