@@ -45,30 +45,32 @@ const { paintEventPop, paintKansuiEntry, updateNoticeShelf } = new Function("$",
   const bousaiData = {}, kansuiActive = () => true, kansuiSpots = () => [{}, {}];
   const currentEventPops = () => currents, eventTripCard = event => event;
   const currentDutyCardLabel = () => "";
+  const dutyDayKeys = () => ({ today: "2026-12-17" });
   const eventPopSignatures = new WeakMap();
   ${extract("function updateNoticeShelf()")}
   ${extract("function prepareEventPop(")}
   ${extract("let eventListOpen")}
+  ${extract("function renderEventPop(")}
   ${extract("let kansuiOpen")}
   return { paintEventPop, paintKansuiEntry, updateNoticeShelf };
 `)($, element, currents);
 
 const events = $("event-pop");
-paintEventPop();
+await paintEventPop();
 assert.equal($("notice-shelf").hidden, false);
 assert.deepEqual(events.children.map(c => c.text), ["お知らせ 2件"]);
 assert.equal(events.children[0]["aria-expanded"], "false");
 events.children[0].click();
 const toggle = events.children[0];
 assert.equal(toggle["aria-expanded"], "true");
-paintEventPop();
+await paintEventPop();
 assert.equal(events.children[0], toggle);
 assert.deepEqual(events.children.slice(1), currents.map(c => c.event));
 currents.pop();
-paintEventPop();
+await paintEventPop();
 assert.deepEqual(events.children, [currents[0].event]);
 currents.pop();
-paintEventPop();
+await paintEventPop();
 assert.ok(events.hidden && $("notice-shelf").hidden);
 for (const id of ["alerts", "bousai-banner"]) {
   $(id).hidden = false;
