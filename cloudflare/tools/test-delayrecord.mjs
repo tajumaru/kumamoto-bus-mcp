@@ -19,10 +19,10 @@ const trips = {
 };
 const rows = observationsFromSnapshot({ trips }, sampledAt);
 assert.deepEqual(rows, [
-  { date: "20261215", tripId: "bus:x:1", stopId: "bus:a", delaySec: 0 },
-  { date: "20261215", tripId: "bus:x:1", stopId: "bus:b", delaySec: 90 },
-  { date, tripId: "other:y", stopId: "other:a", delaySec: 60 },
-  { date, tripId: "bus:z", stopId: "bus:a", delaySec: 59 },
+  { date: "20261215", tripId: "bus:x:1", band: null, stopId: "bus:a", delaySec: 0 },
+  { date: "20261215", tripId: "bus:x:1", band: null, stopId: "bus:b", delaySec: 90 },
+  { date, tripId: "other:y", band: null, stopId: "other:a", delaySec: 60 },
+  { date, tripId: "bus:z", band: null, stopId: "bus:a", delaySec: 59 },
 ]);
 
 const route = {
@@ -33,7 +33,7 @@ const route = {
   },
 };
 const observe = changes => observationsFromSnapshot({ trips: { "bus:r": { ...route, ...changes } } }, sampledAt);
-assert.deepEqual(observe({}), [{ date, tripId: "bus:r", stopId: "bus:a", delaySec: 60 }]);
+assert.deepEqual(observe({}), [{ date, tripId: "bus:r", band: null, stopId: "bus:a", delaySec: 60 }]);
 assert.deepEqual(observe({ vehicle: null }), []);
 assert.deepEqual(observe({ vehicle: { seq: Infinity } }), []);
 assert.deepEqual(observe({ feedAt: sampledAt - 1801 }), []);
@@ -65,6 +65,12 @@ const env = {
   PREDCHECK_STORE: binding(async () => new Response()),
   PUSH_STORE: binding(async () => new Response()),
 };
+db.exec(`CREATE TABLE obs (date TEXT, trip_id TEXT, stop_id TEXT, max_delay INTEGER,
+  PRIMARY KEY(date, trip_id, stop_id));
+  INSERT INTO obs VALUES ('20261215','legacy','a',600)`);
+new DelayRecordStore({ storage }, env);
+assert.equal(db.prepare("SELECT band FROM obs").get().band, null);
+db.exec("DELETE FROM obs");
 const store = new DelayRecordStore({ storage }, env);
 env.DELAY_RECORD_STORE = binding(request => store.fetch(request));
 const get = query => worker.fetch(new Request("https://norukuma.com/api/delay-record" + query), env, {});
@@ -82,8 +88,10 @@ try {
   for (const query of ["", "?date=123", "?date=20260230"]) assert.equal((await get(query)).status, 400);
   await tick(start + 60000);
   await Promise.all([tick(start), tick(start)]);
+  trips["other:y"].stops.a.arr = sampledAt - 60;
   trips["other:y"].stops.a.delay = 120;
   await tick(start);
+  trips["other:y"].stops.a.arr = sampledAt - 7200;
   trips["other:y"].stops.a.delay = 80;
   await tick(start);
   trips["other:y"].stops.a.delay = 300;
@@ -93,6 +101,7 @@ try {
   headers = { "X-RT-Stale": "1" };
   await tick(start);
   headers = {};
+  assert.equal(db.prepare("SELECT band FROM obs WHERE trip_id = 'other:y'").get().band, 23);
   const expected = { date, obsRows: 1, trips: 1, maxDelaySec: 120, coverage: [{ hour: 0, samples: 3 }] };
   assert.deepEqual(await summary(date), expected);
   assert.deepEqual((await summary("20261215")).coverage, []);
@@ -104,6 +113,19 @@ try {
   for (const query of ["date=123&trips=x", "date=20260230&trips=x", `date=${date}&trips=`,
     `date=${date}&trips=${Array(51).fill("x").join(",")}`]) {
     assert.equal((await get("?" + query)).status, 400);
+  }
+  const usual = async band => (await store.fetch(new Request(
+    `https://internal/usual?band=${band}&days=28`))).json();
+  for (const [key, first, end] of [["morning", 6, 9], ["daytime", 9, 16], ["evening", 16, 19], ["night", 19, 22]]) {
+    db.exec(`INSERT INTO obs VALUES
+      ('20261118','old','test',900,${first}), ('20261217','future','test',900,${first}),
+      ('20261119','a','test',60,${first}), ('20261215','b','test',120,${end - 1}),
+      ('20261215','c','test',180,${first}), ('20261216','d','test',900,${end}),
+      ('20261216','e','test',900,${first - 1}), ('20261216','legacy','test',900,NULL)`);
+    assert.deepEqual(await usual(key), { stops: [] });
+    db.exec(`INSERT INTO obs VALUES ('20261216','f','test',240,${first})`);
+    assert.deepEqual(await usual(key), { stops: [{ stopId: "test", days: 3, avgMaxSec: 150, peakMaxSec: 240 }] });
+    db.exec("DELETE FROM obs WHERE stop_id = 'test'");
   }
   delete trips["other:y"];
   now = start + 29 * 86400000;
@@ -120,7 +142,7 @@ try {
   }
   assert.equal((await worker.fetch(new Request("https://norukuma.com/api/delay-record/weekly",
     { method: "POST" }), env, {})).status, 405);
-  db.exec(`INSERT INTO obs VALUES ('20261201','x','a',60), ('20261201','x','c',180),
+  db.exec(`INSERT INTO obs (date,trip_id,stop_id,max_delay) VALUES ('20261201','x','a',60), ('20261201','x','c',180),
     ('20261201','x','b',180), ('20261231','x','a',120), ('20270101','y','a',240)`);
   assert.deepEqual(await (await get("/weekly?from=20261201&to=20261231")).json(), {
     from: "20261201", to: "20261231", candidates: [
@@ -128,7 +150,7 @@ try {
       { date: "20261231", tripId: "x", stopId: "a", maxDelaySec: 120 },
     ],
   });
-  for (let i = 0; i < 51; i++) storage.sql.exec("INSERT INTO obs VALUES (?, ?, ?, ?)", date, String(i), "a", 60 + i);
+  for (let i = 0; i < 51; i++) storage.sql.exec("INSERT INTO obs (date,trip_id,stop_id,max_delay) VALUES (?, ?, ?, ?)", date, String(i), "a", 60 + i);
   const { candidates } = await (await get(`/weekly?from=${date}&to=${date}`)).json();
   assert.equal(candidates.length, 50);
   assert.equal(candidates.at(-1).maxDelaySec, 61);

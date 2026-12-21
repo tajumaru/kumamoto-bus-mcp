@@ -3,7 +3,7 @@ import { PredcheckStore } from "./predcheck-store.mjs";
 export { PredcheckStore };
 import { DelayRecordStore } from "./delay-record-store.mjs";
 export { DelayRecordStore };
-import { aggregateDelayCells } from "./delay-map.mjs";
+import { aggregateDelayCells, aggregateUsualCells, USUAL_BANDS, USUAL_DAYS } from "./delay-map.mjs";
 
 const decoder = new TextDecoder();
 export const operators = ["kumabus", "toshibus", "sankobus", "dentetsu"];
@@ -2573,7 +2573,26 @@ export function parseWeatherForecast(forecast, nowMs) {
     || typeof office !== "string" || !office.trim()) return null;
 
   const date = `${today.slice(0, 4)}-${today.slice(4, 6)}-${today.slice(6, 8)}`;
-  return { date, weatherCode, reportDatetime, office };
+  const tomorrow = jstDateKey(nowMs + 86400000);
+  const nextCode = codes[times.findIndex(time => jstDateKey(time) === tomorrow)];
+  const tomorrowCode = typeof nextCode === "string" && /^\d{3}$/.test(nextCode) ? nextCode : null;
+  const pop = maxDailyPop(report.timeSeries[1], today);
+  return { date, weatherCode, tomorrowCode, pop, reportDatetime, office };
+}
+
+function maxDailyPop(series, today) {
+  if (!Array.isArray(series?.areas) || !Array.isArray(series.timeDefines)) return null;
+  const pops = series.areas.find(entry => entry?.area?.code === "430010")?.pops;
+  if (!Array.isArray(pops) || pops.length !== series.timeDefines.length) return null;
+
+  let max = null;
+  for (const [i, value] of pops.entries()) {
+    if (typeof value !== "string" || !/^\d+$/.test(value) || Number(value) > 100) continue;
+    const time = series.timeDefines[i];
+    const ms = typeof time === "string" ? Date.parse(time) : NaN;
+    if (Number.isFinite(ms) && jstDateKey(ms) === today) max = Math.max(max ?? 0, Number(value));
+  }
+  return max;
 }
 
 async function fetchWeatherForecast(fetcher, nowMs) {
@@ -2585,7 +2604,7 @@ async function fetchWeatherForecast(fetcher, nowMs) {
 
 async function weatherResponse() {
   const nowMs = Date.now();
-  const cacheKey = new Request(`https://weather.internal/api/weather/v1/${jstDateKey(nowMs)}`);
+  const cacheKey = new Request(`https://weather.internal/api/weather/v2/${jstDateKey(nowMs)}`);
   const cache = typeof caches !== "undefined" ? caches.default : null;
   if (cache) {
     const hit = await cache.match(cacheKey);
@@ -2752,48 +2771,57 @@ async function sheltersResponse() {
   return response;
 }
 
-// data.json 全体を展開すると時刻表だけで Worker のメモリを圧迫する。
-// 先頭付近の stops 配列が閉じたところで読み取りを打ち切る。
-async function readDelayMapStops(asset) {
-  const parts = [];
-  let prefix = "";
-  let depth = 0;
-  let quoted = false;
-  let escaped = false;
-  for await (let chunk of asset.body.pipeThrough(new TextDecoderStream())) {
-    if (!depth) {
-      prefix += chunk;
-      const match = /"stops"\s*:\s*\[/.exec(prefix);
-      if (!match) continue;
-      chunk = prefix.slice(match.index + match[0].length - 1);
-    }
-    for (let i = 0; i < chunk.length; i++) {
-      const ch = chunk[i];
-      if (escaped) escaped = false;
-      else if (quoted && ch === "\\") escaped = true;
-      else if (ch === '"') quoted = !quoted;
-      else if (!quoted && ch === "[") depth++;
-      else if (!quoted && ch === "]" && --depth === 0) {
-        parts.push(chunk.slice(0, i + 1));
-        return JSON.parse(parts.join(""));
-      }
-    }
-    parts.push(chunk);
-  }
-  throw new Error("stops が取得できませんでした");
-}
-
-// 遅れマップの集計は data.json（約21MB）の読み込みと解析が重く、
-// 毎回やると1秒以上かかる。バス停の座標はめったに変わらないので
-// 10分、集計結果そのものは60秒、Worker の中（モジュール変数）に
-// 覚えておいて使い回す。どちらも古くなったら作り直す。
+// バス停の座標は10分、集計結果は60秒、Worker 内で使い回す。
 let delayMapStopsCache = { at: 0, stops: null };
 let delayMapResultCache = { at: 0, body: null };
 const delayMapStopsTtlMs = 10 * 60 * 1000;
 const delayMapResultTtlMs = 60 * 1000;
 
+async function delayMapStops(env, requestUrl) {
+  const nowMs = Date.now();
+  if (delayMapStopsCache.stops && nowMs - delayMapStopsCache.at < delayMapStopsTtlMs) {
+    return delayMapStopsCache.stops;
+  }
+  const [lite, { geo }] = await Promise.all(["/stops-lite.json", "/stops-geo.json"].map(async path => {
+    const asset = await env.ASSETS.fetch(new Request(new URL(path, requestUrl.origin)));
+    if (!asset.ok) throw new Error("遅れマップのデータを取得できませんでした");
+    return asset.json();
+  }));
+  // build-lite.mjs は停留所と座標を同じ順序で出力する。
+  if (!Array.isArray(lite.stops) || !lite.stops.length ||
+      !Array.isArray(geo) || geo.length !== lite.stops.length) {
+    throw new Error("遅れマップのデータが不正です");
+  }
+  const stops = lite.stops.map((stop, i) => {
+    const point = geo[i];
+    if (!stop?.id || !Array.isArray(point) || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) {
+      throw new Error("遅れマップのデータが不正です");
+    }
+    return { id: stop.id, lat: point[0], lon: point[1] };
+  });
+  delayMapStopsCache = { at: nowMs, stops };
+  return stops;
+}
+
 async function delayMapResponse(env, requestUrl) {
   try {
+    if (requestUrl.pathname === "/api/delay-map/usual") {
+      const band = requestUrl.searchParams.get("band");
+      if (!Object.hasOwn(USUAL_BANDS, band)) {
+        return Response.json({ error: "時間帯を指定してください" }, { status: 400 });
+      }
+      const store = env.DELAY_RECORD_STORE.get(env.DELAY_RECORD_STORE.idFromName("global"));
+      const response = await store.fetch(new Request(`https://records.internal/usual?band=${band}&days=${USUAL_DAYS}`));
+      if (!response.ok) throw new Error("遅れの記録を取得できませんでした");
+      const { stops: rows } = await response.json();
+      if (!Array.isArray(rows) || rows.some(row => !row.stopId || !Number.isInteger(row.days)
+          || !Number.isFinite(row.avgMaxSec) || !Number.isFinite(row.peakMaxSec))) {
+        throw new Error("遅れの記録が不正です");
+      }
+      const cells = aggregateUsualCells(rows, await delayMapStops(env, requestUrl));
+      return Response.json({ mode: "usual", band, days: USUAL_DAYS, generatedAt: Date.now(), cells },
+        { headers: { "Cache-Control": "public, max-age=300" } });
+    }
     // Cloudflare のエッジキャッシュ（データセンター単位で共有）。
     // Worker のモジュール変数は実行場所ごとに分かれるため、こちらが
     // 本命。テスト環境（Node）には caches が無いので、その時は飛ばす。
@@ -2810,18 +2838,10 @@ async function delayMapResponse(env, requestUrl) {
     }
     const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
     const rtPromise = stub.fetch(new Request("https://rt.internal/api/rt"));
-    let stops = delayMapStopsCache.stops;
-    if (!stops || nowMs - delayMapStopsCache.at >= delayMapStopsTtlMs) {
-      const asset = await env.ASSETS.fetch(new Request(new URL("/data.json", requestUrl.origin)));
-      if (!asset.ok) throw new Error("遅れマップのデータを取得できませんでした");
-      stops = await readDelayMapStops(asset);
-      delayMapStopsCache = { at: nowMs, stops };
-    }
-    const rt = await rtPromise;
+    const [rt, stops] = await Promise.all([rtPromise, delayMapStops(env, requestUrl)]);
     if (!rt.ok) throw new Error("遅れマップのデータを取得できませんでした");
     const { trips } = await rt.json();
-    if (!trips || typeof trips !== "object" || Array.isArray(trips) || !stops.length ||
-      stops.some(stop => !stop.id || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lon))) {
+    if (!trips || typeof trips !== "object" || Array.isArray(trips)) {
       throw new Error("遅れマップのデータが不正です");
     }
     const generatedAt = Date.now();
@@ -2910,7 +2930,7 @@ export default {
       const stub = env.HANDOFF_STORE.get(env.HANDOFF_STORE.idFromName("global"));
       return stub.fetch(request);
     }
-    if (requestUrl.pathname === "/api/delay-map") {
+    if (requestUrl.pathname === "/api/delay-map" || requestUrl.pathname === "/api/delay-map/usual") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       return delayMapResponse(env, requestUrl);
     }
