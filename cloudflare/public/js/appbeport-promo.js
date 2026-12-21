@@ -233,6 +233,7 @@
       if (!data || !data.ad || !data.ad.imageUrl || !data.token) return false;
 
       await preloadImage(data.ad.imageUrl, timeoutMs);
+      if (opts.canShow && !opts.canShow()) return false;
       renderModal(data.ad, data.token, apiBase);
 
       if (!testMode) markShown();

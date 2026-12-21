@@ -67,6 +67,49 @@ async function checkLoader(value, simpleMode, expected) {
 await checkLoader("1", false, [key]);
 await checkLoader(null, true, []);
 for (const value of [null, "0", new Error("storage unavailable")]) {
-  await checkLoader(value, false, [key, "script", "/js/appbeport-promo.js", "show"]);
+  await checkLoader(value, false, [key, "script", "/js/appbeport-promo.js", key, "show"]);
+}
+
+// 実際の SDK で、広告画像の読み込み中に表示条件が変わる場合を確認する。
+const sdk = await readFile(new URL("../public/js/appbeport-promo.js", import.meta.url), "utf8");
+for (const change of ["none", "away", "simple", "off", "hidden"]) {
+  const home = { hidden: false };
+  const events = [];
+  storage.clear();
+  let load;
+  const context = {
+    setTimeout, clearTimeout, localStorage,
+    addEventListener(type, fn) { if (type === "load") load = fn; },
+    requestAnimationFrame: fn => (frame = fn()),
+    simpleMode: false, $: () => home,
+    document: {
+      head: { appendChild(script) { script.onload(); } },
+      body: { appendChild() { events.push("modal"); } },
+      createElement: () => ({ style: {}, setAttribute() {}, addEventListener() {}, appendChild() {} }),
+      getElementById: () => null, addEventListener() {},
+    },
+    async fetch(url, options) {
+      if (options.method === "POST") events.push(url.split("/").pop());
+      return { status: 200, json: async () => ({ ad: { imageUrl: "image" }, token: "test" }) };
+    },
+    Image: class {
+      set src(value) {
+        events.push("preload");
+        if (change === "away") home.hidden = true;
+        if (change === "simple") context.simpleMode = true;
+        if (change === "off") storage.set(key, "1");
+        if (change === "hidden") context.document.hidden = true;
+        this.onload();
+      }
+    },
+  };
+  let frame;
+  context.window = context;
+  runInNewContext(sdk + "\n" + loader, context);
+  load();
+  await frame;
+  const shown = change === "none";
+  assert.deepEqual(events, shown ? ["preload", "modal", "impression"] : ["preload"], change);
+  assert.equal(storage.has("abp_promo_shown_ts_v1"), shown, change);
 }
 console.log("ads-off OK");
