@@ -11,7 +11,11 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
+<<<<<<< HEAD
 const CACHE_NAME = "busdoko-v498";
+=======
+const CACHE_NAME = "busdoko-v498";
+>>>>>>> origin/main
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて

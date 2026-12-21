@@ -108,6 +108,9 @@ try {
       window.SpeechRecognition = window.webkitSpeechRecognition = FakeSpeechRecognition;
     });
   }
+  if (config.mock_duty) {
+    await page.route("**/api/duty", route => route.fulfill({ json: config.mock_duty }));
+  }
   if (config.mock_push_key) {
     // initPush は鍵を受け取った直後に一度だけ登録を調べる。
     // 即時応答で初回の Service Worker 登録を追い越さないようにする。

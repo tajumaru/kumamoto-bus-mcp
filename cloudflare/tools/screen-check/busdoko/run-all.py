@@ -12,8 +12,7 @@
   3. このフォルダの設定JSONを番号順に screen_check.py で実行する
   4. 合格・不合格の一覧を出す。本体テストが1つでも落ちたら終了コード 1
 
-13-duty-entry は「参考」扱い。当番医ラベルの表示は外部データ（/api/duty）の取得に
-左右され、CI では「読み込み中」のままになることがあるため、全体の合否には数えない。
+13-duty-entry は「参考」扱い。日付と当番医データを固定して一覧表示を確認する。
 14-weather-line は「参考」扱い: このVMのテスト用ブラウザからは外部サイト
 （api.open-meteo.com）へ直接届かないため、ここでは不合格でも全体の合否には
 数えない（理由は README 参照）。
@@ -96,14 +95,6 @@ def main():
             worker.terminate()
             return 1
         print("ローカル Worker を起動しました")
-
-    # 当番医データは Worker の初回取得が遅い（実測17秒超）ため、先に温める
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/duty", timeout=90) as r:
-            r.read()
-        print("当番医データを準備しました")
-    except Exception:
-        print("当番医データの事前取得に失敗（テスト側の待ちで吸収します）")
 
     # 3. テスト実行
     gate = [f for f in files if f not in REFERENCE]
