@@ -3469,6 +3469,52 @@ async function openEventDirections(destination, event) {
   showNearby(destination);
 }
 
+let delayMapEntryBusy = false;
+let delayMapEntryState = "";
+
+function paintDelayMapEntry(cells) {
+  const top = cells.filter(cell => cell.avgMin >= 3)
+    .sort((a, b) => b.avgMin - a.avgMin).slice(0, 3);
+  const state = JSON.stringify(top);
+  if (state === delayMapEntryState) return;
+  const percent = ratio => Math.max(0, Math.min(100, ratio * 100)) + "%";
+  const blobs = top.map(({ s, w, n, e, avgMin }) => {
+    const blob = element("span");
+    blob.style.left = percent(((w + e) / 2 - 130.55) / (130.86 - 130.55));
+    blob.style.top = percent((32.92 - (s + n) / 2) / (32.92 - 32.68));
+    blob.style.width = Math.min(84, 44 + avgMin * 3) + "px";
+    blob.style.setProperty("--heat", avgMin >= 8 ? "#d43a2f" : avgMin >= 5 ? "#ef8a2a" : "#f2c230");
+    return blob;
+  });
+  $("delay-map-blobs").replaceChildren(...blobs);
+  const summary = top.length ? `いま市内で平均約${top[0].avgMin}分の遅れが出ています` : "";
+  $("delay-map-summary").textContent = summary || "今、遅れているエリアを地図で見る";
+  $("delay-map-entry").setAttribute("aria-label", summary ? "遅れマップ " + summary : "遅れマップ");
+  delayMapEntryState = state;
+}
+
+async function refreshDelayMapEntry() {
+  if (simpleMode || $("home-view").hidden || delayMapEntryBusy) return;
+  delayMapEntryBusy = true;
+  const key = "kumamoto-bus-delaymap-entry-cache";
+  try {
+    const cached = JSON.parse(localStorage.getItem(key));
+    const age = Date.now() - cached?.at;
+    if (age >= 0 && age < 180000) paintDelayMapEntry(cached.payload.cells);
+  } catch { /* 保存データが読めなくても取得する */ }
+  try {
+    const payload = await getJson("/api/delay-map");
+    paintDelayMapEntry(payload.cells);
+    localStorage.setItem(key, JSON.stringify({ at: Date.now(), payload }));
+  } catch { /* 通信・保存失敗時は表示を維持 */ }
+  finally { delayMapEntryBusy = false; }
+}
+
+document.addEventListener("DOMContentLoaded", refreshDelayMapEntry);
+window.addEventListener("pageshow", event => {
+  if (event?.persisted) void refreshDelayMapEntry();
+});
+
 function paintEventPops() {
   paintEventPop();
 }
@@ -3970,48 +4016,3 @@ function selectSendBus(bus, name) {
 }
 
 // 遅れマップの入口。表示に使う上位3件だけを比較して描き直す。
-let delayMapEntryBusy = false;
-let delayMapEntryState = "";
-
-function paintDelayMapEntry(cells) {
-  const top = cells.filter(cell => cell.avgMin >= 3)
-    .sort((a, b) => b.avgMin - a.avgMin).slice(0, 3);
-  const state = JSON.stringify(top);
-  if (state === delayMapEntryState) return;
-  const percent = ratio => Math.max(0, Math.min(100, ratio * 100)) + "%";
-  const blobs = top.map(({ s, w, n, e, avgMin }) => {
-    const blob = element("span");
-    blob.style.left = percent(((w + e) / 2 - 130.55) / (130.86 - 130.55));
-    blob.style.top = percent((32.92 - (s + n) / 2) / (32.92 - 32.68));
-    blob.style.width = Math.min(84, 44 + avgMin * 3) + "px";
-    blob.style.setProperty("--heat", avgMin >= 8 ? "#d43a2f" : avgMin >= 5 ? "#ef8a2a" : "#f2c230");
-    return blob;
-  });
-  $("delay-map-blobs").replaceChildren(...blobs);
-  const summary = top.length ? `いま市内で平均約${top[0].avgMin}分の遅れが出ています` : "";
-  $("delay-map-summary").textContent = summary || "今、遅れているエリアを地図で見る";
-  $("delay-map-entry").setAttribute("aria-label", summary ? "遅れマップ " + summary : "遅れマップ");
-  delayMapEntryState = state;
-}
-
-async function refreshDelayMapEntry() {
-  if (simpleMode || $("home-view").hidden || delayMapEntryBusy) return;
-  delayMapEntryBusy = true;
-  const key = "kumamoto-bus-delaymap-entry-cache";
-  try {
-    const cached = JSON.parse(localStorage.getItem(key));
-    const age = Date.now() - cached?.at;
-    if (age >= 0 && age < 180000) paintDelayMapEntry(cached.payload.cells);
-  } catch { /* 保存データが読めなくても取得する */ }
-  try {
-    const payload = await getJson("/api/delay-map");
-    paintDelayMapEntry(payload.cells);
-    localStorage.setItem(key, JSON.stringify({ at: Date.now(), payload }));
-  } catch { /* 通信・保存失敗時は表示を維持 */ }
-  finally { delayMapEntryBusy = false; }
-}
-
-document.addEventListener("DOMContentLoaded", refreshDelayMapEntry);
-window.addEventListener("pageshow", event => {
-  if (event?.persisted) void refreshDelayMapEntry();
-});
