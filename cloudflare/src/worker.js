@@ -2783,22 +2783,43 @@ async function readDelayMapStops(asset) {
   throw new Error("stops が取得できませんでした");
 }
 
+// 遅れマップの集計は data.json（約21MB）の読み込みと解析が重く、
+// 毎回やると1秒以上かかる。バス停の座標はめったに変わらないので
+// 10分、集計結果そのものは60秒、Worker の中（モジュール変数）に
+// 覚えておいて使い回す。どちらも古くなったら作り直す。
+let delayMapStopsCache = { at: 0, stops: null };
+let delayMapResultCache = { at: 0, body: null };
+const delayMapStopsTtlMs = 10 * 60 * 1000;
+const delayMapResultTtlMs = 60 * 1000;
+
 async function delayMapResponse(env, requestUrl) {
   try {
+    const nowMs = Date.now();
+    if (delayMapResultCache.body && nowMs - delayMapResultCache.at < delayMapResultTtlMs) {
+      return Response.json(delayMapResultCache.body,
+        { headers: { "Cache-Control": "public, max-age=60" } });
+    }
     const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
-    const [rt, asset] = await Promise.all([
-      stub.fetch(new Request("https://rt.internal/api/rt")),
-      env.ASSETS.fetch(new Request(new URL("/data.json", requestUrl.origin))),
-    ]);
-    if (!rt.ok || !asset.ok) throw new Error("遅れマップのデータを取得できませんでした");
-    const [{ trips }, stops] = await Promise.all([rt.json(), readDelayMapStops(asset)]);
+    const rtPromise = stub.fetch(new Request("https://rt.internal/api/rt"));
+    let stops = delayMapStopsCache.stops;
+    if (!stops || nowMs - delayMapStopsCache.at >= delayMapStopsTtlMs) {
+      const asset = await env.ASSETS.fetch(new Request(new URL("/data.json", requestUrl.origin)));
+      if (!asset.ok) throw new Error("遅れマップのデータを取得できませんでした");
+      stops = await readDelayMapStops(asset);
+      delayMapStopsCache = { at: nowMs, stops };
+    }
+    const rt = await rtPromise;
+    if (!rt.ok) throw new Error("遅れマップのデータを取得できませんでした");
+    const { trips } = await rt.json();
     if (!trips || typeof trips !== "object" || Array.isArray(trips) || !stops.length ||
       stops.some(stop => !stop.id || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lon))) {
       throw new Error("遅れマップのデータが不正です");
     }
     const generatedAt = Date.now();
     const cells = aggregateDelayCells(trips, stops, generatedAt / 1000);
-    return Response.json({ generatedAt, cells }, { headers: { "Cache-Control": "public, max-age=60" } });
+    const body = { generatedAt, cells };
+    delayMapResultCache = { at: generatedAt, body };
+    return Response.json(body, { headers: { "Cache-Control": "public, max-age=60" } });
   } catch {
     return Response.json({ error: "遅れマップのデータを取得できませんでした" },
       { status: 502, headers: { "Cache-Control": "no-store" } });
