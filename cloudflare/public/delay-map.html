@@ -17,6 +17,12 @@
   aside { position: absolute; bottom: 2rem; left: .65rem; z-index: 500; pointer-events: none;
     padding: .55rem .7rem; background: white; border-radius: .5rem; box-shadow: 0 1px 6px #0003; font-size: .75rem; }
   .scale { display: flex; justify-content: space-between; margin-bottom: .25rem; font-weight: bold; }
+  .me-dot { position: relative; width: 18px; height: 18px; }
+  .me-dot::before { content: ""; position: absolute; inset: 0; border-radius: 50%;
+    background: #075bbd; border: 2px solid white; box-shadow: 0 0 4px #0006; box-sizing: border-box; }
+  .me-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%;
+    background: #075bbd66; animation: me-pulse 1.8s ease-out infinite; }
+  @keyframes me-pulse { from { transform: scale(1); opacity: .7; } to { transform: scale(3); opacity: 0; } }
   .scale span::before { content: ""; display: inline-block; width: 1em; height: 1em;
     margin-right: .3em; vertical-align: -.12em; background: var(--color); border-radius: 2px; }
 </style>
@@ -168,7 +174,7 @@
     navigator.geolocation.getCurrentPosition(result => {
       position = L.latLng(result.coords.latitude, result.coords.longitude);
       map.setView(position, 13);
-      L.circleMarker(position, { radius: 7, color: "white", fillColor: "#075bbd", fillOpacity: 1 })
+      L.marker(position, { icon: L.divIcon({ className: "me-icon", html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) })
         .bindPopup("現在地").addTo(map);
       updateStatus();
     });
