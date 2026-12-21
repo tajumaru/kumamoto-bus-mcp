@@ -3,6 +3,7 @@ import { PredcheckStore } from "./predcheck-store.mjs";
 export { PredcheckStore };
 import { DelayRecordStore } from "./delay-record-store.mjs";
 export { DelayRecordStore };
+import { aggregateDelayCells } from "./delay-map.mjs";
 
 const decoder = new TextDecoder();
 export const operators = ["kumabus", "toshibus", "sankobus", "dentetsu"];
@@ -2751,6 +2752,59 @@ async function sheltersResponse() {
   return response;
 }
 
+// data.json 全体を展開すると時刻表だけで Worker のメモリを圧迫する。
+// 先頭付近の stops 配列が閉じたところで読み取りを打ち切る。
+async function readDelayMapStops(asset) {
+  const parts = [];
+  let prefix = "";
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  for await (let chunk of asset.body.pipeThrough(new TextDecoderStream())) {
+    if (!depth) {
+      prefix += chunk;
+      const match = /"stops"\s*:\s*\[/.exec(prefix);
+      if (!match) continue;
+      chunk = prefix.slice(match.index + match[0].length - 1);
+    }
+    for (let i = 0; i < chunk.length; i++) {
+      const ch = chunk[i];
+      if (escaped) escaped = false;
+      else if (quoted && ch === "\\") escaped = true;
+      else if (ch === '"') quoted = !quoted;
+      else if (!quoted && ch === "[") depth++;
+      else if (!quoted && ch === "]" && --depth === 0) {
+        parts.push(chunk.slice(0, i + 1));
+        return JSON.parse(parts.join(""));
+      }
+    }
+    parts.push(chunk);
+  }
+  throw new Error("stops が取得できませんでした");
+}
+
+async function delayMapResponse(env, requestUrl) {
+  try {
+    const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
+    const [rt, asset] = await Promise.all([
+      stub.fetch(new Request("https://rt.internal/api/rt")),
+      env.ASSETS.fetch(new Request(new URL("/data.json", requestUrl.origin))),
+    ]);
+    if (!rt.ok || !asset.ok) throw new Error("遅れマップのデータを取得できませんでした");
+    const [{ trips }, stops] = await Promise.all([rt.json(), readDelayMapStops(asset)]);
+    if (!trips || typeof trips !== "object" || Array.isArray(trips) || !stops.length ||
+      stops.some(stop => !stop.id || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lon))) {
+      throw new Error("遅れマップのデータが不正です");
+    }
+    const generatedAt = Date.now();
+    const cells = aggregateDelayCells(trips, stops, generatedAt / 1000);
+    return Response.json({ generatedAt, cells }, { headers: { "Cache-Control": "public, max-age=60" } });
+  } catch {
+    return Response.json({ error: "遅れマップのデータを取得できませんでした" },
+      { status: 502, headers: { "Cache-Control": "no-store" } });
+  }
+}
+
 export default {
   async fetch(request, env) {
     const requestUrl = new URL(request.url);
@@ -2823,6 +2877,10 @@ export default {
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
       const stub = env.HANDOFF_STORE.get(env.HANDOFF_STORE.idFromName("global"));
       return stub.fetch(request);
+    }
+    if (requestUrl.pathname === "/api/delay-map") {
+      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+      return delayMapResponse(env, requestUrl);
     }
     if (requestUrl.pathname === "/api/delay-record" || requestUrl.pathname === "/api/delay-record/weekly") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });

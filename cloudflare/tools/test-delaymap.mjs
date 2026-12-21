@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { aggregateDelayCells } from "../src/delay-map.mjs";
+import worker from "../src/worker.js";
+
+const now = Date.parse("2026-12-16T12:00:00+09:00") / 1000;
+const stops = [
+  { id: "bus:a", lat: 32.801, lon: 130.701 },
+  { id: "bus:b", lat: 32.8049, lon: 130.7049 },
+  { id: "other:a", lat: 32.805, lon: 130.705 },
+];
+const trips = {
+  "bus:x:1": { stops: {
+    a: { arr: now - 2700, delay: 0 },
+    b: { arr: now, delay: 119 },
+    missing: { arr: now, delay: 6000 },
+  } },
+  "bus:y": { stops: { a: { arr: now - 1, delay: 419 } } },
+  "other:x": { stops: { a: { arr: now, delay: -60 } } },
+  "other:y": { stops: { a: { arr: now, delay: -120 } } },
+  "bus:empty": {},
+};
+const cell = { s: 32.8, w: 130.7, n: 32.805, e: 130.705, avgMin: 2, maxMin: 6, count: 3 };
+assert.deepEqual(aggregateDelayCells(trips, stops, now), [cell]);
+assert.deepEqual(aggregateDelayCells(trips, stops, now + 0.001), []);
+assert.deepEqual(aggregateDelayCells({}, stops, now), []);
+
+// 別事業者の同名停留所は別のマス。負の遅れも最大値・平均ともに切り下げる。
+assert.deepEqual(aggregateDelayCells({
+  ...trips,
+  "other:z": { stops: { a: { arr: now, delay: -1 } } },
+}, stops, now), [
+  cell,
+  { s: 32.805, w: 130.705, n: 32.81, e: 130.71, avgMin: -2, maxMin: -1, count: 3 },
+]);
+
+for (const stop of [
+  { arr: now - 2701, delay: 900 }, { arr: now + 1, delay: 900 },
+  { arr: null, delay: 900 }, { delay: 900 }, { arr: now },
+  ...[null, NaN, Infinity, -Infinity, "900"].map(delay => ({ arr: now, delay })),
+]) {
+  const extra = { delay: 900, stops: { a: stop } };
+  assert.deepEqual(aggregateDelayCells({ ...trips, "bus:extra": extra }, stops, now), [cell]);
+}
+
+const url = "https://norukuma.com/api/delay-map";
+const env = {
+  RT_STORE: {
+    idFromName: name => name,
+    get: id => ({ fetch(request) {
+      assert.equal(id, "global");
+      assert.equal(new URL(request.url).pathname, "/api/rt");
+      return Response.json({ trips, generatedAt: now - 10 });
+    } }),
+  },
+  ASSETS: { fetch(request) {
+    assert.equal(request.url, "https://norukuma.com/data.json");
+    // 配列名・日本語・エスケープをまたぐ分割と、文字列内の閉じ括弧。
+    const bytes = new TextEncoder().encode(JSON.stringify({
+      version: "1", stops: stops.map(stop => ({ ...stop, name: '駅前"]' })), routes: [],
+    }));
+    return new Response(new ReadableStream({
+      start(controller) {
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    }));
+  } },
+};
+const get = overrides => worker.fetch(new Request(url), { ...env, ...overrides });
+const realNow = Date.now;
+Date.now = () => now * 1000;
+try {
+  const response = await get();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "public, max-age=60");
+  assert.deepEqual(await response.json(), { generatedAt: now * 1000, cells: [cell] });
+} finally {
+  Date.now = realNow;
+}
+const post = await worker.fetch(new Request(url, { method: "POST" }), env);
+assert.equal(post.status, 405);
+assert.equal(post.headers.get("Allow"), "GET");
+for (const fetch of [
+  () => new Response(null, { status: 503 }),
+  () => { throw new Error("offline"); },
+  () => new Response("{"),
+  () => Response.json({}),
+]) {
+  for (const overrides of [{ ASSETS: { fetch } }, { RT_STORE: { ...env.RT_STORE, get: () => ({ fetch }) } }]) {
+    const response = await get(overrides);
+    assert.equal(response.status, 502);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.ok((await response.json()).error);
+  }
+}
+
+console.log("delay map tests passed");

@@ -1,0 +1,1052 @@
+Reading additional input from stdin. Close stdin to start the turn.
+OpenAI Codex v0.179.0
+--------
+workdir: /home/hatch/workspace/kumamoto-bus/.work/delaymap-light
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: danger-full-access
+reasoning effort: xhigh
+reasoning summaries: none
+session id: 01a298c7-e94e-7911-92c6-2d872053b59c
+--------
+user
+Continue the task in BRIEF.md from where you stopped. The server module (src/delay-map.mjs) and the /api/delay-map route in src/worker.js are already in place. Finish the delay-map.html rework, the unit tests, and create the PR. Do not commit any codex-run*.log files.
+codex
+I’ll pick up from the existing Worker changes, finish the page and tests, and check the staged files before creating the Japanese PR. I’ll leave all `codex-run*.log` files out of the commit.
+exec
+/bin/bash -lc "git status --short --branch; git diff -- cloudflare/src/worker.js; cat cloudflare/src/delay-map.mjs; cat BRIEF.md; rg -n 'aggregate|fetchJSON|refresh|schedule|let cells' cloudflare/public/delay-map.html; git ls-files '*codex-run*.log'; which gh; node -v" in /home/hatch/workspace/kumamoto-bus/.work/delaymap-light
+ succeeded in 996ms:
+## feat/delaymap-light...origin/main
+ M cloudflare/src/worker.js
+?? cloudflare/src/delay-map.mjs
+?? codex-run3.log
+diff --git a/cloudflare/src/worker.js b/cloudflare/src/worker.js
+index 18a32be..2b5eb4d 100644
+--- a/cloudflare/src/worker.js
++++ b/cloudflare/src/worker.js
+@@ -3,6 +3,7 @@ import { PredcheckStore } from "./predcheck-store.mjs";
+ export { PredcheckStore };
+ import { DelayRecordStore } from "./delay-record-store.mjs";
+ export { DelayRecordStore };
++import { aggregateDelayCells } from "./delay-map.mjs";
+ 
+ const decoder = new TextDecoder();
+ export const operators = ["kumabus", "toshibus", "sankobus", "dentetsu"];
+@@ -2751,6 +2752,59 @@ async function sheltersResponse() {
+   return response;
+ }
+ 
++// data.json 全体を展開すると時刻表だけで Worker のメモリを圧迫する。
++// 先頭付近の stops 配列が閉じたところで読み取りを打ち切る。
++async function readDelayMapStops(asset) {
++  const parts = [];
++  let prefix = "";
++  let depth = 0;
++  let quoted = false;
++  let escaped = false;
++  for await (let chunk of asset.body.pipeThrough(new TextDecoderStream())) {
++    if (!depth) {
++      prefix += chunk;
++      const match = /"stops"\s*:\s*\[/.exec(prefix);
++      if (!match) continue;
++      chunk = prefix.slice(match.index + match[0].length - 1);
++    }
++    for (let i = 0; i < chunk.length; i++) {
++      const ch = chunk[i];
++      if (escaped) escaped = false;
++      else if (quoted && ch === "\\") escaped = true;
++      else if (ch === '"') quoted = !quoted;
++      else if (!quoted && ch === "[") depth++;
++      else if (!quoted && ch === "]" && --depth === 0) {
++        parts.push(chunk.slice(0, i + 1));
++        return JSON.parse(parts.join(""));
++      }
++    }
++    parts.push(chunk);
++  }
++  throw new Error("stops が取得できませんでした");
++}
++
++async function delayMapResponse(env, requestUrl) {
++  try {
++    const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
++    const [rt, asset] = await Promise.all([
++      stub.fetch(new Request("https://rt.internal/api/rt")),
++      env.ASSETS.fetch(new Request(new URL("/data.json", requestUrl.origin))),
++    ]);
++    if (!rt.ok || !asset.ok) throw new Error("遅れマップのデータを取得できませんでした");
++    const [{ trips }, stops] = await Promise.all([rt.json(), readDelayMapStops(asset)]);
++    if (!trips || typeof trips !== "object" || Array.isArray(trips) || !stops.length ||
++      stops.some(stop => !stop.id || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lon))) {
++      throw new Error("遅れマップのデータが不正です");
++    }
++    const generatedAt = Date.now();
++    const cells = aggregateDelayCells(trips, stops, generatedAt / 1000);
++    return Response.json({ generatedAt, cells }, { headers: { "Cache-Control": "public, max-age=60" } });
++  } catch {
++    return Response.json({ error: "遅れマップのデータを取得できませんでした" },
++      { status: 502, headers: { "Cache-Control": "no-store" } });
++  }
++}
++
+ export default {
+   async fetch(request, env) {
+     const requestUrl = new URL(request.url);
+@@ -2824,6 +2878,10 @@ export default {
+       const stub = env.HANDOFF_STORE.get(env.HANDOFF_STORE.idFromName("global"));
+       return stub.fetch(request);
+     }
++    if (requestUrl.pathname === "/api/delay-map") {
++      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
++      return delayMapResponse(env, requestUrl);
++    }
+     if (requestUrl.pathname === "/api/delay-record" || requestUrl.pathname === "/api/delay-record/weekly") {
+       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+       const store = env.DELAY_RECORD_STORE.get(env.DELAY_RECORD_STORE.idFromName("global"));
+const DIVISIONS = 200; // 1度を200分割（0.005度）
+const WINDOW_SEC = 45 * 60;
+
+export function aggregateDelayCells(trips, stops, nowSec) {
+  const byId = new Map(stops.map(stop => [stop.id, stop]));
+  const grid = new Map();
+  for (const [tripId, trip] of Object.entries(trips)) {
+    const prefix = tripId.slice(0, tripId.indexOf(":") + 1);
+    for (const [id, { arr, delay }] of Object.entries(trip.stops ?? {})) {
+      if (arr == null || arr < nowSec - WINDOW_SEC || arr > nowSec || !Number.isFinite(delay)) continue;
+      const stop = byId.get(prefix + id);
+      if (!stop) continue;
+      const row = Math.floor(stop.lat * DIVISIONS);
+      const col = Math.floor(stop.lon * DIVISIONS);
+      const key = `${row},${col}`;
+      let cell = grid.get(key);
+      if (!cell) {
+        cell = { row, col, total: 0, count: 0, max: delay };
+        grid.set(key, cell);
+      }
+      cell.total += delay;
+      cell.count++;
+      cell.max = Math.max(cell.max, delay);
+    }
+  }
+  return Array.from(grid.values()).filter(cell => cell.count >= 3).map(({ row, col, total, count, max }) => ({
+    s: row / DIVISIONS, w: col / DIVISIONS, n: (row + 1) / DIVISIONS, e: (col + 1) / DIVISIONS,
+    avgMin: Math.floor(total / count / 60), maxMin: Math.floor(max / 60), count,
+  }));
+}
+# Task: Make /delay-map fast — move aggregation to the Worker
+
+Repo: kumamoto-bus-mcp. Work in `cloudflare/`. Branch: `feat/delaymap-light` (already checked out).
+
+## Problem
+`public/delay-map.html` downloads `/data.json` (21.7 MB) plus `/api/rt` (245 KB) on every open and aggregates in the browser. On phones, colors appear only after a very long wait.
+
+## Goal
+Aggregate on the server. The page fetches exactly one small JSON.
+
+## Read first (only these)
+- `cloudflare/public/delay-map.html` — the current client-side `aggregate()` is the spec; rendering/status behavior must stay identical.
+- `cloudflare/src/worker.js` — the `/api/rt` handler, and the existing server-side `/data.json` read via `env.ASSETS` (around line 2808). Follow those patterns for routing and cache headers.
+- `cloudflare/src/delay-record.mjs` and its test — module/test pattern to mirror.
+
+## Spec
+1. New module `cloudflare/src/delay-map.mjs` exporting a pure function `aggregateDelayCells(trips, stops, nowSec)` reproducing the page's current `aggregate()` EXACTLY:
+   - `stops`: array of `{id, lat, lon}` from data.json (ids carry the agency prefix, e.g. `agency:100339_3`).
+   - Trip prefix = tripId up to and including the first `:`.
+   - Include a stop observation when `arr != null`, `nowSec - 2700 <= arr <= nowSec`, and `delay` is finite.
+   - Cell key: `row = floor(lat*200)`, `col = floor(lon*200)`; accumulate total/count/max.
+   - Keep cells with `count >= 3`. Output objects: `{s: row/200, w: col/200, n: (row+1)/200, e: (col+1)/200, avgMin: floor(total/count/60), maxMin: floor(max/60), count}`.
+2. New endpoint `GET /api/delay-map` in `worker.js`:
+   - Uses the same RT snapshot source as `/api/rt`; reads `/data.json` via `env.ASSETS` the way the existing code near line 2808 does.
+   - Response JSON: `{ generatedAt: <epoch ms>, cells: [...] }`, header `Cache-Control: public, max-age=60`.
+   - On RT/dataset failure: HTTP 502 with a small JSON error body.
+3. Rework `public/delay-map.html` data flow:
+   - Fetch only `/api/delay-map`. Never fetch `/api/rt` or `/data.json`.
+   - Rendering, colors/bands, popups, status-line logic, 3-minute refresh, geolocation and the pulsing current-location marker stay identical.
+   - Loading state: status line shows `読み込み中…` until the first paint.
+   - Cache-first: after a successful fetch, save `{at, payload}` to localStorage key `kumamoto-bus-delaymap-cache`. On load, if a cache ≤ 10 minutes old exists, paint from it immediately (stamp from its `generatedAt`), then refresh.
+   - On fetch error: if anything is already painted (cache or earlier fresh data), keep it; only when nothing is painted show `今の遅れの情報が取れませんでした`.
+4. Tests: unit tests for `aggregateDelayCells` mirroring the delay-record test setup. Run only the affected suites locally; the full suite is CI's job.
+5. No app version bump (static page + worker only). Do not change other pages or the `/api/rt` contract.
+
+## Pre-decided forks
+- Minor unspecified parameters: choose the conservative reasonable value, implement it, and flag it in the PR body.
+- Where a detail conflicts with existing behavior, keep the existing behavior.
+- Internal naming follows `delay-record.mjs` style.
+- STOP and report instead of improvising if stop coordinates are not obtainable server-side through the existing `env.ASSETS` read of `/data.json`.
+
+## Deliverable
+A pull request via `gh pr create` (title and body in Japanese): what changed, the endpoint shape, local test results, and every fork you decided under the rules above.
+59:  let cells = null;
+61:  function aggregate(trips, stops, now) {
+124:  async function fetchJSON(url) {
+133:  async function refresh() {
+138:      const [rt, data] = await Promise.all([fetchJSON("/api/rt"), fetchJSON("/data.json")]);
+140:      cells = aggregate(rt.trips, data.stops, now / 1000);
+165:  function schedule() {
+168:    if (Date.now() - lastAttempt >= interval) refresh();
+169:    timer = setTimeout(schedule, Math.max(1000, lastAttempt + interval - Date.now()));
+171:  document.addEventListener("visibilitychange", schedule);
+172:  schedule();
+codex-run.log
+codex-run2.log
+/usr/bin/gh
+v24.22.1
+
+exec
+/bin/bash -lc "git log -3 --oneline --decorate; git diff --name-status origin/main...HEAD; git remote -v; gh auth status 2>&1 | sed '/Token/d'; ls cloudflare/tools/*delay*; ls -lh cloudflare/public/data.json; which -a node; git ls-files --stage '*codex-run*.log'; ls -d ~/.cache/ms-playwright/* ~/workspace/tools/*playwright* 2>/dev/null || true" in /home/hatch/workspace/kumamoto-bus/.work/delaymap-light
+ succeeded in 3914ms:
+e7fcefa (HEAD -> feat/delaymap-light, origin/main) Merge pull request #755 from tajumaru/fix/simple-full
+1a39fa5 (origin/fix/simple-full) かんたんモードでは白いパネルを画面いっぱいに広げる（v512）
+80f0794 Merge pull request #754 from tajumaru/fix/date-keep
+origin	https://github.com/tajumaru/kumamoto-bus-mcp.git (fetch)
+origin	https://github.com/tajumaru/kumamoto-bus-mcp.git (push)
+github.com
+  ✓ Logged in to github.com account tajumaru (/home/hatch/.config/gh/hosts.yml)
+  - Active account: true
+  - Git operations protocol: https
+cloudflare/tools/delay-ranking.mjs
+cloudflare/tools/delay-report.mjs
+cloudflare/tools/delay-weekly.mjs
+cloudflare/tools/test-delayrecord.mjs
+cloudflare/tools/test-delayrecordview.mjs
+cloudflare/tools/test-delayreport.mjs
+cloudflare/tools/test-delaytext.mjs
+cloudflare/tools/test-departures-delayed.mjs
+-rw-rw---- 1 root nogroup 21M Dec 21 22:25 cloudflare/public/data.json
+/usr/bin/node
+/bin/node
+100644 e7adb14c0f349e6aa31a52b855add4b29ecc1a18 0	codex-run.log
+100644 3b8e602e46e605eea4b1c2ebff91fdd235ef8f09 0	codex-run2.log
+/home/hatch/.cache/ms-playwright/chromium-1248
+/home/hatch/.cache/ms-playwright/chromium_headless_shell-1248
+/home/hatch/.cache/ms-playwright/ffmpeg-1011
+/home/hatch/.cache/ms-playwright/ffmpeg-1013
+
+exec
+/bin/bash -lc "cd cloudflare && python3 - <<'PY'
+from pathlib import Path
+p=Path('public/delay-map.html')
+s=p.read_text()
+s=s[:s.index('  function aggregate(')] + s[s.index('  function updateStatus('):]
+render=s[s.index('      areas.clearLayers();'):s.index('      stamp.textContent = new Date')]
+render=''.join(line[2:] for line in render.splitlines(keepends=True))
+s=s[:s.index('  async function fetchJSON(')] + '''  function paint({ generatedAt, cells: data }) {
+    if ("'!Number.isFinite(generatedAt)) throw new Error("Invalid timestamp");
+    const time = new Date(generatedAt + 9 * 3600000).toISOString().slice(11, 16);
+    cells = data.map(({ s, w, n, e, avgMin, maxMin }) => {
+      if (![s, w, n, e, avgMin, maxMin].every(Number.isFinite)) throw new Error("Invalid cell");
+      return { bounds: L.latLngBounds([s, w], [n, e]), minutes: avgMin, maxMinutes: maxMin };
+    });
+'"''' + render + '''    stamp.textContent = time + \" 時点の情報\";
+    updateStatus();
+  }
+
+  const cacheKey = \"kumamoto-bus-delaymap-cache\";
+  try {
+    const cached = JSON.parse(localStorage.getItem(cacheKey));
+    if (Number.isFinite(cached?.at)) {
+      const age = Date.now() - cached.at;
+      if (age >= 0 && age <= 10 * 60000) paint(cached.payload);
+    }
+  } catch { /* キャッシュが読めなくても通常どおり取得する */ }
+
+''' + s[s.index('  const interval ='):]
+s=s[:s.index('      const [rt, data]')] + '''      const response = await fetch(\"/api/delay-map\");
+      if ("'!response.ok) throw new Error("HTTP " + response.status);
+      const payload = await response.json();
+      paint(payload);
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), payload }));
+      } catch { /* 保存できなくても表示は維持する */ }
+    } catch {
+      if (!cells) {
+        status.textContent = "今の遅れの情報が取れませんでした";
+        map.invalidateSize();
+      }
+'"''' + s[s.index('    } finally {'):]
+p.write_text(s)
+PY
+git diff -- public/delay-map.html
+node -e \"for (const name of ['playwright','playwright-core','puppeteer']) {try {console.log(require.resolve(name))} catch {}}\"; python3 -c 'import playwright;print(playwright)' || true; ls -d ~/workspace/{,tools/,kumamoto-bus/,kumamoto-bus/cloudflare/}node_modules/playwright* /opt/*/node_modules/playwright* ~/.npm/_npx/*/node_modules/playwright* 2>/dev/null || true" in /home/hatch/workspace/kumamoto-bus/.work/delaymap-light
+ succeeded in 502ms:
+diff --git a/cloudflare/public/delay-map.html b/cloudflare/public/delay-map.html
+index ebb1ece..c61ea70 100644
+--- a/cloudflare/public/delay-map.html
++++ b/cloudflare/public/delay-map.html
+@@ -58,38 +58,6 @@
+   let position = null;
+   let cells = null;
+ 
+-  function aggregate(trips, stops, now) {
+-    const byId = new Map(stops.map(stop => [stop.id, stop]));
+-    const grid = new Map();
+-    const divisions = 200; // 1度を200分割（0.005度）
+-    for (const [tripId, trip] of Object.entries(trips)) {
+-      const prefix = tripId.slice(0, tripId.indexOf(":") + 1);
+-      for (const [id, { arr, delay }] of Object.entries(trip.stops || {})) {
+-        if (arr == null || arr < now - 45 * 60 || arr > now || !Number.isFinite(delay)) continue;
+-        const stop = byId.get(prefix + id);
+-        if (!stop) continue;
+-        const row = Math.floor(stop.lat * divisions);
+-        const col = Math.floor(stop.lon * divisions);
+-        const key = row + "," + col;
+-        let cell = grid.get(key);
+-        if (!cell) {
+-          const bounds = L.latLngBounds([row / divisions, col / divisions],
+-            [(row + 1) / divisions, (col + 1) / divisions]);
+-          cell = { bounds, total: 0, count: 0, max: delay };
+-          grid.set(key, cell);
+-        }
+-        cell.total += delay;
+-        cell.count++;
+-        cell.max = Math.max(cell.max, delay);
+-      }
+-    }
+-    return Array.from(grid.values()).filter(cell => cell.count >= 3).map(cell => {
+-      const average = cell.total / cell.count;
+-      return { bounds: cell.bounds, minutes: Math.floor(average / 60),
+-        maxMinutes: Math.floor(cell.max / 60) };
+-    });
+-  }
+-
+   function updateStatus() {
+     if (!cells) return;
+     const local = position && cells.find(cell => cell.bounds.contains(position));
+@@ -121,12 +89,36 @@
+     map.invalidateSize();
+   }
+ 
+-  async function fetchJSON(url) {
+-    const response = await fetch(url);
+-    if (!response.ok) throw new Error(url);
+-    return response.json();
++  function paint({ generatedAt, cells: data }) {
++    if (!Number.isFinite(generatedAt)) throw new Error("Invalid timestamp");
++    const time = new Date(generatedAt + 9 * 3600000).toISOString().slice(11, 16);
++    cells = data.map(({ s, w, n, e, avgMin, maxMin }) => {
++      if (![s, w, n, e, avgMin, maxMin].every(Number.isFinite)) throw new Error("Invalid cell");
++      return { bounds: L.latLngBounds([s, w], [n, e]), minutes: avgMin, maxMinutes: maxMin };
++    });
++    areas.clearLayers();
++    for (const cell of cells) {
++      if (cell.minutes < 3) continue;
++      const color = colors[cell.minutes >= 8 ? 2 : cell.minutes >= 5 ? 1 : 0];
++      const popup = document.createElement("span");
++      popup.append("このエリアの平均 約" + cell.minutes + "分遅れ", document.createElement("br"),
++        "一番遅いバスは約" + cell.maxMinutes + "分遅れ");
++      L.rectangle(cell.bounds, { color, weight: 0, fillOpacity: 0.35 })
++        .bindPopup(popup).addTo(areas);
++    }
++    stamp.textContent = time + " 時点の情報";
++    updateStatus();
+   }
+ 
++  const cacheKey = "kumamoto-bus-delaymap-cache";
++  try {
++    const cached = JSON.parse(localStorage.getItem(cacheKey));
++    if (Number.isFinite(cached?.at)) {
++      const age = Date.now() - cached.at;
++      if (age >= 0 && age <= 10 * 60000) paint(cached.payload);
++    }
++  } catch { /* キャッシュが読めなくても通常どおり取得する */ }
++
+   const interval = 180000;
+   let loading = false;
+   let lastAttempt = 0;
+@@ -135,27 +127,18 @@
+     loading = true;
+     lastAttempt = Date.now();
+     try {
+-      const [rt, data] = await Promise.all([fetchJSON("/api/rt"), fetchJSON("/data.json")]);
+-      const now = Date.now();
+-      cells = aggregate(rt.trips, data.stops, now / 1000);
+-      areas.clearLayers();
+-      for (const cell of cells) {
+-        if (cell.minutes < 3) continue;
+-        const color = colors[cell.minutes >= 8 ? 2 : cell.minutes >= 5 ? 1 : 0];
+-        const popup = document.createElement("span");
+-        popup.append("このエリアの平均 約" + cell.minutes + "分遅れ", document.createElement("br"),
+-          "一番遅いバスは約" + cell.maxMinutes + "分遅れ");
+-        L.rectangle(cell.bounds, { color, weight: 0, fillOpacity: 0.35 })
+-          .bindPopup(popup).addTo(areas);
++      const response = await fetch("/api/delay-map");
++      if (!response.ok) throw new Error("HTTP " + response.status);
++      const payload = await response.json();
++      paint(payload);
++      try {
++        localStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), payload }));
++      } catch { /* 保存できなくても表示は維持する */ }
++    } catch {
++      if (!cells) {
++        status.textContent = "今の遅れの情報が取れませんでした";
++        map.invalidateSize();
+       }
+-      stamp.textContent = new Date(now + 9 * 3600000).toISOString().slice(11, 16) + " 時点の情報";
+-      updateStatus();
+-    } catch (error) {
+-      cells = null;
+-      areas.clearLayers();
+-      stamp.textContent = "";
+-      status.textContent = "今の遅れの情報が取れませんでした";
+-      map.invalidateSize();
+     } finally {
+       loading = false;
+     }
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+ModuleNotFoundError: No module named 'playwright'
+
+exec
+/bin/bash -lc 'find "$HOME/workspace/tools" /opt /usr/local/lib "$HOME/.cache" -path '"'*/playwright*/package.json' -maxdepth 7 2>/dev/null | head -25; ls -l cloudflare/public/vendor/leaflet/; git status -sb; gh pr list --head feat/delaymap-light --json number,url; git ls-remote origin refs/heads/main refs/heads/feat/delaymap-light" in /home/hatch/workspace/kumamoto-bus/.work/delaymap-light
+exec
+/bin/bash -lc 'ls -l cloudflare/public/vendor/leaflet/; git status -sb; npm root -g; ls -d ~/workspace/tools/*play* /opt/*play* /usr/local/lib/node_modules/*play* ~/.cache/ms-playwright/*/*/*headless* 2>/dev/null; ls ~/.cache/ms-playwright/.links/ 2>/dev/null; cat ~/.cache/ms-playwright/.links/* 2>/dev/null | head -c 500; ps -C find -o pid,etime,%cpu,args | head;' in /home/hatch/workspace/kumamoto-bus/.work/delaymap-light
+ succeeded in 27049ms:
+/home/hatch/workspace/tools/n8n/node_modules/playwright-core/package.json
+/home/hatch/workspace/tools/n8n/node_modules/playwright/node_modules/playwright-core/package.json
+/home/hatch/workspace/tools/n8n/node_modules/playwright/package.json
+total 164
+drwxrws--- 1 root nogroup    146 Dec 21 22:25 images
+-rw-rw---- 1 root nogroup  14806 Dec 21 22:25 leaflet.css
+-rw-rw---- 1 root nogroup 147552 Dec 21 22:25 leaflet.js
+## feat/delaymap-light...origin/main
+ M cloudflare/public/delay-map.html
+ M cloudflare/src/worker.js
+?? cloudflare/src/delay-map.mjs
+?? codex-run3.log
+[]
+e7fcefa97859a55862d383fba3b5e85c18dc939f	refs/heads/main
+
+ succeeded in 571ms:
+total 164
+drwxrws--- 1 root nogroup    146 Dec 21 22:25 images
+-rw-rw---- 1 root nogroup  14806 Dec 21 22:25 leaflet.css
+-rw-rw---- 1 root nogroup 147552 Dec 21 22:25 leaflet.js
+## feat/delaymap-light...origin/main
+ M cloudflare/public/delay-map.html
+ M cloudflare/src/worker.js
+?? cloudflare/src/delay-map.mjs
+?? codex-run3.log
+/usr/lib/node_modules
+/home/hatch/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/LICENSE.headless_shell
+/home/hatch/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell
+/home/hatch/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/headless_command_resources.pak
+/home/hatch/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/headless_lib_data.pak
+/home/hatch/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/headless_lib_strings.pak
+c184fe7012ec355b1ff6da286834554123e58018
+/home/hatch/workspace/apps/SuiBa/sui-ai-trading-bot/node_modules/playwright-core    PID     ELAPSED %CPU COMMAND
+
+codex
+The page now fetches only `/api/delay-map` and paints a recent cache before refreshing. I’ll test the 45-minute observation window, the three-observation minimum, and the page’s behavior when a refresh fails.
+exec
+/bin/bash -lc "cd cloudflare && cat > tools/test-delaymap.mjs <<'EOF'
+import assert from \"node:assert/strict\";
+import { aggregateDelayCells } from \"../src/delay-map.mjs\";
+import worker from \"../src/worker.js\";
+
+const now = Date.parse(\"2026-12-16T12:00:00+09:00\") / 1000;
+const stops = [
+  { id: \"bus:a\", lat: 32.801, lon: 130.701 },
+  { id: \"bus:b\", lat: 32.8049, lon: 130.7049 },
+  { id: \"other:a\", lat: 32.805, lon: 130.705 },
+];
+const trips = {
+  \"bus:x:1\": { stops: {
+    a: { arr: now - 2700, delay: 0 },
+    b: { arr: now, delay: 119 },
+    missing: { arr: now, delay: 6000 },
+  } },
+  \"bus:y\": { stops: { a: { arr: now - 1, delay: 419 } } },
+  \"other:x\": { stops: { a: { arr: now, delay: -60 } } },
+  \"other:y\": { stops: { a: { arr: now, delay: -120 } } },
+  \"bus:empty\": {},
+};
+const cell = { s: 32.8, w: 130.7, n: 32.805, e: 130.705, avgMin: 2, maxMin: 6, count: 3 };
+assert.deepEqual(aggregateDelayCells(trips, stops, now), [cell]);
+assert.deepEqual(aggregateDelayCells(trips, stops, now + 0.001), []);
+assert.deepEqual(aggregateDelayCells({}, stops, now), []);
+
+// 別事業者の同名停留所は別のマス。負の遅れも最大値・平均ともに切り下げる。
+assert.deepEqual(aggregateDelayCells({
+  ...trips,
+  \"other:z\": { stops: { a: { arr: now, delay: -1 } } },
+}, stops, now), [
+  cell,
+  { s: 32.805, w: 130.705, n: 32.81, e: 130.71, avgMin: -2, maxMin: -1, count: 3 },
+]);
+
+for (const stop of [
+  { arr: now - 2701, delay: 900 }, { arr: now + 1, delay: 900 },
+  { arr: null, delay: 900 }, { delay: 900 }, { arr: now },
+  ...[null, NaN, Infinity, -Infinity, \"900\"].map(delay => ({ arr: now, delay })),
+]) {
+  const extra = { delay: 900, stops: { a: stop } };
+  assert.deepEqual(aggregateDelayCells({ ...trips, \"bus:extra\": extra }, stops, now), [cell]);
+}
+
+const url = \"https://norukuma.com/api/delay-map\";
+const env = {
+  RT_STORE: {
+    idFromName: name => name,
+    get: id => ({ fetch(request) {
+      assert.equal(id, \"global\");
+      assert.equal(new URL(request.url).pathname, \"/api/rt\");
+      return Response.json({ trips, generatedAt: now - 10 });
+    } }),
+  },
+  ASSETS: { fetch(request) {
+    assert.equal(request.url, \"https://norukuma.com/data.json\");
+    // 配列名・日本語・エスケープをまたぐ分割と、文字列内の閉じ括弧。
+    const bytes = new TextEncoder().encode(JSON.stringify({
+      version: \"1\", stops: stops.map(stop => ({ ...stop, name: '駅前\"]' })), routes: [],
+    }));
+    return new Response(new ReadableStream({
+      start(controller) {
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    }));
+  } },
+};
+const get = overrides => worker.fetch(new Request(url), { ...env, ...overrides });
+const realNow = Date.now;
+Date.now = () => now * 1000;
+try {
+  const response = await get();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get(\"Cache-Control\"), \"public, max-age=60\");
+  assert.deepEqual(await response.json(), { generatedAt: now * 1000, cells: [cell] });
+} finally {
+  Date.now = realNow;
+}
+const post = await worker.fetch(new Request(url, { method: \"POST\" }), env);
+assert.equal(post.status, 405);
+assert.equal(post.headers.get(\"Allow\"), \"GET\");
+for (const fetch of [
+  () => new Response(null, { status: 503 }),
+  () => { throw new Error(\"offline\"); },
+  () => new Response(\"{\"),
+  () => Response.json({}),
+]) {
+  for (const overrides of [{ ASSETS: { fetch } }, { RT_STORE: { ...env.RT_STORE, get: () => ({ fetch }) } }]) {
+    const response = await get(overrides);
+    assert.equal(response.status, 502);
+    assert.equal(response.headers.get(\"Cache-Control\"), \"no-store\");
+    assert.ok((await response.json()).error);
+  }
+}
+
+console.log(\"delay map tests passed\");
+EOF
+node tools/test-delaymap.mjs; node -e 'const {chromium} = require(process.env.HOME+\"/workspace/tools/n8n/node_modules/playwright\");console.log(chromium.executablePath())'; node tools/test-delayrecord.mjs" in /home/hatch/workspace/kumamoto-bus/.work/delaymap-light
+ succeeded in 849ms:
+delay map tests passed
+/home/hatch/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome
+delay record tests passed
+
+exec
+/bin/bash -lc "cd cloudflare && node --input-type=module - <<'JS'
+import assert from \"node:assert/strict\";
+import fs from \"node:fs\";
+import { Readable } from \"node:stream\";
+import worker from \"./src/worker.js\";
+import { aggregateDelayCells } from \"./src/delay-map.mjs\";
+const {stops} = JSON.parse(fs.readFileSync(\"public/data.json\"));
+const trips = {};
+const now = Math.floor(Date.now() / 1000);
+for(const {id} of stops) {
+  const colon = id.indexOf(\":\");
+  const prefix = id.slice(0, colon+1);
+  for(let n = 0; n < 3; n++) {
+    const trip = trips[prefix + n] ??= {stops:{}};
+    trip.stops[id.slice(colon + 1)] = {arr: now, delay: 101 + n*62};
+  }
+}
+const expected = aggregateDelayCells(trips, stops, now);
+const file = fs.createReadStream(\"public/data.json\");
+const env = {
+  RT_STORE: { idFromName: name => name, get: () => ({fetch:() => Response.json({trips})}) },
+  ASSETS: {fetch:() => new Response(Readable.toWeb(file))},
+};
+const response = await worker.fetch(new Request(\"https://norukuma.com/api/delay-map\"),env);
+assert.equal(response.status,200);
+const {cells} = await response.json();
+assert.deepEqual(cells,expected);
+console.log({stops:stops.length,cells:cells.length, fileSize:fs.statSync(\"public/data.json\").size, readBytes:file.bytesRead, closed:file.destroyed});
+JS
+node - <<'JS'
+const { chromium } = require(process.env.HOME+\"/workspace/tools/n8n/node_modules/playwright\");
+(async()=>{const browser=await chromium.launch({executablePath:process.env.HOME+\"/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell\"});console.log(browser.version());await browser.close()})()
+JS" in /home/hatch/workspace/kumamoto-bus/.work/delaymap-light
+ succeeded in 2362ms:
+{
+  stops: 6621,
+  cells: 2668,
+  fileSize: 21758552,
+  readBytes: 983040,
+  closed: true
+}
+156.0.8078.4
+
+codex
+Both scoped Node suites passed. I also ran the Worker against the repository’s `data.json` with synthetic trips covering every stop. It matched the full-file calculation for all 2,668 cells and stopped reading after about 0.98 MB of the 21.76 MB file. I’ll check the page in Chromium next.
+exec
+/bin/bash -lc 'cd cloudflare && testdir=$(mktemp -d /tmp/delaymap.XXXXXXXX) && echo "$testdir" && cat > "$testdir/browser.cjs" <<'"'JS'
+const { chromium } = require(process.env.HOME+\"/workspace/tools/n8n/node_modules/playwright\");
+const assert = require(\"node:assert/strict\");
+const path = require(\"node:path\");
+const root=path.resolve(\"public\");
+const BASE=\"https://delaymap.test\";
+const cacheKey=\"kumamoto-bus-delaymap-cache\";
+const now=Date.parse(\"2026-12-16T12:40:00+09:00\");
+const data={generatedAt:now-60000,cells:[2,3,5,8].map((avgMin,i)=>({
+  s:32.8,w:130.70+i*0.005,n:32.805,e:130.705+i*0.005,avgMin,maxMin:avgMin+3,count:3
+}))};
+const cached={generatedAt:now-600000,cells:[data.cells[1]]};
+const oldStatus=\"熊本市内で一番遅れているエリアは平均約3分です\";
+const newStatus=\"熊本市内で一番遅れているエリアは平均約8分です\";
+const err=\"今の遅れの情報が取れませんでした\";
+const loading=\"読み込み中…\";
+const empty=\"熊本市内に目立つ遅れはありません\";
+(async()=>{
+const browser=await chromium.launch({executablePath:process.env.HOME+\"/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell\"});
+try {
+const errors=[];
+async function open({cache,geo,blocked}={}) {
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  page.on(\"pageerror\",e=>errors.push(String(e)));
+  await page.clock.install({time:now-1000});
+  await page.clock.pauseAt(new Date(now));
+  await page.addInitScript(({cacheKey,cache,geo,blocked})=>{
+    if (cache) localStorage.setItem(cacheKey,cache);
+    if (blocked) Object.defineProperty(window,\"localStorage\",{get(){throw new Error(\"blocked\")}});
+    Object.defineProperty(navigator,\"geolocation\",{value:geo?{getCurrentPosition(cb){cb({coords:geo})}}:undefined});
+  },{cacheKey,cache,geo,blocked});
+  let pending=[];
+  const calls=[];
+  await page.route(\"**/*\", async route=>{
+    const u=new URL(route.request().url());
+    if (u.origin"'!==BASE) return route.abort();
+    if (u.pathname.startsWith("/vendor/leaflet/")) return route.fulfill({path:root+u.pathname});
+    if (u.pathname==="/delay-map") return route.fulfill({path:root+"/delay-map.html"});
+    calls.push(u.pathname);
+    pending.push(route);
+  });
+  async function waitPending(){
+    for(let i=0;i<100&&!pending.length;i++) await page.waitForTimeout(10);
+    assert.equal(pending.length,1);
+    assert.ok(calls.every(call=>call==="/api/delay-map"));
+  }
+  await page.goto(BASE+"/delay-map",{waitUntil:"domcontentloaded"});
+  await waitPending();
+  async function check(status,stamp,count){
+    assert.equal(await page.locator("#status").textContent(),status);
+    assert.equal(await page.locator("#stamp").textContent(),stamp?stamp+" 時点の情報":"");
+    assert.equal(await page.locator(".leaflet-overlay-pane path").count(),count);
+  }
+  async function respond(json){
+    const route=pending.shift();
+    const done=page.waitForEvent("requestfinished",req=>req.url()===BASE+"/api/delay-map");
+    await route.fulfill(json?{json}:{status:502,json:{error:"offline"}});
+    await done;
+    await page.waitForTimeout(30);
+  }
+  async function refresh(){
+    await page.clock.fastForward(179999);
+    assert.equal(pending.length,0);
+    await page.clock.fastForward(1);
+    await waitPending();
+  }
+  return {page,calls,check,respond,refresh};
+}
+{
+ const {page,calls,check,respond,refresh}=await open();
+ await check(loading,"",0);
+ await respond(data);
+ await check(newStatus,"12:39",3);
+ assert.deepEqual(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),cacheKey),{at:now,payload:data});
+ assert.deepEqual(await page.locator(".leaflet-overlay-pane path").evaluateAll(els=>els.map(node=>node.getAttribute("fill"))),["#f2c230","#ef8a2a","#d43a2f"]);
+ await page.locator(".leaflet-overlay-pane path").last().dispatchEvent("click");
+ assert.equal(await page.locator(".leaflet-popup-content").textContent(),"このエリアの平均 約8分遅れ一番遅いバスは約11分遅れ");
+ await refresh(); await respond(null);
+ await check(newStatus,"12:39",3);
+ await refresh(); await respond({generatedAt:now,cells:[]});
+ await check(empty,"12:40",0);
+ await refresh(); await respond(null);
+ await check(empty,"12:40",0);
+ assert.equal(calls.length,4);
+ await page.close();
+ console.log("loading, one fetch, cache write, colors, popup, 3-minute refresh, failure and empty map passed");
+}
+{
+ const {page,check,respond,refresh}=await open({cache:JSON.stringify({at:now-600000,payload:cached})});
+ await check(oldStatus,"12:30",1);
+ await respond(null);
+ await check(oldStatus,"12:30",1);
+ await refresh(); await respond(data);
+ await check(newStatus,"12:39",3);
+ await page.close();
+ console.log("10-minute cache, failure then replacement passed");
+}
+for(const cache of [undefined,JSON.stringify({at:now-600001,payload:cached}),"{",JSON.stringify({at:now,payload:{generatedAt:now,cells:[{}]}})]){
+ const {page,check,respond,refresh}=await open({cache});
+ await check(loading,"",0);await respond(null);await check(err,"",0);
+ await refresh();await respond(data);await check(newStatus,"12:39",3);await page.close();
+}
+console.log("missing/expired/broken cache, initial failure and recovery passed");
+for(const [longitude,status] of [[130.702,"あなたのエリアに目立つ遅れはありません"],[130.706,"あなたのエリアは今、平均約3分の遅れが出ています"],[130.721,"あなたのエリアは今、平均約8分の遅れが出ています"]]){
+ const {page,check,respond}=await open({blocked:true,geo:{latitude:32.802,longitude}});
+ await check(loading,"",0);await respond(data);await check(status,"12:39",3);
+ assert.equal(await page.locator(".me-dot").evaluate(el=>getComputedStyle(el,"::after").animationName),"me-pulse");
+ await page.close();
+}
+console.log("unavailable storage, local/nearby status, pulsing marker passed");
+assert.deepEqual(errors,[]);
+} finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});
+JS
+node "$testdir/browser.cjs"' in /home/hatch/workspace/kumamoto-bus/.work/delaymap-light
+ succeeded in 5692ms:
+/tmp/delaymap.OqNmF0t5
+loading, one fetch, cache write, colors, popup, 3-minute refresh, failure and empty map passed
+10-minute cache, failure then replacement passed
+missing/expired/broken cache, initial failure and recovery passed
+unavailable storage, local/nearby status, pulsing marker passed
+
+exec
+/bin/bash -lc "git status --short --branch; git rev-parse --show-toplevel; git diff --check; git diff --stat; git log -1 --format='%h %s'; git ls-files BRIEF.md; git config user.name; git config user.email; git ls-remote origin refs/heads/main refs/heads/feat/delaymap-light; gh repo view --json nameWithOwner,defaultBranchRef" in /home/hatch/workspace/kumamoto-bus/.work/delaymap-light
+ succeeded in 8337ms:
+## feat/delaymap-light...origin/main
+ M cloudflare/public/delay-map.html
+ M cloudflare/src/worker.js
+?? cloudflare/src/delay-map.mjs
+?? cloudflare/tools/test-delaymap.mjs
+?? codex-run3.log
+/home/hatch/workspace/kumamoto-bus/.work/delaymap-light
+ cloudflare/public/delay-map.html | 95 +++++++++++++++++-----------------------
+ cloudflare/src/worker.js         | 58 ++++++++++++++++++++++++
+ 2 files changed, 97 insertions(+), 56 deletions(-)
+e7fcefa Merge pull request #755 from tajumaru/fix/simple-full
+tajumaru
+35394370+tajumaru@users.noreply.github.com
+e7fcefa97859a55862d383fba3b5e85c18dc939f	refs/heads/main
+{"defaultBranchRef":{"name":"main"},"nameWithOwner":"tajumaru/kumamoto-bus-mcp"}
+
+codex
+The Chromium checks passed with mocked API responses and the page’s bundled Leaflet. I verified the exact 10-minute cache boundary, three-minute refresh, colors, popups, location status, and pulsing marker. The page also kept the last successful display when a refresh failed. I’ll review the four files and prepare the PR.
+exec
+/bin/bash -lc 'git add -- cloudflare/public/delay-map.html cloudflare/src/delay-map.mjs cloudflare/src/worker.js cloudflare/tools/test-delaymap.mjs && git diff --cached --check && git diff --cached --stat && git diff --cached --name-only && git status --short; git diff --cached -w -- cloudflare/public/delay-map.html; git diff --cached -- cloudflare/src/worker.js | tail -83' in /home/hatch/workspace/kumamoto-bus/.work/delaymap-light
+ succeeded in 2194ms:
+ cloudflare/public/delay-map.html   | 95 +++++++++++++++----------------------
+ cloudflare/src/delay-map.mjs       | 30 ++++++++++++
+ cloudflare/src/worker.js           | 58 +++++++++++++++++++++++
+ cloudflare/tools/test-delaymap.mjs | 97 ++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 224 insertions(+), 56 deletions(-)
+cloudflare/public/delay-map.html
+cloudflare/src/delay-map.mjs
+cloudflare/src/worker.js
+cloudflare/tools/test-delaymap.mjs
+M  cloudflare/public/delay-map.html
+A  cloudflare/src/delay-map.mjs
+M  cloudflare/src/worker.js
+A  cloudflare/tools/test-delaymap.mjs
+?? codex-run3.log
+diff --git a/cloudflare/public/delay-map.html b/cloudflare/public/delay-map.html
+index ebb1ece..c61ea70 100644
+--- a/cloudflare/public/delay-map.html
++++ b/cloudflare/public/delay-map.html
+@@ -58,38 +58,6 @@
+   let position = null;
+   let cells = null;
+ 
+-  function aggregate(trips, stops, now) {
+-    const byId = new Map(stops.map(stop => [stop.id, stop]));
+-    const grid = new Map();
+-    const divisions = 200; // 1度を200分割（0.005度）
+-    for (const [tripId, trip] of Object.entries(trips)) {
+-      const prefix = tripId.slice(0, tripId.indexOf(":") + 1);
+-      for (const [id, { arr, delay }] of Object.entries(trip.stops || {})) {
+-        if (arr == null || arr < now - 45 * 60 || arr > now || !Number.isFinite(delay)) continue;
+-        const stop = byId.get(prefix + id);
+-        if (!stop) continue;
+-        const row = Math.floor(stop.lat * divisions);
+-        const col = Math.floor(stop.lon * divisions);
+-        const key = row + "," + col;
+-        let cell = grid.get(key);
+-        if (!cell) {
+-          const bounds = L.latLngBounds([row / divisions, col / divisions],
+-            [(row + 1) / divisions, (col + 1) / divisions]);
+-          cell = { bounds, total: 0, count: 0, max: delay };
+-          grid.set(key, cell);
+-        }
+-        cell.total += delay;
+-        cell.count++;
+-        cell.max = Math.max(cell.max, delay);
+-      }
+-    }
+-    return Array.from(grid.values()).filter(cell => cell.count >= 3).map(cell => {
+-      const average = cell.total / cell.count;
+-      return { bounds: cell.bounds, minutes: Math.floor(average / 60),
+-        maxMinutes: Math.floor(cell.max / 60) };
+-    });
+-  }
+-
+   function updateStatus() {
+     if (!cells) return;
+     const local = position && cells.find(cell => cell.bounds.contains(position));
+@@ -121,23 +89,13 @@
+     map.invalidateSize();
+   }
+ 
+-  async function fetchJSON(url) {
+-    const response = await fetch(url);
+-    if (!response.ok) throw new Error(url);
+-    return response.json();
+-  }
+-
+-  const interval = 180000;
+-  let loading = false;
+-  let lastAttempt = 0;
+-  async function refresh() {
+-    if (document.hidden || loading) return;
+-    loading = true;
+-    lastAttempt = Date.now();
+-    try {
+-      const [rt, data] = await Promise.all([fetchJSON("/api/rt"), fetchJSON("/data.json")]);
+-      const now = Date.now();
+-      cells = aggregate(rt.trips, data.stops, now / 1000);
++  function paint({ generatedAt, cells: data }) {
++    if (!Number.isFinite(generatedAt)) throw new Error("Invalid timestamp");
++    const time = new Date(generatedAt + 9 * 3600000).toISOString().slice(11, 16);
++    cells = data.map(({ s, w, n, e, avgMin, maxMin }) => {
++      if (![s, w, n, e, avgMin, maxMin].every(Number.isFinite)) throw new Error("Invalid cell");
++      return { bounds: L.latLngBounds([s, w], [n, e]), minutes: avgMin, maxMinutes: maxMin };
++    });
+     areas.clearLayers();
+     for (const cell of cells) {
+       if (cell.minutes < 3) continue;
+@@ -148,14 +106,39 @@
+       L.rectangle(cell.bounds, { color, weight: 0, fillOpacity: 0.35 })
+         .bindPopup(popup).addTo(areas);
+     }
+-      stamp.textContent = new Date(now + 9 * 3600000).toISOString().slice(11, 16) + " 時点の情報";
++    stamp.textContent = time + " 時点の情報";
+     updateStatus();
+-    } catch (error) {
+-      cells = null;
+-      areas.clearLayers();
+-      stamp.textContent = "";
++  }
++
++  const cacheKey = "kumamoto-bus-delaymap-cache";
++  try {
++    const cached = JSON.parse(localStorage.getItem(cacheKey));
++    if (Number.isFinite(cached?.at)) {
++      const age = Date.now() - cached.at;
++      if (age >= 0 && age <= 10 * 60000) paint(cached.payload);
++    }
++  } catch { /* キャッシュが読めなくても通常どおり取得する */ }
++
++  const interval = 180000;
++  let loading = false;
++  let lastAttempt = 0;
++  async function refresh() {
++    if (document.hidden || loading) return;
++    loading = true;
++    lastAttempt = Date.now();
++    try {
++      const response = await fetch("/api/delay-map");
++      if (!response.ok) throw new Error("HTTP " + response.status);
++      const payload = await response.json();
++      paint(payload);
++      try {
++        localStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), payload }));
++      } catch { /* 保存できなくても表示は維持する */ }
++    } catch {
++      if (!cells) {
+         status.textContent = "今の遅れの情報が取れませんでした";
+         map.invalidateSize();
++      }
+     } finally {
+       loading = false;
+     }
+diff --git a/cloudflare/src/worker.js b/cloudflare/src/worker.js
+index 18a32be..2b5eb4d 100644
+--- a/cloudflare/src/worker.js
++++ b/cloudflare/src/worker.js
+@@ -3,6 +3,7 @@ import { PredcheckStore } from "./predcheck-store.mjs";
+ export { PredcheckStore };
+ import { DelayRecordStore } from "./delay-record-store.mjs";
+ export { DelayRecordStore };
++import { aggregateDelayCells } from "./delay-map.mjs";
+ 
+ const decoder = new TextDecoder();
+ export const operators = ["kumabus", "toshibus", "sankobus", "dentetsu"];
+@@ -2751,6 +2752,59 @@ async function sheltersResponse() {
+   return response;
+ }
+ 
++// data.json 全体を展開すると時刻表だけで Worker のメモリを圧迫する。
++// 先頭付近の stops 配列が閉じたところで読み取りを打ち切る。
++async function readDelayMapStops(asset) {
++  const parts = [];
++  let prefix = "";
++  let depth = 0;
++  let quoted = false;
++  let escaped = false;
++  for await (let chunk of asset.body.pipeThrough(new TextDecoderStream())) {
++    if (!depth) {
++      prefix += chunk;
++      const match = /"stops"\s*:\s*\[/.exec(prefix);
++      if (!match) continue;
++      chunk = prefix.slice(match.index + match[0].length - 1);
++    }
++    for (let i = 0; i < chunk.length; i++) {
++      const ch = chunk[i];
++      if (escaped) escaped = false;
++      else if (quoted && ch === "\\") escaped = true;
++      else if (ch === '"') quoted = !quoted;
++      else if (!quoted && ch === "[") depth++;
++      else if (!quoted && ch === "]" && --depth === 0) {
++        parts.push(chunk.slice(0, i + 1));
++        return JSON.parse(parts.join(""));
++      }
++    }
++    parts.push(chunk);
++  }
++  throw new Error("stops が取得できませんでした");
++}
++
++async function delayMapResponse(env, requestUrl) {
++  try {
++    const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
++    const [rt, asset] = await Promise.all([
++      stub.fetch(new Request("https://rt.internal/api/rt")),
++      env.ASSETS.fetch(new Request(new URL("/data.json", requestUrl.origin))),
++    ]);
++    if (!rt.ok || !asset.ok) throw new Error("遅れマップのデータを取得できませんでした");
++    const [{ trips }, stops] = await Promise.all([rt.json(), readDelayMapStops(asset)]);
++    if (!trips || typeof trips !== "object" || Array.isArray(trips) || !stops.length ||
++      stops.some(stop => !stop.id || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lon))) {
++      throw new Error("遅れマップのデータが不正です");
++    }
++    const generatedAt = Date.now();
++    const cells = aggregateDelayCells(trips, stops, generatedAt / 1000);
++    return Response.json({ generatedAt, cells }, { headers: { "Cache-Control": "public, max-age=60" } });
++  } catch {
++    return Response.json({ error: "遅れマップのデータを取得できませんでした" },
++      { status: 502, headers: { "Cache-Control": "no-store" } });
++  }
++}
++
+ export default {
+   async fetch(request, env) {
+     const requestUrl = new URL(request.url);
+@@ -2824,6 +2878,10 @@ export default {
+       const stub = env.HANDOFF_STORE.get(env.HANDOFF_STORE.idFromName("global"));
+       return stub.fetch(request);
+     }
++    if (requestUrl.pathname === "/api/delay-map") {
++      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
++      return delayMapResponse(env, requestUrl);
++    }
+     if (requestUrl.pathname === "/api/delay-record" || requestUrl.pathname === "/api/delay-record/weekly") {
+       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+       const store = env.DELAY_RECORD_STORE.get(env.DELAY_RECORD_STORE.idFromName("global"));
+
+exec
+/bin/bash -lc "set -e
+git commit -m '遅れマップの集計を Worker に移し、前回の結果を先に表示する' -- cloudflare/public/delay-map.html cloudflare/src/delay-map.mjs cloudflare/src/worker.js cloudflare/tools/test-delaymap.mjs
+git diff --name-status origin/main...HEAD
+git status --short
+git push --set-upstream origin HEAD:refs/heads/feat/delaymap-light" in /home/hatch/workspace/kumamoto-bus/.work/delaymap-light
+ succeeded in 7934ms:
+[feat/delaymap-light 2f3f9de] 遅れマップの集計を Worker に移し、前回の結果を先に表示する
+ 4 files changed, 224 insertions(+), 56 deletions(-)
+ create mode 100644 cloudflare/src/delay-map.mjs
+ create mode 100644 cloudflare/tools/test-delaymap.mjs
+M	cloudflare/public/delay-map.html
+A	cloudflare/src/delay-map.mjs
+M	cloudflare/src/worker.js
+A	cloudflare/tools/test-delaymap.mjs
+?? codex-run3.log
+remote: 
+remote: Create a pull request for 'feat/delaymap-light' on GitHub by visiting:        
+remote:      https://github.com/tajumaru/kumamoto-bus-mcp/pull/new/feat/delaymap-light        
+remote: 
+To https://github.com/tajumaru/kumamoto-bus-mcp.git
+ * [new branch]      HEAD -> feat/delaymap-light
+branch 'feat/delaymap-light' set up to track 'origin/feat/delaymap-light'.
+
+exec
+/bin/bash -lc "cat > /tmp/delaymap.OqNmF0t5/pr.md <<'EOF'
+## 変更内容
+
+遅れマップを開くたびに端末へ送っていた時刻表（約21.7 MB）と運行情報（約245 KB）の集計を Worker に移しました。画面が取得する遅れ情報は、初回も3分ごとの更新も "'`/api/delay-map` の1件だけです。
+
+- 直近45分（両端を含む）の停留所ごとの観測を緯度・経度0.005度のマスにまとめ、3件以上のマスを返します。平均3分未満のマスも現在地の判定に使うため返し、着色はこれまでどおり平均3分からです。
+- 10分以内の保存データがあれば先に描画してから更新します。初回描画までは「読み込み中…」を表示し、取得失敗時は表示済みの地図と時刻を維持します。まだ何も表示できていないときだけエラーを表示します。
+- 色分け、ポップアップ、現在地と近隣の判定、現在地マーカーの点滅、非表示時の更新停止は従来どおりです。他の画面、アプリの版番号、`/api/rt` の仕様は変更していません。
+
+## GET /api/delay-map
+
+成功時は `Cache-Control: public, max-age=60` を付けて次の形式で返します。
+
+```json
+{
+  "generatedAt": 1797390000000,
+  "cells": [
+    { "s": 32.8, "w": 130.7, "n": 32.805, "e": 130.705, "avgMin": 5, "maxMin": 8, "count": 3 }
+  ]
+}
+```
+
+`generatedAt` は集計時刻（Unixエポックからのミリ秒）です。各マスには南・西・北・東の境界、平均と最大の遅れ（分未満切り捨て）、観測件数が入ります。
+
+## 実装上の判断
+
+- 従来の画面と同じく集計時点を45分の基準にし、秒への換算で小数部分を残します。画面の時刻は保存分も含めて `generatedAt` を日本時間で表示します。
+- `/api/rt` と同じ `RT_STORE` の `global` と `env.ASSETS` の `/data.json` を並行取得します。RT側が保存済みデータを正常応答として返した場合も従来どおり集計します。Worker のメモリ使用量を抑えるため、時刻表の先頭付近にある `stops` 配列の末尾で読み取りを打ち切ります。後続の時刻表部分は解析しません。
+- 取得失敗、RTの `trips` 欠落、停留所配列が空または座標が不正な場合などは HTTP 502 と小さな `{"error":"…"}` を返し、`no-store` にします。対象便がない正常な結果は `cells: []` とします。GET以外は既存APIに合わせて 405 と `Allow: GET` を返します。
+- `kumamoto-bus-delaymap-cache` には `{at, payload}` を保存します。端末での保存時刻から0〜10分（10分ちょうどを含む）を有効とし、未来の時刻・壊れたデータ・保存領域の利用不可は無視します。空のマス一覧も描画済みとして扱います。
+
+## ローカル確認
+
+- `cd cloudflare` で `node tools/test-delaymap.mjs` と `node tools/test-delayrecord.mjs` が成功しました。集計の境界値、事業者の識別、切り下げ、分割受信、API応答とエラー処理を確認しました。
+- リポジトリの `data.json` と全6,621停留所を含む模擬運行情報で、Worker の結果がファイル全体を読み込んだ場合の全2,668マスと一致しました。Node.js 上の読み取りは21,758,552バイト中983,040バイトでした。
+- Chromium のモバイル幅でAPI応答と位置情報を模擬し、取得回数、初期表示、10分の境界、3分更新、失敗時の表示維持と復帰、配色・ポップアップ・現在地表示を確認しました。
+- `git diff --cached --check` が成功しました。全スイートはCIに委ねます。
+EOF
+gh pr create --repo tajumaru/kumamoto-bus-mcp --base main --head feat/delaymap-light --title '"'遅れマップの集計を Worker に移し、前回の結果を先に表示して読み込みを高速化' --body-file /tmp/delaymap.OqNmF0t5/pr.md" in /home/hatch/workspace/kumamoto-bus/.work/delaymap-light
+ succeeded in 4867ms:
+https://github.com/tajumaru/kumamoto-bus-mcp/pull/757
+
+exec
+/bin/bash -lc "gh pr view 757 --repo tajumaru/kumamoto-bus-mcp --json url,title,baseRefName,headRefName,headRefOid,state,files,isDraft --jq '{url,title,baseRefName,headRefName,headRefOid,state,isDraft,paths:[.files[].path]}'; git status --short --branch; git rev-parse HEAD; git diff --check origin/main...HEAD" in /home/hatch/workspace/kumamoto-bus/.work/delaymap-light
+ succeeded in 2393ms:
+{"baseRefName":"main","headRefName":"feat/delaymap-light","headRefOid":"2f3f9de15ebccb2794da4f92767f9ca3b78db1fc","isDraft":false,"paths":["cloudflare/public/delay-map.html","cloudflare/src/delay-map.mjs","cloudflare/src/worker.js","cloudflare/tools/test-delaymap.mjs"],"state":"OPEN","title":"遅れマップの集計を Worker に移し、前回の結果を先に表示して読み込みを高速化","url":"https://github.com/tajumaru/kumamoto-bus-mcp/pull/757"}
+## feat/delaymap-light...origin/feat/delaymap-light
+?? codex-run3.log
+2f3f9de15ebccb2794da4f92767f9ca3b78db1fc
+
+codex
+PRを作成しました。  
+[ #757 遅れマップの集計を Worker に移し、読み込みを高速化](https://github.com/tajumaru/kumamoto-bus-mcp/pull/757)
+
+- JSON取得を `/api/delay-map` の1件に集約
+- 10分以内のキャッシュを即時表示し、更新失敗時も表示を維持
+- 対象テスト2件とChromiumでの動作確認に合格
+- 実データ全6,621停留所で集計結果の一致を確認
+
+変更は指定の4ファイルのみです。ログファイルはコミットしていません。アプリの版番号も据え置きです。全テストはCIに委ねています。
+tokens used
+77,592
+PRを作成しました。  
+[ #757 遅れマップの集計を Worker に移し、読み込みを高速化](https://github.com/tajumaru/kumamoto-bus-mcp/pull/757)
+
+- JSON取得を `/api/delay-map` の1件に集約
+- 10分以内のキャッシュを即時表示し、更新失敗時も表示を維持
+- 対象テスト2件とChromiumでの動作確認に合格
+- 実データ全6,621停留所で集計結果の一致を確認
+
+変更は指定の4ファイルのみです。ログファイルはコミットしていません。アプリの版番号も据え置きです。全テストはCIに委ねています。
