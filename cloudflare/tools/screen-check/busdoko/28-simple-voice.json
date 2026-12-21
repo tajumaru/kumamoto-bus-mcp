@@ -1,0 +1,147 @@
+{
+ "out_dir": "out/28-simple-voice",
+ "steps": [
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+45000;while(Date.now()<t){const e=document.querySelector('#stop-query');if(e&&!e.disabled)return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+  },
+  {
+   "action": "eval",
+   "js": "(()=>{for(const s of['#data-update-close','#guide-close','#install-guide-close']){const b=document.querySelector(s);if(b&&b.checkVisibility())b.click();}return true;})()"
+  },
+  {
+   "action": "click",
+   "selector": "#bottom-settings-button"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#settings-view"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const end=Date.now()+5000;while(document.querySelector('.startup-splash')?.checkVisibility({visibilityProperty:true})){if(Date.now()>=end)return false;await new Promise(r=>setTimeout(r,100));}return true;})()"
+  },
+  {
+   "action": "eval",
+   "js": "localStorage.setItem('kumamoto-bus-simple-dests', JSON.stringify([{label:'熊本城',name:'熊本城',lat:32.806,lon:130.706}]))"
+  },
+  {
+   "action": "click",
+   "selector": "#settings-simple"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const t=Date.now()+15000;while(Date.now()<t){const h=document.querySelector('#simple-home');if(document.body.classList.contains('simple-mode')&&h&&!h.hidden)return true;await new Promise(r=>setTimeout(r,400));}return false;})()"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#simple-home"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const end=Date.now()+5000;while(document.querySelector('.startup-splash')?.checkVisibility({visibilityProperty:true})){if(Date.now()>=end)return false;await new Promise(r=>setTimeout(r,100));}return true;})()"
+  },
+  {
+   "action": "eval",
+   "js": "window.mockTranscript = '熊本駅前'"
+  },
+  {
+   "action": "click",
+   "selector": "#simple-stop-voice-button"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#simple-voice-message:has-text(\"熊本駅前で合ってる？\")",
+   "timeout": 15000
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#simple-voice-candidates button:text-is(\"はい\")",
+   "timeout": 15000
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#simple-voice-candidates button:text-is(\"ちがう\")",
+   "timeout": 15000
+  },
+  {
+   "action": "assert_eval",
+   "js": "document.querySelector('#simple-departures').hidden",
+   "expect": true
+  },
+  {
+   "action": "shot",
+   "name": "confirm"
+  },
+  {
+   "action": "click",
+   "selector": "#simple-voice-candidates button:text-is(\"はい\")"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#simple-departures",
+   "timeout": 15000
+  },
+  {
+   "action": "assert_text",
+   "selector": "#simple-stop-title",
+   "contains": "熊本駅前"
+  },
+  {
+   "action": "click",
+   "selector": "#simple-dep-back"
+  },
+  {
+   "action": "eval",
+   "js": "window.mockTranscript = 'ああああ'"
+  },
+  {
+   "action": "click",
+   "selector": "#simple-stop-voice-button"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#simple-stop-voice-status:has-text(\"行き先が見つからなかったよ\")",
+   "timeout": 15000
+  },
+  {
+   "action": "click",
+   "selector": "#simple-stop-voice-button"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#simple-stop-voice-status:has-text(\"近くのバス停や、建物の名前を言ってみてね\")",
+   "timeout": 15000
+  },
+  {
+   "action": "click",
+   "selector": "#simple-stop-voice-button"
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#simple-stop-voice-status:has-text(\"ボタンで選ぶ画面にしますね\")",
+   "timeout": 15000
+  },
+  {
+   "action": "assert_visible",
+   "selector": "#simple-dest-list button:has-text(\"熊本城\")",
+   "timeout": 15000
+  },
+  {
+   "action": "shot",
+   "name": "fallback"
+  }
+ ],
+ "url": "http://127.0.0.1:8787/",
+ "viewport": {
+  "height": 844,
+  "width": 390
+ },
+ "disable_bus_ads": true,
+ "clock_start": "2026-12-17T12:00:00+09:00",
+ "mock_speech_recognition": true
+}

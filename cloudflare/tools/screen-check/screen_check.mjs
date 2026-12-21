@@ -89,6 +89,25 @@ try {
       }
     }, new URL(url).origin);
   }
+  if (config.mock_speech_recognition) {
+    // アプリが読み込み時に保持する音声認識を差し替える。
+    await page.addInitScript(() => {
+      class FakeSpeechRecognition extends EventTarget {
+        start() {
+          const transcript = window.mockTranscript;
+          this.timer = setTimeout(() => {
+            const result = new Event("result");
+            result.results = [[{ transcript }]];
+            this.dispatchEvent(result);
+            this.dispatchEvent(new Event("end"));
+          }, 0);
+        }
+        abort() { clearTimeout(this.timer); }
+        stop() { this.abort(); }
+      }
+      window.SpeechRecognition = window.webkitSpeechRecognition = FakeSpeechRecognition;
+    });
+  }
   if (config.mock_push_key) {
     // initPush は鍵を受け取った直後に一度だけ登録を調べる。
     // 即時応答で初回の Service Worker 登録を追い越さないようにする。
