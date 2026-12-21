@@ -293,7 +293,7 @@ for (const kind of ["direct", "transfer"]) {
   assert.deepEqual(result.urls, [expectedPublicUrl]);
   assert.deepEqual(endpointText(result.rows[1]), expectedStart);
   assert.deepEqual(endpointText(result.rows.at(-1), "行き先から探す"), [facility.name]);
-  assert.equal(result.direction, undefined);
+  assert.equal(result.direction.text, "コンパスで方向を確認");
 }
 
 // 保存した JSON からチップを再描画し、選び直した行き先で図の表示条件を検証する。
@@ -392,7 +392,7 @@ for (const fixture of [{ tram: true }, { sameName: true }, {}]) {
   assert.deepEqual(endpointText(result.rows[1]), expectedStart);
   assert.deepEqual(endpointText(result.rows.at(-1)),
     [`${fixture.sameName ? alightName : "乗車バス停"}（2のりば）`, "ここで乗り換えます"]);
-  assert.equal(result.direction, undefined);
+  assert.equal(result.direction.text, "コンパスで方向を確認");
   result.close();
   assert.equal(result.button.focused, true);
   await result.button.click();
