@@ -111,6 +111,23 @@
     map.invalidateSize();
   }
 
+  // マスは使い回して、色の出入りをふわっとさせる（更新のたびに
+  // 作り直すと、パッと現れてパッと消える）。
+  const rects = new Map();
+  const tweens = new Map();
+  function tweenOpacity(rect, to, done) {
+    const from = rect.options.fillOpacity ?? 0;
+    if (tweens.has(rect)) cancelAnimationFrame(tweens.get(rect));
+    const start = performance.now();
+    const step = now => {
+      const t = Math.min(1, (now - start) / 700);
+      rect.setStyle({ fillOpacity: from + (to - from) * t });
+      if (t < 1) tweens.set(rect, requestAnimationFrame(step));
+      else { tweens.delete(rect); if (done) done(); }
+    };
+    tweens.set(rect, requestAnimationFrame(step));
+  }
+
   function paint({ generatedAt, cells: data }) {
     if (!Number.isFinite(generatedAt)) throw new Error("Invalid timestamp");
     const time = new Date(generatedAt + 9 * 3600000).toISOString().slice(11, 16);
@@ -118,15 +135,38 @@
       if (![s, w, n, e, avgMin, maxMin].every(Number.isFinite)) throw new Error("Invalid cell");
       return { bounds: L.latLngBounds([s, w], [n, e]), minutes: avgMin, maxMinutes: maxMin };
     });
-    areas.clearLayers();
+    const seen = new Set();
     for (const cell of cells) {
       if (cell.minutes < 3) continue;
+      const key = cell.bounds.getSouth() + "," + cell.bounds.getWest();
+      seen.add(key);
       const color = colors[cell.minutes >= 8 ? 2 : cell.minutes >= 5 ? 1 : 0];
       const popup = document.createElement("span");
       popup.append("このエリアの平均 約" + cell.minutes + "分遅れ", document.createElement("br"),
         "一番遅いバスは約" + cell.maxMinutes + "分遅れ");
-      L.rectangle(cell.bounds, { color, weight: 0, fillOpacity: 0.35 })
-        .bindPopup(popup).addTo(areas);
+      const existing = rects.get(key);
+      if (existing) {
+        existing.rect.bindPopup(popup);
+        if (existing.color !== color) {
+          existing.color = color;
+          const rect = existing.rect;
+          tweenOpacity(rect, 0.08, () => {
+            rect.setStyle({ color, fillColor: color });
+            tweenOpacity(rect, 0.35);
+          });
+        }
+      } else {
+        const rect = L.rectangle(cell.bounds, { color, weight: 0, fillOpacity: 0 })
+          .bindPopup(popup).addTo(areas);
+        rects.set(key, { rect, color });
+        tweenOpacity(rect, 0.35);
+      }
+    }
+    for (const [key, entry] of rects) {
+      if (seen.has(key)) continue;
+      rects.delete(key);
+      const rect = entry.rect;
+      tweenOpacity(rect, 0, () => areas.removeLayer(rect));
     }
     stamp.textContent = time + " 時点の情報";
     updateStatus();
