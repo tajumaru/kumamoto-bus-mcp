@@ -1273,9 +1273,11 @@ function positionMyRouteResults() {
     $("bottom-bar").getBoundingClientRect().top);
   const bar = input.parentNode;
   const rect = bar.getBoundingClientRect();
-  if (rect.top < top || row.getBoundingClientRect().bottom > bottom) {
-    bar.scrollIntoView({ block: "start" });
-  }
+  const rowBottom = row.getBoundingClientRect().bottom;
+  // 入力のたびに scrollIntoView を呼ぶと iOS で入力欄のフォーカスが
+  // 外れることがあるため、ウィンドウのスクロール量だけをずらす。
+  if (rect.top < top) window.scrollBy(0, rect.top - top);
+  else if (rowBottom > bottom) window.scrollBy(0, rowBottom - bottom);
 }
 window.visualViewport?.addEventListener("resize", positionMyRouteResults);
 
