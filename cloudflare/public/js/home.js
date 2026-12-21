@@ -2048,6 +2048,7 @@ function paintSimpleBousai() {
 async function loadBousai() {
   try {
     bousaiData = await getJson("/api/bousai");
+    saveBousaiCache();
   } catch {
     // 取得に失敗したら前のデータのままにする。鮮度ルール
     // （bousaiVisibleWarnings）が古いデータを帯に出さない。
@@ -2114,7 +2115,30 @@ async function loadWeather() {
   line.hidden = !marks;
 }
 
+// 戻ってきた時に注意報の帯が遅れて出て「ちらつく」のを防ぐため、
+// 前回取れた防災データを覚えておき、起動直後にまずそれで描く。
+// 鮮度は bousaiVisibleWarnings が fetchedAt で判定するので、古い
+// 警報はそのまま出ない。新しいデータが届いたら loadBousai が描き直す。
+const bousaiCacheKey = "kumamoto-bus-bousai-cache";
+function saveBousaiCache() {
+  try {
+    if (bousaiData) localStorage.setItem(bousaiCacheKey, JSON.stringify(bousaiData));
+  } catch { /* 保存できなくても表示は続ける */ }
+}
+function paintCachedBousai() {
+  try {
+    const raw = localStorage.getItem(bousaiCacheKey);
+    if (!raw) return;
+    const cached = JSON.parse(raw);
+    if (!cached || !Array.isArray(cached.warnings)) return;
+    bousaiData = cached;
+    paintBousaiBanner();
+    if (simpleMode) paintSimpleBousai();
+  } catch { /* 読めなければ初回表示なしで通常どおり */ }
+}
+
 function loadBousaiAndWeather() {
+  paintCachedBousai();
   loadBousai();
   loadWeather();
 }

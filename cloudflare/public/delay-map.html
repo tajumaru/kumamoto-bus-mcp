@@ -58,38 +58,6 @@
   let position = null;
   let cells = null;
 
-  function aggregate(trips, stops, now) {
-    const byId = new Map(stops.map(stop => [stop.id, stop]));
-    const grid = new Map();
-    const divisions = 200; // 1度を200分割（0.005度）
-    for (const [tripId, trip] of Object.entries(trips)) {
-      const prefix = tripId.slice(0, tripId.indexOf(":") + 1);
-      for (const [id, { arr, delay }] of Object.entries(trip.stops || {})) {
-        if (arr == null || arr < now - 45 * 60 || arr > now || !Number.isFinite(delay)) continue;
-        const stop = byId.get(prefix + id);
-        if (!stop) continue;
-        const row = Math.floor(stop.lat * divisions);
-        const col = Math.floor(stop.lon * divisions);
-        const key = row + "," + col;
-        let cell = grid.get(key);
-        if (!cell) {
-          const bounds = L.latLngBounds([row / divisions, col / divisions],
-            [(row + 1) / divisions, (col + 1) / divisions]);
-          cell = { bounds, total: 0, count: 0, max: delay };
-          grid.set(key, cell);
-        }
-        cell.total += delay;
-        cell.count++;
-        cell.max = Math.max(cell.max, delay);
-      }
-    }
-    return Array.from(grid.values()).filter(cell => cell.count >= 3).map(cell => {
-      const average = cell.total / cell.count;
-      return { bounds: cell.bounds, minutes: Math.floor(average / 60),
-        maxMinutes: Math.floor(cell.max / 60) };
-    });
-  }
-
   function updateStatus() {
     if (!cells) return;
     const local = position && cells.find(cell => cell.bounds.contains(position));
@@ -121,11 +89,35 @@
     map.invalidateSize();
   }
 
-  async function fetchJSON(url) {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(url);
-    return response.json();
+  function paint({ generatedAt, cells: data }) {
+    if (!Number.isFinite(generatedAt)) throw new Error("Invalid timestamp");
+    const time = new Date(generatedAt + 9 * 3600000).toISOString().slice(11, 16);
+    cells = data.map(({ s, w, n, e, avgMin, maxMin }) => {
+      if (![s, w, n, e, avgMin, maxMin].every(Number.isFinite)) throw new Error("Invalid cell");
+      return { bounds: L.latLngBounds([s, w], [n, e]), minutes: avgMin, maxMinutes: maxMin };
+    });
+    areas.clearLayers();
+    for (const cell of cells) {
+      if (cell.minutes < 3) continue;
+      const color = colors[cell.minutes >= 8 ? 2 : cell.minutes >= 5 ? 1 : 0];
+      const popup = document.createElement("span");
+      popup.append("このエリアの平均 約" + cell.minutes + "分遅れ", document.createElement("br"),
+        "一番遅いバスは約" + cell.maxMinutes + "分遅れ");
+      L.rectangle(cell.bounds, { color, weight: 0, fillOpacity: 0.35 })
+        .bindPopup(popup).addTo(areas);
+    }
+    stamp.textContent = time + " 時点の情報";
+    updateStatus();
   }
+
+  const cacheKey = "kumamoto-bus-delaymap-cache";
+  try {
+    const cached = JSON.parse(localStorage.getItem(cacheKey));
+    if (Number.isFinite(cached?.at)) {
+      const age = Date.now() - cached.at;
+      if (age >= 0 && age <= 10 * 60000) paint(cached.payload);
+    }
+  } catch { /* キャッシュが読めなくても通常どおり取得する */ }
 
   const interval = 180000;
   let loading = false;
@@ -135,27 +127,18 @@
     loading = true;
     lastAttempt = Date.now();
     try {
-      const [rt, data] = await Promise.all([fetchJSON("/api/rt"), fetchJSON("/data.json")]);
-      const now = Date.now();
-      cells = aggregate(rt.trips, data.stops, now / 1000);
-      areas.clearLayers();
-      for (const cell of cells) {
-        if (cell.minutes < 3) continue;
-        const color = colors[cell.minutes >= 8 ? 2 : cell.minutes >= 5 ? 1 : 0];
-        const popup = document.createElement("span");
-        popup.append("このエリアの平均 約" + cell.minutes + "分遅れ", document.createElement("br"),
-          "一番遅いバスは約" + cell.maxMinutes + "分遅れ");
-        L.rectangle(cell.bounds, { color, weight: 0, fillOpacity: 0.35 })
-          .bindPopup(popup).addTo(areas);
+      const response = await fetch("/api/delay-map");
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const payload = await response.json();
+      paint(payload);
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), payload }));
+      } catch { /* 保存できなくても表示は維持する */ }
+    } catch {
+      if (!cells) {
+        status.textContent = "今の遅れの情報が取れませんでした";
+        map.invalidateSize();
       }
-      stamp.textContent = new Date(now + 9 * 3600000).toISOString().slice(11, 16) + " 時点の情報";
-      updateStatus();
-    } catch (error) {
-      cells = null;
-      areas.clearLayers();
-      stamp.textContent = "";
-      status.textContent = "今の遅れの情報が取れませんでした";
-      map.invalidateSize();
     } finally {
       loading = false;
     }
