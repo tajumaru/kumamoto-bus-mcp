@@ -1314,6 +1314,10 @@
   :root[data-simple="on"] { font-size: 125%; }
   body.simple-mode main > section:not(.simple-view),
   body.simple-mode main > aside { display: none !important; }
+  /* かんたんモードでは白いパネルを画面いっぱいに広げる（左右の余白と
+     角丸をなくす）。中身のカードや文字の大きさはそのまま。 */
+  body.simple-mode main { padding: 0; }
+  body.simple-mode main > section.simple-view { border-radius: 0; margin-bottom: 0; }
   /* かんたんモードでは、黒プレートの長いクレジット（.footer-full）を
      出さず、1行の小さいクレジット（.footer-simple）だけにする。
      帰属表示そのものは通常モードのフッターに残し、1行側にも
