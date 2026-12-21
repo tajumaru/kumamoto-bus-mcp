@@ -792,7 +792,7 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
     };
   }
   const ids = [
-    "duty-entry", "duty-entry-label", "duty-view", "duty-title", "duty-view-list",
+    "duty-view", "duty-title", "duty-view-list",
     "create-view", "create-title", "delay-record-view",
     "home-view", "settings-view", "settings-title", "bottom-bar", "bottom-home",
     "my-route-view", "my-route-title", "favorites-view", "favorites-title", "home-place-favs", "place-favs", "bottom-favorites",
@@ -820,8 +820,8 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
   const factory = new Function(
     "$", "window", "document", "element", "loadDutyData", "loadPoiData", "showNearby",
     "isDutyDay", "dutyDateRelation", "dutyDateParts", "dutyDateLabel", "dutyDowColorClass",
-    "dutySubjectMatches", "dutyMappable",
-    `let simpleMode = false, dutyEntryPaint = 0, dutySubjectFilter = "", lastPosition = null;
+    "dutySubjectMatches", "dutyMappable", "dutyReceptionEnded",
+    `let simpleMode = false, dutySubjectFilter = "", lastPosition = null;
     let routeDestination, routeOrigin;
     const data = {}, poiCategories = { hospital: { label: "病院" } };
     const poiCategoryCenter = async () => ({ center: {}, centerNote: "現在地" });
@@ -837,7 +837,7 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
     ${sliceBetween(poiSource, "function dutyHeadingChildren", "\n}\n")}
     ${sliceBetween(poiSource, "async function dutyItems", "\n}\n")}
     ${sliceBetween(poiSource, "function dutySourceLine", "\n}\n")}
-    ${sliceBetween(poiSource, "let dutyEntryData", "function paintDutyList").slice(0, -"function paintDutyList".length)}
+    ${sliceBetween(poiSource, "async function availableDutyData", "function paintDutyList").slice(0, -"function paintDutyList".length)}
     ${sliceBetween(poiSource, "function paintDutyList", "\n}\n")}
     ${sliceBetween(poiSource, "function dutyEntryNode", "\n}\n")}
     ${sliceBetween(poiSource, "async function hasDutyToday", "\n}\n")}
@@ -845,9 +845,9 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
     ${sliceBetween(poiSource, "async function categoryWordPlaces", "\n}\n")}
     ${sliceBetween(poiSource, "async function searchPoiCategory", "\n}\n")}
     const dowChars = [..."月火水木金土日"];
-    return { dutyEntryNode, paintDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode: () => { simpleMode = true; } };`,
+    return { dutyEntryNode, openDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode: () => { simpleMode = true; } };`,
   );
-  const { dutyEntryNode, paintDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode } = factory(
+  const { dutyEntryNode, openDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode } = factory(
     id, window, { body: { classList: { contains: () => false } }, addEventListener() {} }, (tag, text, className) => Object.assign(node(), { tag, text, className }),
     async () => {
       if (!payload) throw new Error("取得失敗");
@@ -859,26 +859,18 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
       selected = place;
     },
     isDutyDay, dutyDateRelation, dutyDateParts, dutyDateLabel, dutyDowColorClass,
-    dutySubjectMatches, dutyMappable,
+    dutySubjectMatches, dutyMappable, dutyReceptionEnded,
   );
   const realNow = Date.now;
   try {
     Date.now = () => Date.UTC(2026, 10, 30, 0); // 月曜、日曜まで6日
-    id("duty-entry").hidden = true;
-    const painting = paintDutyEntry();
-    assert.equal(id("duty-entry").hidden, false, "取得前から場所を確保する");
-    assert.equal(id("duty-entry-label").textContent, "当番医を読み込み中です。");
-    assert.equal(id("duty-entry").disabled, true);
-    await painting;
-    assert.equal(id("duty-entry").disabled, false);
-    assert.equal(id("duty-entry").hidden, false);
-    assert.equal(id("duty-entry-label").textContent, "12月6日（日）の当番医");
     const originalResult = { name: "検索結果" };
     id("place-query").value = "検索入力";
     id("places").append(originalResult);
     id("route-panel").hidden = false;
 
-    const open = id("duty-entry").listeners.click();
+    const open = openDutyEntry();
+    await new Promise(setImmediate);
     assert.equal(id("home-view").hidden, true);
     assert.equal(id("duty-view").hidden, false);
     assert.equal(id("bottom-home").attributes["aria-current"], "true");
@@ -899,7 +891,8 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
     assert.equal(id("duty-view").hidden, true);
     assert.equal(window.scrollY, 240);
 
-    const openForSettings = id("duty-entry").listeners.click();
+    const openForSettings = openDutyEntry();
+    await new Promise(setImmediate);
     finishPoiLoad();
     await openForSettings;
     id("bottom-settings-button").listeners.click();
@@ -912,7 +905,8 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
     assert.equal(id("places").firstChild, originalResult);
     assert.equal(id("route-panel").hidden, false);
 
-    const reopen = id("duty-entry").listeners.click();
+    const reopen = openDutyEntry();
+    await new Promise(setImmediate);
     finishPoiLoad();
     await reopen;
     const currentList = id("duty-view-list").children.find(child => child.className === "duty-list");
@@ -931,28 +925,25 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
     assert.equal(id("places").children.length, 0, "当日分がある日は通常一覧を省く");
     assert.equal((await categoryWordPlaces("hospital", new AbortController())).kind, "dutyOnly");
     const noticeOpen = id("place-status").children[1].listeners.click();
+    await new Promise(setImmediate);
     assert.equal(id("duty-view").hidden, false);
     home();
     finishPoiLoad();
     await noticeOpen;
 
     payload = { date: "2026-12-07", medical: [] };
-    await paintDutyEntry();
-    assert.equal(id("duty-entry").hidden, true, "空の一覧は案内しない");
+    await openDutyEntry();
+    assert.equal(id("duty-view").hidden, true, "空の一覧は案内しない");
     payload = { date: "2026-12-05", medical: [hospital] };
-    const past = paintDutyEntry();
-    assert.equal(id("duty-entry").hidden, false);
-    await past;
-    assert.equal(id("duty-entry").hidden, true, "過去の一覧は案内しない");
+    await openDutyEntry();
+    assert.equal(id("duty-view").hidden, true, "過去の一覧は案内しない");
     payload = null;
-    await paintDutyEntry();
-    assert.equal(id("duty-entry").hidden, true, "取得に失敗したら表示しない");
+    await openDutyEntry();
+    assert.equal(id("duty-view").hidden, true, "取得に失敗したら表示しない");
     payload = { date: "2026-12-07", medical: [hospital] };
-    await paintDutyEntry();
-    assert.equal(id("duty-entry-label").textContent, "12月7日（月）の当番医");
     enableSimpleMode();
-    await paintDutyEntry();
-    assert.equal(id("duty-entry").hidden, true, "かんたんモードには通常モードの入口を出さない");
+    await openDutyEntry();
+    assert.equal(id("duty-view").hidden, true, "かんたんモードには通常の当番医画面を出さない");
   } finally {
     Date.now = realNow;
   }
@@ -960,8 +951,9 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
 
 // --- 配線（index.html / worker の経路） ---
 const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+assert.doesNotMatch(pageHtml, /id="duty-entry"/);
 for (const id of [
-  "duty-entry", "duty-entry-label", "duty-view", "duty-title", "duty-view-list", "simple-duty", "simple-duty-open", "simple-duty-view",
+  "duty-view", "duty-title", "duty-view-list", "simple-duty", "simple-duty-open", "simple-duty-view",
   "simple-duty-back", "simple-duty-title", "simple-duty-message", "simple-duty-list",
 ]) {
   assert.ok(pageHtml.includes(`id="${id}"`), `index.html に #${id} が無い`);

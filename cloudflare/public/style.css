@@ -15,17 +15,11 @@
   body.roasso-win:not(.simple-mode) {
     background: #cd2129 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Crect width='72' height='72' fill='%23cd2129'/%3E%3Cpath d='M0 0 L36 0 L18 31 Z' fill='%23c11d24'/%3E%3Cpath d='M36 0 L72 0 L54 31 Z' fill='%23d82831'/%3E%3Cpath d='M18 31 L54 31 L36 62 Z' fill='%23c61f27'/%3E%3Cpath d='M0 0 L18 31 L0 62 Z' fill='%23d2262f'/%3E%3Cpath d='M72 0 L72 62 L54 31 Z' fill='%23bf1c23'/%3E%3Cpath d='M0 62 L36 62 L18 72 L0 72 Z' fill='%23d2262f'/%3E%3Cpath d='M36 62 L72 62 L72 72 L54 72 Z' fill='%23c11d24'/%3E%3C/svg%3E");
   }
-  /* ロアッソ勝利の日は背景が赤くなるため、背景の上に直接乗る文字
-     （当番医の入口と天気の出典）だけ明るい色に変える。カードの中の
-     文字は従来どおり（2026-12-13、実機で当番医の文字が見えないと
-     本人の指摘）。 */
-  body.roasso-win:not(.simple-mode) #duty-entry { color: #f7f2df; border-bottom-color: rgba(247, 242, 223, .55); }
   /* お気に入り・設定・当番医の画面で、赤い背景の上に直接乗る
      見出しと説明文が読めない（本人の指摘 2026-12-14）。カードの
      中の文字は従来どおり。 */
   body.roasso-win:not(.simple-mode) :is(#favorites-title, #my-route-title, #settings-title, #duty-title, #create-title) { color: #f7f2df; }
   body.roasso-win:not(.simple-mode) :is(.my-route-intro, .my-route-help, #my-route-status, #bottom-favorites-status, #status) { color: #f3e9d2; }
-  body.roasso-win:not(.simple-mode) #duty-entry:not([hidden]):hover { background: rgba(255, 255, 255, .14); }
   /* display: flow-root で子要素の上マージンがヘッダーの外へ突き抜ける
      （マージンの相殺）のを防ぐ。帯（.led）をヘッダーの外へ出したため、
      注記の margin-top が帯との間にページ背景の白い帯を作っていた。 */
@@ -180,16 +174,6 @@
   .major-stop-list li + li { border-top: 1px solid var(--line); }
   .major-stop-list a { display: flex; align-items: center; min-height: 44px; padding: .35rem .5rem; color: var(--primary); }
   .major-stop-list a:hover { background: var(--hover); }
-  #duty-entry:not([hidden]) {
-    display: flex; align-items: center; gap: .5rem; width: 100%; min-height: 44px;
-    margin-bottom: .5rem; padding: .35rem .5rem; text-align: left;
-    color: var(--primary); background: transparent; border: 0;
-    border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none;
-  }
-  #duty-entry:not([hidden]):hover { background: var(--hover); }
-  body.simple-mode #duty-entry { display: none; }
-  .duty-entry-icon { height: 34px; width: auto; flex: none; }
-  .duty-entry-arrow { margin-left: auto; }
   aside { background: var(--warn); }
   #data-update { font-weight: 700; }
   #data-update button { margin-left: .5rem; padding: .3rem .6rem; }
@@ -1709,7 +1693,7 @@
      2026-12-14「赤部分はいらない」）。帰り方だけに絞る。
      行き先の入力（検索・地図・声・カテゴリ）も、行き先が自宅に
      決まっているので出さない（同日の追加の指摘）。 */
-  #home-view.gohome > :is(#stop-search-section, #duty-entry, #notice-shelf, .major-stops, #usual-section, #guide-card, #install-guide, #data-update) { display: none; }
+  #home-view.gohome > :is(#stop-search-section, #notice-shelf, .major-stops, #usual-section, #guide-card, #install-guide, #data-update) { display: none; }
   /* 「入力を消す」も隠す：行き先（自宅）を消すと、入力欄が無い
      この画面では何もできなくなる（本人の指摘 2026-12-14）。 */
   #home-view.gohome :is(#route-reset, #place-form, #place-map-pick, #place-voice-status, .route-voice-row, #route-voice-status, .poi-cats-label, .poi-cats) { display: none; }
