@@ -11,7 +11,9 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v514";
+const CACHE_NAME = "busdoko-v515";
+const TILE_CACHE_NAME = CACHE_NAME + "-tiles";
+const TILE_LIMIT = 300;
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
@@ -79,7 +81,7 @@ self.addEventListener("activate", event => {
     const dataCache = await caches.open(DATA_CACHE_NAME);
     const names = await caches.keys();
     for (const name of names) {
-      if (!name.startsWith("busdoko-") || name === CACHE_NAME || name === DATA_CACHE_NAME) continue;
+      if (!name.startsWith("busdoko-") || name === CACHE_NAME || name === DATA_CACHE_NAME || name === TILE_CACHE_NAME) continue;
       const old = await caches.open(name);
       for (const path of DATA_PATHS) {
         if (await dataCache.match(path)) continue;
@@ -89,7 +91,7 @@ self.addEventListener("activate", event => {
     }
     // バージョンが古い画面側キャッシュは捨てる（データ側は残す）。
     await Promise.all(names
-      .filter(name => name.startsWith("busdoko-") && name !== CACHE_NAME && name !== DATA_CACHE_NAME)
+      .filter(name => name.startsWith("busdoko-") && name !== CACHE_NAME && name !== DATA_CACHE_NAME && name !== TILE_CACHE_NAME)
       .map(name => caches.delete(name)));
     await self.clients.claim();
   })());
@@ -147,7 +149,25 @@ self.addEventListener("fetch", event => {
   const { request } = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
-  // 同一オリジン以外（地図タイル・外部APIなど）は関与しない。
+  if (url.hostname === "tile.openstreetmap.org") {
+    event.respondWith((async () => {
+      const cache = await caches.open(TILE_CACHE_NAME).catch(() => null);
+      const hit = await cache?.match(request).catch(() => null);
+      if (hit) return hit;
+
+      // Leaflet の画像リクエストでも HTTP ステータスを確認できるようにする。
+      const response = await fetch(request, { mode: "cors", credentials: "omit" });
+      if (cache && response.ok) {
+        event.waitUntil(cache.put(request, response.clone()).then(async () => {
+          const keys = await cache.keys();
+          await Promise.all(keys.slice(0, -TILE_LIMIT).map(key => cache.delete(key)));
+        }).catch(() => {}));
+      }
+      return response;
+    })());
+    return;
+  }
+  // その他の外部リクエストには関与しない。
   if (url.origin !== self.location.origin) return;
   // リアルタイム情報は絶対にキャッシュしない。
   if (url.pathname.startsWith("/api/")) return;

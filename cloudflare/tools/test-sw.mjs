@@ -23,7 +23,7 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-const expectedCache = "busdoko-v514";
+const expectedCache = "busdoko-v515";
 assert.ok(sw.includes(`const CACHE_NAME = "${expectedCache}";`), `キャッシュ名は ${expectedCache}`);
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
@@ -85,6 +85,69 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
   }
   assert.equal(networkRequests, before);
   assert.deepEqual([...entries], stored);
+}
+
+// 地図タイルは版ごとに分け、古い順に削除する。
+{
+  const handlers = new Map();
+  const tiles = new Map();
+  const tileName = expectedCache + "-tiles";
+  const names = new Set([expectedCache, tileName, "busdoko-data", "busdoko-old-tiles"]);
+  const cache = {
+    match: async request => tiles.get(request.url)?.clone(),
+    put: async (request, response) => tiles.set(request.url, response),
+    keys: async () => [...tiles.keys()].map(url => new Request(url)),
+    delete: async request => tiles.delete(request.url),
+  };
+  let calls = 0;
+  new Function("self", "caches", "fetch", sw)({
+    location: { origin: "https://busdoko.example" },
+    addEventListener: (type, handler) => handlers.set(type, handler),
+    clients: { claim: async () => {} },
+  }, {
+    keys: async () => [...names],
+    open: async name => name === tileName ? cache : { match: async () => undefined },
+    delete: async name => names.delete(name),
+  }, async (request, options) => {
+    calls++;
+    assert.equal(options.mode, "cors");
+    if (request.url.endsWith("/offline")) throw new Error("offline");
+    return new Response("tile", { status: request.url.endsWith("/error") ? 503 : 200 });
+  });
+
+  const base = "https://tile.openstreetmap.org/";
+  async function visitTile(path) {
+    const pending = [];
+    let result;
+    handlers.get("fetch")({
+      request: new Request(base + path, { mode: "no-cors" }),
+      respondWith: promise => { result = promise; },
+      waitUntil: promise => pending.push(promise),
+    });
+    const response = await result;
+    await Promise.all(pending);
+    return response;
+  }
+  for (const request of [new Request("https://a.tile.openstreetmap.org/1.png"),
+                         new Request(base, { method: "POST" })]) {
+    handlers.get("fetch")({ request, respondWith: () => assert.fail(request.url) });
+  }
+  assert.equal(await (await visitTile("1/0/0.png")).text(), "tile");
+  assert.equal(await (await visitTile("1/0/0.png")).text(), "tile");
+  assert.equal(calls, 1);
+  assert.equal((await visitTile("error")).status, 503);
+  await assert.rejects(visitTile("offline"), /offline/);
+  assert.equal(tiles.size, 1);
+  for (let i = 0; i < 300; i++) tiles.set(base + i, new Response());
+  await visitTile("new");
+  assert.equal(tiles.size, 300);
+  assert.equal([...tiles.keys()][0], base + "1");
+  assert.ok(tiles.has(base + "new"));
+
+  let activation;
+  handlers.get("activate")({ waitUntil: promise => { activation = promise; } });
+  await activation;
+  assert.deepEqual([...names], [expectedCache, tileName, "busdoko-data"]);
 }
 
 // --- install の成否（監査ラウンド6・A6） ---
