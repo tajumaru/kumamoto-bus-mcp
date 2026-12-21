@@ -51,7 +51,7 @@
   },
   {
    "action": "click",
-   "selector": "#simple-off"
+   "selector": "#mode-normal"
   },
   {
    "action": "assert_eval",
