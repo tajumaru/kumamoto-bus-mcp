@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { aggregateDelayCells } from "../src/delay-map.mjs";
+import { observationsFromSnapshot } from "../src/delay-record.mjs";
+import { aggregateDelayCells, aggregateUsualCells } from "../src/delay-map.mjs";
 import worker from "../src/worker.js";
 
 const now = Date.parse("2026-12-16T12:00:00+09:00") / 1000;
@@ -100,6 +101,49 @@ for (const fetch of [
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     assert.ok((await response.json()).error);
   }
+}
+
+// 予測到着は9:01、定刻は8:59。便全体の遅れだけでは停留所の定刻は不明。
+const estimated = Date.parse("2026-12-16T09:01:00+09:00") / 1000;
+const observations = observationsFromSnapshot({ trips: { "bus:x": {
+  feedAt: now, vehicle: { seq: 5 }, delay: 90, stops: {
+    a: { seq: 1, arr: estimated, delay: 120 },
+    b: { seq: 2, dep: estimated, delay: 60 },
+    c: { seq: 3, arr: estimated },
+    d: { seq: 4, delay: 100 },
+  },
+} } }, now);
+assert.deepEqual(observations.map(row => row.band), [8, 9, null, null]);
+
+const rows = [
+  { stopId: "bus:a", days: 3, avgMaxSec: 601, peakMaxSec: 719 },
+  { stopId: "bus:b", days: 7, avgMaxSec: 120, peakMaxSec: 300 },
+  { stopId: "bus:a", days: 2, avgMaxSec: 900, peakMaxSec: 900 },
+  { stopId: "unknown", days: 10, avgMaxSec: 900, peakMaxSec: 900 },
+];
+const usualCells = [{ ...cell, count: 10, avgMin: 4, maxMin: 11 }];
+assert.deepEqual(aggregateUsualCells(rows, stops), usualCells);
+assert.deepEqual(aggregateUsualCells([{ ...rows[1], days: 6 }, rows[0]], stops), []);
+const usual = (query, fetch) => worker.fetch(new Request(url + "/usual" + query), {
+  ...env, DELAY_RECORD_STORE: { idFromName: name => name, get: () => ({ fetch }) },
+});
+for (const query of ["", "?band=", "?band=other", "?band=constructor"]) {
+  assert.equal((await usual(query)).status, 400);
+}
+for (const fetch of [() => new Response(null, { status: 503 }), () => Response.json({}), () => Response.json({ stops: [{}] })]) {
+  const failed = await usual("?band=night", fetch);
+  assert.equal(failed.status, 502);
+  assert.ok((await failed.json()).error);
+}
+for (const band of ["morning", "daytime", "evening", "night"]) {
+  const response = await usual("?band=" + band, request => {
+    assert.equal(new URL(request.url).search, "?band=" + band + "&days=28");
+    return Response.json({ stops: rows });
+  });
+  assert.equal(response.headers.get("Cache-Control"), "public, max-age=300");
+  const body = await response.json();
+  assert.ok(Number.isFinite(body.generatedAt));
+  assert.deepEqual(body, { mode: "usual", band, days: 28, generatedAt: body.generatedAt, cells: usualCells });
 }
 
 console.log("delay map tests passed");

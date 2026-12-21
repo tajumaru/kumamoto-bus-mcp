@@ -3,7 +3,7 @@ import { PredcheckStore } from "./predcheck-store.mjs";
 export { PredcheckStore };
 import { DelayRecordStore } from "./delay-record-store.mjs";
 export { DelayRecordStore };
-import { aggregateDelayCells } from "./delay-map.mjs";
+import { aggregateDelayCells, aggregateUsualCells, USUAL_BANDS, USUAL_DAYS } from "./delay-map.mjs";
 
 const decoder = new TextDecoder();
 export const operators = ["kumabus", "toshibus", "sankobus", "dentetsu"];
@@ -2792,8 +2792,41 @@ let delayMapResultCache = { at: 0, body: null };
 const delayMapStopsTtlMs = 10 * 60 * 1000;
 const delayMapResultTtlMs = 60 * 1000;
 
+async function delayMapStops(env, requestUrl) {
+  const nowMs = Date.now();
+  let stops = delayMapStopsCache.stops;
+  if (!stops || nowMs - delayMapStopsCache.at >= delayMapStopsTtlMs) {
+    const asset = await env.ASSETS.fetch(new Request(new URL("/data.json", requestUrl.origin)));
+    if (!asset.ok) throw new Error("遅れマップのデータを取得できませんでした");
+    stops = await readDelayMapStops(asset);
+    delayMapStopsCache = { at: nowMs, stops };
+  }
+  if (!stops.length ||
+      stops.some(stop => !stop.id || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lon))) {
+    throw new Error("遅れマップのデータが不正です");
+  }
+  return stops;
+}
+
 async function delayMapResponse(env, requestUrl) {
   try {
+    if (requestUrl.pathname === "/api/delay-map/usual") {
+      const band = requestUrl.searchParams.get("band");
+      if (!Object.hasOwn(USUAL_BANDS, band)) {
+        return Response.json({ error: "時間帯を指定してください" }, { status: 400 });
+      }
+      const store = env.DELAY_RECORD_STORE.get(env.DELAY_RECORD_STORE.idFromName("global"));
+      const response = await store.fetch(new Request(`https://records.internal/usual?band=${band}&days=${USUAL_DAYS}`));
+      if (!response.ok) throw new Error("遅れの記録を取得できませんでした");
+      const { stops: rows } = await response.json();
+      if (!Array.isArray(rows) || rows.some(row => !row.stopId || !Number.isInteger(row.days)
+          || !Number.isFinite(row.avgMaxSec) || !Number.isFinite(row.peakMaxSec))) {
+        throw new Error("遅れの記録が不正です");
+      }
+      const cells = aggregateUsualCells(rows, await delayMapStops(env, requestUrl));
+      return Response.json({ mode: "usual", band, days: USUAL_DAYS, generatedAt: Date.now(), cells },
+        { headers: { "Cache-Control": "public, max-age=300" } });
+    }
     // Cloudflare のエッジキャッシュ（データセンター単位で共有）。
     // Worker のモジュール変数は実行場所ごとに分かれるため、こちらが
     // 本命。テスト環境（Node）には caches が無いので、その時は飛ばす。
@@ -2810,18 +2843,10 @@ async function delayMapResponse(env, requestUrl) {
     }
     const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
     const rtPromise = stub.fetch(new Request("https://rt.internal/api/rt"));
-    let stops = delayMapStopsCache.stops;
-    if (!stops || nowMs - delayMapStopsCache.at >= delayMapStopsTtlMs) {
-      const asset = await env.ASSETS.fetch(new Request(new URL("/data.json", requestUrl.origin)));
-      if (!asset.ok) throw new Error("遅れマップのデータを取得できませんでした");
-      stops = await readDelayMapStops(asset);
-      delayMapStopsCache = { at: nowMs, stops };
-    }
-    const rt = await rtPromise;
+    const [rt, stops] = await Promise.all([rtPromise, delayMapStops(env, requestUrl)]);
     if (!rt.ok) throw new Error("遅れマップのデータを取得できませんでした");
     const { trips } = await rt.json();
-    if (!trips || typeof trips !== "object" || Array.isArray(trips) || !stops.length ||
-      stops.some(stop => !stop.id || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lon))) {
+    if (!trips || typeof trips !== "object" || Array.isArray(trips)) {
       throw new Error("遅れマップのデータが不正です");
     }
     const generatedAt = Date.now();
@@ -2910,7 +2935,7 @@ export default {
       const stub = env.HANDOFF_STORE.get(env.HANDOFF_STORE.idFromName("global"));
       return stub.fetch(request);
     }
-    if (requestUrl.pathname === "/api/delay-map") {
+    if (requestUrl.pathname === "/api/delay-map" || requestUrl.pathname === "/api/delay-map/usual") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       return delayMapResponse(env, requestUrl);
     }
