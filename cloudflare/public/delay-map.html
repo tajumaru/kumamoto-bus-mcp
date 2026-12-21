@@ -20,6 +20,11 @@
   body { display: flex; flex-direction: column; font: 1rem/1.5 sans-serif; color: #222; }
   header { padding: .75rem 1rem; background: #111; color: white; }
   .back-app { display: block; margin: 0 0 .6rem; padding: .75rem; border-radius: 2rem; background: white; color: #111; font-weight: bold; text-align: center; text-decoration: none; }
+  .choices:not([hidden]) { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .5rem; }
+  .choices button { flex: auto; padding: .4rem .3rem; border: 1px solid #aaa; border-radius: 2rem;
+    background: #111; color: white; font-weight: bold; cursor: pointer; }
+  .choices button[aria-pressed="true"] { background: white; color: #111; }
+  #bands button { font-size: .78rem; }
   h1 { margin: 0; font-size: 1.25rem; }
   time { float: right; line-height: 1.875rem; font-size: .85rem; color: #ddd; }
   #status { margin: .35rem 0 0; font-size: .9rem; }
@@ -41,6 +46,16 @@
 </style>
 <header>
   <a class="back-app" href="/">アプリに戻る</a>
+  <div class="choices" id="modes">
+    <button value="live" aria-pressed="true">今の遅れ</button>
+    <button value="usual" aria-pressed="false">いつもの遅れ</button>
+  </div>
+  <div class="choices" id="bands" hidden>
+    <button value="morning">朝 6〜9時</button>
+    <button value="daytime">昼 9〜16時</button>
+    <button value="evening">夕方 16〜19時</button>
+    <button value="night">夜 19〜22時</button>
+  </div>
   <time id="stamp"></time>
   <h1>遅れマップ</h1>
   <p id="status" role="status">読み込み中…</p>
@@ -54,6 +69,7 @@
       <span style="--color:#d43a2f">平均8分以上</span>
     </div>
     遅れが出ているエリアだけ色を付けています（エリアの平均）
+    <div id="basis" hidden>遅れが記録された日の平均です</div>
   </aside>
 </main>
 <script src="/vendor/leaflet/leaflet.js"></script>
@@ -70,12 +86,25 @@
     item => item.style.getPropertyValue("--color"));
   let position = null;
   let cells = null;
+  let usual = false;
+  let band;
+  let generation = 0;
+  const modes = document.getElementById("modes");
+  const bands = document.getElementById("bands");
+
+  function defaultBand() {
+    const hour = new Date(Date.now() + 9 * 3600000).getUTCHours();
+    if (hour >= 9 && hour < 16) return "daytime";
+    if (hour >= 16 && hour < 19) return "evening";
+    if (hour >= 19 && hour < 22) return "night";
+    return "morning";
+  }
 
   function updateStatus() {
     if (!cells) return;
     // エリアが1つも無い＝直近45分に観測されたバスが無い（深夜など）。
     // 「遅れが無い」とは別のことなので、文言を分ける。
-    if (cells.length === 0) {
+    if (!usual && cells.length === 0) {
       status.textContent = "今は走っているバスがありません";
       map.getContainer().classList.add("no-buses");
       map.invalidateSize();
@@ -101,7 +130,11 @@
         nearest = cell;
       }
     }
-    if (position) {
+    if (usual) {
+      status.textContent = nearest ? "この時間帯、あなたのエリアはいつも平均約" + nearest.minutes + "分の遅れが出ます"
+        : worst ? "この時間帯、熊本市内で一番遅れるエリアはいつも平均約" + worst + "分です"
+        : "この時間帯の記録はまだ貯まっていません";
+    } else if (position) {
       status.textContent = nearest ? "あなたのエリアは今、平均約" + nearest.minutes + "分の遅れが出ています"
         : "あなたのエリアに目立つ遅れはありません";
     } else {
@@ -142,8 +175,8 @@
       seen.add(key);
       const color = colors[cell.minutes >= 8 ? 2 : cell.minutes >= 5 ? 1 : 0];
       const popup = document.createElement("span");
-      popup.append("このエリアの平均 約" + cell.minutes + "分遅れ", document.createElement("br"),
-        "一番遅いバスは約" + cell.maxMinutes + "分遅れ");
+      popup.append((usual ? "このエリアはこの時間帯、いつも平均 約" : "このエリアの平均 約") + cell.minutes + "分遅れ",
+        document.createElement("br"), (usual ? "一番遅い日は約" : "一番遅いバスは約") + cell.maxMinutes + "分遅れ");
       const existing = rects.get(key);
       if (existing) {
         existing.rect.bindPopup(popup);
@@ -168,7 +201,7 @@
       const rect = entry.rect;
       tweenOpacity(rect, 0, () => areas.removeLayer(rect));
     }
-    stamp.textContent = time + " 時点の情報";
+    stamp.textContent = usual ? "過去4週間の記録から" : time + " 時点の情報";
     updateStatus();
   }
 
@@ -185,40 +218,75 @@
   let loading = false;
   let lastAttempt = 0;
   async function refresh() {
-    if (document.hidden || loading) return;
+    if ((!usual && document.hidden) || loading) return;
+    const current = generation;
     loading = true;
     lastAttempt = Date.now();
     try {
       let payload;
-      if (window.__delayMapEarly) {
-        payload = await window.__delayMapEarly;
+      if (!usual && window.__delayMapEarly) {
+        const early = window.__delayMapEarly;
         window.__delayMapEarly = null;
+        payload = await early;
       } else {
-        const response = await fetch("/api/delay-map");
+        const response = await fetch(usual ? "/api/delay-map/usual?band=" + band : "/api/delay-map");
         if (!response.ok) throw new Error("HTTP " + response.status);
         payload = await response.json();
       }
+      if (current !== generation) return;
       paint(payload);
+      if (usual) return;
       try {
         localStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), payload }));
       } catch { /* 保存できなくても表示は維持する */ }
     } catch {
-      if (!cells) {
-        status.textContent = "今の遅れの情報が取れませんでした";
+      if (current === generation && !cells) {
+        status.textContent = usual ? "いつもの遅れの情報が取れませんでした" : "今の遅れの情報が取れませんでした";
         map.invalidateSize();
       }
     } finally {
-      loading = false;
+      if (current === generation) loading = false;
     }
   }
 
   let timer;
   function schedule() {
     clearTimeout(timer);
-    if (document.hidden) return;
+    if (usual || document.hidden) return;
     if (Date.now() - lastAttempt >= interval) refresh();
     timer = setTimeout(schedule, Math.max(1000, lastAttempt + interval - Date.now()));
   }
+  function changeView() {
+    generation++;
+    loading = false;
+    clearTimeout(timer);
+    for (const frame of tweens.values()) cancelAnimationFrame(frame);
+    tweens.clear();
+    rects.clear();
+    areas.clearLayers();
+    cells = null;
+    map.getContainer().classList.remove("no-buses");
+    bands.hidden = document.getElementById("basis").hidden = !usual;
+    for (const button of modes.children) button.setAttribute("aria-pressed", button.value === (usual ? "usual" : "live"));
+    for (const button of bands.children) button.setAttribute("aria-pressed", button.value === band);
+    status.textContent = "読み込み中…";
+    stamp.textContent = usual ? "過去4週間の記録から" : "";
+    map.invalidateSize();
+    lastAttempt = 0;
+    if (usual) refresh();
+    else schedule();
+  }
+  for (const button of modes.children) button.onclick = () => {
+    if (usual === (button.value === "usual")) return;
+    usual = button.value === "usual";
+    if (usual) band = defaultBand();
+    changeView();
+  };
+  for (const button of bands.children) button.onclick = () => {
+    if (band === button.value) return;
+    band = button.value;
+    changeView();
+  };
   document.addEventListener("visibilitychange", schedule);
   schedule();
   if (navigator.geolocation) {
