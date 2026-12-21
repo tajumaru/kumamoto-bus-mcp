@@ -23,11 +23,7 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-<<<<<<< HEAD
 const expectedCache = "busdoko-v498";
-=======
-const expectedCache = "busdoko-v498";
->>>>>>> origin/main
 assert.ok(sw.includes(`const CACHE_NAME = "${expectedCache}";`), `キャッシュ名は ${expectedCache}`);
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
@@ -181,7 +177,7 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
 {
   assert.ok(html.includes("AppBePortPromo.showIfEligible("), "ホームで PR の表示条件を確認する");
   const core = await readFile(new URL("../public/js/core.js", import.meta.url), "utf8");
-  const swVersion = Number(sw.match(/const CACHE_NAME = "busdoko-v498(\d+)";/)?.[1]);
+  const swVersion = Number(sw.match(/const CACHE_NAME = "busdoko-v(\d+)";/)?.[1]);
   const pageVersion = Number(html.match(/<meta name="busdoko-app-version" content="(\d+)">/)?.[1]);
   const jsVersion = Number(core.match(/const APP_VERSION = (\d+);/)?.[1]);
   assert.ok(Number.isInteger(swVersion) && swVersion > 0, "SW のキャッシュ名から版番号が取れる");
