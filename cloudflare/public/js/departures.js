@@ -465,6 +465,11 @@ function transferWalkMinutes(fromStop, toStop) {
   return distance <= 50 ? 0 : Math.ceil(distance / 80);
 }
 
+// 乗り換えのためだけに1区間、または2分以内しか乗らない候補を除く。
+function isShortTransferLeg(stops, rideSeconds) {
+  return stops === 1 || rideSeconds <= 2 * 60;
+}
+
 // 乗り換えの実質の余裕（分）＝ 待ち時間 − のりば間の徒歩時間。
 // secondLeg が「徒歩で間に合わない乗り換え（待ち < 徒歩）」を候補から
 // 外しているため、余裕がマイナスになる候補は通常出ない。ただし余裕が
@@ -662,6 +667,7 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
       const arrival = leg1.live?.trip ? estimate(bus, i, false, leg1.live).predicted
         : leg1.day.start + xMinutes * 60;
       if (deadline !== null && arrival > deadline) break;
+      if (isShortTransferLeg(i - position, arrival - dep)) continue;
       const result = await secondLeg(xStop, arrival, leg1.day, destinationIds, originIdSet, state, deadline === null ? undefined : arrivalLimit, destWalkSeconds);
       if (data !== source || fullLoadFailed || !isCurrent()) return [];
       if (!result || result.leg2.index === leg1.index) continue;
