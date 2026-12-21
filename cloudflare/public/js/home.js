@@ -4013,5 +4013,5 @@ async function refreshDelayMapEntry() {
 
 document.addEventListener("DOMContentLoaded", refreshDelayMapEntry);
 window.addEventListener("pageshow", event => {
-  if (event.persisted) void refreshDelayMapEntry();
+  if (event?.persisted) void refreshDelayMapEntry();
 });
