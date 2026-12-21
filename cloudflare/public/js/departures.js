@@ -1191,6 +1191,7 @@ function paintServiceType() {
     band.classList.remove("dow-sat", "dow-sun", "dow-holiday");
     if (colorClass) band.classList.add(colorClass);
   }
+  document.body.classList.toggle("svc-weekday", typeLabel === "平日ダイヤ");
   $("service-type").replaceChildren(
     `${Number(day.key.slice(4, 6))}月${Number(day.key.slice(6, 8))}日（`,
     dow,
