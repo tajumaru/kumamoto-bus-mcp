@@ -1694,6 +1694,9 @@
      行き先の入力（検索・地図・声・カテゴリ）も、行き先が自宅に
      決まっているので出さない（同日の追加の指摘）。 */
   #home-view.gohome > :is(#stop-search-section, #notice-shelf, .major-stops, #usual-section, #guide-card, #install-guide, #data-update) { display: none; }
+  /* 行き先は自宅に決まっているので、検索の見出しと手順1だけを隠す。 */
+  #home-view.gohome .route-head,
+  #home-view.gohome .route-head ~ .route-step { display: none; }
   /* 「入力を消す」も隠す：行き先（自宅）を消すと、入力欄が無い
      この画面では何もできなくなる（本人の指摘 2026-12-14）。 */
   #home-view.gohome :is(#route-reset, #place-form, #place-map-pick, #place-voice-status, .route-voice-row, #route-voice-status, .poi-cats-label, .poi-cats) { display: none; }
