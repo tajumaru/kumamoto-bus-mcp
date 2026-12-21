@@ -39,7 +39,7 @@ for (const allowed of [false, true]) {
     textContent, classList: { add() {} }, setAttribute() {}, addEventListener() {},
   }), () => allowed);
   assert.deepEqual(icons, allowed ? ["alight-set-icon"] : []);
-  assert.equal(notes.some(text => text.includes("旗のボタン")), allowed);
+  assert.equal(notes.length, 0); // 説明文は出さない（2026-12-21 削除）
 }
 
 const urlDecl = /const SHARE_URL = "[^"]+";/.exec(html);

@@ -1274,23 +1274,23 @@
   #details { padding-left: 1.15rem; padding-right: 1.15rem; }
   #details > p.muted { margin: .45rem 0; line-height: 1.55; }
   #details .row { margin-top: .9rem; }
-  #alight-row { line-height: 1.55; }
+  #alight-row { line-height: 1.55; display: flex; align-items: center; gap: .6rem; }
+  #alight-row > span { flex: 1; }
+  #alight-row > button { flex: none; }
   #details #tomarimasu-slot { margin: .95rem 0 .4rem; }
   #details .now-summary { margin: .9rem 0 .3rem; }
   /* とまりますボタン：降車アラームの挙動とは独立で、点灯と音だけを
      担当する。以前は実物の降車ボタン風の大きな黄色いパネルだったが、
      「お知らせは必要だけど大きなボタンが邪魔」という本人指示
      （2026-12-08）で、通常の小さいボタンに置き換えた。 */
-  #tomarimasu-slot { display: flex; justify-content: center; margin: .7rem 0 .2rem; }
-  .tomarimasu { display: inline-flex; flex-direction: column; align-items: center; gap: .15rem; min-height: 44px; background: white; color: var(--primary); border: 1px solid var(--line); border-radius: 1rem; padding: .5rem .9rem; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); cursor: pointer; font: inherit; transition: background-color .3s ease, border-color .3s ease; }
+  #tomarimasu-slot { margin: .7rem 0 .2rem; }
+  .tomarimasu { display: flex; width: 100%; flex-direction: column; align-items: center; gap: .15rem; min-height: 44px; background: white; color: var(--primary); border: 1px solid var(--line); border-radius: 1rem; padding: .5rem .9rem; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); cursor: pointer; font: inherit; transition: background-color .3s ease, border-color .3s ease; }
   .tomarimasu-window { padding: .15rem .55rem; border-radius: 999px; font-size: 1rem; font-weight: 800; letter-spacing: .08em; white-space: nowrap; color: #8c2434; transition: background-color .3s ease, color .3s ease; }
   /* 点灯時はボタン全体を濃色にして、窓チップの白い枠が見えるように
      する。点灯の手がかりが明るさだけだと、赤が暗く見える色覚では
      点いたかどうか判別しにくいため（色覚点検 2026-12-07）。 */
   .tomarimasu.lit { background: #2a0a12; border-color: #2a0a12; }
   .tomarimasu.lit .tomarimasu-window { background: #d8113f; color: #fff; outline: 3px solid #fff; outline-offset: 2px; }
-  .tomarimasu-plate { font-size: .75rem; white-space: nowrap; color: var(--muted); }
-  .tomarimasu.lit .tomarimasu-plate { color: #f3d9de; }
   .badge { background: var(--primary); color: var(--primary-ink); border-radius: .35rem; padding: .05rem .5rem; font-size: .78rem; font-weight: 800; letter-spacing: .06em; }
   .clickable { cursor: pointer; }
   /* 「トップへ戻る」は本文の右下に重なってリンクやボタンを隠さないよう、

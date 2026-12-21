@@ -386,9 +386,9 @@ function updateDetails() {
     const summary = $("now-summary");
     summary.classList.remove("no-live");
     if (at >= 0 && at < activeBus.position) {
-      const remaining = remainingDistanceMeters(calls, at, activeBus.position);
-      const distance = remaining == null ? "" : `・${distanceText(remaining.meters)}（${remaining.road ? "道路" : "直線"}）`;
-      summary.textContent = `バスは今「${data.stops[calls[at][0]].name}」（ここまであと${activeBus.position - at}停留所${distance}）`;
+      // 知りたいのは「今どこ」と「あと何停留所」だけ。距離は出さない
+      // （あっても行動は変わらない。本人判断 2026-12-21）。
+      summary.textContent = `バスは今「${data.stops[calls[at][0]].name}」（あと${activeBus.position - at}停留所）`;
       summary.hidden = false;
     } else if (at === activeBus.position && at >= 0) {
       summary.textContent = "バスは今、乗るバス停にいます";
@@ -564,7 +564,6 @@ function renderAlightAlarm(live, at) {
       setButton.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h13l-2.6 4L18 12H5"/></svg>';
       setButton.addEventListener("click", () => setAlightAlarm(calls.length - 1));
       $("detail-icons")?.append(setButton);
-      row.append(element("span", "旗のボタンで、終点で降りる知らせを設定できます。ほかのバス停で降りる時は、経由リストの「ここで降りる」を押してください。", "muted"));
     }
     return;
   }
@@ -663,8 +662,7 @@ function buildTomarimasuButton() {
   const button = element("button", undefined, "tomarimasu");
   button.type = "button";
   button.setAttribute("aria-label", "とまりますボタン（押すと光って鳴ります）");
-  button.append(element("span", "とまります", "tomarimasu-window"),
-    element("span", "お降りの方はこのボタンを押してください", "tomarimasu-plate"));
+  button.append(element("span", "とまります", "tomarimasu-window"));
   button.addEventListener("click", () => {
     ensureTomarimasuAudio();
     tomarimasuManualUntil = Date.now() + 2600;
