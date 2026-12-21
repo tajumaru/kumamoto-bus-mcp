@@ -1196,7 +1196,7 @@ function paintServiceType() {
     `${Number(day.key.slice(4, 6))}月${Number(day.key.slice(6, 8))}日（`,
     dow,
     "）",
-    ...(typeLabel ? [` ${bandTypeLabel(day, typeLabel)}です。`] : []),
+    ...(typeLabel ? [element("span", ` ${bandTypeLabel(day, typeLabel)}です。`, "service-kind")] : []),
   );
   $("service-type").hidden = false;
 }
