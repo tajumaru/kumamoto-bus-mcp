@@ -70,7 +70,7 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
   ];
   if (routeSource.includes("function isAlreadyHome(")) methods.push("isAlreadyHome", "shouldShowAlreadyHome");
   const departuresMethods = [
-    "serviceDay", "runsOn", "callAllowsDrop", "transferWalkMinutes", "transferMarginMinutes",
+    "serviceDay", "runsOn", "callAllowsDrop", "transferWalkMinutes", "isShortTransferLeg", "transferMarginMinutes",
     "transferCautionText", "secondLeg", "transferOptions", "directAlightPosition", "arriveByOptions", "directOptions",
     "dayPrefixOf", "dayPrefixSequence", "arriveBySelected", "arriveByDeadline", "departStartAt",
     "tomorrowSelected", "dayNameOf", "weekdayCharOf", "updateDayChips", "afterDeadlineOptions",
@@ -122,17 +122,18 @@ const stop = (id, name, lat) => ({ id, name, lat, lon: 130.7 });
 const fixtureStops = [
   stop("o", "バス出発", 32.78), stop("x", "桜町バスターミナル", 32.8),
   stop("d", "バス目的地", 32.84), stop("t", "市電目的地", 32.82),
+  stop("mid", "途中", 32.785),
 ];
 const fixtureData = {
   stops: fixtureStops, groups: [group], routes: ["バス"], heads: ["目的地"],
-  trips: [[[0, 541], [1, 550]], [[1, 561], [2, 575]], [[0, 542], [3, 590]]],
+  trips: [[[0, 541], [4, 545], [1, 550]], [[1, 561], [2, 575]], [[0, 542], [3, 590]]],
   times: { o: { 0: [[541, 0, 0, 0], [542, 0, 0, 2]] }, x: { 0: [[561, 0, 0, 1]] } },
 };
 const fixtureTram = {
   start: group.start, end: group.end, fare: 200, groups: [group], routes: [["A系統", "#E50014"], ["B系統", "#005BAC"]],
   stops: [stop("shiden:o", "市電出発", 32.79), stop("shiden:x", "辛島町", 32.8025),
-    stop("shiden:m", "途中電停", 32.81), stop("shiden:t", "市電目的地", 32.82)],
-  trips: [[0, 0, "市電目的地", [[0, 543 * 60], [1, 554 * 60], [2, 559 * 60], [3, 565 * 60]]],
+    stop("shiden:m", "途中電停", 32.81), stop("shiden:t", "市電目的地", 32.82), stop("shiden:mid", "中間電停", 32.795)],
+  trips: [[0, 0, "市電目的地", [[0, 543 * 60], [4, 548 * 60], [1, 554 * 60], [2, 559 * 60], [3, 565 * 60]]],
     [0, 1, "次の行き先", [[0, 560 * 60], [1, 571 * 60]]]],
 };
 const target = (ids, place = null) => ({ place, ids: new Set(ids), wideIds: new Set(ids), walkByName: new Map() });
@@ -204,6 +205,12 @@ assert.doesNotMatch(contents(expired.results), /市電データ|市電の時刻|
 
 const collect = (env, feed, origin, ids, point = null, deadline = null) =>
   env.collectTramCards(feed, origin, new Set(ids), now, deadline, {}, target(ids), () => true, point);
+const oneStopBus = harness(route, departures, {
+  ...fixtureData,
+  trips: [[[0, 541], [1, 550]], ...fixtureData.trips.slice(1)],
+}, fixtureTram);
+assert.deepEqual(await collect(oneStopBus, fixtureTram, "バス出発", ["t"]), [],
+  "バスで1区間だけ乗って市電に乗り換える案は出さない");
 const busToTram = (await collect(fixture, fixtureTram, "バス出発", ["t"]))[0];
 assert.equal(busToTram.kind, "transfer");
 assert.equal(busToTram.candidate.transferName, "桜町バスターミナル");
@@ -218,7 +225,7 @@ assert.match(fixture.itineraryFareText([{ tram }, { bus: { route: 9 } }]), /200�
 assert.match(fixture.buildItineraryShareText(kind, candidate, null, now), /市電 A系統.*\n[\s\S]*遅れは反映されません。/);
 const map = fixture.itineraryMapModel(kind, candidate, null, now);
 assert.deepEqual(map.tramLines[0], {
-  points: fixtureTram.stops.slice(1).map(({ lat, lon }) => [lat, lon]), color: "#E50014",
+  points: fixtureTram.stops.slice(1, 4).map(({ lat, lon }) => [lat, lon]), color: "#E50014",
 });
 assert.equal(map.busLines.length, 1);
 assert.equal(map.walks.length, 1);
@@ -236,7 +243,7 @@ assert.deepEqual(await collect(delayed, fixtureTram, "バス出発", ["t"]), [],
 const rankingData = {
   ...fixtureData,
   stops: [...fixtureStops, stop("far", "遠い降車停", 32.823)],
-  trips: [...fixtureData.trips.slice(0, 2), [[0, 542], [4, 562]]],
+  trips: [...fixtureData.trips.slice(0, 2), [[0, 542], [5, 562]]],
 };
 const ranking = harness(route, departures, rankingData, fixtureTram);
 ranking.toggle.on = true;

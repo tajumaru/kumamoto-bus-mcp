@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 const read = file => readFileSync(new URL("../public/" + file, import.meta.url), "utf8");
 const html = read("index.html").match(/<main id="home-view">([\s\S]*?)<\/main>/)[1];
-const shelf = html.match(/id="duty-entry"[^]*?<\/button>\s*<section id="notice-shelf" aria-label="お知らせ" hidden>([^]*?)<\/section>\s*<!--[^]*?-->\s*<section id="nearby-home-section"/)[1];
+const shelf = html.match(/^\s*<section id="notice-shelf" aria-label="お知らせ" hidden>([^]*?)<\/section>\s*<!--[^]*?-->\s*<section id="nearby-home-section"/)[1];
 assert.deepEqual([...shelf.matchAll(/id="([^"]+)"/g)].map(m => m[1]),
   ["bousai-banner", "shelter-entry", "shelter-panel", "kansui-entry", "alerts", "event-pop"]);
 assert.match(html, /<button [^>]*id="poi-cats-toggle"[^>]*aria-expanded="false"[^>]*>カテゴリから選ぶ<\/button>/);

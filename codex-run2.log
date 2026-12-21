@@ -1,0 +1,1152 @@
+Reading additional input from stdin. Close stdin to start the turn.
+OpenAI Codex v0.179.0
+--------
+workdir: /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: danger-full-access
+reasoning effort: low
+reasoning summaries: none
+session id: 01a297d0-eafb-77b2-bce8-d99e0a662e9e
+--------
+user
+Read BRIEF.md in this directory and do exactly what it says. Work in this worktree on branch feat/silly-transfer. Note: the codex-run.log file in this directory is an old committed artifact from another task - ignore it and do not commit it. Create the PR when done.
+codex
+I’ll read `BRIEF.md`, check the branch and working tree, and leave `codex-run.log` untouched.
+exec
+/bin/bash -lc 'cat BRIEF.md; git status -sb; ls; git remote -v' in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 541ms:
+# Brief: Route search — drop transfer itineraries whose first bus leg is a 1-minute hop
+
+## Problem (owner's screenshot, 2026-12-21, go-home search)
+Top candidate offered:
+- 17:59 水前寺駅前 発 J1-2 → 18:00 水前寺駅通り 着 (a **1-minute, 1-stop bus ride**)
+- transfer at 水前寺駅通り (slack ~3 min, red warning shown), walk between platforms ~2 min
+- 18:05 水前寺駅通り 発 K5-1 → 18:21 帯山中学前 着, then walk 5 min
+
+The first leg is pointless: the rider could walk to 水前寺駅通り and take the same K5-1. An itinerary that starts with a ≤2-minute / 1-stop bus ride and then transfers should never be offered. The owner asked 「この乗り換えいる？」 — the answer is no.
+
+## Fix (route search logic — find where transfer itineraries are built, likely public/js/places.js)
+- When assembling a 2-leg (1 transfer) itinerary, if the FIRST leg is a hop — ride time <= 2 minutes OR exactly 1 stop traveled — discard that itinerary.
+- Apply the same rule to the second leg only if it is also the final leg ending in a long walk... no: keep scope tight. The rule applies to the first leg of a transfer itinerary, and to ANY leg that is followed by a transfer (i.e., a hop leg that exists only to reach a transfer stop). Direct (no-transfer) itineraries are untouched even if short.
+- Do not change scoring/order of the remaining itineraries.
+
+## Tests
+- Add a regression test in the suite that covers route search (find it under tools/, e.g. test-itin*.mjs / route-related suites) reproducing this shape: origin near stop A, a 1-minute A→B bus, transfer at B to a bus that reaches the destination — assert the itinerary is NOT offered, while a normal transfer itinerary (first leg >= 3 minutes / >= 2 stops) still is.
+- Local verification: only the affected route suites. Full suite is CI's job.
+
+## Version bump
+Bump by 1 from current main (v495 at brief time; verify public/sw.js when you start and use main+1 — other PRs land in parallel; the reviewer adjusts collisions mechanically). Sync the 4 points.
+
+## PR body
+Japanese, plain language: the silly example, the rule added, what is not affected (direct routes, normal transfers), and the tokens used.
+
+## Pre-decided forks (do not stop for these)
+- Thresholds are fixed above (<= 2 minutes OR 1 stop). If the data model makes "stops traveled" hard to count, ride time alone is acceptable — say so in the PR body.
+- If the same itinerary list is also used by the simple-mode voice flow, the filter applies there too (same search core); do not special-case it.
+- Stop only if transfer itineraries are built somewhere that makes this rule unsafe (e.g. the hop leg is sometimes the only accessible option for a stop pair with no walking path) — if so, report instead of guessing.
+## feat/silly-transfer...origin/main
+?? codex-run2.log
+BRIEF.md
+README.md
+build_db.py
+cloudflare
+codex-run.log
+codex-run2.log
+docs
+fav-shot.mjs
+favorites.png
+home.png
+inspect.mjs
+kit
+refresh.sh
+requirements.txt
+server.py
+start.sh
+test_bus.py
+origin	https://github.com/tajumaru/kumamoto-bus-mcp.git (fetch)
+origin	https://github.com/tajumaru/kumamoto-bus-mcp.git (push)
+
+exec
+/bin/bash -lc "git fetch origin main; git rev-list --left-right --count HEAD...origin/main; cd cloudflare; head public/sw.js; git grep -l '495' -- public | head -25; ls tools | grep -Ei 'itin|route|transfer|places'; rg -n 'transfer|乗換' public/js/places.js | head -45; which gh" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 3830ms:
+From https://github.com/tajumaru/kumamoto-bus-mcp
+ * branch            main       -> FETCH_HEAD
+0	0
+// Kumamoto BusDoko の Service Worker。
+// 画面と時刻表データを stale-while-revalidate でキャッシュし、
+// 2回目以降の起動を速くする。表示は手元のキャッシュを使い、
+// 裏側でネットワークから取り直して次回表示に備える
+// （data.json はダイヤ改正で差し替わるため、この方式が必須）。
+// キャッシュ対象には、起動時に先読みする検索用の軽量データ
+// （stops-lite.json）も含まれる。fetch ハンドラが同一オリジンの
+// GET を扱うほか、install 時にも lite を先に入れておく。
+// /events.json は取得時に最新の定義を使えるようネットワークを優先する。
+// /api/ はリアルタイム情報なので絶対にキャッシュしない。
+public/data.json
+public/fares.json
+public/index.html
+public/js/core.js
+public/js/detail.js
+public/poi.json
+public/stop/akitsu-iriguchi/index.html
+public/stop/arao-eki-mae/index.html
+public/stop/daigakubyoin-mae/index.html
+public/stop/danjokyodosankakusentahaamonii-mae/index.html
+public/stop/demachisanchome/index.html
+public/stop/dentetsuhonsha-mae/index.html
+public/stop/fujisakigu-mae/index.html
+public/stop/fukushisentaguraundo-mae/index.html
+public/stop/gasugaisha-mae/index.html
+public/stop/gionbashi/index.html
+public/stop/gofukumachi/index.html
+public/stop/hagiwara/index.html
+public/stop/hakenomiya/index.html
+public/stop/harutakemachi/index.html
+public/stop/harutakeshinmichi/index.html
+public/stop/higashikyozuka/index.html
+public/stop/higashisuizenji/index.html
+public/stop/honjomachi/index.html
+public/stop/horikawa/index.html
+test-itinerary.mjs
+test-itinmap.mjs
+test-itinreturn.mjs
+test-myroute.mjs
+test-placesearch.mjs
+test-placesel.mjs
+test-route.mjs
+test-routefold.mjs
+test-transfercaution.mjs
+test-voiceroute.mjs
+/usr/bin/gh
+
+exec
+/bin/bash -lc "cd cloudflare; rg -n '495' public/{sw.js,index.html,js/core.js} | cut -c1-160; head -65 tools/test-itinerary.mjs; head -28 tools/test-route.mjs; ls public/js | grep -E 'itin|route'; gh auth status 2>&1 | head -2" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 794ms:
+public/js/core.js:11:const APP_VERSION = 495;
+public/index.html:5:<meta name="busdoko-app-version" content="495">
+public/sw.js:14:const CACHE_NAME = "busdoko-v495";
+// public/index.html の旅程案内（選んだ旅程の手順組み立て）の単体テスト。
+// インライン script から対象関数だけを切り出し、合成データで
+// 直通・乗り換え1回・降りて歩く の3形について、手順の並びと文言、
+// バス区間（詳細画面へ渡す leg）の内容を検証する。
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+// 段階3: 本体スクリプトは public/js/ へ分割した。検査対象は index.html と、
+// <script src> の読み込み順に連結した JS 全文とする（検査の総量は分割前と同じ）。
+const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+const scriptParts = [];
+for (const match of pageHtml.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/script>/g)) {
+  scriptParts.push(await readFile(new URL(`../public/js/${match[1]}.js`, import.meta.url), "utf8"));
+}
+assert.ok(scriptParts.length > 0, "分割した JS が index.html から参照されていない");
+const html = pageHtml + "\n" + scriptParts.join("\n");
+
+function sliceFunction(name) {
+  const start = html.indexOf(`function ${name}`);
+  assert.ok(start >= 0, `${name} が無い`);
+  return html.slice(start, html.indexOf("\n}\n", start) + 3);
+}
+
+// itineraryGuideSteps が使う乗り換え注意の判定（departures.js 側）も
+// 一緒に切り出す。
+function cautionParts() {
+  const decl = /const TRANSFER_CAUTION_MARGIN_MINUTES = \d+;/.exec(html);
+  assert.ok(decl, "TRANSFER_CAUTION_MARGIN_MINUTES が無い");
+  return `${decl[0]}\n${sliceFunction("transferMarginMinutes")}\n${sliceFunction("transferCautionText")}\n`;
+}
+
+const factory = new Function(
+  "data",
+  `${sliceFunction("routeLineLabel")}\n${cautionParts()}${sliceFunction("itineraryGuideSteps")}\n` +
+  "return { itineraryGuideSteps };",
+);
+
+const data = {
+  routes: ["H1-1：九品寺・水前寺", "G1-4：県庁・水道町"],
+  heads: ["桜町バスターミナル", "小峯営業所"],
+};
+const { itineraryGuideSteps } = factory(data);
+const now = 1767225600; // 2026-01-01 09:00 JST 相当のダミー
+
+function assertClean(steps) {
+  for (const step of steps) {
+    for (const text of [step.head, step.sub]) {
+      assert.ok(!/NaN|undefined|null/.test(text), `壊れた文字列が混入: ${text}`);
+    }
+  }
+}
+
+// --- 直通：乗る → 降りる → 降りてから徒歩 → 行き先 着 ---
+{
+  const item = {
+    originName: "上保田窪", dep: 1000, arr: 1900, route: 0, head: 0, index: 5,
+    arrStopName: "水道町", walkDestMinutes: 4,
+  };
+  const steps = itineraryGuideSteps("direct", item, null, now);
+  assert.equal(steps.length, 4);
+  assert.equal(steps[0].time, 1000);
+  assert.equal(steps[0].head, "上保田窪 発");
+  assert.match(steps[0].sub, /桜町バスターミナル行き に乗ります/);
+  assert.deepEqual(steps[0].leg,
+    { index: 5, boardName: "上保田窪", boardTime: 1000, route: 0, head: 0 });
+// public/index.html の行き先検索（乗り換えの徒歩判定・出発時刻の起点）の
+// 単体テスト。ブラウザ向けのインライン script から対象関数だけを切り出し、
+// 合成データで「のりば間の徒歩に間に合わない乗り換えを出さない」ことと
+// 「出発する時間の解釈」を検証する（Codex レビュー指摘 #1・#4 への対応）。
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+// 段階3: 本体スクリプトは public/js/ へ分割した。検査対象は index.html と、
+// <script src> の読み込み順に連結した JS 全文とする（検査の総量は分割前と同じ）。
+const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+const scriptParts = [];
+for (const match of pageHtml.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/script>/g)) {
+  scriptParts.push(await readFile(new URL(`../public/js/${match[1]}.js`, import.meta.url), "utf8"));
+}
+assert.ok(scriptParts.length > 0, "分割した JS が index.html から参照されていない");
+const html = pageHtml + "\n" + scriptParts.join("\n");
+
+function sliceFunction(name) {
+  const start = html.indexOf(`function ${name}`);
+  assert.ok(start >= 0, `${name} が無い`);
+  return html.slice(start, html.indexOf("\n}\n", start) + 3);
+}
+
+const reachStart = html.indexOf("function transferWalkMinutes");
+assert.ok(reachStart >= 0, "transferWalkMinutes が無い");
+const transferStart = html.indexOf("function transferOptions");
+assert.ok(transferStart >= 0, "transferOptions が無い");
+const routeSource = html.slice(reachStart, html.indexOf("\n}\n", transferStart) + 3);
+route.js
+github.com
+  ✓ Logged in to github.com account tajumaru (/home/hatch/.config/gh/hosts.yml)
+
+exec
+/bin/bash -lc "cd cloudflare; sed -n '29,120p' tools/test-route.mjs; rg -n 'transferOptions|firstLeg|transferWalkMinutes|reachable' public/js/route.js; git grep -n '495' -- ':"'!public'"' | grep -Ei 'version|v495' | cut -c1-120 | head; git log -4 --oneline" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 967ms:
+
+const factory = new Function(
+  "data", "stopsByName", "stopsById", "runsOn", "serviceDay", "jst", "daySeconds",
+  `const ensureTimesForStops = () => null, ensureTripsFor = () => null, routesAtStops = () => null, fullLoadFailed = false;
+${sliceFunction("distanceMeters")}\n${sliceFunction("callAllowsDrop")}\n${routeSource}\n${sliceFunction("departStartAt")}\n` +
+  "return { transferWalkMinutes, secondLeg, transferOptions, departStartAt };",
+);
+
+const jst = 9 * 3600;
+const daySeconds = 86400;
+const serviceDay = start => ({ start, key: "20260101", weekday: 3 });
+const runsOn = () => true;
+
+// 合成データ：出発地 → 乗換駅（同名2レコード：約22mの近いのりばと
+// 約556m離れたのりば）→ 目的地。
+const start = 1767193200; // 2026-01-01 00:00 JST の epoch 秒
+const stops = [
+  { id: "o", name: "出発地", lat: 32.8, lon: 130.7 },
+  { id: "x-near", name: "乗換駅", lat: 32.8002, lon: 130.7 },
+  { id: "x-far", name: "乗換駅", lat: 32.805, lon: 130.7 },
+  { id: "d", name: "目的地", lat: 32.81, lon: 130.7 },
+];
+const trips = [
+  [[0, 600], [1, 620]],   // 0: 1本目（出発地→乗換駅・近いのりば）
+  [[1, 620], [3, 640]],   // 1: 近いのりば発・待ち0分
+  [[2, 622], [3, 645]],   // 2: 遠いのりば発・待ち2分（徒歩7分に間に合わない）
+  [[2, 630], [3, 650]],   // 3: 遠いのりば発・待ち10分（間に合う）
+];
+
+function makeEnv(times, tripList = trips) {
+  const data = { stops, trips: tripList, times, groups: [{}], routes: [], heads: [] };
+  const stopsByName = new Map();
+  for (const stop of stops) {
+    if (!stopsByName.has(stop.name)) stopsByName.set(stop.name, []);
+    stopsByName.get(stop.name).push(stop.id);
+  }
+  const stopsById = new Map(stops.map(stop => [stop.id, stop]));
+  return factory(data, stopsByName, stopsById, runsOn, serviceDay, jst, daySeconds);
+}
+
+const fullTimes = {
+  "o": { 0: [[600, 0, 0, 0]] },
+  "x-near": { 0: [[620, 0, 0, 1]] },
+  "x-far": { 0: [[622, 0, 0, 2], [630, 0, 0, 3]] },
+  "d": {},
+};
+const env = makeEnv(fullTimes);
+
+// --- transferWalkMinutes（指摘 #1） ---
+assert.equal(env.transferWalkMinutes(stops[1], stops[1]), 0, "同じレコードは徒歩0分");
+assert.equal(env.transferWalkMinutes(stops[0], stops[1]), 0, "約22mは同じ場所として徒歩0分");
+assert.equal(env.transferWalkMinutes(stops[1], stops[2]), 7, "約556mは徒歩7分");
+assert.equal(env.transferWalkMinutes(stops[2], stops[1]), 7, "逆向きも徒歩7分");
+assert.equal(env.transferWalkMinutes(stops[1], { id: "?", name: "乗換駅" }), 0,
+  "座標が無いレコードは候補を落とさず徒歩0分");
+
+// --- secondLeg（指摘 #1） ---
+const day0 = serviceDay(start);
+const arrival = start + 620 * 60;
+const destIds = new Set(["d"]);
+const originIds = new Set(["o"]);
+
+// 近いのりばの待ち0分は従来どおり接続できる。
+{
+  const result = await env.secondLeg(stops[1], arrival, day0, destIds, originIds, { budget: 1000 });
+  assert.ok(result, "近いのりばの2本目が見つかる");
+  assert.equal(result.leg2.index, 1);
+  assert.equal(result.transferWalkMinutes, 0);
+}
+
+// 近いのりばに便が無い場合、遠いのりばの「待ち2分」は徒歩7分に
+// 間に合わないので飛ばし、「待ち10分」を選ぶ。
+{
+  const env2 = makeEnv({ ...fullTimes, "x-near": {} });
+  const result = await env2.secondLeg(stops[1], arrival, day0, destIds, originIds, { budget: 1000 });
+  assert.ok(result, "遠いのりばの2本目が見つかる");
+  assert.equal(result.leg2.index, 3, "間に合わない便（index 2）ではなく間に合う便を選ぶ");
+  assert.equal(result.leg2.wait, 600);
+  assert.equal(result.transferWalkMinutes, 7);
+}
+
+// 遠いのりばに間に合う便しか無ければ候補なし。
+{
+  const env3 = makeEnv({ ...fullTimes, "x-near": {}, "x-far": { 0: [[622, 0, 0, 2]] } });
+  const result = await env3.secondLeg(stops[1], arrival, day0, destIds, originIds, { budget: 1000 });
+  assert.equal(result, null, "徒歩に間に合わない乗り換えは候補にしない");
+}
+
+// --- secondLeg（再レビュー指摘 #4）：後から出て先に着く便を選ぶ ---
+// 乗換駅に 10:00 着。2本目に 10:10発→11:10着 と 10:15発→10:30着 が
+// ある場合、発車が早いだけの前者ではなく、到着が早い後者を採用する。
+{
+167:  const walkText = t.transferWalkMinutes ? `・のりば間 徒歩 約${t.transferWalkMinutes}分` : "";
+181:  const caution = transferCautionText(t.wait, t.transferWalkMinutes);
+343:    const walkText = item.transferWalkMinutes ? `・のりば間 徒歩 約${item.transferWalkMinutes}分` : "";
+347:      caution: transferCautionText(item.wait, item.transferWalkMinutes),
+1029:    pendingTransfer = Boolean(item.hasTram && alightStep.link === "break" && item.transferWalkMinutes);
+1219:      || !Number.isFinite(item.transferWalkMinutes) || item.transferWalkMinutes <= 0) return;
+1999:    for (const transfer of await transferOptions(originName, destinationIds, earliest ?? now, deadline, arrivalLimit, isCurrent, withLive, destWalkSeconds)) {
+2018:    for (const transfer of await transferOptions(originName, destinationIds, withLive ? earliest ?? now : now, null, undefined, isCurrent, withLive, destWalkSeconds)) {
+2064:  for (const t of await transferOptions(originName, destinationIds, anchor, null, undefined, isCurrent, withLive, destWalkSeconds)) {
+2271:// 乗り換えは transferOptions の対象が「起点から3時間以内」の便だけ
+2282:    const options = await transferOptions(originName, destinationIds, start, null, undefined, isCurrent);
+tools/test-sw.mjs:26:const expectedCache = "busdoko-v495";
+fd04792 Merge pull request #732 from tajumaru/feat/fossgis-walk-route
+0ff110c 版番号をv495にそろえる（mainのv494に追随）
+0bb445e Merge remote-tracking branch 'origin/main' into feat/fossgis-walk-route
+3657b43 Merge pull request #733 from tajumaru/feat/delay-map-page
+
+exec
+/bin/bash -lc "cd cloudflare; rg -A85 'function transferOptions' public/js | sed 's/"'^.*'"\\.js[-:]//'; rg -n 'transferOptions|600\\],|\\[0, 6' tools/test-route.mjs; rg -l 'function transferOptions|await .*transferOptions\\(' tools" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 0ms:
+async function transferOptions(originName, destinationIds, now, deadline = null, arrivalLimit = () => deadline, isCurrent = () => true, withLive = false, destWalkSeconds) {
+  const originIds = stopsByName.get(originName) ?? [];
+  if (!originIds.length || !destinationIds.size) return [];
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  // 前日サービス分の深夜便（実発車は今日の0時台）は、出発指定でも
+  // 乗り換えの1本目になりうるので、到着指定と同じく前日分も読む。
+  // 実際に発車する日時が範囲内（dep >= now）の便だけが残るため、
+  // 前日の日中便が混ざることはない。3時間・60便の上限は従来どおり。
+  const days = [-1, 0, 1]
+    .map(offset => serviceDay(midnight + offset * daySeconds));
+  const latest = deadline ?? now + 3 * 3600;
+  const originIdSet = new Set(originIds);
+  const firstLegs = [];
+  for (const id of originIds) {
+    for (const [group, rows] of Object.entries(data.times[id] ?? {})) {
+      for (const day of days) {
+        if (!runsOn(data.groups[group], day)) continue;
+        for (const [minutes, route, head, index] of rows) {
+          const dep = day.start + minutes * 60;
+          const live = withLive ? currentTrip({ index, day }) : null;
+          const buffer = live?.trip ? 1800 : 0;
+          if (dep + buffer >= now && dep - buffer <= latest) {
+            firstLegs.push({ dep, day, minutes, route, head, index, stopId: id, live });
+          }
+        }
+      }
+    }
+  }
+  firstLegs.sort((a, b) => a.dep - b.dep);
+  const candidates = deadline === null ? firstLegs.slice(0, 60) : firstLegs;
+  const trips = ensureTripsFor(candidates.map(leg => leg.index));
+  if (trips && !await trips) return [];
+  const source = data;
+  const found = [];
+  const seen = new Set();
+  // 降車のみの停車も含む路線索引で、目的地を通る可能性のある便に絞る。
+  const routes = routesAtStops(destinationIds);
+  const state = { budget: 100000, deadline: deadline ?? Infinity, routes, withLive };
+  const canTransferAt = name => !routes || (stopsByName.get(name) ?? [])
+    .some(id => [...(stopRoutes[stopIndexById.get(id)] ?? [])].some(route => routes.has(route)));
+  for (const leg1 of candidates) {
+    if (found.length >= 3 || state.budget <= 0) break;
+    const calls = data.trips[leg1.index];
+    if (!calls) continue;
+    const position = calls.findIndex(([stopIndex, time]) =>
+      data.stops[stopIndex].id === leg1.stopId && time === leg1.minutes);
+    if (position < 0) continue;
+    const bus = withLive
+      ? { route: leg1.route, head: leg1.head, index: leg1.index, day: leg1.day, stopId: leg1.stopId, position } : null;
+    const dep = leg1.live?.trip ? estimate(bus, position, true, leg1.live).predicted : leg1.dep;
+    if (dep < now || dep > latest) continue;
+    // この便自体が行き先に着くなら直通として出るので、乗り換えは探さない。
+    // 降車できない停車で行き先に「着く」ことにはならない。
+    if (calls.slice(position + 1).some(([stopIndex, , noDrop]) =>
+      noDrop !== 1 && destinationIds.has(data.stops[stopIndex].id))) continue;
+    for (let i = position + 1; i < calls.length; i++) {
+      if (found.length >= 3 || state.budget <= 0) break;
+      // 降車できない停車では乗り換えられない。
+      if (!callAllowsDrop(calls[i])) continue;
+      const [xIndex, xMinutes] = calls[i];
+      const xStop = data.stops[xIndex];
+      if (xStop.name === originName || !canTransferAt(xStop.name)) continue;
+      const arrival = leg1.live?.trip ? estimate(bus, i, false, leg1.live).predicted
+        : leg1.day.start + xMinutes * 60;
+      if (deadline !== null && arrival > deadline) break;
+      const result = await secondLeg(xStop, arrival, leg1.day, destinationIds, originIdSet, state, deadline === null ? undefined : arrivalLimit, destWalkSeconds);
+      if (data !== source || fullLoadFailed || !isCurrent()) return [];
+      if (!result || result.leg2.index === leg1.index) continue;
+      const key = `${xStop.name}|${result.leg2.head}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      found.push({
+        originName,
+        dep1: dep, ...(bus ? { ride1: { bus, alightPosition: i }, ride2: result.ride2 } : {}), route1: leg1.route, head1: leg1.head,
+        index1: leg1.index, index2: result.leg2.index,
+        transferName: xStop.name, transferIds: stopsByName.get(xStop.name) ?? [xStop.id],
+        dayStart: leg1.day.start,
+        arrTransfer: arrival,
+        transferPfFrom: xStop.pf ?? "",
+        transferPfTo: stopsById.get(result.leg2.stopId)?.pf ?? "",
+        dep2: result.leg2.dep, route2: result.leg2.route, head2: result.leg2.head,
+        wait: result.leg2.wait, destArrival: result.destArrival, arrStopName: result.arrStopName,
+        transferWalkMinutes: result.transferWalkMinutes,
+      });
+      break;
+    }
+26:const transferStart = html.indexOf("function transferOptions");
+27:assert.ok(transferStart >= 0, "transferOptions が無い");
+34:  "return { transferWalkMinutes, secondLeg, transferOptions, departStartAt };",
+52:  [[0, 600], [1, 620]],   // 0: 1本目（出発地→乗換駅・近いのりば）
+143:  const found = await env5.transferOptions("出発地", destIds, start + 580 * 60);
+149:// --- transferOptions（指摘 #1 の経路全体） ---
+151:  const found = await env.transferOptions("出発地", destIds, start + 590 * 60);
+163:  const found = await arrivalEnv.transferOptions("出発地", destIds, start + 590 * 60,
+176:  assert.deepEqual(await arrivalEnv.transferOptions("出発地", destIds, start + 390 * 60), [],
+178:  const found = await arrivalEnv.transferOptions("出発地", destIds, start + 390 * 60, start + 640 * 60);
+183:  const found = await env.transferOptions("出発地", destIds, start - 2 * 3600, start + 645 * 60);
+188:// --- transferOptions（中7）：前日サービス分の深夜便も1本目になる ---
+200:  const found = await nightEnv.transferOptions("出発地", destIds, start + 60);
+401:    [[0, 600], [3, 607]],   // 0: 直通
+402:    [[0, 600], [1, 602]],   // 1: 1本目（A経由）
+430:    [[0, 600], [1, 602]],
+456:    [[0, 600], [3, 620]],   // 0: 直通（目的地Aに到着、徒歩10分）
+457:    [[0, 600], [1, 605]],   // 1: 1本目（乗換駅経由）
+459:    [[0, 600], [2, 604]],   // 3: 1本目（乗換駅2経由）
+488:    [[0, 690], [1, 695]],   // 1: 早く着く乗り換えの1本目
+490:    [[0, 695], [2, 700]],   // 3: 支配される乗り換えの1本目
+549:    [[0, 600], [1, 610]],   // 0: 1本目（乗換駅 10:10 着）
+567:    [[0, 600], [1, 610]],
+584:    [[0, 600], [2, 612]],   // 0: 直通（目的地 10:12 着）
+585:    [[0, 600], [1, 610]],   // 1: 1本目
+603:    [[0, 690], [1, 695]],   // 1: 1本目（乗換駅 11:35 着）
+625:    [[0, 600], [2, 610]],   // 0: 直通（目的地 10:10 着）
+tools/test-arriveby.mjs
+tools/test-itinreturn.mjs
+tools/test-route.mjs
+
+exec
+/bin/bash -lc "cd cloudflare; rg -l 'function transferOptions' public/js; sed -n '132,144p;188,200p;390,444p' tools/test-route.mjs; rg -n 'stops =|trips =|transferOptions' tools/test-{arriveby,itinreturn,route}.mjs | tail -32; rg 'index1:|transferName:' public/js | head -15" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 0ms:
+public/js/departures.js
+    [[0, 590], [1, 600]],   // 4: 1本目（出発地→乗換駅 10:00着）
+    [[1, 610], [3, 670]],   // 5: 2本目A 10:10発→11:10着
+    [[1, 615], [3, 630]],   // 6: 2本目B 10:15発→10:30着
+  ];
+  const times = {
+    "o": { 0: [[590, 0, 0, 4]] },
+    "x-near": { 0: [[610, 0, 0, 5], [615, 0, 0, 6]] },
+    "x-far": {},
+    "d": {},
+  };
+  const env5 = makeEnv(times, tripList);
+  const found = await env5.transferOptions("出発地", destIds, start + 580 * 60);
+  assert.equal(found.length, 1);
+// --- transferOptions（中7）：前日サービス分の深夜便も1本目になる ---
+// 0時01分に検索。前日サービス分に「実発車は今日0:10」の便があり、
+// 0:30の2本目に乗り換えて0:50に着けるなら、出発指定でも候補に出る。
+{
+  const tripList = [...trips, [[0, 1450], [1, 1465]], [[1, 1470], [3, 1490]]];
+  const times = {
+    "o": { 0: [[1450, 0, 0, 4]] },
+    "x-near": { 0: [[1470, 0, 0, 5]] },
+    "x-far": {},
+    "d": {},
+  };
+  const nightEnv = makeEnv(times, tripList);
+  const found = await nightEnv.transferOptions("出発地", destIds, start + 60);
+
+// 出発モード：同じ初便の直通（10:07着）より遅い乗り換え（10:24着）は
+// 出さない。直通より早く着く乗り換え（10:05着）は残す。
+{
+  const stopList = [
+    { id: "o", name: "出発地", lat: 32.8, lon: 130.7 },
+    { id: "a", name: "乗換駅A", lat: 32.8, lon: 130.7 },
+    { id: "b", name: "乗換駅B", lat: 32.8, lon: 130.7 },
+    { id: "d", name: "目的地", lat: 32.8, lon: 130.7 },
+  ];
+  const env = makeRouteEnv(stopList, [
+    [[0, 600], [3, 607]],   // 0: 直通
+    [[0, 600], [1, 602]],   // 1: 1本目（A経由）
+    [[1, 618], [3, 624]],   // 2: A経由の2本目（直通より遅い）
+    [[0, 595], [2, 600]],   // 3: 1本目（B経由）
+    [[2, 601], [3, 605]],   // 4: B経由の2本目（直通より早い）
+  ], {
+    "o": { 0: [[600, 0, 0, 0], [600, 0, 0, 1], [595, 0, 0, 3]] },
+    "a": { 0: [[618, 0, 0, 2]] },
+    "b": { 0: [[601, 0, 0, 4]] },
+    "d": {},
+  });
+  const cards = (await env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {}))
+    .filter(card => card.arr < at(1440)); // 翌日分の直通は対象外
+  assert.equal(cards.length, 2, "直通と、直通より早い乗り換えだけが残る");
+  assert.equal(cards[0].node.destArrival, at(605), "直通より早い乗り換えは残る");
+  assert.equal(cards[1].node.arr, at(607), "直通は残る");
+  assert.ok(!cards.some(card => card.node.destArrival === at(624)),
+    "直通より遅い乗り換えは出さない");
+}
+
+// 出発モード：直通が無ければ乗り換えは従来どおり全部出す。
+{
+  const stopList = [
+    { id: "o", name: "出発地", lat: 32.8, lon: 130.7 },
+    { id: "a", name: "乗換駅A", lat: 32.8, lon: 130.7 },
+    { id: "b", name: "乗換駅B", lat: 32.8, lon: 130.7 },
+    { id: "d", name: "目的地", lat: 32.8, lon: 130.7 },
+  ];
+  const env = makeRouteEnv(stopList, [
+    [[0, 600], [1, 602]],
+    [[1, 618], [3, 624]],
+    [[0, 595], [2, 600]],
+    [[2, 601], [3, 605]],
+  ], {
+    "o": { 0: [[600, 0, 0, 0], [595, 0, 0, 2]] },
+    "a": { 0: [[618, 0, 0, 1]] },
+    "b": { 0: [[601, 0, 0, 3]] },
+    "d": {},
+  });
+  const cards = await env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {});
+  assert.equal(cards.length, 2, "直通が無い時は乗り換えを従来どおり出す");
+}
+
+// 出発モード：比較はバス停到着ではなく目的地までの徒歩込みで行う。
+tools/test-route.mjs:26:const transferStart = html.indexOf("function transferOptions");
+tools/test-route.mjs:27:assert.ok(transferStart >= 0, "transferOptions が無い");
+tools/test-route.mjs:34:  "return { transferWalkMinutes, secondLeg, transferOptions, departStartAt };",
+tools/test-route.mjs:45:const stops = [
+tools/test-route.mjs:51:const trips = [
+tools/test-route.mjs:143:  const found = await env5.transferOptions("出発地", destIds, start + 580 * 60);
+tools/test-route.mjs:149:// --- transferOptions（指摘 #1 の経路全体） ---
+tools/test-route.mjs:151:  const found = await env.transferOptions("出発地", destIds, start + 590 * 60);
+tools/test-route.mjs:163:  const found = await arrivalEnv.transferOptions("出発地", destIds, start + 590 * 60,
+tools/test-route.mjs:176:  assert.deepEqual(await arrivalEnv.transferOptions("出発地", destIds, start + 390 * 60), [],
+tools/test-route.mjs:178:  const found = await arrivalEnv.transferOptions("出発地", destIds, start + 390 * 60, start + 640 * 60);
+tools/test-route.mjs:183:  const found = await env.transferOptions("出発地", destIds, start - 2 * 3600, start + 645 * 60);
+tools/test-route.mjs:188:// --- transferOptions（中7）：前日サービス分の深夜便も1本目になる ---
+tools/test-route.mjs:200:  const found = await nightEnv.transferOptions("出発地", destIds, start + 60);
+tools/test-route.mjs:347:    const stops = [
+tools/test-route.mjs:354:      const trips = transfer ? [[[0, 445], [3, 450]], [[3, 455], [1, 465], [2, 467]]]
+tools/test-route.mjs:369:  const stops = [
+tools/test-route.mjs:373:  const trips = [
+tools/test-arriveby.mjs:123:const transferStart = html.indexOf("function transferOptions");
+tools/test-itinreturn.mjs:25:const transferStart = html.indexOf("function transferOptions");
+tools/test-itinreturn.mjs:26:assert.ok(transferStart >= 0, "transferOptions が無い");
+public/js/tram.js:    transferName: firstEnd.place.name, transferBoardName: ride.board.name,
+public/js/departures.js:        index1: leg1.index, index2: result.leg2.index,
+public/js/departures.js:        transferName: xStop.name, transferIds: stopsByName.get(xStop.name) ?? [xStop.id],
+
+exec
+/bin/bash -lc "cd cloudflare; rg -n 'firstEnd|firstRide|busRide|alightPosition' public/js/tram.js; grep -nE 'stopList =|\\[\\[0,|\\[\\[1,' tools/test-route.mjs | tail -40; rg -n '\\[\\[0,|乗り換え' tools/test-{arriveby,itinreturn}.mjs | tail -20; ls tools/*tram*" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 0ms:
+118:function tramItineraryCard(firstRide, originWalk, last, firstEnd, transferWalk, destination, now, origin) {
+120:  const direct = !firstEnd;
+124:    : { bus: entry.bus, alightPosition: exit.pos };
+126:    originName: firstRide.board.name, arrStopName: end.place.name, destination,
+128:    walkDestMinutes: walk, dayStart: firstRide.start,
+129:    hasTram: true, ride1: leg(firstRide, firstEnd ?? end),
+133:    dep1: firstRide.dep, arrTransfer: firstEnd.arr, route1: firstRide.route, head1: firstRide.head,
+134:    transferName: firstEnd.place.name, transferBoardName: ride.board.name,
+135:    transferPfFrom: firstEnd.place.pf, transferPfTo: ride.board.pf, transferWalkMinutes: transferWalk,
+136:    dep2: ride.dep, wait: ride.dep - firstEnd.arr, route2: ride.route, head2: ride.head,
+140:  return { arr: end.arr, total, dep: firstRide.dep, dayStart: firstRide.start,
+354:      const trips = transfer ? [[[0, 445], [3, 450]], [[3, 455], [1, 465], [2, 467]]]
+355:        : [[[0, 445], [1, 465], [2, 467]]];
+375:    [[0, 950], [2, null]],
+376:    [[0, 960], [2, 968, 1]],
+394:  const stopList = [
+401:    [[0, 600], [3, 607]],   // 0: 直通
+402:    [[0, 600], [1, 602]],   // 1: 1本目（A経由）
+403:    [[1, 618], [3, 624]],   // 2: A経由の2本目（直通より遅い）
+404:    [[0, 595], [2, 600]],   // 3: 1本目（B経由）
+423:  const stopList = [
+430:    [[0, 600], [1, 602]],
+431:    [[1, 618], [3, 624]],
+432:    [[0, 595], [2, 600]],
+448:  const stopList = [
+456:    [[0, 600], [3, 620]],   // 0: 直通（目的地Aに到着、徒歩10分）
+457:    [[0, 600], [1, 605]],   // 1: 1本目（乗換駅経由）
+458:    [[1, 606], [4, 625]],   // 2: 目的地Bに到着（徒歩0分）
+459:    [[0, 600], [2, 604]],   // 3: 1本目（乗換駅2経由）
+479:  const stopList = [
+487:    [[0, 700], [4, 730]],   // 0: 直通（11:40発・12:10着）
+488:    [[0, 690], [1, 695]],   // 1: 早く着く乗り換えの1本目
+489:    [[1, 696], [4, 720]],   // 2: 12:00着（出発は早いが到着も早い）
+490:    [[0, 695], [2, 700]],   // 3: 支配される乗り換えの1本目
+492:    [[0, 710], [3, 715]],   // 5: 遅く出られる乗り換えの1本目
+518:  const stopList = [
+523:    [[0, 704], [1, 714]],
+524:    [[0, 707], [1, 717]],
+525:    [[0, 708], [1, 718]],
+526:    [[0, 709], [1, 719]],
+549:    [[0, 600], [1, 610]],   // 0: 1本目（乗換駅 10:10 着）
+550:    [[1, 626], [2, 627]],   // 1: 2本目（待ち16分・目的地 10:27 着）
+567:    [[0, 600], [1, 610]],
+568:    [[1, 626], [2, 627]],
+584:    [[0, 600], [2, 612]],   // 0: 直通（目的地 10:12 着）
+585:    [[0, 600], [1, 610]],   // 1: 1本目
+586:    [[1, 626], [2, 627]],   // 2: 2本目
+602:    [[0, 700], [2, 730]],   // 0: 直通（11:40発・12:10着）
+603:    [[0, 690], [1, 695]],   // 1: 1本目（乗換駅 11:35 着）
+604:    [[1, 711], [2, 712]],   // 2: 2本目（待ち16分・目的地 11:52 着）
+625:    [[0, 600], [2, 610]],   // 0: 直通（目的地 10:10 着）
+tools/test-itinreturn.mjs:73:    "乗り換えも実際に降りたバス停から戻る");
+tools/test-itinreturn.mjs:77:    "降りて歩く形は、降りた乗り換えバス停から戻る");
+tools/test-arriveby.mjs:124:assert.ok(reachStart >= 0 && transferStart > reachStart, "乗り換え探索の材料が切り出せる");
+tools/test-arriveby.mjs:161:  [[0, 430], [1, 450]],
+tools/test-arriveby.mjs:162:  [[0, 460], [1, 475]],
+tools/test-arriveby.mjs:163:  [[0, 480], [1, 492]],
+tools/test-arriveby.mjs:164:  [[0, 500], [1, 520]],
+tools/test-arriveby.mjs:214:    [[0, 480], [1, 492]], // 8:12着
+tools/test-arriveby.mjs:215:    [[0, 500], [1, 520]], // 8:40着
+tools/test-tram.mjs
+
+exec
+/bin/bash -lc "cd cloudflare; sed -n '345,353p;538,549p;560,567p;595,602p' tools/test-route.mjs; rg -n 'pos|tramItineraryCard|for \\(const end' public/js/tram.js | head -32; rg -n '乗り換え|乗換|\\[\\[0,' tools/test-tram.mjs | head -25" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 0ms:
+    [300, 120, place, "九品寺交差点"], // 徒歩込みで同着
+  ]) {
+    const stops = [
+      { id: "o", name: "保田窪一丁目" },
+      { id: "a", name: "九品寺交差点", lat: place.lat + first / 111000, lon: place.lon },
+      { id: "b", name: "水道町", lat: place.lat + later / 111000, lon: place.lon },
+      { id: "x", name: "乗換駅", lat: 32.8, lon: 130.75 },
+    ];
+    for (const transfer of [false, true]) {
+const walkStops = [
+  { id: "o", name: "出発地", lat: 32.8, lon: 130.7 },
+  { id: "x", name: "乗換駅", lat: 32.802, lon: 130.7 },
+  { id: "d", name: "目的地", lat: 32.8058, lon: 130.7 },
+];
+const walkPlace = { lat: 32.8058, lon: 130.7 };
+
+// 出発モード：16分待って1分乗る乗り換え（10:27着）より、乗換駅で
+// 降りて歩く方（10:10着＋徒歩約6分）が早いので、歩く案に置き換える。
+{
+  const env = makeRouteEnv(walkStops, [
+    [[0, 600], [1, 610]],   // 0: 1本目（乗換駅 10:10 着）
+  assert.equal(cards[0].node.destArrival, undefined, "乗り換えカードは出ない");
+}
+
+// 出発モード：乗り換え地点から目的地まで遠い（徒歩39分）時は、
+// 歩く案は出さず乗り換えカードのままにする。
+{
+  const env = makeRouteEnv(walkStops, [
+    [[0, 600], [1, 610]],
+  assert.equal(cards[0].node.arr, at(612), "残るのは直通");
+}
+
+// 到着モード：歩く案が直通に支配されない（直通より早く着ける）時は
+// 乗り換えカードの代わりに歩く案を出す。
+{
+  const env = makeRouteEnv(walkStops, [
+    [[0, 700], [2, 730]],   // 0: 直通（11:40発・12:10着）
+42:      for (let pos = 0; pos + 1 < calls.length; pos++) {
+43:        const [stop, arr, departure, flags] = calls[pos];
+47:        visit({ tram, route, head, calls, start, pos, stop, dep, board: tram.stops[stop] });
+82:    const pos = calls?.findIndex(([stop, time]) => data.stops[stop].id === id && time === minutes);
+83:    if (!(pos >= 0) || pos === calls.length - 1) return [];
+84:    const bus = { route, head, index, day, position: pos, stopId: id };
+85:    const dep = live.trip ? estimate(bus, pos, true, live).predicted : scheduled;
+87:    return [{ bus, live, calls, pos, stop: id, dep, start: day.start, board: stopsById.get(id), route, head }];
+91:function tramRideAlight(ride, pos) {
+92:  const call = ride.calls[pos];
+95:    return { stop: call[0], place: ride.tram.stops[call[0]], arr: ride.start + call[1], pos };
+99:  const arr = ride.live.trip ? estimate(ride.bus, pos, false, ride.live).predicted : ride.start + call[1] * 60;
+100:  return { stop: place.id, place, arr, pos };
+105:  for (let pos = ride.pos + 1; pos < ride.calls.length; pos++) {
+106:    const stop = ride.tram ? ride.calls[pos][0] : data.stops[ride.calls[pos][0]].id;
+109:    const end = tramRideAlight(ride, pos);
+118:function tramItineraryCard(firstRide, originWalk, last, firstEnd, transferWalk, destination, now, origin) {
+123:    start: entry.start, from: entry.pos, to: exit.pos, route: entry.route, head: entry.head }
+124:    : { bus: entry.bus, alightPosition: exit.pos };
+210:    for (let pos = first.pos + 1; pos < first.calls.length; pos++) {
+211:      const toTram = tramStopsByBusId.get(data.stops[first.calls[pos][0]].id);
+213:      const end = tramRideAlight(first, pos);
+230:    for (let pos = first.pos + 1; pos < first.calls.length; pos++) {
+231:      const end = tramRideAlight(first, pos);
+292:      for (let pos = ride.pos + 1; pos < ride.calls.length; pos++) {
+293:        const [stop, , , flags] = ride.calls[pos];
+316:    tramItineraryCard(first, walk, last, end, transferWalk, destination, now,
+128:  trips: [[[0, 541], [1, 550]], [[1, 561], [2, 575]], [[0, 542], [3, 590]]],
+135:  trips: [[0, 0, "市電目的地", [[0, 543 * 60], [1, 554 * 60], [2, 559 * 60], [3, 565 * 60]]],
+136:    [0, 1, "次の行き先", [[0, 560 * 60], [1, 571 * 60]]]],
+234:  "運行情報の遅れにより徒歩乗り換えに間に合わない");
+239:  trips: [...fixtureData.trips.slice(0, 2), [[0, 542], [4, 562]]],
+
+exec
+/bin/bash -lc "cd cloudflare; sed -n '205,239p' public/js/tram.js; sed -n '117,140p;222,245p' tools/test-tram.mjs; sed -n '153,172p' tools/test-route.mjs" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 0ms:
+    for (const [id, walk] of links[tramStopIndex]) {
+      appendTramOption(tramStopsByBusId, id, [tramStopIndex, walk]);
+    }
+  }
+  for (const first of firstBusRides) {
+    for (let pos = first.pos + 1; pos < first.calls.length; pos++) {
+      const toTram = tramStopsByBusId.get(data.stops[first.calls[pos][0]].id);
+      if (!toTram) continue;
+      const end = tramRideAlight(first, pos);
+      if (!end || end.arr > lastDepartureLimit) continue;
+      for (const [tramStopIndex, walk] of toTram) {
+        recordTramConnection(journeys, first, busStartWalk, end, tramFinishesByStop.get(tramStopIndex), walk);
+      }
+    }
+  }
+}
+
+function connectFromTram(tram, firstTramRides, tramOriginWalks, links, busFinishesByStop, tramFinishesByStop, transferLimit, journeys) {
+  const tramStopsByName = new Map();
+  for (const tramStopIndex of tramFinishesByStop.keys()) {
+    const name = tram.stops[tramStopIndex].name;
+    appendTramOption(tramStopsByName, name, tramStopIndex);
+  }
+  for (const first of firstTramRides) {
+    const walk = tramOriginWalks.get(first.stop);
+    for (let pos = first.pos + 1; pos < first.calls.length; pos++) {
+      const end = tramRideAlight(first, pos);
+      if (!end || end.arr > transferLimit) continue;
+      for (const [id, minutes] of links[end.stop]) recordTramConnection(journeys, first, walk, end, busFinishesByStop.get(id), minutes);
+      for (const tramStopIndex of tramStopsByName.get(end.place.name) ?? []) {
+        recordTramConnection(journeys, first, walk, end, tramFinishesByStop.get(tramStopIndex), transferWalkMinutes(end.place, tram.stops[tramStopIndex]));
+      }
+    }
+  }
+}
+
+const day = Date.parse("2026-12-07T00:00:00+09:00") / 1000;
+const now = day + 9 * 3600;
+const group = { start: "20250601", end: "20270331", mask: "1111111", add: [], rem: [] };
+const stop = (id, name, lat) => ({ id, name, lat, lon: 130.7 });
+const fixtureStops = [
+  stop("o", "バス出発", 32.78), stop("x", "桜町バスターミナル", 32.8),
+  stop("d", "バス目的地", 32.84), stop("t", "市電目的地", 32.82),
+];
+const fixtureData = {
+  stops: fixtureStops, groups: [group], routes: ["バス"], heads: ["目的地"],
+  trips: [[[0, 541], [1, 550]], [[1, 561], [2, 575]], [[0, 542], [3, 590]]],
+  times: { o: { 0: [[541, 0, 0, 0], [542, 0, 0, 2]] }, x: { 0: [[561, 0, 0, 1]] } },
+};
+const fixtureTram = {
+  start: group.start, end: group.end, fare: 200, groups: [group], routes: [["A系統", "#E50014"], ["B系統", "#005BAC"]],
+  stops: [stop("shiden:o", "市電出発", 32.79), stop("shiden:x", "辛島町", 32.8025),
+    stop("shiden:m", "途中電停", 32.81), stop("shiden:t", "市電目的地", 32.82)],
+  trips: [[0, 0, "市電目的地", [[0, 543 * 60], [1, 554 * 60], [2, 559 * 60], [3, 565 * 60]]],
+    [0, 1, "次の行き先", [[0, 560 * 60], [1, 571 * 60]]]],
+};
+const target = (ids, place = null) => ({ place, ids: new Set(ids), wideIds: new Set(ids), walkByName: new Map() });
+const fixture = harness(route, departures, fixtureData, fixtureTram);
+const contents = n => typeof n === "string" ? n : [n.value, ...n.children.map(contents)].filter(Boolean).join(" ");
+});
+assert.equal(map.busLines.length, 1);
+assert.equal(map.walks.length, 1);
+
+const tramToBus = await collect(fixture, fixtureTram, "市電出発", ["d"], fixtureTram.stops[0]);
+assert.ok(tramToBus.some(card => card.candidate.ride1.tram && card.candidate.ride2?.bus));
+assert.ok((await collect(fixture, fixtureTram, "市電出発", ["t"], fixtureTram.stops[0]))
+  .some(card => card.kind === "direct"));
+assert.deepEqual(await collect(fixture, { ...fixtureTram, end: "20261206" }, "バス出発", ["t"]), []);
+assert.deepEqual(await collect(fixture, fixtureTram, "バス出発", ["t"], null, day + 564 * 60), []);
+const delayed = harness(route, departures, fixtureData, fixtureTram, null, { 0: { delay: 120 } });
+assert.deepEqual(await collect(delayed, fixtureTram, "バス出発", ["t"]), [],
+  "運行情報の遅れにより徒歩乗り換えに間に合わない");
+
+const rankingData = {
+  ...fixtureData,
+  stops: [...fixtureStops, stop("far", "遠い降車停", 32.823)],
+  trips: [...fixtureData.trips.slice(0, 2), [[0, 542], [4, 562]]],
+};
+const ranking = harness(route, departures, rankingData, fixtureTram);
+ranking.toggle.on = true;
+await ranking.render("バス出発", target(["far"], { name: "行き先", lat: 32.82, lon: 130.7 }), now);
+const top = ranking.results.children.find(entry => entry.tag === "article" && entry.className === "bus");
+assert.match(contents(top), /最速 市電 時刻表のみ/, "乗り物を降りる時刻と目的地に着く時刻で順位が逆転する");
+  assert.equal(found[0].wait, 0, "待ち0分の乗り換えが従来どおり出る");
+  assert.equal(found[0].transferWalkMinutes, 0);
+  assert.equal(found[0].destArrival, start + 640 * 60);
+}
+
+// --- 到着指定では、徒歩も含めて間に合う便だけを候補にする ---
+{
+  const tripList = [...trips, [[1, 625], [3, 631]]];
+  const times = { ...fullTimes, "x-near": { 0: [[620, 0, 0, 1], [625, 1, 0, 4]] } };
+  const arrivalEnv = makeEnv(times, tripList);
+  const found = await arrivalEnv.transferOptions("出発地", destIds, start + 590 * 60,
+    start + 643 * 60, () => start + 638 * 60);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].destArrival, start + 631 * 60, "先発が徒歩込みで遅ければ後発の乗り継ぎを探す");
+}
+{
+  const slowTrips = Array.from({ length: 61 }, (_, i) => [[0, 400 + i], [1, 465]]);
+  const tripList = [...trips, ...slowTrips];
+  const times = { ...fullTimes, o: { 0: [
+    ...slowTrips.map((_, i) => [400 + i, 0, 0, trips.length + i]),
+
+codex
+I found two places that build transfers, one for buses and one for routes involving streetcars. I’ll apply the rule before either search accepts a connection. Several existing tests use one-stop rides as stand-ins for normal transfers, so I’ll add intermediate stops to keep those tests meaningful.
+exec
+/bin/bash -lc "cd cloudflare; rg -A10 'function recordTramConnection' public/js/tram.js; rg 'fixtureStops|\\[4,|to: 1|Position|from:|\\[1, 554' tools/test-tram.mjs; rg 'version|495' public/js/detail.js | head; git show --stat 0ff110c | tail -6" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 292ms:
+function recordTramConnection(journeys, first, walk, end, candidates, transferWalk) {
+  if (!candidates) return;
+  const earliest = end.arr + transferWalk * 60;
+  const latest = end.arr + 3600;
+  let best = null;
+  for (let i = firstTramConnectionIndex(candidates, earliest); i < candidates.length; i++) {
+    const last = candidates[i];
+    if (last.ride.dep > latest) break;
+    if (first.tram && last.ride.tram && first.route === last.ride.route) continue;
+    if (!best || last.total < best.total) best = last;
+  }
+    "transferCautionText", "secondLeg", "transferOptions", "directAlightPosition", "arriveByOptions", "directOptions",
+const fixtureStops = [
+  stops: fixtureStops, groups: [group], routes: ["バス"], heads: ["目的地"],
+  trips: [[0, 0, "市電目的地", [[0, 543 * 60], [1, 554 * 60], [2, 559 * 60], [3, 565 * 60]]],
+  stops: [...fixtureStops, stop("far", "遠い降車停", 32.823)],
+  trips: [...fixtureData.trips.slice(0, 2), [[0, 542], [4, 562]]],
+  ctx.translate(745, ctx.measureText(route).width > 360 ? 495 : 475);
+
+ cloudflare/public/index.html | 2 +-
+ cloudflare/public/js/core.js | 2 +-
+ cloudflare/public/sw.js      | 2 +-
+ cloudflare/tools/test-sw.mjs | 2 +-
+ 4 files changed, 4 insertions(+), 4 deletions(-)
+
+exec
+/bin/bash -lc "cd cloudflare; rg -n 'transferWalkMinutes|secondLeg' tools/test-tram.mjs; rg -n 'transferWalkMinutes|secondLeg' public/js/departures.js | head; rg 'trips|\\[0, ' tools/test-route.mjs | head -16" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 0ms:
+73:    "serviceDay", "runsOn", "callAllowsDrop", "transferWalkMinutes", "transferMarginMinutes",
+74:    "transferCautionText", "secondLeg", "transferOptions", "directAlightPosition", "arriveByOptions", "directOptions",
+211:assert.equal(busToTram.candidate.transferWalkMinutes, 4);
+460:function transferWalkMinutes(fromStop, toStop) {
+469:// secondLeg が「徒歩で間に合わない乗り換え（待ち < 徒歩）」を候補から
+529:async function secondLeg(xStop, arrival, day0, destinationIds, originIds, state, arrivalLimit, destWalkSeconds) {
+538:    const walkMinutes = transferWalkMinutes(xStop, stopsById.get(xid));
+587:              arrStopName: stop.name, transferWalkMinutes: leg2.walkMinutes,
+665:      const result = await secondLeg(xStop, arrival, leg1.day, destinationIds, originIdSet, state, deadline === null ? undefined : arrivalLimit, destWalkSeconds);
+682:        transferWalkMinutes: result.transferWalkMinutes,
+const trips = [
+  [[0, 600], [1, 620]],   // 0: 1本目（出発地→乗換駅・近いのりば）
+function makeEnv(times, tripList = trips) {
+  const data = { stops, trips: tripList, times, groups: [{}], routes: [], heads: [] };
+  const tripList = [...trips, [[1, 610], [3, 670]], [[1, 615], [3, 630]]];
+  const tripList = [...trips,
+    [[0, 590], [1, 600]],   // 4: 1本目（出発地→乗換駅 10:00着）
+  const tripList = [...trips, [[1, 625], [3, 631]]];
+  const slowTrips = Array.from({ length: 61 }, (_, i) => [[0, 400 + i], [1, 465]]);
+  const tripList = [...trips, ...slowTrips];
+    ...slowTrips.map((_, i) => [400 + i, 0, 0, trips.length + i]),
+  const tripList = [...trips, [[0, 1450], [1, 1465]], [[1, 1470], [3, 1490]]];
+  const data = { stops: stopList, trips: tripList, times, groups: [{}], routes: [], heads: [] };
+      const trips = transfer ? [[[0, 445], [3, 450]], [[3, 455], [1, 465], [2, 467]]]
+        : [[[0, 445], [1, 465], [2, 467]]];
+      const env = makeRouteEnv(stops, trips, times, new Map(), destination);
+
+exec
+/bin/bash -lc "cd cloudflare
+python3 - <<'PY'
+from pathlib import Path
+p=Path('tools/test-route.mjs')
+lines=p.read_text().splitlines(True)
+for i in [52,132,191,354,402,404,430,432,457,459,488,490,492,549,567,585,603]:
+ import re
+ n=4 if i<=444 else 5 if i<500 else 3
+ lines[i-1]=re.sub(r'\\[0, (\\d+)\\], ',lambda m:m[0]+f'[{n}, {int(m[1])+1}], ',lines[i-1]).replace('[1, 602]', '[1, 603]')
+for i in [50,352,399,428,454,485,542]:
+ assert lines[i-1].strip()=='];', (i,lines[i-1])
+ lines[i-1]=lines[i-2].split('{')[0]+'{ id: \"mid\", name: \"途中\" },\\n'+lines[i-1]
+s=''.join(lines).replace('[0, 400 + i], [1, 465]', '[0, 400 + i], [4, 462], [1, 465]')
+idx=s.index('// --- transferOptions')
+s=s[:idx]+'''// 乗り換え前の短い乗車だけを除く。2分と1区間はそれぞれ単独でも除外する。
+for (const [calls, expected] of [
+  [[[0, 619], [1, 620]], 0],
+  [[[0, 617], [1, 620]], 0],
+  [[[0, 618], [4, 619], [1, 620]], 0],
+  [[[0, 617], [4, 619], [1, 620]], 1],
+]) {
+  const times = { ...fullTimes, o: { 0: [[calls[0][1], 0, 0, 0]] } };
+  const search = makeEnv(times, [calls, ...trips.slice(1)]);
+  const found = await search.transferOptions(\"出発地\", destIds, start + 600 * 60);
+  assert.equal(found.length, expected, JSON.stringify(calls));
+}
+
+'''+s[idx:]
+p.write_text(s)
+PY
+node tools/test-route.mjs 2>&1 | head -13; sed -n '460,470p' public/js/departures.js" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 139ms:
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: [[0,619],[1,620]]
+
+1 !== 0
+
+    at file:///home/hatch/workspace/kumamoto-bus/.work/silly-transfer/cloudflare/tools/test-route.mjs:160:10 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 1,
+  expected: 0,
+function transferWalkMinutes(fromStop, toStop) {
+  if (!fromStop || !toStop || fromStop.id === toStop.id) return 0;
+  if (!Number.isFinite(fromStop.lat) || !Number.isFinite(fromStop.lon) ||
+      !Number.isFinite(toStop.lat) || !Number.isFinite(toStop.lon)) return 0;
+  const distance = distanceMeters(fromStop.lat, fromStop.lon, toStop);
+  return distance <= 50 ? 0 : Math.ceil(distance / 80);
+}
+
+// 乗り換えの実質の余裕（分）＝ 待ち時間 − のりば間の徒歩時間。
+// secondLeg が「徒歩で間に合わない乗り換え（待ち < 徒歩）」を候補から
+// 外しているため、余裕がマイナスになる候補は通常出ない。ただし余裕が
+
+exec
+/bin/bash -lc "cd cloudflare
+sed -i '468i\\// 乗り換えのためだけに1区間、または2分以内しか乗らない候補を除く。\\nfunction isShortTransferLeg(stops, rideSeconds) {\\n  return stops === 1 || rideSeconds <= 2 * 60;\\n}\\n' public/js/departures.js
+sed -i '/const result = await secondLeg/i\\      if (isShortTransferLeg(i - position, arrival - dep)) continue;' public/js/departures.js
+sed -i '/function recordTramConnection/{n;s/"'!candidates/!candidates || isShortTransferLeg(end.pos - first.pos, end.arr - first.dep)/;}'"' public/js/tram.js
+sed -i 's/\"transferWalkMinutes\",/\"transferWalkMinutes\", \"isShortTransferLeg\",/; /stop(\"d\", \"バス目的地\"/a\\  stop(\"mid\", \"途中\", 32.785),
+s/\\[0, 541\\], \\[1, 550\\]/[0, 541], [4, 545], [1, 550]/;s/\\[4, 562\\]/[5, 562]/;s/32.82)\\],/32.82), stop(\"shiden:mid\", \"中間電停\", 32.795)],/;s/\\[0, 543 \\* 60\\], /[0, 543 * 60], [4, 548 * 60], /' tools/test-tram.mjs
+sed -i 's/495/496/' public/sw.js public/js/core.js tools/test-sw.mjs public/index.html
+for t in route tram arriveby itinreturn; do node tools/test-"'$t.mjs 2>&1 | head -16; done; git diff --stat; rg -l '"'\"transferOptions\"' tools" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 1532ms:
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: 前日サービス分の深夜便が乗り換えの1本目になる
+
+0 !== 1
+
+    at file:///home/hatch/workspace/kumamoto-bus/.work/silly-transfer/cloudflare/tools/test-route.mjs:215:10 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 0,
+  expected: 1,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+... Skipped lines
+
+  {
+    color: '#E50014',
+    points: [
+      [
+        32.8025,
+...
+      ],
+-     [
+test-arriveby: ok
+test-itinreturn: ok
+ cloudflare/public/index.html       |  2 +-
+ cloudflare/public/js/core.js       |  2 +-
+ cloudflare/public/js/departures.js |  6 +++++
+ cloudflare/public/js/tram.js       |  2 +-
+ cloudflare/public/sw.js            |  2 +-
+ cloudflare/tools/test-route.mjs    | 54 ++++++++++++++++++++++++++------------
+ cloudflare/tools/test-sw.mjs       |  2 +-
+ cloudflare/tools/test-tram.mjs     | 11 ++++----
+ 8 files changed, 54 insertions(+), 27 deletions(-)
+tools/test-tram.mjs
+
+exec
+/bin/bash -lc "cd cloudflare; sed -i 's/\\[0, 1450\\], \\[1, 1465\\]/[0, 1450], [4, 1455], [1, 1465]/' tools/test-route.mjs; node tools/test-route.mjs 2>&1 | head -15; sed -n '207,226p' tools/test-tram.mjs; git diff tools/test-route.mjs | grep '"'^+'"' | tail -24; rg -n 'slice\\(1|fixtureTram.stops' tools/test-tram.mjs | head" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 319ms:
+test-route: OK
+  env.collectTramCards(feed, origin, new Set(ids), now, deadline, {}, target(ids), () => true, point);
+const busToTram = (await collect(fixture, fixtureTram, "バス出発", ["t"]))[0];
+assert.equal(busToTram.kind, "transfer");
+assert.equal(busToTram.candidate.transferName, "桜町バスターミナル");
+assert.equal(busToTram.candidate.transferBoardName, "辛島町");
+assert.equal(busToTram.candidate.transferWalkMinutes, 4);
+const { kind, candidate } = busToTram;
+const detail = fixture.itineraryDetailPlan(kind, candidate, null);
+assert.ok(detail.rows.some(row => row.title === "途中電停"));
+assert.match(fixture.itineraryFareText(detail.legs), /400円（/);
+assert.match(fixture.itineraryFareText([{ tram }, { tram }]), /200円（/);
+assert.match(fixture.itineraryFareText([{ tram }, { bus: { route: 9 } }]), /200円から/);
+assert.match(fixture.buildItineraryShareText(kind, candidate, null, now), /市電 A系統.*\n[\s\S]*遅れは反映されません。/);
+const map = fixture.itineraryMapModel(kind, candidate, null, now);
+assert.deepEqual(map.tramLines[0], {
+  points: fixtureTram.stops.slice(1).map(({ lat, lon }) => [lat, lon]), color: "#E50014",
+});
+assert.equal(map.busLines.length, 1);
+assert.equal(map.walks.length, 1);
+
++}
++
++  const slowTrips = Array.from({ length: 61 }, (_, i) => [[0, 400 + i], [4, 462], [1, 465]]);
++  const tripList = [...trips, [[0, 1450], [4, 1455], [1, 1465]], [[1, 1470], [3, 1490]]];
++      { id: "mid", name: "途中" },
++      const trips = transfer ? [[[0, 445], [4, 446], [3, 450]], [[3, 455], [1, 465], [2, 467]]]
++    { id: "mid", name: "途中" },
++    [[0, 600], [4, 601], [1, 603]],   // 1: 1本目（A経由）
++    [[0, 595], [4, 596], [2, 600]],   // 3: 1本目（B経由）
++    { id: "mid", name: "途中" },
++    [[0, 600], [4, 601], [1, 603]],
++    [[0, 595], [4, 596], [2, 600]],
++    { id: "mid", name: "途中" },
++    [[0, 600], [5, 601], [1, 605]],   // 1: 1本目（乗換駅経由）
++    [[0, 600], [5, 601], [2, 604]],   // 3: 1本目（乗換駅2経由）
++    { id: "mid", name: "途中" },
++    [[0, 690], [5, 691], [1, 695]],   // 1: 早く着く乗り換えの1本目
++    [[0, 695], [5, 696], [2, 700]],   // 3: 支配される乗り換えの1本目
++    [[0, 710], [5, 711], [3, 715]],   // 5: 遅く出られる乗り換えの1本目
++  { id: "mid", name: "途中" },
++    [[0, 600], [3, 601], [1, 610]],   // 0: 1本目（乗換駅 10:10 着）
++    [[0, 600], [3, 601], [1, 610]],
++    [[0, 600], [3, 601], [1, 610]],   // 1: 1本目
++    [[0, 690], [3, 691], [1, 695]],   // 1: 1本目（乗換駅 11:35 着）
+88:    const timeText = time => new Date((time + jst) * 1000).toISOString().slice(11, 16);
+222:  points: fixtureTram.stops.slice(1).map(({ lat, lon }) => [lat, lon]), color: "#E50014",
+227:const tramToBus = await collect(fixture, fixtureTram, "市電出発", ["d"], fixtureTram.stops[0]);
+229:assert.ok((await collect(fixture, fixtureTram, "市電出発", ["t"], fixtureTram.stops[0]))
+
+exec
+/bin/bash -lc "cd cloudflare; sed -i 's/fixtureTram.stops.slice(1)/fixtureTram.stops.slice(1, 4)/' tools/test-tram.mjs; node tools/test-tram.mjs 2>&1 | head -15; git diff --check; git status -sb; git diff public/js/departures.js; gh pr list --limit 1 --state merged --json body --jq '.[0].body' | tail -5" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 3676ms:
+test-tram: OK
+## feat/silly-transfer...origin/main
+ M public/index.html
+ M public/js/core.js
+ M public/js/departures.js
+ M public/js/tram.js
+ M public/sw.js
+ M tools/test-route.mjs
+ M tools/test-sw.mjs
+ M tools/test-tram.mjs
+?? ../codex-run2.log
+diff --git a/cloudflare/public/js/departures.js b/cloudflare/public/js/departures.js
+index 4a94384..1359d68 100644
+--- a/cloudflare/public/js/departures.js
++++ b/cloudflare/public/js/departures.js
+@@ -465,6 +465,11 @@ function transferWalkMinutes(fromStop, toStop) {
+   return distance <= 50 ? 0 : Math.ceil(distance / 80);
+ }
+ 
++// 乗り換えのためだけに1区間、または2分以内しか乗らない候補を除く。
++function isShortTransferLeg(stops, rideSeconds) {
++  return stops === 1 || rideSeconds <= 2 * 60;
++}
++
+ // 乗り換えの実質の余裕（分）＝ 待ち時間 − のりば間の徒歩時間。
+ // secondLeg が「徒歩で間に合わない乗り換え（待ち < 徒歩）」を候補から
+ // 外しているため、余裕がマイナスになる候補は通常出ない。ただし余裕が
+@@ -662,6 +667,7 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
+       const arrival = leg1.live?.trip ? estimate(bus, i, false, leg1.live).predicted
+         : leg1.day.start + xMinutes * 60;
+       if (deadline !== null && arrival > deadline) break;
++      if (isShortTransferLeg(i - position, arrival - dep)) continue;
+       const result = await secondLeg(xStop, arrival, leg1.day, destinationIds, originIdSet, state, deadline === null ? undefined : arrivalLimit, destWalkSeconds);
+       if (data !== source || fullLoadFailed || !isCurrent()) return [];
+       if (!result || result.leg2.index === leg1.index) continue;
+## 確認
+test-sw、test-page、test-seasonalcheck が通りました。模擬データで色の境界、未来の到着の除外、現在地の判定、非表示中の更新停止、取得失敗時の表示を確認しました。
+
+v493、v494 の後に取り込む想定で、4か所を v495 に揃えています。
+
+
+codex
+The new regression failed on the original code and passes with the filter. The route, arrival-time, return-trip, and streetcar suites now pass. I’ll add a specific bus-to-streetcar regression and check the final diff before opening the PR.
+exec
+/bin/bash -lc "cd cloudflare; python3 - <<'PY'
+from pathlib import Path
+p=Path('tools/test-tram.mjs')
+s=p.read_text().replace('const busToTram =', '''const oneStopBus = harness(route, departures, {
+  ...fixtureData,
+  trips: [[[0, 541], [1, 550]], ...fixtureData.trips.slice(1)],
+}, fixtureTram);
+assert.deepEqual(await collect(oneStopBus, fixtureTram, \"バス出発\", [\"t\"]), [],
+  \"バスで1区間だけ乗って市電に乗り換える案は出さない\");
+const busToTram =''')
+p.write_text(s)
+PY
+set -e; for t in route tram arriveby itinreturn; do node tools/test-"'$t.mjs; done; git diff --check; git add public/{index.html,sw.js,js/{core,departures,tram}.js} tools/test-{route,sw,tram}.mjs; git commit -m '"'乗り換え前の乗車が2分以内または1区間の経路を除外する'; git push -u origin feat/silly-transfer" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 7002ms:
+test-route: OK
+test-tram: OK
+test-arriveby: ok
+test-itinreturn: ok
+[feat/silly-transfer 195bce0] 乗り換え前の乗車が2分以内または1区間の経路を除外する
+ 8 files changed, 62 insertions(+), 29 deletions(-)
+remote: 
+remote: Create a pull request for 'feat/silly-transfer' on GitHub by visiting:        
+remote:      https://github.com/tajumaru/kumamoto-bus-mcp/pull/new/feat/silly-transfer        
+remote: 
+To https://github.com/tajumaru/kumamoto-bus-mcp.git
+ * [new branch]      feat/silly-transfer -> feat/silly-transfer
+branch 'feat/silly-transfer' set up to track 'origin/feat/silly-transfer'.
+
+exec
+/bin/bash -lc "gh pr create --base main --head feat/silly-transfer --title '乗り換え前の乗車が2分以内または1区間の経路を除外（v496）' --body-file - <<'EOF'
+水前寺駅前を17:59に出るJ1-2に乗り、18:00に次の水前寺駅通りで降りて、18:05のK5-1に乗り換える案が先頭に出ていました。水前寺駅通りまで歩けば同じK5-1に乗れる例です。
+
+乗り換え直前の乗車が **2分以内**、または **次の停留所までの1区間** なら、その案を除きます。市電を含む乗り換えにも同じ条件を使います。
+
+直通と乗り換え後の最後の乗車は、短くても対象外です。通常の乗り換えは残し、候補の評価や並べ方も変えていません。版番号は4か所ともv496にそろえました。
+
+## 確認
+変更前に1分・1区間の案が出ることを再現しました。変更後は3分でも1区間なら除き、2区間なら2分で除外、3分で残ることを確認しました。test-route、test-tram、test-arriveby、test-itinreturn が通りました。全体の確認はCIに任せています。
+
+使用トークン数は実行環境で正確な合計を取得できませんでした。
+EOF
+git status -sb" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+ succeeded in 4496ms:
+https://github.com/tajumaru/kumamoto-bus-mcp/pull/738
+## feat/silly-transfer...origin/feat/silly-transfer
+?? codex-run2.log
+
+codex
+Created [PR #738](https://github.com/tajumaru/kumamoto-bus-mcp/pull/738) on `feat/silly-transfer`.
+
+- Removed transfer itineraries with a preceding ride of ≤2 minutes or one stop.
+- Preserved direct routes, final legs, and ranking.
+- Bumped all four version references to v496.
+- All four affected route suites passed. Full verification is left to CI.
+
+Neither log file was committed. Exact token usage was unavailable, as noted in the Japanese PR body.
+tokens used
+26,186
+Created [PR #738](https://github.com/tajumaru/kumamoto-bus-mcp/pull/738) on `feat/silly-transfer`.
+
+- Removed transfer itineraries with a preceding ride of ≤2 minutes or one stop.
+- Preserved direct routes, final legs, and ranking.
+- Bumped all four version references to v496.
+- All four affected route suites passed. Full verification is left to CI.
+
+Neither log file was committed. Exact token usage was unavailable, as noted in the Japanese PR body.
