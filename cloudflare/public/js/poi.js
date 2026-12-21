@@ -845,11 +845,8 @@ function mergeCategoryWordResults(exact, categoryResults) {
 // 当番日の病院検索は、当日分を案内できる場合だけ通常一覧を省く。
 async function hasDutyToday(key) {
   if (key !== "hospital" || !isDutyDay()) return false;
-  const duty = await loadDutyData().catch(() => null);
-  if (dutyDateRelation(duty?.date) !== "today" ||
-    (!duty.medical?.length && !duty.dental?.length)) return false;
-  if (dutyEntryData !== duty) await paintDutyEntry();
-  return dutyEntryData === duty;
+  const duty = await availableDutyData();
+  return dutyDateRelation(duty?.date) === "today";
 }
 
 function showDutySearchNotice(status) {
@@ -962,7 +959,6 @@ const dutySources = [
 ];
 let dutyDataPromise = null;
 let dutySubjectFilter = "";
-let dutyEntryPaint = 0;
 
 function isDutyDay() {
   const now = Date.now() / 1000;
@@ -1136,8 +1132,6 @@ function dutyInShowWindow(dateKey) {
   return relation === "today" || relation === "tomorrow";
 }
 
-let dutyEntryData = null;
-
 // 当日の当番医が全部受付を終えたか。受付時間（hours）の後ろの時刻
 // （終了時刻）を見て、その日いちばん遅い終了を過ぎたら true。
 // 時刻が読めない施設が1件でもあれば、隠さない側に倒す。
@@ -1160,40 +1154,17 @@ function dutyReceptionEnded(duty, nowMs = Date.now()) {
   return nowMinutes >= latestEndMinutes;
 }
 
-async function paintDutyEntry() {
-  const entry = $("duty-entry");
-  if (!entry) return;
-  const paint = ++dutyEntryPaint;
-  dutyEntryData = null;
-  entry.hidden = simpleMode;
-  if (simpleMode) return;
-
-  // 読み込み中も同じボタンの場所を確保する。
-  const label = $("duty-entry-label");
-  label.textContent = "当番医を読み込み中です。";
-  entry.disabled = true;
-
+async function availableDutyData() {
   const duty = await loadDutyData().catch(() => null);
-  if (paint !== dutyEntryPaint) return;
   if (simpleMode || dutyDateRelation(duty?.date) === "past" ||
-      (!duty.medical?.length && !duty.dental?.length) || dutyReceptionEnded(duty)) {
-    entry.hidden = true;
-    return;
-  }
-
-  dutyEntryData = duty;
-  label.textContent = `${dutyDateLabel(duty.date)}の当番医`;
-  entry.disabled = false;
+      (!duty.medical?.length && !duty.dental?.length) || dutyReceptionEnded(duty)) return null;
+  return duty;
 }
 
 async function openDutyEntry() {
   if (simpleMode) return;
-  const duty = dutyEntryData;
+  const duty = await availableDutyData();
   if (!duty) return;
-  if (dutyDateRelation(duty.date) === "past") {
-    void paintDutyEntry();
-    return;
-  }
   const list = $("duty-view-list");
   const loading = element("p", "当番医を読み込み中です。", "duty-note");
   loading.setAttribute("role", "status");
@@ -1205,9 +1176,6 @@ async function openDutyEntry() {
   dutySubjectFilter = "";
   paintDutyList(list, items);
 }
-
-$("duty-entry")?.addEventListener("click", openDutyEntry);
-document.addEventListener("DOMContentLoaded", paintDutyEntry);
 
 function selectDutyDestination(place) {
   showHomeView();
