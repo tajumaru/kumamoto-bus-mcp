@@ -72,8 +72,8 @@ assert.ok(routeGroupAt !== -1 && destCardAt > routeGroupAt && routeTimeAt > dest
   "①の枠の中に行き先カード→時間指定の順で収まっていない");
 assert.match(html, /class="place-card-label">行き先</,
   "行き先カードに「行き先」ラベルがない");
-assert.match(html, /class="place-card-sub">への行き方です</,
-  "行き先カードの補足（への行き方です）がない");
+assert.doesNotMatch(html, /への行き方です/,
+  "行き先カードに補足文（への行き方です）が残っている");
 // 詳細画面の「家族に送る」は見出し横のアイコンボタン（☆・共有と同じ流儀）。
 assert.match(html, /id="share-bus" class="icon-btn share-icon" aria-label="家族に送る"/,
   "詳細画面の共有はアイコンボタンになっている");

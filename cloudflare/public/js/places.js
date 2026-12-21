@@ -151,11 +151,6 @@ function updatePlaceFavoriteToggle() {
     if (box) box.hidden = true;
     return;
   }
-  // 自宅に帰るでは行き先（自宅）は決まっているので、行き先カードは出さない。
-  if (routeDestination.privateHome) {
-    box.hidden = true;
-    return;
-  }
   box.hidden = false;
   // 名前と「（○○近く）」の補足を分けて出す。1つに繋げると長い
   // 名前が括弧の途中で折れて読みにくい（実機報告 2026-12-12）。
@@ -219,7 +214,7 @@ function showNearby(place, { fromMapPick = false, privateHome = false, publicFac
     .flatMap(name => stopsByName.get(name) ?? []));
   const list = $("nearby");
   list.replaceChildren();
-  // 行き先の名前は①の行き先カード（名前＋「への行き方です」）が担う。
+  // 行き先の名前は①の行き先カードが担う。
   // 地図ピッカーからの確定は、ピンの周辺のバス停一覧（そのバス停を
   // 起点にした表示）ではなく、現在地から出発してピンの近くのバス停
   // で降りる行き方案内を主役にする（本人の指摘 2026-12-06）。一覧は
