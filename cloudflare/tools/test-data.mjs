@@ -132,6 +132,11 @@ assert.equal(routesInfo.stopRoutes.length, stops.length, "stopRoutes はバス�
 assert.deepEqual(Object.keys(geoInfo).sort(), ["geo", "version"]);
 assert.equal(geoInfo.version, data.version, "stops-geo.json と本体の版が一致する");
 assert.deepEqual(geoInfo.geo, stops.map(stop => [stop.lat, stop.lon]), "stops-geo.json の緯度経度が data.json と一致しない");
+assert.deepEqual(
+  lite.stops.map(({ id }, i) => [id, ...geoInfo.geo[i]]),
+  stops.map(({ id, lat, lon }) => [id, lat, lon]),
+  "停留所IDと座標の組み合わせが data.json と一致しない",
+);
 assert.ok(Buffer.byteLength(liteText) < 1200 * 1024,
   `stops-lite.json は 1200KiB 以下（現在 ${Buffer.byteLength(liteText)} バイト）`);
 

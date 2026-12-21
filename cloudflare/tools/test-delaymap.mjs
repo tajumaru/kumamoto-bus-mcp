@@ -44,6 +44,15 @@ for (const stop of [
 }
 
 const url = "https://norukuma.com/api/delay-map";
+function stopAssets(geo) {
+  return { fetch(request) {
+    if (request.url === "https://norukuma.com/stops-lite.json") {
+      return Response.json({ stops: stops.map(({ id }) => ({ id })) });
+    }
+    assert.equal(request.url, "https://norukuma.com/stops-geo.json");
+    return Response.json({ geo });
+  } };
+}
 const env = {
   RT_STORE: {
     idFromName: name => name,
@@ -53,24 +62,16 @@ const env = {
       return Response.json({ trips, generatedAt: now - 10 });
     } }),
   },
-  ASSETS: { fetch(request) {
-    assert.equal(request.url, "https://norukuma.com/data.json");
-    // 配列名・日本語・エスケープをまたぐ分割と、文字列内の閉じ括弧。
-    const bytes = new TextEncoder().encode(JSON.stringify({
-      version: "1", stops: stops.map(stop => ({ ...stop, name: '駅前"]' })), routes: [],
-    }));
-    return new Response(new ReadableStream({
-      start(controller) {
-        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
-        controller.close();
-      },
-    }));
-  } },
+  ASSETS: stopAssets(stops.map(({ lat, lon }) => [lat, lon])),
 };
 const get = overrides => worker.fetch(new Request(url), { ...env, ...overrides });
 const realNow = Date.now;
 Date.now = () => now * 1000;
 try {
+  const point = [32.801, 130.701];
+  for (const geo of [[point, point], [point, null, point], [point, [null, 130.7], point]]) {
+    assert.equal((await get({ ASSETS: stopAssets(geo) })).status, 502);
+  }
   const response = await get();
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Cache-Control"), "public, max-age=60");
