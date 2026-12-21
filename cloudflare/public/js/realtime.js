@@ -158,6 +158,7 @@ async function refreshRealtime(routeTripIds = []) {
       mergeBatches(fresh, rest);
       if (keys.length) smoothRealtime(fresh, keys);
       realtime = fresh;
+      if (!keys.length) saveAlertsCache(fresh.alerts);
       rtEtag = queries.length === 1 ? response.headers.get("ETag") : null;
     }
     rtState = responses.some(part => part.headers.has("X-RT-Stale")) ? "stale" : "live";
@@ -349,6 +350,31 @@ function shortenAlertDescription(text) {
   const minutes = delay[3] || "約" + (delay[1] || delay[2]);
   return departure + "発の" + (via ? via + " " : "") + destination + "行きは、" + minutes + "分遅れます。";
 }
+
+// 戻ってきた時に運行情報の帯が遅れて出て「ちらつく」のを防ぐため、
+// 前回取れた運行情報を覚えておき、起動直後にまずそれで描く。
+// 30分を超えたものは出さない。新しいデータが届けば描き直される。
+const alertsCacheKey = "kumamoto-bus-alerts-cache";
+const alertsCacheMaxMs = 30 * 60 * 1000;
+function saveAlertsCache(alerts) {
+  try {
+    localStorage.setItem(alertsCacheKey, JSON.stringify({
+      at: Date.now(), alerts: Array.isArray(alerts) ? alerts : [],
+    }));
+  } catch { /* 保存できなくても表示は続ける */ }
+}
+function paintCachedAlerts() {
+  try {
+    const raw = localStorage.getItem(alertsCacheKey);
+    if (!raw) return;
+    const cached = JSON.parse(raw);
+    if (!cached || !Array.isArray(cached.alerts) || !cached.alerts.length) return;
+    if (!Number.isFinite(cached.at) || Date.now() - cached.at > alertsCacheMaxMs) return;
+    const banner = $("alerts");
+    if (banner) renderAlertsBanner(banner, cached.alerts);
+  } catch { /* 読めなければ初回表示なしで通常どおり */ }
+}
+document.addEventListener("DOMContentLoaded", paintCachedAlerts);
 
 function renderAlertsBanner(banner, alerts) {
   const visible = alerts.filter(alert => !isTouchPaymentNotice(alert.description));
