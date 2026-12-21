@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pull-requests: write
       actions: write
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +31,8 @@ jobs:
       - name: Check official match results
         run: node cloudflare/tools/roasso-result.mjs
       - name: Test and publish the result
-        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           result=cloudflare/public/roasso-result.json
@@ -52,10 +54,11 @@ jobs:
           fi
           git add -- "$result"
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit --only -m "Update Roasso home match result" -- "$result"
-          git push origin HEAD:main
-          echo "published=true" >> "$GITHUB_OUTPUT"
-      - name: Trigger deployment
-        if: steps.publish.outputs.published == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run bus-deploy.yml --repo "$GITHUB_REPOSITORY"
+          branch="roasso-result/${GITHUB_RUN_ID}"
+          git push origin "HEAD:refs/heads/$branch"
+          pr=$(gh pr create --base main --head "$branch" \
+            --title "ロアッソ熊本ホームゲームの試合結果を更新" \
+            --body "ホームゲームの試合結果を更新しました。test-roasso-result と test-roasso-check は通過しています。")
+          # github.token で作った PR では pull_request の自動実行に頼れない。
+          gh workflow run bus-ci.yml --ref "$branch"
+          gh pr merge --auto --merge "$pr"
