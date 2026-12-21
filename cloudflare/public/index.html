@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="501">
+<meta name="busdoko-app-version" content="503">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -1028,10 +1028,13 @@ function splashIsDay(now) {
 window.addEventListener("load", () => {
   requestAnimationFrame(() => requestAnimationFrame(async () => {
     try {
-      if (simpleMode || $("home-view").hidden) return;
-      try {
-        if (localStorage.getItem("kumamoto-bus-ads-off") === "1") return;
-      } catch { /* 設定を読めない場合は従来どおり読み込む */ }
+      function canShowPromo() {
+        if (document.hidden || simpleMode || $("home-view").hidden) return false;
+        try {
+          return localStorage.getItem("kumamoto-bus-ads-off") !== "1";
+        } catch { return true; /* 設定を読めない場合は従来どおり読み込む */ }
+      }
+      if (!canShowPromo()) return;
       await new Promise((resolve, reject) => {
         const script = document.createElement("script");
         script.src = "/js/appbeport-promo.js";
@@ -1039,8 +1042,9 @@ window.addEventListener("load", () => {
         script.onerror = reject;
         document.head.appendChild(script);
       });
-      if (simpleMode || $("home-view").hidden) return;
+      if (!canShowPromo()) return;
       await AppBePortPromo.showIfEligible({
+        canShow: canShowPromo,
         appId: "abp_8f6c73e7fe61cebf",
         appKey: "key_b10adcca7b4534a101f9a7d9dd3bed29",
         genre: "lifestyle",

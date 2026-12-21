@@ -2471,6 +2471,10 @@ function shelterMapItems(sorted) {
   return sorted.slice(0, shelterMapLimit);
 }
 
+function shelterEntryLabel({ name, distance }) {
+  return Number.isFinite(distance) ? `近いところ：${name}（${shelterDistanceLabel(distance)}）` : name;
+}
+
 // 通常モードの入口と一覧。帯の直下に出す。
 function paintShelterEntry() {
   const entry = $("shelter-entry");
@@ -2490,10 +2494,7 @@ function paintShelterEntry() {
   toggle.type = "button";
   toggle.setAttribute("aria-expanded", String(shelterPanelOpen));
   toggle.append(element("span", `開設中の避難所（${model.total}件）`, "shelter-entry-title"));
-  const nearest = sorted[0];
-  toggle.append(element("span",
-    `近いところ：${nearest.name}${nearest.distance != null ? `（${shelterDistanceLabel(nearest.distance)}）` : ""}`,
-    "shelter-entry-sub"));
+  toggle.append(element("span", shelterEntryLabel(sorted[0]), "shelter-entry-sub"));
   toggle.addEventListener("click", () => {
     shelterPanelOpen = !shelterPanelOpen;
     if (shelterPanelOpen) ensureShelterPosition();
