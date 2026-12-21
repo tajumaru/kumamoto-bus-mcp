@@ -80,6 +80,7 @@ try {
 const post = await worker.fetch(new Request(url, { method: "POST" }), env);
 assert.equal(post.status, 405);
 assert.equal(post.headers.get("Allow"), "GET");
+let freshCount = 0;
 for (const fetch of [
   () => new Response(null, { status: 503 }),
   () => { throw new Error("offline"); },
@@ -87,7 +88,14 @@ for (const fetch of [
   () => Response.json({}),
 ]) {
   for (const overrides of [{ ASSETS: { fetch } }, { RT_STORE: { ...env.RT_STORE, get: () => ({ fetch }) } }]) {
-    const response = await get(overrides);
+    // バス停の座標がキャッシュに残っている間は、ASSETS が失敗しても
+    // 前回の座標で出し続ける（本番ではそれが正しい）。ASSETS の失敗で
+    // 502 になるのは座標がまだ無い時だけなので、その場合はモジュール
+    // を読み直して、キャッシュが空の状態で確かめる。
+    const target = overrides.ASSETS
+      ? (await import(`../src/worker.js?fresh=${++freshCount}`)).default
+      : worker;
+    const response = await target.fetch(new Request(url), { ...env, ...overrides });
     assert.equal(response.status, 502);
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     assert.ok((await response.json()).error);
