@@ -3144,7 +3144,23 @@ function prepareEventPop(box, currents, openKey = false, dutyLabel = "") {
 
 let eventListOpen = false;
 
-function paintEventPop() {
+let dutyCardDay = "";
+let eventPopRefresh = 0;
+
+async function paintEventPop() {
+  const refresh = ++eventPopRefresh;
+  const label = currentDutyCardLabel();
+  const day = dutyDayKeys().today;
+  // お知らせの開閉は通信を待たず、確認済みの当番医は日付が変われば外す。
+  renderEventPop(label && dutyCardDay === day ? label : "");
+  if (!label) return;
+  const duty = await availableDutyData();
+  if (refresh !== eventPopRefresh || day !== dutyDayKeys().today) return;
+  dutyCardDay = duty ? day : "";
+  renderEventPop(duty ? label : "");
+}
+
+function renderEventPop(dutyLabel) {
   const box = $("event-pop");
   if (!box) return;
   const currents = currentEventPops();
@@ -3154,7 +3170,6 @@ function paintEventPop() {
     .filter(({ event }) => event.kind === "notice")
     .map(({ event }) => event.style === "matchday" ? eventDetailsOpen(event) : eventIsOpen(event));
   if (currents.length > 1) openKey.push(eventListOpen);
-  const dutyLabel = currentDutyCardLabel();
   if (!prepareEventPop(box, currents, openKey, dutyLabel)) return;
   box.hidden = !currents.length && !dutyLabel;
   updateNoticeShelf();
