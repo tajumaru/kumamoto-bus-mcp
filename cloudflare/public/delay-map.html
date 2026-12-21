@@ -4,6 +4,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>遅れマップ | くまもとバスどこ？</title>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+<link rel="preconnect" href="https://tile.openstreetmap.org">
+<script>
+  // 地図の部品（Leaflet）を読み込む間に、遅れデータの取得を先に
+  // 始めておく。最初の refresh() がこの結果を使い回す。
+  window.__delayMapEarly = fetch("/api/delay-map").then(response => {
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    return response.json();
+  });
+  // 使われなかった場合の未処理エラーだけ抑える（使う側で改めて受ける）。
+  window.__delayMapEarly.catch(() => {});
+</script>
 <style>
   html, body { height: 100%; margin: 0; }
   body { display: flex; flex-direction: column; font: 1rem/1.5 sans-serif; color: #222; }
@@ -127,9 +138,15 @@
     loading = true;
     lastAttempt = Date.now();
     try {
-      const response = await fetch("/api/delay-map");
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      const payload = await response.json();
+      let payload;
+      if (window.__delayMapEarly) {
+        payload = await window.__delayMapEarly;
+        window.__delayMapEarly = null;
+      } else {
+        const response = await fetch("/api/delay-map");
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        payload = await response.json();
+      }
       paint(payload);
       try {
         localStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), payload }));
