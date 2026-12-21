@@ -2771,41 +2771,7 @@ async function sheltersResponse() {
   return response;
 }
 
-// data.json 全体を展開すると時刻表だけで Worker のメモリを圧迫する。
-// 先頭付近の stops 配列が閉じたところで読み取りを打ち切る。
-async function readDelayMapStops(asset) {
-  const parts = [];
-  let prefix = "";
-  let depth = 0;
-  let quoted = false;
-  let escaped = false;
-  for await (let chunk of asset.body.pipeThrough(new TextDecoderStream())) {
-    if (!depth) {
-      prefix += chunk;
-      const match = /"stops"\s*:\s*\[/.exec(prefix);
-      if (!match) continue;
-      chunk = prefix.slice(match.index + match[0].length - 1);
-    }
-    for (let i = 0; i < chunk.length; i++) {
-      const ch = chunk[i];
-      if (escaped) escaped = false;
-      else if (quoted && ch === "\\") escaped = true;
-      else if (ch === '"') quoted = !quoted;
-      else if (!quoted && ch === "[") depth++;
-      else if (!quoted && ch === "]" && --depth === 0) {
-        parts.push(chunk.slice(0, i + 1));
-        return JSON.parse(parts.join(""));
-      }
-    }
-    parts.push(chunk);
-  }
-  throw new Error("stops が取得できませんでした");
-}
-
-// 遅れマップの集計は data.json（約21MB）の読み込みと解析が重く、
-// 毎回やると1秒以上かかる。バス停の座標はめったに変わらないので
-// 10分、集計結果そのものは60秒、Worker の中（モジュール変数）に
-// 覚えておいて使い回す。どちらも古くなったら作り直す。
+// バス停の座標は10分、集計結果は60秒、Worker 内で使い回す。
 let delayMapStopsCache = { at: 0, stops: null };
 let delayMapResultCache = { at: 0, body: null };
 const delayMapStopsTtlMs = 10 * 60 * 1000;
@@ -2813,17 +2779,27 @@ const delayMapResultTtlMs = 60 * 1000;
 
 async function delayMapStops(env, requestUrl) {
   const nowMs = Date.now();
-  let stops = delayMapStopsCache.stops;
-  if (!stops || nowMs - delayMapStopsCache.at >= delayMapStopsTtlMs) {
-    const asset = await env.ASSETS.fetch(new Request(new URL("/data.json", requestUrl.origin)));
-    if (!asset.ok) throw new Error("遅れマップのデータを取得できませんでした");
-    stops = await readDelayMapStops(asset);
-    delayMapStopsCache = { at: nowMs, stops };
+  if (delayMapStopsCache.stops && nowMs - delayMapStopsCache.at < delayMapStopsTtlMs) {
+    return delayMapStopsCache.stops;
   }
-  if (!stops.length ||
-      stops.some(stop => !stop.id || !Number.isFinite(stop.lat) || !Number.isFinite(stop.lon))) {
+  const [lite, { geo }] = await Promise.all(["/stops-lite.json", "/stops-geo.json"].map(async path => {
+    const asset = await env.ASSETS.fetch(new Request(new URL(path, requestUrl.origin)));
+    if (!asset.ok) throw new Error("遅れマップのデータを取得できませんでした");
+    return asset.json();
+  }));
+  // build-lite.mjs は停留所と座標を同じ順序で出力する。
+  if (!Array.isArray(lite.stops) || !lite.stops.length ||
+      !Array.isArray(geo) || geo.length !== lite.stops.length) {
     throw new Error("遅れマップのデータが不正です");
   }
+  const stops = lite.stops.map((stop, i) => {
+    const point = geo[i];
+    if (!stop?.id || !Array.isArray(point) || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) {
+      throw new Error("遅れマップのデータが不正です");
+    }
+    return { id: stop.id, lat: point[0], lon: point[1] };
+  });
+  delayMapStopsCache = { at: nowMs, stops };
   return stops;
 }
 
