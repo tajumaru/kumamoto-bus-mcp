@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: write
   pull-requests: write
   issues: write
@@ -103,6 +104,8 @@ jobs:
           gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
             --title "$match ロアッソ熊本 vs $opponent のバス案内" \
             --body "ロアッソ熊本公式サイトの告知に基づき、イベント定義を更新しました。npm test は通過しています。"
+          # github.token で作った PR では pull_request の自動実行に頼れない。
+          gh workflow run bus-ci.yml --ref "$branch"
       - name: 常設 Issue に確認が必要な理由を追記する
         if: steps.check.outputs.outcome == 'unreadable'
         shell: bash

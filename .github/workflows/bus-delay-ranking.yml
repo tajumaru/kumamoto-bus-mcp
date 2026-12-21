@@ -14,6 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: write
   pull-requests: write
 
@@ -46,3 +47,5 @@ jobs:
           gh pr create --base main --head "$branch" \
             --title "遅れがちな便ランキングの定期集計" \
             --body "bus-delay-ranking ワークフローが本番 /api/rt の遅れ傾向（trends / trendProgress）を集計し、cloudflare/analysis/delay-ranking.md を更新しました。アプリ本体の変更はありません。内容を確認してからマージしてください。"
+          # github.token で作った PR では pull_request の自動実行に頼れない。
+          gh workflow run bus-ci.yml --ref "$branch"
