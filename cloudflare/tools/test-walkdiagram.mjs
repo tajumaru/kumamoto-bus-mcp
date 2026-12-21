@@ -225,7 +225,7 @@ function endpointText(row, heading = "バス停を探す") {
 const expectedStart = ["降車バス停", "ここで降ります"];
 const diagram = await renderDiagram();
 assert.deepEqual(diagram.urls, [
-  `https://router.project-osrm.org/route/v1/foot/${a[1]},${a[0]};${c[1]},${c[0]}?overview=full&geometries=geojson`,
+  `https://routing.openstreetmap.de/routed-foot/route/v1/driving/${a[1]},${a[0]};${c[1]},${c[0]}?overview=full&geometries=geojson`,
 ]);
 for (const coordinate of [home.lat, home.lon, home.name, encodeURIComponent(home.name)]) {
   assert.ok(!diagram.urls[0].includes(String(coordinate)));
@@ -286,7 +286,7 @@ assert.deepEqual(rounded.rows.filter(row => row.className === "walk-diagram-segm
   ["降りてから 約3分 歩きます", "約2分 歩く", "約2分 歩く"]);
 
 const expectedPublicUrl =
-  `https://router.project-osrm.org/route/v1/foot/${a[1]},${a[0]};${d[1]},${d[0]}?overview=full&geometries=geojson`;
+  `https://routing.openstreetmap.de/routed-foot/route/v1/driving/${a[1]},${a[0]};${d[1]},${d[0]}?overview=full&geometries=geojson`;
 for (const kind of ["direct", "transfer"]) {
   const result = await renderDiagram({ destination: publicDestination, kind, openTwice: true });
   assert.equal(result.button.text, "降りたあとの歩き方を見る");
@@ -383,7 +383,7 @@ function transferFixture({ tram = false, minutes = 3, sameName = false, fromPlat
 }
 
 const transferUrl =
-  `https://router.project-osrm.org/route/v1/foot/${a[1]},${a[0]};${c[1]},${c[0]}?overview=full&geometries=geojson`;
+  `https://routing.openstreetmap.de/routed-foot/route/v1/driving/${a[1]},${a[0]};${c[1]},${c[0]}?overview=full&geometries=geojson`;
 const transferOptions = { kind: "transfer", walkDestMinutes: 0 };
 for (const fixture of [{ tram: true }, { sameName: true }, {}]) {
   const result = await renderDiagram({ ...transferOptions, transfer: transferFixture(fixture), openTwice: true });

@@ -212,7 +212,7 @@ const now = start + 400 * 60;
       };
     };
     const latlngs = await env.fetchWalkRouteLatLngs(C, PLACE);
-    assert.ok(url.includes("router.project-osrm.org/route/v1/foot/"),
+    assert.ok(url.includes("routing.openstreetmap.de/routed-foot/route/v1/driving/"),
       "徒歩プロファイルで問い合わせていない");
     assert.ok(url.includes(`${C[1]},${C[0]};${PLACE[1]},${PLACE[0]}`),
       "座標の並びが 経度,緯度 になっていない");
