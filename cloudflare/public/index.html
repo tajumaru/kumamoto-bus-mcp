@@ -361,12 +361,22 @@ function splashIsDay(now) {
     <button type="button" class="simple-back" id="simple-dep-back">← もどる</button>
     <h2 id="simple-stop-title" tabindex="-1"></h2>
     <p id="simple-bus-status" class="muted" role="status"></p>
+    <div id="simple-delay-panel-departures" hidden>
+      <button type="button" class="simple-stop-btn" aria-pressed="false">声で遅れを聞く</button>
+      <p class="simple-hint">音声が端末の外に送られることがあります。</p>
+      <p id="simple-delay-departures" class="simple-voice-message" role="status" hidden></p>
+    </div>
     <div id="simple-buses"></div>
   </section>
   <section class="simple-view" id="simple-details" hidden>
     <button type="button" class="simple-back" id="simple-det-back">← もどる</button>
     <h2 id="simple-detail-title" tabindex="-1"></h2>
     <p id="simple-now" class="simple-now" hidden></p>
+    <div id="simple-delay-panel-details" hidden>
+      <button type="button" class="simple-stop-btn" aria-pressed="false">声で遅れを聞く</button>
+      <p class="simple-hint">音声が端末の外に送られることがあります。</p>
+      <p id="simple-delay-details" class="simple-voice-message" role="status" hidden></p>
+    </div>
     <p id="simple-alight-banner" class="simple-alight-banner" hidden></p>
     <button type="button" class="simple-share-btn" id="simple-share-bus">家族に送る</button>
     <p id="simple-share-status" class="simple-share-status" role="status" hidden></p>
@@ -376,6 +386,11 @@ function splashIsDay(now) {
     <button type="button" class="simple-back" id="simple-voice-back">← もどる</button>
     <h2 id="simple-voice-title" tabindex="-1"></h2>
     <p id="simple-voice-message" class="simple-voice-message" role="status"></p>
+    <div id="simple-delay-panel-voice" hidden>
+      <button type="button" class="simple-stop-btn" aria-pressed="false">声で遅れを聞く</button>
+      <p class="simple-hint">音声が端末の外に送られることがあります。</p>
+      <p id="simple-delay-voice" class="simple-voice-message" role="status" hidden></p>
+    </div>
     <div id="simple-voice-candidates"></div>
     <div id="simple-voice-buses"></div>
     <div id="simple-voice-actions"></div>
