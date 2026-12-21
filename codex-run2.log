@@ -1,53 +1,57 @@
 Reading additional input from stdin. Close stdin to start the turn.
 OpenAI Codex v0.179.0
 --------
-workdir: /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+workdir: /home/hatch/workspace/kumamoto-bus/.work/walk-compass
 model: gpt-6.3-astra
 provider: openai
 approval: never
 sandbox: danger-full-access
 reasoning effort: low
 reasoning summaries: none
-session id: 01a297d0-eafb-77b2-bce8-d99e0a662e9e
+session id: 01a29848-f7c9-7832-8f05-01de2bd8eca5
 --------
 user
-Read BRIEF.md in this directory and do exactly what it says. Work in this worktree on branch feat/silly-transfer. Note: the codex-run.log file in this directory is an old committed artifact from another task - ignore it and do not commit it. Create the PR when done.
+Read BRIEF.md in this directory and do exactly what it says. Work in this worktree on its current branch. Create the PR when done.
 codex
-I’ll read `BRIEF.md`, check the branch and working tree, and leave `codex-run.log` untouched.
+I’ll read `BRIEF.md` and check the current branch and worktree before making changes.
 exec
-/bin/bash -lc 'cat BRIEF.md; git status -sb; ls; git remote -v' in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 541ms:
-# Brief: Route search — drop transfer itineraries whose first bus leg is a 1-minute hop
+/bin/bash -lc 'cat BRIEF.md; git status -sb; git remote -v; ls' in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+ succeeded in 551ms:
+# Brief: Heading-up map direction check in the walk diagram (Charichari-style compass button)
 
-## Problem (owner's screenshot, 2026-12-21, go-home search)
-Top candidate offered:
-- 17:59 水前寺駅前 発 J1-2 → 18:00 水前寺駅通り 着 (a **1-minute, 1-stop bus ride**)
-- transfer at 水前寺駅通り (slack ~3 min, red warning shown), walk between platforms ~2 min
-- 18:05 水前寺駅通り 発 K5-1 → 18:21 帯山中学前 着, then walk 5 min
+## Background
+BusDoko's walk diagram （降りたあとの歩き方） has a 「方向あってる？」 check (walk-direction.js), but it judges from the camera view plus GPS movement history — it needs the user to actually walk ~20 m before it can judge. The owner wants a direction check usable the moment the user gets off the bus, standing still, modeled on the Charichari bike-share app: a map with a compass button (bottom-right, round) that makes the map follow the phone's facing direction (heading-up), so the user can see at a glance whether they are facing the right way.
 
-The first leg is pointless: the rider could walk to 水前寺駅通り and take the same K5-1. An itinerary that starts with a ≤2-minute / 1-stop bus ride and then transfers should never be offered. The owner asked 「この乗り換えいる？」 — the answer is no.
-
-## Fix (route search logic — find where transfer itineraries are built, likely public/js/places.js)
-- When assembling a 2-leg (1 transfer) itinerary, if the FIRST leg is a hop — ride time <= 2 minutes OR exactly 1 stop traveled — discard that itinerary.
-- Apply the same rule to the second leg only if it is also the final leg ending in a long walk... no: keep scope tight. The rule applies to the first leg of a transfer itinerary, and to ANY leg that is followed by a transfer (i.e., a hop leg that exists only to reach a transfer stop). Direct (no-transfer) itineraries are untouched even if short.
-- Do not change scoring/order of the remaining itineraries.
-
-## Tests
-- Add a regression test in the suite that covers route search (find it under tools/, e.g. test-itin*.mjs / route-related suites) reproducing this shape: origin near stop A, a 1-minute A→B bus, transfer at B to a bus that reaches the destination — assert the itinerary is NOT offered, while a normal transfer itinerary (first leg >= 3 minutes / >= 2 stops) still is.
-- Local verification: only the affected route suites. Full suite is CI's job.
+## What to build (owner approved this shape, with the Charichari screenshot as the reference)
+- Add a compass direction entry to the walk diagram, available for the general destination walk (the same diagrams where route geometry `latlngs` exists), not only the go-home / simple flows where the current button appears. Keep the existing camera-based 「方向あってる？」 exactly as is.
+- The compass view shows a map (Leaflet, as already used elsewhere in the app) with: the walking route line, the destination, and the user's current position. A round compass button on the map (like Charichari's, bottom-right area) toggles between:
+  - Heading-up: the map rotates so the top of the screen is the direction the phone faces (DeviceOrientationEvent; `webkitCompassHeading` on iOS, absolute alpha otherwise). Rotating the map container/pane with a CSS transform is acceptable; oversize the map so rotation does not expose empty corners.
+  - North-up: the normal fixed map.
+- Under the map, a one-line verdict computed from the same geometry (reuse `projectWalkDirectionPoint` / `walkDirectionBearing` from walk-direction.js — do not duplicate the geometry): within ±25° of the target bearing → 「合ってます」; more than 155° off → 「逆かもしれません」; in between → neutral guidance.
+- Honest fallbacks (the app's pattern): iOS needs `DeviceOrientationEvent.requestPermission()` from a user gesture — the opening tap is that gesture. If permission is denied or orientation is unavailable, keep the map north-up and show 「方向は分かりません」. If the position is unknown, say so instead of pretending.
+- Smooth the heading enough that the map does not jitter (simple averaging is fine — pick a conservative value and note it in the PR body).
+- Lifecycle: stop orientation/position listeners when the view closes, with the same care as the existing camera session cleanup. No new network calls beyond the map tiles the app already uses. No changes to route search or the diagram content itself.
+- Reachability: match where the walk diagram is reachable today; do not add simple-mode-specific work.
 
 ## Version bump
-Bump by 1 from current main (v495 at brief time; verify public/sw.js when you start and use main+1 — other PRs land in parallel; the reviewer adjusts collisions mechanically). Sync the 4 points.
+Bump by 1 from current main (verify public/sw.js when you start; parallel PRs are landing, collisions are adjusted mechanically at review). Sync the 4 points.
+
+## Local verification
+Only affected suites (walk-direction related tests — add pure-function tests for the bearing/verdict math in the existing style — plus test-sw). Full suite is CI's job.
 
 ## PR body
-Japanese, plain language: the silly example, the rule added, what is not affected (direct routes, normal transfers), and the tokens used.
+Japanese, plain language: what was added, where it appears, how the toggle works, the honest-unknown behavior, and the tokens used.
 
 ## Pre-decided forks (do not stop for these)
-- Thresholds are fixed above (<= 2 minutes OR 1 stop). If the data model makes "stops traveled" hard to count, ride time alone is acceptable — say so in the PR body.
-- If the same itinerary list is also used by the simple-mode voice flow, the filter applies there too (same search core); do not special-case it.
-- Stop only if transfer itineraries are built somewhere that makes this rule unsafe (e.g. the hop leg is sometimes the only accessible option for a stop pair with no walking path) — if so, report instead of guessing.
-## feat/silly-transfer...origin/main
-?? codex-run2.log
+- Reuse the existing walk-direction screen/shell if it fits; a small dedicated section inside walk-direction.js is equally fine.
+- If full map-pane rotation proves too fragile in this codebase, the fallback is: map stays north-up and a heading cone + destination arrow rotates instead — implement the fallback and state clearly in the PR body which one you shipped and why.
+- If the diagram's `latlngs` for some flow is a straight-line fallback, still show the compass against that geometry (it is the same geometry the diagram shows).
+- Stop only if DeviceOrientation cannot be wired without changing the existing camera check's behavior.
+## feat/walk-compass...origin/main
+ M codex-run.log
+ M codex-run2.log
+origin	https://github.com/tajumaru/kumamoto-bus-mcp.git (fetch)
+origin	https://github.com/tajumaru/kumamoto-bus-mcp.git (push)
 BRIEF.md
 README.md
 build_db.py
@@ -65,15 +69,27 @@ requirements.txt
 server.py
 start.sh
 test_bus.py
-origin	https://github.com/tajumaru/kumamoto-bus-mcp.git (fetch)
-origin	https://github.com/tajumaru/kumamoto-bus-mcp.git (push)
 
 exec
-/bin/bash -lc "git fetch origin main; git rev-list --left-right --count HEAD...origin/main; cd cloudflare; head public/sw.js; git grep -l '495' -- public | head -25; ls tools | grep -Ei 'itin|route|transfer|places'; rg -n 'transfer|乗換' public/js/places.js | head -45; which gh" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 3830ms:
+/bin/bash -lc "git fetch origin main; git ls-files | grep -E 'walk-direction|test-sw|public/sw.js|AGENTS'; which gh; cd cloudflare; ls; head public/sw.js; rg -n 'walkDirection|WalkDirection' public/*.js |grep -v walk-direction |head -40" in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+ succeeded in 4599ms:
 From https://github.com/tajumaru/kumamoto-bus-mcp
  * branch            main       -> FETCH_HEAD
-0	0
+cloudflare/public/js/walk-direction.js
+cloudflare/public/sw.js
+cloudflare/tools/test-sw.mjs
+kit/template/public/sw.js
+kit/template/tools/test-sw.mjs
+/usr/bin/gh
+ARCHITECTURE.md
+README.md
+analysis
+package-lock.json
+package.json
+public
+src
+tools
+wrangler.toml
 // Kumamoto BusDoko の Service Worker。
 // 画面と時刻表データを stale-while-revalidate でキャッシュし、
 // 2回目以降の起動を速くする。表示は手元のキャッシュを使い、
@@ -84,1069 +100,1164 @@ From https://github.com/tajumaru/kumamoto-bus-mcp
 // GET を扱うほか、install 時にも lite を先に入れておく。
 // /events.json は取得時に最新の定義を使えるようネットワークを優先する。
 // /api/ はリアルタイム情報なので絶対にキャッシュしない。
-public/data.json
-public/fares.json
-public/index.html
-public/js/core.js
-public/js/detail.js
-public/poi.json
-public/stop/akitsu-iriguchi/index.html
-public/stop/arao-eki-mae/index.html
-public/stop/daigakubyoin-mae/index.html
-public/stop/danjokyodosankakusentahaamonii-mae/index.html
-public/stop/demachisanchome/index.html
-public/stop/dentetsuhonsha-mae/index.html
-public/stop/fujisakigu-mae/index.html
-public/stop/fukushisentaguraundo-mae/index.html
-public/stop/gasugaisha-mae/index.html
-public/stop/gionbashi/index.html
-public/stop/gofukumachi/index.html
-public/stop/hagiwara/index.html
-public/stop/hakenomiya/index.html
-public/stop/harutakemachi/index.html
-public/stop/harutakeshinmichi/index.html
-public/stop/higashikyozuka/index.html
-public/stop/higashisuizenji/index.html
-public/stop/honjomachi/index.html
-public/stop/horikawa/index.html
-test-itinerary.mjs
-test-itinmap.mjs
-test-itinreturn.mjs
-test-myroute.mjs
-test-placesearch.mjs
-test-placesel.mjs
-test-route.mjs
-test-routefold.mjs
-test-transfercaution.mjs
-test-voiceroute.mjs
-/usr/bin/gh
 
 exec
-/bin/bash -lc "cd cloudflare; rg -n '495' public/{sw.js,index.html,js/core.js} | cut -c1-160; head -65 tools/test-itinerary.mjs; head -28 tools/test-route.mjs; ls public/js | grep -E 'itin|route'; gh auth status 2>&1 | head -2" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 794ms:
-public/js/core.js:11:const APP_VERSION = 495;
-public/index.html:5:<meta name="busdoko-app-version" content="495">
-public/sw.js:14:const CACHE_NAME = "busdoko-v495";
-// public/index.html の旅程案内（選んだ旅程の手順組み立て）の単体テスト。
-// インライン script から対象関数だけを切り出し、合成データで
-// 直通・乗り換え1回・降りて歩く の3形について、手順の並びと文言、
-// バス区間（詳細画面へ渡す leg）の内容を検証する。
-import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-
-// 段階3: 本体スクリプトは public/js/ へ分割した。検査対象は index.html と、
-// <script src> の読み込み順に連結した JS 全文とする（検査の総量は分割前と同じ）。
-const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
-const scriptParts = [];
-for (const match of pageHtml.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/script>/g)) {
-  scriptParts.push(await readFile(new URL(`../public/js/${match[1]}.js`, import.meta.url), "utf8"));
-}
-assert.ok(scriptParts.length > 0, "分割した JS が index.html から参照されていない");
-const html = pageHtml + "\n" + scriptParts.join("\n");
-
-function sliceFunction(name) {
-  const start = html.indexOf(`function ${name}`);
-  assert.ok(start >= 0, `${name} が無い`);
-  return html.slice(start, html.indexOf("\n}\n", start) + 3);
-}
-
-// itineraryGuideSteps が使う乗り換え注意の判定（departures.js 側）も
-// 一緒に切り出す。
-function cautionParts() {
-  const decl = /const TRANSFER_CAUTION_MARGIN_MINUTES = \d+;/.exec(html);
-  assert.ok(decl, "TRANSFER_CAUTION_MARGIN_MINUTES が無い");
-  return `${decl[0]}\n${sliceFunction("transferMarginMinutes")}\n${sliceFunction("transferCautionText")}\n`;
-}
-
-const factory = new Function(
-  "data",
-  `${sliceFunction("routeLineLabel")}\n${cautionParts()}${sliceFunction("itineraryGuideSteps")}\n` +
-  "return { itineraryGuideSteps };",
-);
-
-const data = {
-  routes: ["H1-1：九品寺・水前寺", "G1-4：県庁・水道町"],
-  heads: ["桜町バスターミナル", "小峯営業所"],
-};
-const { itineraryGuideSteps } = factory(data);
-const now = 1767225600; // 2026-01-01 09:00 JST 相当のダミー
-
-function assertClean(steps) {
-  for (const step of steps) {
-    for (const text of [step.head, step.sub]) {
-      assert.ok(!/NaN|undefined|null/.test(text), `壊れた文字列が混入: ${text}`);
-    }
-  }
-}
-
-// --- 直通：乗る → 降りる → 降りてから徒歩 → 行き先 着 ---
-{
-  const item = {
-    originName: "上保田窪", dep: 1000, arr: 1900, route: 0, head: 0, index: 5,
-    arrStopName: "水道町", walkDestMinutes: 4,
-  };
-  const steps = itineraryGuideSteps("direct", item, null, now);
-  assert.equal(steps.length, 4);
-  assert.equal(steps[0].time, 1000);
-  assert.equal(steps[0].head, "上保田窪 発");
-  assert.match(steps[0].sub, /桜町バスターミナル行き に乗ります/);
-  assert.deepEqual(steps[0].leg,
-    { index: 5, boardName: "上保田窪", boardTime: 1000, route: 0, head: 0 });
-// public/index.html の行き先検索（乗り換えの徒歩判定・出発時刻の起点）の
-// 単体テスト。ブラウザ向けのインライン script から対象関数だけを切り出し、
-// 合成データで「のりば間の徒歩に間に合わない乗り換えを出さない」ことと
-// 「出発する時間の解釈」を検証する（Codex レビュー指摘 #1・#4 への対応）。
-import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-
-// 段階3: 本体スクリプトは public/js/ へ分割した。検査対象は index.html と、
-// <script src> の読み込み順に連結した JS 全文とする（検査の総量は分割前と同じ）。
-const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
-const scriptParts = [];
-for (const match of pageHtml.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/script>/g)) {
-  scriptParts.push(await readFile(new URL(`../public/js/${match[1]}.js`, import.meta.url), "utf8"));
-}
-assert.ok(scriptParts.length > 0, "分割した JS が index.html から参照されていない");
-const html = pageHtml + "\n" + scriptParts.join("\n");
-
-function sliceFunction(name) {
-  const start = html.indexOf(`function ${name}`);
-  assert.ok(start >= 0, `${name} が無い`);
-  return html.slice(start, html.indexOf("\n}\n", start) + 3);
-}
-
-const reachStart = html.indexOf("function transferWalkMinutes");
-assert.ok(reachStart >= 0, "transferWalkMinutes が無い");
-const transferStart = html.indexOf("function transferOptions");
-assert.ok(transferStart >= 0, "transferOptions が無い");
-const routeSource = html.slice(reachStart, html.indexOf("\n}\n", transferStart) + 3);
-route.js
+/bin/bash -lc "cd cloudflare; git show origin/main:cloudflare/public/sw.js|grep VERSION|head; rg -n 'walkDirection|WalkDirection' public/js tools |grep -v 'js/walk-direction'|head -50; grep -nE '"'^function|''^async|''^const'"' public/js/walk-direction.js; rg 'walk-direction' public/index.html; rg 'L.tileLayer' public/js|head; gh auth status 2>&1|head" in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+ succeeded in 1331ms:
+tools/test-walkdirection.mjs:16:const judgeWalkDirection = new Function([
+tools/test-walkdirection.mjs:18:  ...["walkDirectionOffset", "walkDirectionBearing", "walkDirectionAngle",
+tools/test-walkdirection.mjs:19:    "projectWalkDirectionPoint", "isUsableWalkDirectionPosition", "judgeWalkDirection"]
+tools/test-walkdirection.mjs:21:  "return judgeWalkDirection;",
+tools/test-walkdirection.mjs:54:  assert.equal(judgeWalkDirection(latlngs, readings, now), expected, label);
+tools/test-walkdirection.mjs:64:  /if \(\(homeMinutes !== undefined \|\| itinerary\.simpleResult\) && latlngs\.length >= 2\) \{\s*const direction = element\("button", "方向あってる？"[^\n]*\n\s*direction\.type = "button";\s*direction\.addEventListener\("click", \(\) => openWalkDirection\(latlngs,/);
+tools/test-walkdirection.mjs:65:assert.match(readFunction(route, "closeWalkDiagram"), /closeWalkDirection\(\)/);
+tools/test-walkdirection.mjs:107:const { context: { walkDirectionArrow, walkDirectionCameraBearing } } = cameraEnvironment();
+tools/test-walkdirection.mjs:113:  const arrow = walkDirectionArrow(bearing, heading);
+tools/test-walkdirection.mjs:117:assert.equal(walkDirectionCameraBearing(straight, positions([40])[0], now), 0);
+tools/test-walkdirection.mjs:118:assert.ok(Number.isNaN(walkDirectionCameraBearing(straight, positions([210])[0], now)));
+tools/test-walkdirection.mjs:119:assert.ok(Number.isNaN(walkDirectionCameraBearing(straight, positions([40], { age: 31000 })[0], now)));
+tools/test-walkdirection.mjs:139:  await env.context.startWalkDirectionCamera(env.session);
+tools/test-walkdirection.mjs:144:await cameraDenied.context.startWalkDirectionCamera(cameraDenied.session);
+tools/test-walkdirection.mjs:160:const starting = env.context.startWalkDirectionCamera(env.session);
+tools/test-walkdirection.mjs:177:runInNewContext("walkDirectionSession = session;", Object.assign(env.context, { session: env.session }));
+tools/test-walkdirection.mjs:178:env.context.closeWalkDirection();
+tools/test-walkdirection.mjs:182:await env.context.startWalkDirectionCamera(env.session);
+tools/test-walkdirection.mjs:192:const opening = pending.context.startWalkDirectionCamera(pending.session);
+tools/test-walkdirection.mjs:193:pending.context.stopWalkDirectionCamera(pending.session);
+tools/test-walkdiagram.mjs:143:    closeWalkDirection() {},
+tools/test-walkdiagram.mjs:144:    openWalkDirection(latlngs, names) { directionCalls.push({ latlngs, names }); },
+public/js/route.js:1328:  closeWalkDirection();
+public/js/route.js:1390:    direction.addEventListener("click", () => openWalkDirection(latlngs, { fromName, toName }));
+3:function walkDirectionOffset([lat, lon], [nextLat, nextLon]) {
+8:function walkDirectionBearing(from, to) {
+13:function walkDirectionAngle(first, second) {
+17:function projectWalkDirectionPoint(position, route) {
+44:function isUsableWalkDirectionPosition({ lat, lon, accuracy, at }) {
+49:function judgeWalkDirection(latlngs, positions, now) {
+98:const walkDirectionCopy = {
+109:function walkDirectionArrow(routeBearing, heading) {
+119:function walkDirectionCameraBearing(route, position, now) {
+130:function readWalkDirectionHeading(event) {
+139:function stopWalkDirectionCamera(session, restoreFocus = false) {
+154:async function startWalkDirectionCamera(session) {
+233:function showWalkDirection(result, status = "") {
+242:function stopWalkDirectionWatch(session) {
+251:function startWalkDirectionWatch(session) {
+284:function openWalkDirection(latlngs, { fromName, toName }) {
+294:function showWalkDirectionPhoto(file) {
+303:function closeWalkDirection() {
+<div id="walk-direction-modal" class="family-modal" role="dialog" aria-modal="true" aria-labelledby="walk-direction-title" hidden>
+  <div class="family-box" id="walk-direction-text">
+      <p id="walk-direction-title" class="family-title">方向あってる？</p>
+      <button type="button" id="walk-direction-close">閉じる</button>
+      <p id="walk-direction-answer">わからない</p>
+      <p id="walk-direction-next">もう少し歩くと分かることがあります。図と地図でも確かめてください。</p>
+    <p class="family-note"><small id="walk-direction-status" role="status"></small></p>
+    <button type="button" id="walk-direction-camera">カメラで見る</button>
+    <label for="walk-direction-photo">写真を撮る</label>
+    <input id="walk-direction-photo" type="file" accept="image/*" capture="environment">
+    <img id="walk-direction-photo-preview" alt="撮影した写真" hidden>
+    <button type="button" id="walk-direction-back">図に戻る</button>
+    <button type="button" id="walk-direction-map">地図で見る</button>
+  <div id="walk-direction-camera-view" hidden>
+    <video id="walk-direction-video" muted playsinline aria-hidden="true"></video>
+    <div class="walk-direction-camera-controls">
+      <button type="button" id="walk-direction-camera-back">文字表示に戻る</button>
+      <button type="button" id="walk-direction-camera-close">閉じる</button>
+    <div class="walk-direction-camera-guide" id="walk-direction-camera-guide" data-result="unknown">
+      <span id="walk-direction-arrow" aria-hidden="true">⬆︎</span>
+      <p id="walk-direction-camera-answer" role="status">わからない</p>
+<script src="/js/walk-direction.js"></script>
+public/js/route.js:    layer = L.tileLayer(rainRadarTileUrl(frame), {
+public/js/places.js:  return L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+public/js/places.js:    const layer = L.tileLayer(url, {
+public/js/map.js:    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
 github.com
   ✓ Logged in to github.com account tajumaru (/home/hatch/.config/gh/hosts.yml)
+  - Active account: true
+  - Git operations protocol: https
+  - Token: gho_************************************
+  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'
 
 exec
-/bin/bash -lc "cd cloudflare; sed -n '29,120p' tools/test-route.mjs; rg -n 'transferOptions|firstLeg|transferWalkMinutes|reachable' public/js/route.js; git grep -n '495' -- ':"'!public'"' | grep -Ei 'version|v495' | cut -c1-120 | head; git log -4 --oneline" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 967ms:
+/bin/bash -lc "cd cloudflare; git show origin/main:cloudflare/public/sw.js|sed -n '11,17p'; sed -n '119,138p;251,335p' public/js/walk-direction.js; sed -n '1376,1400p' public/js/route.js; rg -B2 -A5 'tile.openstreetmap' public/js/places.js; rg -n 'walk-direction-modal|walk-diagram-modal|Escape' public/js; ls public; head -20 tools/test-walkdirection.mjs; rg 'direction|children.length' tools/test-walkdiagram.mjs" in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+ succeeded in 255ms:
+// あわせて、サーバーからの Web Push を受けて通知を表示する
+// （push / notificationclick ハンドラ）。
 
-const factory = new Function(
-  "data", "stopsByName", "stopsById", "runsOn", "serviceDay", "jst", "daySeconds",
-  `const ensureTimesForStops = () => null, ensureTripsFor = () => null, routesAtStops = () => null, fullLoadFailed = false;
-${sliceFunction("distanceMeters")}\n${sliceFunction("callAllowsDrop")}\n${routeSource}\n${sliceFunction("departStartAt")}\n` +
-  "return { transferWalkMinutes, secondLeg, transferOptions, departStartAt };",
+const CACHE_NAME = "busdoko-v502";
+
+// 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
+// キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
+function walkDirectionCameraBearing(route, position, now) {
+  if (!position || !isUsableWalkDirectionPosition(position) ||
+      position.at > now || now - position.at > 30000) return NaN;
+  const projection = projectWalkDirectionPoint(position, route);
+  if (!projection || projection.fraction === 1 || projection.distance > Math.max(30, position.accuracy)) return NaN;
+  // 経由点では、GPS の誤差で目標が利用者のどちら側にも見えうる。
+  if (distanceMeters(position.lat, position.lon, { lat: projection.next[0], lon: projection.next[1] })
+      <= Math.max(5, position.accuracy)) return NaN;
+  return walkDirectionBearing([position.lat, position.lon], projection.next);
+}
+
+function readWalkDirectionHeading(event) {
+  if (Number.isFinite(event.webkitCompassHeading) && event.webkitCompassHeading >= 0) {
+    return Number.isFinite(event.webkitCompassAccuracy) &&
+      event.webkitCompassAccuracy >= 0 && event.webkitCompassAccuracy <= 20
+      ? event.webkitCompassHeading : NaN;
+  }
+  return event.absolute && Number.isFinite(event.alpha) ? (360 - event.alpha) % 360 : NaN;
+}
+
+function startWalkDirectionWatch(session) {
+  if (document.hidden || session.watch) return;
+  showWalkDirection("unknown", "位置を探しています…");
+  const geolocation = navigator.geolocation;
+  if (!geolocation) {
+    showWalkDirection("unknown", "位置が取れませんでした");
+    return;
+  }
+
+  const watch = { id: null, expiry: null };
+  session.watch = watch;
+  watch.id = geolocation.watchPosition(position => {
+    if (session.watch !== watch) return;
+    const { latitude: lat, longitude: lon, accuracy } = position.coords;
+    session.positions.push({ lat, lon, accuracy, at: position.timestamp });
+    if (session.positions.length > 20) session.positions.shift();
+    const now = Date.now();
+    const result = judgeWalkDirection(session.latlngs, session.positions, now);
+    showWalkDirection(result);
+    clearTimeout(watch.expiry);
+    if (result !== "unknown") {
+      const latestUsable = session.positions.filter(isUsableWalkDirectionPosition).pop();
+      watch.expiry = setTimeout(() => showWalkDirection("unknown", "位置を探しています…"),
+        latestUsable.at + 30001 - now);
+    }
+  }, () => {
+    if (session.watch !== watch) return;
+    session.positions.length = 0;
+    clearTimeout(watch.expiry);
+    showWalkDirection("unknown", "位置が取れませんでした");
+  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+}
+
+function openWalkDirection(latlngs, { fromName, toName }) {
+  if (walkDirectionSession) return;
+  walkDirectionSession = { latlngs, fromName, toName, positions: [], watch: null, camera: null, trigger: document.activeElement };
+  $("walk-diagram-modal").inert = true;
+  $("walk-direction-modal").hidden = false;
+  showWalkDirection("unknown", "位置を探しています…");
+  $("walk-direction-close").focus();
+  startWalkDirectionWatch(walkDirectionSession);
+}
+
+function showWalkDirectionPhoto(file) {
+  const preview = $("walk-direction-photo-preview");
+  if (walkDirectionPhotoUrl) URL.revokeObjectURL(walkDirectionPhotoUrl);
+  walkDirectionPhotoUrl = file ? URL.createObjectURL(file) : null;
+  preview.hidden = !walkDirectionPhotoUrl;
+  if (walkDirectionPhotoUrl) preview.src = walkDirectionPhotoUrl;
+  else preview.removeAttribute("src");
+}
+
+function closeWalkDirection() {
+  const session = walkDirectionSession;
+  if (!session) return;
+  stopWalkDirectionCamera(session);
+  stopWalkDirectionWatch(session);
+  walkDirectionSession = null;
+  $("walk-direction-photo").value = "";
+  showWalkDirectionPhoto();
+  $("walk-direction-modal").hidden = true;
+  $("walk-diagram-modal").inert = false;
+  session.trigger?.focus();
+}
+
+$("walk-direction-close").addEventListener("click", closeWalkDirection);
+$("walk-direction-camera").addEventListener("click", () => void startWalkDirectionCamera(walkDirectionSession));
+$("walk-direction-camera-back").addEventListener("click", () => {
+  if (walkDirectionSession) stopWalkDirectionCamera(walkDirectionSession, true);
+});
+$("walk-direction-camera-close").addEventListener("click", closeWalkDirection);
+$("walk-direction-back").addEventListener("click", closeWalkDirection);
+$("walk-direction-map").addEventListener("click", () => {
+  if (!walkDirectionSession) return;
+  const { latlngs, fromName, toName } = walkDirectionSession;
+  closeWalkDirection();
+  $("place-map-modal").classList.add("home-place-map");
+  openWalkRouteMap({ from: latlngs[0], to: latlngs[latlngs.length - 1], fromName, toName });
+});
+$("walk-direction-photo").addEventListener("change", event => {
+  if (walkDirectionSession) showWalkDirectionPhoto(event.target.files[0]);
+});
+document.addEventListener("visibilitychange", () => {
+  if (!walkDirectionSession) return;
+  if (document.hidden) {
+      landmarks.push({ point, label });
+      turn.append(arrow, label);
+      list.append(turn);
+    }
+  }
+  if (entries.length || homeMinutes === undefined) list.append(endpoint(toName, toDescription));
+  if (homeMinutes !== undefined) {
+    list.append(element("li", `ここから自宅まで 約${homeMinutes}分`, "walk-diagram-segment"));
+  }
+  const content = $("walk-diagram-content");
+  content.replaceChildren(list);
+  if ((homeMinutes !== undefined || itinerary.simpleResult) && latlngs.length >= 2) {
+    const direction = element("button", "方向あってる？", "walk-diagram-open");
+    direction.type = "button";
+    direction.addEventListener("click", () => openWalkDirection(latlngs, { fromName, toName }));
+    content.append(direction);
+  }
+  if (homeMinutes !== undefined) {
+    content.append(element("p", "最寄りのバス停から自宅までは道順が分からないため、方向ははっきりしません。", "guide-sub"));
+  }
+  walkDiagramOpener = opener;
+  modal.hidden = false;
+  lockBodyScroll();
+  $("walk-diagram-close").focus();
+
+
+function placeMapTileLayer() {
+  return L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+  });
+}
+
+public/js/walk-direction.js:287:  $("walk-diagram-modal").inert = true;
+public/js/walk-direction.js:288:  $("walk-direction-modal").hidden = false;
+public/js/walk-direction.js:311:  $("walk-direction-modal").hidden = true;
+public/js/walk-direction.js:312:  $("walk-diagram-modal").inert = false;
+public/js/route.js:1303:    if (button.disabled || !walkDiagramVisible(itinerary) || !$("walk-diagram-modal").hidden) return;
+public/js/route.js:1329:  const modal = $("walk-diagram-modal");
+public/js/route.js:1342:  const modal = $("walk-diagram-modal");
+public/js/places.js:938:  if (event.key === "Escape" && !$("place-map-modal").hidden) closePlaceMap();
+public/js/appbeport-promo.js:174:      if (e.key === 'Escape') closeModal();
+_headers
+castle-moon-v1.png
+castle-sun-v1.png
+christmas.html
+cover-blue.webp
+cover-bus.webp
+cover-wave.webp
+data.json
+delay-map.html
+events.json
+fares.json
+fonts
+furapitto-hero.webp
+furapitto.html
+icon-180-v4.png
+icon-192-v4.png
+icon-512-v4.png
+illumination.html
+index.html
+js
+kansui.json
+manifest.webmanifest
+norukuma-doctor.png
+norukuma-face-dots.png
+norukuma-face-round.png
+norukuma-face-villain.png
+og.png
+pickup-scene.webp
+poi.json
+privacy.html
+record-norukuma.webp
+roasso-result.json
+route-map.json
+sitemap.xml
+stop
+stops-geo.json
+stops-lite.json
+stops-routes.json
+style.css
+support.html
+sw.js
+terms.html
+times-chunks
+tram.json
+trip-map.json
+trips-chunks
+vendor
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
+
+const [places, direction, route, index] = await Promise.all(
+  ["js/places.js", "js/walk-direction.js", "js/route.js", "index.html"]
+    .map(path => readFile(new URL(`../public/${path}`, import.meta.url), "utf8")),
 );
 
-const jst = 9 * 3600;
-const daySeconds = 86400;
-const serviceDay = start => ({ start, key: "20260101", weekday: 3 });
-const runsOn = () => true;
-
-// 合成データ：出発地 → 乗換駅（同名2レコード：約22mの近いのりばと
-// 約556m離れたのりば）→ 目的地。
-const start = 1767193200; // 2026-01-01 00:00 JST の epoch 秒
-const stops = [
-  { id: "o", name: "出発地", lat: 32.8, lon: 130.7 },
-  { id: "x-near", name: "乗換駅", lat: 32.8002, lon: 130.7 },
-  { id: "x-far", name: "乗換駅", lat: 32.805, lon: 130.7 },
-  { id: "d", name: "目的地", lat: 32.81, lon: 130.7 },
-];
-const trips = [
-  [[0, 600], [1, 620]],   // 0: 1本目（出発地→乗換駅・近いのりば）
-  [[1, 620], [3, 640]],   // 1: 近いのりば発・待ち0分
-  [[2, 622], [3, 645]],   // 2: 遠いのりば発・待ち2分（徒歩7分に間に合わない）
-  [[2, 630], [3, 650]],   // 3: 遠いのりば発・待ち10分（間に合う）
-];
-
-function makeEnv(times, tripList = trips) {
-  const data = { stops, trips: tripList, times, groups: [{}], routes: [], heads: [] };
-  const stopsByName = new Map();
-  for (const stop of stops) {
-    if (!stopsByName.has(stop.name)) stopsByName.set(stop.name, []);
-    stopsByName.get(stop.name).push(stop.id);
-  }
-  const stopsById = new Map(stops.map(stop => [stop.id, stop]));
-  return factory(data, stopsByName, stopsById, runsOn, serviceDay, jst, daySeconds);
+function readFunction(source, name) {
+  const start = source.search(new RegExp(`^(?:async )?function ${name}\\(`, "m"));
+  assert.ok(start >= 0, name);
+  return source.slice(start, source.indexOf("\n}\n", start) + 3);
 }
 
-const fullTimes = {
-  "o": { 0: [[600, 0, 0, 0]] },
-  "x-near": { 0: [[620, 0, 0, 1]] },
-  "x-far": { 0: [[622, 0, 0, 2], [630, 0, 0, 3]] },
-  "d": {},
-};
-const env = makeEnv(fullTimes);
-
-// --- transferWalkMinutes（指摘 #1） ---
-assert.equal(env.transferWalkMinutes(stops[1], stops[1]), 0, "同じレコードは徒歩0分");
-assert.equal(env.transferWalkMinutes(stops[0], stops[1]), 0, "約22mは同じ場所として徒歩0分");
-assert.equal(env.transferWalkMinutes(stops[1], stops[2]), 7, "約556mは徒歩7分");
-assert.equal(env.transferWalkMinutes(stops[2], stops[1]), 7, "逆向きも徒歩7分");
-assert.equal(env.transferWalkMinutes(stops[1], { id: "?", name: "乗換駅" }), 0,
-  "座標が無いレコードは候補を落とさず徒歩0分");
-
-// --- secondLeg（指摘 #1） ---
-const day0 = serviceDay(start);
-const arrival = start + 620 * 60;
-const destIds = new Set(["d"]);
-const originIds = new Set(["o"]);
-
-// 近いのりばの待ち0分は従来どおり接続できる。
-{
-  const result = await env.secondLeg(stops[1], arrival, day0, destIds, originIds, { budget: 1000 });
-  assert.ok(result, "近いのりばの2本目が見つかる");
-  assert.equal(result.leg2.index, 1);
-  assert.equal(result.transferWalkMinutes, 0);
-}
-
-// 近いのりばに便が無い場合、遠いのりばの「待ち2分」は徒歩7分に
-// 間に合わないので飛ばし、「待ち10分」を選ぶ。
-{
-  const env2 = makeEnv({ ...fullTimes, "x-near": {} });
-  const result = await env2.secondLeg(stops[1], arrival, day0, destIds, originIds, { budget: 1000 });
-  assert.ok(result, "遠いのりばの2本目が見つかる");
-  assert.equal(result.leg2.index, 3, "間に合わない便（index 2）ではなく間に合う便を選ぶ");
-  assert.equal(result.leg2.wait, 600);
-  assert.equal(result.transferWalkMinutes, 7);
-}
-
-// 遠いのりばに間に合う便しか無ければ候補なし。
-{
-  const env3 = makeEnv({ ...fullTimes, "x-near": {}, "x-far": { 0: [[622, 0, 0, 2]] } });
-  const result = await env3.secondLeg(stops[1], arrival, day0, destIds, originIds, { budget: 1000 });
-  assert.equal(result, null, "徒歩に間に合わない乗り換えは候補にしない");
-}
-
-// --- secondLeg（再レビュー指摘 #4）：後から出て先に着く便を選ぶ ---
-// 乗換駅に 10:00 着。2本目に 10:10発→11:10着 と 10:15発→10:30着 が
-// ある場合、発車が早いだけの前者ではなく、到着が早い後者を採用する。
-{
-167:  const walkText = t.transferWalkMinutes ? `・のりば間 徒歩 約${t.transferWalkMinutes}分` : "";
-181:  const caution = transferCautionText(t.wait, t.transferWalkMinutes);
-343:    const walkText = item.transferWalkMinutes ? `・のりば間 徒歩 約${item.transferWalkMinutes}分` : "";
-347:      caution: transferCautionText(item.wait, item.transferWalkMinutes),
-1029:    pendingTransfer = Boolean(item.hasTram && alightStep.link === "break" && item.transferWalkMinutes);
-1219:      || !Number.isFinite(item.transferWalkMinutes) || item.transferWalkMinutes <= 0) return;
-1999:    for (const transfer of await transferOptions(originName, destinationIds, earliest ?? now, deadline, arrivalLimit, isCurrent, withLive, destWalkSeconds)) {
-2018:    for (const transfer of await transferOptions(originName, destinationIds, withLive ? earliest ?? now : now, null, undefined, isCurrent, withLive, destWalkSeconds)) {
-2064:  for (const t of await transferOptions(originName, destinationIds, anchor, null, undefined, isCurrent, withLive, destWalkSeconds)) {
-2271:// 乗り換えは transferOptions の対象が「起点から3時間以内」の便だけ
-2282:    const options = await transferOptions(originName, destinationIds, start, null, undefined, isCurrent);
-tools/test-sw.mjs:26:const expectedCache = "busdoko-v495";
-fd04792 Merge pull request #732 from tajumaru/feat/fossgis-walk-route
-0ff110c 版番号をv495にそろえる（mainのv494に追随）
-0bb445e Merge remote-tracking branch 'origin/main' into feat/fossgis-walk-route
-3657b43 Merge pull request #733 from tajumaru/feat/delay-map-page
+const judgeWalkDirection = new Function([
+  readFunction(places, "distanceMeters"),
+  ...["walkDirectionOffset", "walkDirectionBearing", "walkDirectionAngle",
+    "projectWalkDirectionPoint", "isUsableWalkDirectionPosition", "judgeWalkDirection"]
+    .map(name => readFunction(direction, name)),
+assert.deepEqual(right.slice(0, 2), [start, { type: "turn", direction: "right", metersFromPrev: distance(a, b) }]);
+assert.equal(walkDiagramSteps([a, b, point(80, -80)])[1].direction, "left");
+assert.deepEqual(multiple.slice(1, 3).map(step => step.direction), ["right", "left"]);
+assert.equal(noisy[1].direction, "right");
+  const directionCalls = [];
+    openWalkDirection(latlngs, names) { directionCalls.push({ latlngs, names }); },
+    direction: content.children[1], directionCalls, modal: nodes["walk-diagram-modal"], close: env.closeWalkDiagram,
+assert.equal(simpleDiagram.direction.text, "方向あってる？");
+simpleDiagram.direction.click();
+assert.deepEqual(simpleDiagram.directionCalls, [{
+assert.equal(diagram.direction.text, "方向あってる？");
+diagram.direction.click();
+assert.deepEqual(diagram.directionCalls, [{
+  assert.match(same.direction.text, /方向ははっきりしません/);
+  assert.deepEqual(same.directionCalls, []);
+  assert.equal(result.direction, undefined);
+  assert.equal(result.direction, undefined);
 
 exec
-/bin/bash -lc "cd cloudflare; rg -A85 'function transferOptions' public/js | sed 's/"'^.*'"\\.js[-:]//'; rg -n 'transferOptions|600\\],|\\[0, 6' tools/test-route.mjs; rg -l 'function transferOptions|await .*transferOptions\\(' tools" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 0ms:
-async function transferOptions(originName, destinationIds, now, deadline = null, arrivalLimit = () => deadline, isCurrent = () => true, withLive = false, destWalkSeconds) {
-  const originIds = stopsByName.get(originName) ?? [];
-  if (!originIds.length || !destinationIds.size) return [];
-  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
-  // 前日サービス分の深夜便（実発車は今日の0時台）は、出発指定でも
-  // 乗り換えの1本目になりうるので、到着指定と同じく前日分も読む。
-  // 実際に発車する日時が範囲内（dep >= now）の便だけが残るため、
-  // 前日の日中便が混ざることはない。3時間・60便の上限は従来どおり。
-  const days = [-1, 0, 1]
-    .map(offset => serviceDay(midnight + offset * daySeconds));
-  const latest = deadline ?? now + 3 * 3600;
-  const originIdSet = new Set(originIds);
-  const firstLegs = [];
-  for (const id of originIds) {
-    for (const [group, rows] of Object.entries(data.times[id] ?? {})) {
-      for (const day of days) {
-        if (!runsOn(data.groups[group], day)) continue;
-        for (const [minutes, route, head, index] of rows) {
-          const dep = day.start + minutes * 60;
-          const live = withLive ? currentTrip({ index, day }) : null;
-          const buffer = live?.trip ? 1800 : 0;
-          if (dep + buffer >= now && dep - buffer <= latest) {
-            firstLegs.push({ dep, day, minutes, route, head, index, stopId: id, live });
-          }
-        }
-      }
-    }
-  }
-  firstLegs.sort((a, b) => a.dep - b.dep);
-  const candidates = deadline === null ? firstLegs.slice(0, 60) : firstLegs;
-  const trips = ensureTripsFor(candidates.map(leg => leg.index));
-  if (trips && !await trips) return [];
-  const source = data;
-  const found = [];
-  const seen = new Set();
-  // 降車のみの停車も含む路線索引で、目的地を通る可能性のある便に絞る。
-  const routes = routesAtStops(destinationIds);
-  const state = { budget: 100000, deadline: deadline ?? Infinity, routes, withLive };
-  const canTransferAt = name => !routes || (stopsByName.get(name) ?? [])
-    .some(id => [...(stopRoutes[stopIndexById.get(id)] ?? [])].some(route => routes.has(route)));
-  for (const leg1 of candidates) {
-    if (found.length >= 3 || state.budget <= 0) break;
-    const calls = data.trips[leg1.index];
-    if (!calls) continue;
-    const position = calls.findIndex(([stopIndex, time]) =>
-      data.stops[stopIndex].id === leg1.stopId && time === leg1.minutes);
-    if (position < 0) continue;
-    const bus = withLive
-      ? { route: leg1.route, head: leg1.head, index: leg1.index, day: leg1.day, stopId: leg1.stopId, position } : null;
-    const dep = leg1.live?.trip ? estimate(bus, position, true, leg1.live).predicted : leg1.dep;
-    if (dep < now || dep > latest) continue;
-    // この便自体が行き先に着くなら直通として出るので、乗り換えは探さない。
-    // 降車できない停車で行き先に「着く」ことにはならない。
-    if (calls.slice(position + 1).some(([stopIndex, , noDrop]) =>
-      noDrop !== 1 && destinationIds.has(data.stops[stopIndex].id))) continue;
-    for (let i = position + 1; i < calls.length; i++) {
-      if (found.length >= 3 || state.budget <= 0) break;
-      // 降車できない停車では乗り換えられない。
-      if (!callAllowsDrop(calls[i])) continue;
-      const [xIndex, xMinutes] = calls[i];
-      const xStop = data.stops[xIndex];
-      if (xStop.name === originName || !canTransferAt(xStop.name)) continue;
-      const arrival = leg1.live?.trip ? estimate(bus, i, false, leg1.live).predicted
-        : leg1.day.start + xMinutes * 60;
-      if (deadline !== null && arrival > deadline) break;
-      const result = await secondLeg(xStop, arrival, leg1.day, destinationIds, originIdSet, state, deadline === null ? undefined : arrivalLimit, destWalkSeconds);
-      if (data !== source || fullLoadFailed || !isCurrent()) return [];
-      if (!result || result.leg2.index === leg1.index) continue;
-      const key = `${xStop.name}|${result.leg2.head}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      found.push({
-        originName,
-        dep1: dep, ...(bus ? { ride1: { bus, alightPosition: i }, ride2: result.ride2 } : {}), route1: leg1.route, head1: leg1.head,
-        index1: leg1.index, index2: result.leg2.index,
-        transferName: xStop.name, transferIds: stopsByName.get(xStop.name) ?? [xStop.id],
-        dayStart: leg1.day.start,
-        arrTransfer: arrival,
-        transferPfFrom: xStop.pf ?? "",
-        transferPfTo: stopsById.get(result.leg2.stopId)?.pf ?? "",
-        dep2: result.leg2.dep, route2: result.leg2.route, head2: result.leg2.head,
-        wait: result.leg2.wait, destArrival: result.destArrival, arrStopName: result.arrStopName,
-        transferWalkMinutes: result.transferWalkMinutes,
-      });
-      break;
-    }
-26:const transferStart = html.indexOf("function transferOptions");
-27:assert.ok(transferStart >= 0, "transferOptions が無い");
-34:  "return { transferWalkMinutes, secondLeg, transferOptions, departStartAt };",
-52:  [[0, 600], [1, 620]],   // 0: 1本目（出発地→乗換駅・近いのりば）
-143:  const found = await env5.transferOptions("出発地", destIds, start + 580 * 60);
-149:// --- transferOptions（指摘 #1 の経路全体） ---
-151:  const found = await env.transferOptions("出発地", destIds, start + 590 * 60);
-163:  const found = await arrivalEnv.transferOptions("出発地", destIds, start + 590 * 60,
-176:  assert.deepEqual(await arrivalEnv.transferOptions("出発地", destIds, start + 390 * 60), [],
-178:  const found = await arrivalEnv.transferOptions("出発地", destIds, start + 390 * 60, start + 640 * 60);
-183:  const found = await env.transferOptions("出発地", destIds, start - 2 * 3600, start + 645 * 60);
-188:// --- transferOptions（中7）：前日サービス分の深夜便も1本目になる ---
-200:  const found = await nightEnv.transferOptions("出発地", destIds, start + 60);
-401:    [[0, 600], [3, 607]],   // 0: 直通
-402:    [[0, 600], [1, 602]],   // 1: 1本目（A経由）
-430:    [[0, 600], [1, 602]],
-456:    [[0, 600], [3, 620]],   // 0: 直通（目的地Aに到着、徒歩10分）
-457:    [[0, 600], [1, 605]],   // 1: 1本目（乗換駅経由）
-459:    [[0, 600], [2, 604]],   // 3: 1本目（乗換駅2経由）
-488:    [[0, 690], [1, 695]],   // 1: 早く着く乗り換えの1本目
-490:    [[0, 695], [2, 700]],   // 3: 支配される乗り換えの1本目
-549:    [[0, 600], [1, 610]],   // 0: 1本目（乗換駅 10:10 着）
-567:    [[0, 600], [1, 610]],
-584:    [[0, 600], [2, 612]],   // 0: 直通（目的地 10:12 着）
-585:    [[0, 600], [1, 610]],   // 1: 1本目
-603:    [[0, 690], [1, 695]],   // 1: 1本目（乗換駅 11:35 着）
-625:    [[0, 600], [2, 610]],   // 0: 直通（目的地 10:10 着）
-tools/test-arriveby.mjs
-tools/test-itinreturn.mjs
-tools/test-route.mjs
+/bin/bash -lc "cd cloudflare; rg -n '502' public/{sw.js,index.html,js/*.js}|cut -c1-130|head; rg -n 'walk-direction-modal|family-modal|family-box|walk-diagram-open' public/style.css|head -25; head -48 public/js/walk-direction.js; tail -62 tools/test-walkdiagram.mjs; sed -n '66,92p' tools/test-walkdirection.mjs; git log -1 --oneline; git log origin/main -1 --oneline" in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+ succeeded in 636ms:
+public/js/core.js:11:const APP_VERSION = 502;
+public/index.html:5:<meta name="busdoko-app-version" content="502">
+public/js/departures.js:1135:  "20250101", "20250113", "20250211", "20250223", "20250224", "20250320",
+public/sw.js:14:const CACHE_NAME = "busdoko-v502";
+1093:  .family-modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; place-items: center; padding: .75rem; }
+1094:  .family-box { background: var(--surface); border-radius: .8rem; padding: .9rem; width: min(100%, 30rem); max-height: 94vh; max-height: 94dvh; overflow: auto; box-shadow: 0 8px 32px rgba(38, 36, 31, .4); }
+1161:  .walk-diagram-open { margin: .6rem 0; min-height: 44px; }
+1167:  #walk-direction-modal #walk-direction-answer { font-size: 1.6rem; font-weight: 800; margin: .6rem 0; }
+1168:  #walk-direction-modal button { min-height: 44px; }
+1169:  #walk-direction-modal input { display: block; max-width: 100%; }
+1170:  #walk-direction-modal img { width: 100%; max-height: 35vh; object-fit: contain; }
+1191:  #home-place-modal .family-box { border-radius: 1rem; padding: 1rem; }
+1348:  .simple-bus .walk-diagram-open { width: 100%; min-height: 3.5rem; font-size: 1.3rem; }
+1618:  #create-view .family-box { width: auto; max-height: none; overflow: visible; box-shadow: none; }
+1628:  .family-box:has(#family-step1:not([hidden]) .family-result) > .family-title,
+1629:  .family-box:has(#family-step2:not([hidden]) .family-name-block:nth-child(3)) > .family-title { display: none; }
+"use strict";
 
-exec
-/bin/bash -lc "cd cloudflare; rg -l 'function transferOptions' public/js; sed -n '132,144p;188,200p;390,444p' tools/test-route.mjs; rg -n 'stops =|trips =|transferOptions' tools/test-{arriveby,itinreturn,route}.mjs | tail -32; rg 'index1:|transferName:' public/js | head -15" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 0ms:
-public/js/departures.js
-    [[0, 590], [1, 600]],   // 4: 1本目（出発地→乗換駅 10:00着）
-    [[1, 610], [3, 670]],   // 5: 2本目A 10:10発→11:10着
-    [[1, 615], [3, 630]],   // 6: 2本目B 10:15発→10:30着
-  ];
-  const times = {
-    "o": { 0: [[590, 0, 0, 4]] },
-    "x-near": { 0: [[610, 0, 0, 5], [615, 0, 0, 6]] },
-    "x-far": {},
-    "d": {},
+function walkDirectionOffset([lat, lon], [nextLat, nextLon]) {
+  const latitudeScale = Math.cos((lat + nextLat) * Math.PI / 360);
+  return [(nextLon - lon) * latitudeScale, nextLat - lat];
+}
+
+function walkDirectionBearing(from, to) {
+  const [east, north] = walkDirectionOffset(from, to);
+  return east === 0 && north === 0 ? NaN : Math.atan2(east, north) * 180 / Math.PI;
+}
+
+function walkDirectionAngle(first, second) {
+  return Math.abs((first - second + 540) % 360 - 180);
+}
+
+function projectWalkDirectionPoint(position, route) {
+  let nearest = null;
+  let total = 0;
+  for (let i = 1; i < route.length; i++) {
+    const from = route[i - 1];
+    const [lat, lon] = route[i];
+    const [east, north] = walkDirectionOffset(from, route[i]);
+    const [pointEast, pointNorth] = walkDirectionOffset(from, [position.lat, position.lon]);
+    const fraction = Math.max(0, Math.min(1,
+      (east * pointEast + north * pointNorth) / (east ** 2 + north ** 2)));
+    const point = {
+      lat: from[0] + (lat - from[0]) * fraction,
+      lon: from[1] + (lon - from[1]) * fraction,
+    };
+    const length = distanceMeters(...from, { lat, lon });
+    const distance = distanceMeters(position.lat, position.lon, point);
+    if (!nearest || distance < nearest.distance) {
+      nearest = {
+        point, distance, along: total + length * fraction, next: route[i], fraction,
+        bearing: walkDirectionBearing(from, route[i]),
+      };
+    }
+    total += length;
+  }
+  return nearest;
+}
+
+function isUsableWalkDirectionPosition({ lat, lon, accuracy, at }) {
+  return Number.isFinite(lat) && Number.isFinite(lon) && Number.isFinite(at)
+    && Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= 50;
+}
+
+    data: { stops, trips: [ambiguous ? [[0], [1], [1]] : [[0], [1]], calls] },
+    steps: [
+      { leg: { index: 0 }, stop: true, time: null },
+      { alightName: fromName, stop: true, time: null, link: "break" },
+      { divider: "break", stop: false, time: null },
+      { leg: second, stop: true, time: null },
+      { alightName, stop: true, time: null },
+      ...(finalWalk ? [{ divider: "walk", stop: false, time: null }] : []),
+    ],
   };
-  const env5 = makeEnv(times, tripList);
-  const found = await env5.transferOptions("出発地", destIds, start + 580 * 60);
-  assert.equal(found.length, 1);
-// --- transferOptions（中7）：前日サービス分の深夜便も1本目になる ---
-// 0時01分に検索。前日サービス分に「実発車は今日0:10」の便があり、
-// 0:30の2本目に乗り換えて0:50に着けるなら、出発指定でも候補に出る。
-{
-  const tripList = [...trips, [[0, 1450], [1, 1465]], [[1, 1470], [3, 1490]]];
-  const times = {
-    "o": { 0: [[1450, 0, 0, 4]] },
-    "x-near": { 0: [[1470, 0, 0, 5]] },
-    "x-far": {},
-    "d": {},
-  };
-  const nightEnv = makeEnv(times, tripList);
-  const found = await nightEnv.transferOptions("出発地", destIds, start + 60);
-
-// 出発モード：同じ初便の直通（10:07着）より遅い乗り換え（10:24着）は
-// 出さない。直通より早く着く乗り換え（10:05着）は残す。
-{
-  const stopList = [
-    { id: "o", name: "出発地", lat: 32.8, lon: 130.7 },
-    { id: "a", name: "乗換駅A", lat: 32.8, lon: 130.7 },
-    { id: "b", name: "乗換駅B", lat: 32.8, lon: 130.7 },
-    { id: "d", name: "目的地", lat: 32.8, lon: 130.7 },
-  ];
-  const env = makeRouteEnv(stopList, [
-    [[0, 600], [3, 607]],   // 0: 直通
-    [[0, 600], [1, 602]],   // 1: 1本目（A経由）
-    [[1, 618], [3, 624]],   // 2: A経由の2本目（直通より遅い）
-    [[0, 595], [2, 600]],   // 3: 1本目（B経由）
-    [[2, 601], [3, 605]],   // 4: B経由の2本目（直通より早い）
-  ], {
-    "o": { 0: [[600, 0, 0, 0], [600, 0, 0, 1], [595, 0, 0, 3]] },
-    "a": { 0: [[618, 0, 0, 2]] },
-    "b": { 0: [[601, 0, 0, 4]] },
-    "d": {},
-  });
-  const cards = (await env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {}))
-    .filter(card => card.arr < at(1440)); // 翌日分の直通は対象外
-  assert.equal(cards.length, 2, "直通と、直通より早い乗り換えだけが残る");
-  assert.equal(cards[0].node.destArrival, at(605), "直通より早い乗り換えは残る");
-  assert.equal(cards[1].node.arr, at(607), "直通は残る");
-  assert.ok(!cards.some(card => card.node.destArrival === at(624)),
-    "直通より遅い乗り換えは出さない");
 }
 
-// 出発モード：直通が無ければ乗り換えは従来どおり全部出す。
-{
-  const stopList = [
-    { id: "o", name: "出発地", lat: 32.8, lon: 130.7 },
-    { id: "a", name: "乗換駅A", lat: 32.8, lon: 130.7 },
-    { id: "b", name: "乗換駅B", lat: 32.8, lon: 130.7 },
-    { id: "d", name: "目的地", lat: 32.8, lon: 130.7 },
-  ];
-  const env = makeRouteEnv(stopList, [
-    [[0, 600], [1, 602]],
-    [[1, 618], [3, 624]],
-    [[0, 595], [2, 600]],
-    [[2, 601], [3, 605]],
-  ], {
-    "o": { 0: [[600, 0, 0, 0], [595, 0, 0, 2]] },
-    "a": { 0: [[618, 0, 0, 1]] },
-    "b": { 0: [[601, 0, 0, 3]] },
-    "d": {},
-  });
-  const cards = await env.collectRouteCards("出発地", new Set(["d"]), at(590), null, {});
-  assert.equal(cards.length, 2, "直通が無い時は乗り換えを従来どおり出す");
+const transferUrl =
+  `https://routing.openstreetmap.de/routed-foot/route/v1/driving/${a[1]},${a[0]};${c[1]},${c[0]}?overview=full&geometries=geojson`;
+const transferOptions = { kind: "transfer", walkDestMinutes: 0 };
+for (const fixture of [{ tram: true }, { sameName: true }, {}]) {
+  const result = await renderDiagram({ ...transferOptions, transfer: transferFixture(fixture), openTwice: true });
+  assert.deepEqual(result.urls, [transferUrl]);
+  assert.equal(result.button.text, "乗り換えの徒歩の図を見る");
+  assert.deepEqual(endpointText(result.rows[1]), expectedStart);
+  assert.deepEqual(endpointText(result.rows.at(-1)),
+    [`${fixture.sameName ? alightName : "乗車バス停"}（2のりば）`, "ここで乗り換えます"]);
+  assert.equal(result.direction, undefined);
+  result.close();
+  assert.equal(result.button.focused, true);
+  await result.button.click();
+  assert.equal(result.modal.hidden, false);
+  assert.deepEqual(result.urls, [transferUrl]);
+  await result.switchAndOpen();
+  assert.deepEqual(result.urls, [transferUrl, transferUrl]);
 }
 
-// 出発モード：比較はバス停到着ではなく目的地までの徒歩込みで行う。
-tools/test-route.mjs:26:const transferStart = html.indexOf("function transferOptions");
-tools/test-route.mjs:27:assert.ok(transferStart >= 0, "transferOptions が無い");
-tools/test-route.mjs:34:  "return { transferWalkMinutes, secondLeg, transferOptions, departStartAt };",
-tools/test-route.mjs:45:const stops = [
-tools/test-route.mjs:51:const trips = [
-tools/test-route.mjs:143:  const found = await env5.transferOptions("出発地", destIds, start + 580 * 60);
-tools/test-route.mjs:149:// --- transferOptions（指摘 #1 の経路全体） ---
-tools/test-route.mjs:151:  const found = await env.transferOptions("出発地", destIds, start + 590 * 60);
-tools/test-route.mjs:163:  const found = await arrivalEnv.transferOptions("出発地", destIds, start + 590 * 60,
-tools/test-route.mjs:176:  assert.deepEqual(await arrivalEnv.transferOptions("出発地", destIds, start + 390 * 60), [],
-tools/test-route.mjs:178:  const found = await arrivalEnv.transferOptions("出発地", destIds, start + 390 * 60, start + 640 * 60);
-tools/test-route.mjs:183:  const found = await env.transferOptions("出発地", destIds, start - 2 * 3600, start + 645 * 60);
-tools/test-route.mjs:188:// --- transferOptions（中7）：前日サービス分の深夜便も1本目になる ---
-tools/test-route.mjs:200:  const found = await nightEnv.transferOptions("出発地", destIds, start + 60);
-tools/test-route.mjs:347:    const stops = [
-tools/test-route.mjs:354:      const trips = transfer ? [[[0, 445], [3, 450]], [[3, 455], [1, 465], [2, 467]]]
-tools/test-route.mjs:369:  const stops = [
-tools/test-route.mjs:373:  const trips = [
-tools/test-arriveby.mjs:123:const transferStart = html.indexOf("function transferOptions");
-tools/test-itinreturn.mjs:25:const transferStart = html.indexOf("function transferOptions");
-tools/test-itinreturn.mjs:26:assert.ok(transferStart >= 0, "transferOptions が無い");
-public/js/tram.js:    transferName: firstEnd.place.name, transferBoardName: ride.board.name,
-public/js/departures.js:        index1: leg1.index, index2: result.leg2.index,
-public/js/departures.js:        transferName: xStop.name, transferIds: stopsByName.get(xStop.name) ?? [xStop.id],
-
-exec
-/bin/bash -lc "cd cloudflare; rg -n 'firstEnd|firstRide|busRide|alightPosition' public/js/tram.js; grep -nE 'stopList =|\\[\\[0,|\\[\\[1,' tools/test-route.mjs | tail -40; rg -n '\\[\\[0,|乗り換え' tools/test-{arriveby,itinreturn}.mjs | tail -20; ls tools/*tram*" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 0ms:
-118:function tramItineraryCard(firstRide, originWalk, last, firstEnd, transferWalk, destination, now, origin) {
-120:  const direct = !firstEnd;
-124:    : { bus: entry.bus, alightPosition: exit.pos };
-126:    originName: firstRide.board.name, arrStopName: end.place.name, destination,
-128:    walkDestMinutes: walk, dayStart: firstRide.start,
-129:    hasTram: true, ride1: leg(firstRide, firstEnd ?? end),
-133:    dep1: firstRide.dep, arrTransfer: firstEnd.arr, route1: firstRide.route, head1: firstRide.head,
-134:    transferName: firstEnd.place.name, transferBoardName: ride.board.name,
-135:    transferPfFrom: firstEnd.place.pf, transferPfTo: ride.board.pf, transferWalkMinutes: transferWalk,
-136:    dep2: ride.dep, wait: ride.dep - firstEnd.arr, route2: ride.route, head2: ride.head,
-140:  return { arr: end.arr, total, dep: firstRide.dep, dayStart: firstRide.start,
-354:      const trips = transfer ? [[[0, 445], [3, 450]], [[3, 455], [1, 465], [2, 467]]]
-355:        : [[[0, 445], [1, 465], [2, 467]]];
-375:    [[0, 950], [2, null]],
-376:    [[0, 960], [2, 968, 1]],
-394:  const stopList = [
-401:    [[0, 600], [3, 607]],   // 0: 直通
-402:    [[0, 600], [1, 602]],   // 1: 1本目（A経由）
-403:    [[1, 618], [3, 624]],   // 2: A経由の2本目（直通より遅い）
-404:    [[0, 595], [2, 600]],   // 3: 1本目（B経由）
-423:  const stopList = [
-430:    [[0, 600], [1, 602]],
-431:    [[1, 618], [3, 624]],
-432:    [[0, 595], [2, 600]],
-448:  const stopList = [
-456:    [[0, 600], [3, 620]],   // 0: 直通（目的地Aに到着、徒歩10分）
-457:    [[0, 600], [1, 605]],   // 1: 1本目（乗換駅経由）
-458:    [[1, 606], [4, 625]],   // 2: 目的地Bに到着（徒歩0分）
-459:    [[0, 600], [2, 604]],   // 3: 1本目（乗換駅2経由）
-479:  const stopList = [
-487:    [[0, 700], [4, 730]],   // 0: 直通（11:40発・12:10着）
-488:    [[0, 690], [1, 695]],   // 1: 早く着く乗り換えの1本目
-489:    [[1, 696], [4, 720]],   // 2: 12:00着（出発は早いが到着も早い）
-490:    [[0, 695], [2, 700]],   // 3: 支配される乗り換えの1本目
-492:    [[0, 710], [3, 715]],   // 5: 遅く出られる乗り換えの1本目
-518:  const stopList = [
-523:    [[0, 704], [1, 714]],
-524:    [[0, 707], [1, 717]],
-525:    [[0, 708], [1, 718]],
-526:    [[0, 709], [1, 719]],
-549:    [[0, 600], [1, 610]],   // 0: 1本目（乗換駅 10:10 着）
-550:    [[1, 626], [2, 627]],   // 1: 2本目（待ち16分・目的地 10:27 着）
-567:    [[0, 600], [1, 610]],
-568:    [[1, 626], [2, 627]],
-584:    [[0, 600], [2, 612]],   // 0: 直通（目的地 10:12 着）
-585:    [[0, 600], [1, 610]],   // 1: 1本目
-586:    [[1, 626], [2, 627]],   // 2: 2本目
-602:    [[0, 700], [2, 730]],   // 0: 直通（11:40発・12:10着）
-603:    [[0, 690], [1, 695]],   // 1: 1本目（乗換駅 11:35 着）
-604:    [[1, 711], [2, 712]],   // 2: 2本目（待ち16分・目的地 11:52 着）
-625:    [[0, 600], [2, 610]],   // 0: 直通（目的地 10:10 着）
-tools/test-itinreturn.mjs:73:    "乗り換えも実際に降りたバス停から戻る");
-tools/test-itinreturn.mjs:77:    "降りて歩く形は、降りた乗り換えバス停から戻る");
-tools/test-arriveby.mjs:124:assert.ok(reachStart >= 0 && transferStart > reachStart, "乗り換え探索の材料が切り出せる");
-tools/test-arriveby.mjs:161:  [[0, 430], [1, 450]],
-tools/test-arriveby.mjs:162:  [[0, 460], [1, 475]],
-tools/test-arriveby.mjs:163:  [[0, 480], [1, 492]],
-tools/test-arriveby.mjs:164:  [[0, 500], [1, 520]],
-tools/test-arriveby.mjs:214:    [[0, 480], [1, 492]], // 8:12着
-tools/test-arriveby.mjs:215:    [[0, 500], [1, 520]], // 8:40着
-tools/test-tram.mjs
-
-exec
-/bin/bash -lc "cd cloudflare; sed -n '345,353p;538,549p;560,567p;595,602p' tools/test-route.mjs; rg -n 'pos|tramItineraryCard|for \\(const end' public/js/tram.js | head -32; rg -n '乗り換え|乗換|\\[\\[0,' tools/test-tram.mjs | head -25" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 0ms:
-    [300, 120, place, "九品寺交差点"], // 徒歩込みで同着
-  ]) {
-    const stops = [
-      { id: "o", name: "保田窪一丁目" },
-      { id: "a", name: "九品寺交差点", lat: place.lat + first / 111000, lon: place.lon },
-      { id: "b", name: "水道町", lat: place.lat + later / 111000, lon: place.lon },
-      { id: "x", name: "乗換駅", lat: 32.8, lon: 130.75 },
-    ];
-    for (const transfer of [false, true]) {
-const walkStops = [
-  { id: "o", name: "出発地", lat: 32.8, lon: 130.7 },
-  { id: "x", name: "乗換駅", lat: 32.802, lon: 130.7 },
-  { id: "d", name: "目的地", lat: 32.8058, lon: 130.7 },
-];
-const walkPlace = { lat: 32.8058, lon: 130.7 };
-
-// 出発モード：16分待って1分乗る乗り換え（10:27着）より、乗換駅で
-// 降りて歩く方（10:10着＋徒歩約6分）が早いので、歩く案に置き換える。
-{
-  const env = makeRouteEnv(walkStops, [
-    [[0, 600], [1, 610]],   // 0: 1本目（乗換駅 10:10 着）
-  assert.equal(cards[0].node.destArrival, undefined, "乗り換えカードは出ない");
+for (const fixture of [{ minutes: 0 }, { toPoint: a }, { toPoint: [null, c[1]] },
+  { sameName: true, fromPlatform: "" }, { sameName: true, missingRide: true }, { ambiguous: true }, { terminal: true }]) {
+  const result = await renderDiagram({ ...transferOptions, transfer: transferFixture(fixture) });
+  assert.equal(result.button, undefined);
+  assert.deepEqual(result.urls, []);
 }
-
-// 出発モード：乗り換え地点から目的地まで遠い（徒歩39分）時は、
-// 歩く案は出さず乗り換えカードのままにする。
-{
-  const env = makeRouteEnv(walkStops, [
-    [[0, 600], [1, 610]],
-  assert.equal(cards[0].node.arr, at(612), "残るのは直通");
+for (const options of [{ road: false }, { switchPending: true }]) {
+  const result = await renderDiagram({ ...transferOptions, transfer: transferFixture(), ...options });
+  assert.deepEqual(result.urls, [transferUrl]);
+  assert.equal(result.modal.hidden, true);
+  assert.equal(result.rows, undefined);
 }
+const transferRetry = await renderDiagram({ ...transferOptions, transfer: transferFixture(), road: false, retry: true });
+assert.deepEqual(transferRetry.urls, [transferUrl, transferUrl]);
+assert.ok(transferRetry.rows);
 
-// 到着モード：歩く案が直通に支配されない（直通より早く着ける）時は
-// 乗り換えカードの代わりに歩く案を出す。
-{
-  const env = makeRouteEnv(walkStops, [
-    [[0, 700], [2, 730]],   // 0: 直通（11:40発・12:10着）
-42:      for (let pos = 0; pos + 1 < calls.length; pos++) {
-43:        const [stop, arr, departure, flags] = calls[pos];
-47:        visit({ tram, route, head, calls, start, pos, stop, dep, board: tram.stops[stop] });
-82:    const pos = calls?.findIndex(([stop, time]) => data.stops[stop].id === id && time === minutes);
-83:    if (!(pos >= 0) || pos === calls.length - 1) return [];
-84:    const bus = { route, head, index, day, position: pos, stopId: id };
-85:    const dep = live.trip ? estimate(bus, pos, true, live).predicted : scheduled;
-87:    return [{ bus, live, calls, pos, stop: id, dep, start: day.start, board: stopsById.get(id), route, head }];
-91:function tramRideAlight(ride, pos) {
-92:  const call = ride.calls[pos];
-95:    return { stop: call[0], place: ride.tram.stops[call[0]], arr: ride.start + call[1], pos };
-99:  const arr = ride.live.trip ? estimate(ride.bus, pos, false, ride.live).predicted : ride.start + call[1] * 60;
-100:  return { stop: place.id, place, arr, pos };
-105:  for (let pos = ride.pos + 1; pos < ride.calls.length; pos++) {
-106:    const stop = ride.tram ? ride.calls[pos][0] : data.stops[ride.calls[pos][0]].id;
-109:    const end = tramRideAlight(ride, pos);
-118:function tramItineraryCard(firstRide, originWalk, last, firstEnd, transferWalk, destination, now, origin) {
-123:    start: entry.start, from: entry.pos, to: exit.pos, route: entry.route, head: entry.head }
-124:    : { bus: entry.bus, alightPosition: exit.pos };
-210:    for (let pos = first.pos + 1; pos < first.calls.length; pos++) {
-211:      const toTram = tramStopsByBusId.get(data.stops[first.calls[pos][0]].id);
-213:      const end = tramRideAlight(first, pos);
-230:    for (let pos = first.pos + 1; pos < first.calls.length; pos++) {
-231:      const end = tramRideAlight(first, pos);
-292:      for (let pos = ride.pos + 1; pos < ride.calls.length; pos++) {
-293:        const [stop, , , flags] = ride.calls[pos];
-316:    tramItineraryCard(first, walk, last, end, transferWalk, destination, now,
-128:  trips: [[[0, 541], [1, 550]], [[1, 561], [2, 575]], [[0, 542], [3, 590]]],
-135:  trips: [[0, 0, "市電目的地", [[0, 543 * 60], [1, 554 * 60], [2, 559 * 60], [3, 565 * 60]]],
-136:    [0, 1, "次の行き先", [[0, 560 * 60], [1, 571 * 60]]]],
-234:  "運行情報の遅れにより徒歩乗り換えに間に合わない");
-239:  trips: [...fixtureData.trips.slice(0, 2), [[0, 542], [4, 562]]],
-
-exec
-/bin/bash -lc "cd cloudflare; sed -n '205,239p' public/js/tram.js; sed -n '117,140p;222,245p' tools/test-tram.mjs; sed -n '153,172p' tools/test-route.mjs" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 0ms:
-    for (const [id, walk] of links[tramStopIndex]) {
-      appendTramOption(tramStopsByBusId, id, [tramStopIndex, walk]);
-    }
-  }
-  for (const first of firstBusRides) {
-    for (let pos = first.pos + 1; pos < first.calls.length; pos++) {
-      const toTram = tramStopsByBusId.get(data.stops[first.calls[pos][0]].id);
-      if (!toTram) continue;
-      const end = tramRideAlight(first, pos);
-      if (!end || end.arr > lastDepartureLimit) continue;
-      for (const [tramStopIndex, walk] of toTram) {
-        recordTramConnection(journeys, first, busStartWalk, end, tramFinishesByStop.get(tramStopIndex), walk);
-      }
-    }
-  }
-}
-
-function connectFromTram(tram, firstTramRides, tramOriginWalks, links, busFinishesByStop, tramFinishesByStop, transferLimit, journeys) {
-  const tramStopsByName = new Map();
-  for (const tramStopIndex of tramFinishesByStop.keys()) {
-    const name = tram.stops[tramStopIndex].name;
-    appendTramOption(tramStopsByName, name, tramStopIndex);
-  }
-  for (const first of firstTramRides) {
-    const walk = tramOriginWalks.get(first.stop);
-    for (let pos = first.pos + 1; pos < first.calls.length; pos++) {
-      const end = tramRideAlight(first, pos);
-      if (!end || end.arr > transferLimit) continue;
-      for (const [id, minutes] of links[end.stop]) recordTramConnection(journeys, first, walk, end, busFinishesByStop.get(id), minutes);
-      for (const tramStopIndex of tramStopsByName.get(end.place.name) ?? []) {
-        recordTramConnection(journeys, first, walk, end, tramFinishesByStop.get(tramStopIndex), transferWalkMinutes(end.place, tram.stops[tramStopIndex]));
-      }
-    }
-  }
-}
-
-const day = Date.parse("2026-12-07T00:00:00+09:00") / 1000;
-const now = day + 9 * 3600;
-const group = { start: "20250601", end: "20270331", mask: "1111111", add: [], rem: [] };
-const stop = (id, name, lat) => ({ id, name, lat, lon: 130.7 });
-const fixtureStops = [
-  stop("o", "バス出発", 32.78), stop("x", "桜町バスターミナル", 32.8),
-  stop("d", "バス目的地", 32.84), stop("t", "市電目的地", 32.82),
-];
-const fixtureData = {
-  stops: fixtureStops, groups: [group], routes: ["バス"], heads: ["目的地"],
-  trips: [[[0, 541], [1, 550]], [[1, 561], [2, 575]], [[0, 542], [3, 590]]],
-  times: { o: { 0: [[541, 0, 0, 0], [542, 0, 0, 2]] }, x: { 0: [[561, 0, 0, 1]] } },
-};
-const fixtureTram = {
-  start: group.start, end: group.end, fare: 200, groups: [group], routes: [["A系統", "#E50014"], ["B系統", "#005BAC"]],
-  stops: [stop("shiden:o", "市電出発", 32.79), stop("shiden:x", "辛島町", 32.8025),
-    stop("shiden:m", "途中電停", 32.81), stop("shiden:t", "市電目的地", 32.82)],
-  trips: [[0, 0, "市電目的地", [[0, 543 * 60], [1, 554 * 60], [2, 559 * 60], [3, 565 * 60]]],
-    [0, 1, "次の行き先", [[0, 560 * 60], [1, 571 * 60]]]],
-};
-const target = (ids, place = null) => ({ place, ids: new Set(ids), wideIds: new Set(ids), walkByName: new Map() });
-const fixture = harness(route, departures, fixtureData, fixtureTram);
-const contents = n => typeof n === "string" ? n : [n.value, ...n.children.map(contents)].filter(Boolean).join(" ");
+const both = await renderDiagram({
+  ...transferOptions, destination: publicDestination, walkDestMinutes: 2,
+  transfer: transferFixture({ finalWalk: true }),
 });
-assert.equal(map.busLines.length, 1);
-assert.equal(map.walks.length, 1);
+assert.ok(both.finalButton);
+both.close();
+assert.equal(both.button.focused, true);
+assert.equal(both.finalButton.focused, undefined);
+await both.finalButton.click();
+both.close();
+assert.equal(both.finalButton.focused, true);
+assert.deepEqual(both.urls, [transferUrl, expectedPublicUrl]);
 
-const tramToBus = await collect(fixture, fixtureTram, "市電出発", ["d"], fixtureTram.stops[0]);
-assert.ok(tramToBus.some(card => card.candidate.ride1.tram && card.candidate.ride2?.bus));
-assert.ok((await collect(fixture, fixtureTram, "市電出発", ["t"], fixtureTram.stops[0]))
-  .some(card => card.kind === "direct"));
-assert.deepEqual(await collect(fixture, { ...fixtureTram, end: "20261206" }, "バス出発", ["t"]), []);
-assert.deepEqual(await collect(fixture, fixtureTram, "バス出発", ["t"], null, day + 564 * 60), []);
-const delayed = harness(route, departures, fixtureData, fixtureTram, null, { 0: { delay: 120 } });
-assert.deepEqual(await collect(delayed, fixtureTram, "バス出発", ["t"]), [],
-  "運行情報の遅れにより徒歩乗り換えに間に合わない");
+console.log("walk diagram steps, landmarks, OSRM coordinates, minutes and button guards passed");
 
-const rankingData = {
-  ...fixtureData,
-  stops: [...fixtureStops, stop("far", "遠い降車停", 32.823)],
-  trips: [...fixtureData.trips.slice(0, 2), [[0, 542], [4, 562]]],
-};
-const ranking = harness(route, departures, rankingData, fixtureTram);
-ranking.toggle.on = true;
-await ranking.render("バス出発", target(["far"], { name: "行き先", lat: 32.82, lon: 130.7 }), now);
-const top = ranking.results.children.find(entry => entry.tag === "article" && entry.className === "bus");
-assert.match(contents(top), /最速 市電 時刻表のみ/, "乗り物を降りる時刻と目的地に着く時刻で順位が逆転する");
-  assert.equal(found[0].wait, 0, "待ち0分の乗り換えが従来どおり出る");
-  assert.equal(found[0].transferWalkMinutes, 0);
-  assert.equal(found[0].destArrival, start + 640 * 60);
+function cameraEnvironment({ orientation = {}, mediaDevices } = {}) {
+  const elements = new Map();
+  const listeners = new Map();
+  let refresh;
+  let time = now;
+  function $(id) {
+    if (!elements.has(id)) {
+      elements.set(id, {
+        hidden: id === "walk-direction-camera-view",
+        disabled: false,
+        srcObject: null,
+        addEventListener() {},
+        removeAttribute() {},
+        focus() {},
+        play: async () => {},
+        style: {},
+        dataset: {},
+      });
+    }
+    return elements.get(id);
+  }
+
+  const context = {
+    $,
+    window: {
+      DeviceOrientationEvent: orientation,
+431fbc8 Merge pull request #742 from tajumaru/feat/fix-ad
+431fbc8 Merge pull request #742 from tajumaru/feat/fix-ad
+
+exec
+/bin/bash -lc "cd cloudflare; rg '502|APP_VERSION' tools/test-sw.mjs src |head; rg '502' -g '*.json' -g '"'!public/**'"' |cut -c1-100|head; sed -n '1158,1168p' public/style.css; rg -B2 -A4 'id=\"walk-direction-modal\"' public/index.html; rg -n 'direction|children\\[' tools/test-walkdiagram.mjs|tail -20; head -35 public/style.css" in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+ succeeded in 0ms:
+src/worker.js:          return Response.json({ error: error.message }, { status: 502, headers: { "Cache-Control": "no-store" } });
+src/worker.js:      { status: 502, headers: { "Cache-Control": "no-store" } });
+src/worker.js:      if (!asset.ok) return new Response(null, { status: 502 });
+tools/test-sw.mjs:const expectedCache = "busdoko-v502";
+tools/test-sw.mjs:// 印（meta）と JS の APP_VERSION を照合して読み直すので、三者が常に
+tools/test-sw.mjs:  const jsVersion = Number(core.match(/const APP_VERSION = (\d+);/)?.[1]);
+tools/test-sw.mjs:  assert.equal(jsVersion, swVersion, "core.js の APP_VERSION が SW の版と一致する");
+src/bus-lookup.mjs:  "20250101", "20250113", "20250211", "20250223", "20250224", "20250320",
+  .family-board-head .family-board-picked { flex: 1 1 auto; margin: 0; }
+  .family-board-clear { font-weight: 700; color: var(--alert); background: transparent; border: 0; box-shadow: none; padding: .4rem .5rem; }
+  /* 自宅登録モーダルをホームのカードと検索フォームにそろえる。 */
+  .walk-diagram-open { margin: .6rem 0; min-height: 44px; }
+  .walk-diagram-list { list-style: none; margin: .6rem 0 0; padding: 0; }
+  .walk-diagram-card { background: white; border: 1px solid var(--line); border-radius: 1rem; padding: .8rem .9rem; overflow-wrap: anywhere; }
+  .walk-diagram-endpoint, .walk-diagram-turn { display: flex; align-items: center; gap: .5rem; font-weight: 650; }
+  .walk-diagram-turn svg { display: block; }
+  .walk-diagram-segment { margin-left: 1.5rem; border-left: 2px dashed var(--line); padding: .55rem .7rem; color: var(--muted); font-weight: 650; }
+  #walk-direction-modal #walk-direction-answer { font-size: 1.6rem; font-weight: 800; margin: .6rem 0; }
+  #walk-direction-modal button { min-height: 44px; }
+  </div>
+</div>
+<div id="walk-direction-modal" class="family-modal" role="dialog" aria-modal="true" aria-labelledby="walk-direction-title" hidden>
+  <div class="family-box" id="walk-direction-text">
+    <div class="family-head">
+      <p id="walk-direction-title" class="family-title">方向あってる？</p>
+      <button type="button" id="walk-direction-close">閉じる</button>
+40:assert.deepEqual(multiple.slice(1, 3).map(step => step.direction), ["right", "left"]);
+54:assert.equal(noisy[1].direction, "right");
+103:  const directionCalls = [];
+144:    openWalkDirection(latlngs, names) { directionCalls.push({ latlngs, names }); },
+187:    row = (transfer ? nodes["itinerary-steps"].children[2] : nodes["itinerary-steps"].children.at(-2)).children.at(-1);
+191:  const transferButton = () => nodes["itinerary-steps"].children[2].children.at(-1).children
+197:  const status = button && row.children[row.children.indexOf(button) + 1];
+201:  return { urls, button, row, rows: content.children[0]?.children, firstStatus, status,
+202:    direction: content.children[1], directionCalls, modal: nodes["walk-diagram-modal"], close: env.closeWalkDiagram,
+203:    finalButton: transfer && nodes["itinerary-steps"].children[5]?.children.at(-1).children
+210:assert.equal(simpleDiagram.direction.text, "方向あってる？");
+211:simpleDiagram.direction.click();
+212:assert.deepEqual(simpleDiagram.directionCalls, [{
+239:assert.equal(diagram.direction.text, "方向あってる？");
+240:diagram.direction.click();
+242:assert.deepEqual(diagram.directionCalls, [{
+254:  assert.match(same.direction.text, /方向ははっきりしません/);
+255:  assert.deepEqual(same.directionCalls, []);
+296:  assert.equal(result.direction, undefined);
+395:  assert.equal(result.direction, undefined);
+/* Kumamoto BusDoko の画面スタイル（段階2で index.html から分離）。
+   見た目は分離前と同一。スプラッシュも含め全ルールをここに置く:
+   <head> の <link rel="stylesheet"> はレンダリングブロックのため、
+   読み込みが終わるまで描画されず FOUC は起きない。 */
+  :root { color-scheme: light; font-family: system-ui, sans-serif;
+    --ink: #26241f; --bg: #eceae4; --surface: #fbf9f3; --primary: #33322e; --primary-dark: #26251f;
+    --primary-ink: #f3efe4; --accent: #c9a227; --line: #d8d2bd; --muted: #6f6a5c; --warn: #f5edd3; --hover: #e8e2cf; --alert: #b3261e; --alert-bg: #fbeae8; --alert-ink: #7c1a14;
+    color: var(--ink); background: var(--bg); }
+  :root[data-font="large"] { font-size: 112.5%; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  /* 勝利の日と翌日は、通常モードのどの画面でも背景を赤くする。
+     当初はホーム画面だけだったが、お気に入り・設定・帰る画面が
+     白いままなのは変だと本人の指摘（2026-12-14）で全画面に広げた。 */
+  body.roasso-win:not(.simple-mode) {
+    background: #cd2129 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Crect width='72' height='72' fill='%23cd2129'/%3E%3Cpath d='M0 0 L36 0 L18 31 Z' fill='%23c11d24'/%3E%3Cpath d='M36 0 L72 0 L54 31 Z' fill='%23d82831'/%3E%3Cpath d='M18 31 L54 31 L36 62 Z' fill='%23c61f27'/%3E%3Cpath d='M0 0 L18 31 L0 62 Z' fill='%23d2262f'/%3E%3Cpath d='M72 0 L72 62 L54 31 Z' fill='%23bf1c23'/%3E%3Cpath d='M0 62 L36 62 L18 72 L0 72 Z' fill='%23d2262f'/%3E%3Cpath d='M36 62 L72 62 L72 72 L54 72 Z' fill='%23c11d24'/%3E%3C/svg%3E");
+  }
+  /* ロアッソ勝利の日は背景が赤くなるため、背景の上に直接乗る文字
+     （当番医の入口と天気の出典）だけ明るい色に変える。カードの中の
+     文字は従来どおり（2026-12-13、実機で当番医の文字が見えないと
+     本人の指摘）。 */
+  body.roasso-win:not(.simple-mode) #delay-map-entry { color: #f7f2df; border-bottom-color: rgba(247, 242, 223, .55); }
+  /* お気に入り・設定・当番医の画面で、赤い背景の上に直接乗る
+     見出しと説明文が読めない（本人の指摘 2026-12-14）。カードの
+     中の文字は従来どおり。 */
+  body.roasso-win:not(.simple-mode) :is(#favorites-title, #my-route-title, #settings-title, #duty-title, #create-title) { color: #f7f2df; }
+  body.roasso-win:not(.simple-mode) :is(.my-route-intro, .my-route-help, #my-route-status, #bottom-favorites-status, #status) { color: #f3e9d2; }
+  body.roasso-win:not(.simple-mode) #delay-map-entry:not([hidden]):hover { background: rgba(255, 255, 255, .14); }
+  /* display: flow-root で子要素の上マージンがヘッダーの外へ突き抜ける
+     （マージンの相殺）のを防ぐ。帯（.led）をヘッダーの外へ出したため、
+     注記の margin-top が帯との間にページ背景の白い帯を作っていた。 */
+  header { display: flow-root; background: var(--primary); color: var(--primary-ink); padding: 0 0 1.2rem; border-bottom: 5px solid var(--accent); }
+  /* 看板（帯）はヘッダーの外（body 直下）に置き、スクロールしても
+     上端に残るようにする。残るのは帯だけで、日付の注記と設定ピルは
+     ヘッダー側に残って流れていく。 */
+
+exec
+/bin/bash -lc "cd cloudflare; rg -in 'leaflet' public/{index.html,js/places.js}; sed -n '285,300p' tools/test-walkdiagram.mjs; sed -n '89,108p' tools/test-walkdirection.mjs; rg 'color: \"#' public/js/places.js|head; rg 'walk-diagram-modal' public/style.css" in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+ exited 1 in 0ms:
+public/js/places.js:315:  // 左下の旗＋Leaflet 表記（prefix）は出さない。OSM のクレジットは残す。
+public/js/places.js:356:  const ready = await ensureLeaflet();
+public/js/places.js:547:  // 施設一覧の開閉でも地図の高さが変わるので、Leaflet の表示範囲を更新する。
+public/js/places.js:603:  const ready = await ensureLeaflet();
+public/js/places.js:663:  const ready = await ensureLeaflet();
+public/js/places.js:726:  const ready = await ensureLeaflet();
+public/js/places.js:807:  const ready = await ensureLeaflet();
+public/js/places.js:819:  // 出典は Leaflet の出典欄にも出す（利用条件の指定どおり）。
+assert.deepEqual(rounded.rows.filter(row => row.className === "walk-diagram-segment").map(row => row.text),
+  ["降りてから 約3分 歩きます", "約2分 歩く", "約2分 歩く"]);
+
+const expectedPublicUrl =
+  `https://routing.openstreetmap.de/routed-foot/route/v1/driving/${a[1]},${a[0]};${d[1]},${d[0]}?overview=full&geometries=geojson`;
+for (const kind of ["direct", "transfer"]) {
+  const result = await renderDiagram({ destination: publicDestination, kind, openTwice: true });
+  assert.equal(result.button.text, "降りたあとの歩き方を見る");
+  assert.deepEqual(result.urls, [expectedPublicUrl]);
+  assert.deepEqual(endpointText(result.rows[1]), expectedStart);
+  assert.deepEqual(endpointText(result.rows.at(-1), "行き先から探す"), [facility.name]);
+  assert.equal(result.direction, undefined);
 }
 
-// --- 到着指定では、徒歩も含めて間に合う便だけを候補にする ---
-{
-  const tripList = [...trips, [[1, 625], [3, 631]]];
-  const times = { ...fullTimes, "x-near": { 0: [[620, 0, 0, 1], [625, 1, 0, 4]] } };
-  const arrivalEnv = makeEnv(times, tripList);
-  const found = await arrivalEnv.transferOptions("出発地", destIds, start + 590 * 60,
-    start + 643 * 60, () => start + 638 * 60);
-  assert.equal(found.length, 1);
-  assert.equal(found[0].destArrival, start + 631 * 60, "先発が徒歩込みで遅ければ後発の乗り継ぎを探す");
+// 保存した JSON からチップを再描画し、選び直した行き先で図の表示条件を検証する。
+for (const flag of [true, undefined, false, "true"]) {
+  const context = {
+    $,
+    window: {
+      DeviceOrientationEvent: orientation,
+      addEventListener: (type, callback) => listeners.set(type, callback),
+      removeEventListener: type => listeners.delete(type),
+    },
+    document: { hidden: false, addEventListener() {} },
+    navigator: { mediaDevices },
+    Date: { now: () => time },
+    setInterval: callback => { refresh = callback; },
+    clearInterval: () => { refresh = undefined; },
+  };
+  runInNewContext(readFunction(places, "distanceMeters") + "\n" + direction, context);
+  const session = { latlngs: straight, positions: positions([40]), camera: null };
+  return { $, listeners, context, session, advance(ms) { time += ms; refresh?.(); } };
 }
-{
-  const slowTrips = Array.from({ length: 61 }, (_, i) => [[0, 400 + i], [1, 465]]);
-  const tripList = [...trips, ...slowTrips];
-  const times = { ...fullTimes, o: { 0: [
-    ...slowTrips.map((_, i) => [400 + i, 0, 0, trips.length + i]),
+
+const { context: { walkDirectionArrow, walkDirectionCameraBearing } } = cameraEnvironment();
+for (const [bearing, heading, angle, result] of [
 
 codex
-I found two places that build transfers, one for buses and one for routes involving streetcars. I’ll apply the rule before either search accepts a connection. Several existing tests use one-stop rides as stand-ins for normal transfers, so I’ll add intermediate stops to keep those tests meaningful.
+I verified that `origin/main` is at v502. I’ll bump all four version references to v503 and add a separate compass view that reuses the camera check’s bearing calculation. The existing camera button will keep its current visibility rules.
 exec
-/bin/bash -lc "cd cloudflare; rg -A10 'function recordTramConnection' public/js/tram.js; rg 'fixtureStops|\\[4,|to: 1|Position|from:|\\[1, 554' tools/test-tram.mjs; rg 'version|495' public/js/detail.js | head; git show --stat 0ff110c | tail -6" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 292ms:
-function recordTramConnection(journeys, first, walk, end, candidates, transferWalk) {
-  if (!candidates) return;
-  const earliest = end.arr + transferWalk * 60;
-  const latest = end.arr + 3600;
-  let best = null;
-  for (let i = firstTramConnectionIndex(candidates, earliest); i < candidates.length; i++) {
-    const last = candidates[i];
-    if (last.ride.dep > latest) break;
-    if (first.tram && last.ride.tram && first.route === last.ride.route) continue;
-    if (!best || last.total < best.total) best = last;
-  }
-    "transferCautionText", "secondLeg", "transferOptions", "directAlightPosition", "arriveByOptions", "directOptions",
-const fixtureStops = [
-  stops: fixtureStops, groups: [group], routes: ["バス"], heads: ["目的地"],
-  trips: [[0, 0, "市電目的地", [[0, 543 * 60], [1, 554 * 60], [2, 559 * 60], [3, 565 * 60]]],
-  stops: [...fixtureStops, stop("far", "遠い降車停", 32.823)],
-  trips: [...fixtureData.trips.slice(0, 2), [[0, 542], [4, 562]]],
-  ctx.translate(745, ctx.measureText(route).width > 360 ? 495 : 475);
-
- cloudflare/public/index.html | 2 +-
- cloudflare/public/js/core.js | 2 +-
- cloudflare/public/sw.js      | 2 +-
- cloudflare/tools/test-sw.mjs | 2 +-
- 4 files changed, 4 insertions(+), 4 deletions(-)
-
-exec
-/bin/bash -lc "cd cloudflare; rg -n 'transferWalkMinutes|secondLeg' tools/test-tram.mjs; rg -n 'transferWalkMinutes|secondLeg' public/js/departures.js | head; rg 'trips|\\[0, ' tools/test-route.mjs | head -16" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
+/bin/bash -lc "cd cloudflare; rg -A20 'function ensureLeaflet' public/js; sed -n '596,628p' public/js/places.js; rg 'walk-diagram|walk-direction' public/index.html|head; rg 'トークン' ARCHITECTURE.md|head" in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
  succeeded in 0ms:
-73:    "serviceDay", "runsOn", "callAllowsDrop", "transferWalkMinutes", "transferMarginMinutes",
-74:    "transferCautionText", "secondLeg", "transferOptions", "directAlightPosition", "arriveByOptions", "directOptions",
-211:assert.equal(busToTram.candidate.transferWalkMinutes, 4);
-460:function transferWalkMinutes(fromStop, toStop) {
-469:// secondLeg が「徒歩で間に合わない乗り換え（待ち < 徒歩）」を候補から
-529:async function secondLeg(xStop, arrival, day0, destinationIds, originIds, state, arrivalLimit, destWalkSeconds) {
-538:    const walkMinutes = transferWalkMinutes(xStop, stopsById.get(xid));
-587:              arrStopName: stop.name, transferWalkMinutes: leg2.walkMinutes,
-665:      const result = await secondLeg(xStop, arrival, leg1.day, destinationIds, originIdSet, state, deadline === null ? undefined : arrivalLimit, destWalkSeconds);
-682:        transferWalkMinutes: result.transferWalkMinutes,
-const trips = [
-  [[0, 600], [1, 620]],   // 0: 1本目（出発地→乗換駅・近いのりば）
-function makeEnv(times, tripList = trips) {
-  const data = { stops, trips: tripList, times, groups: [{}], routes: [], heads: [] };
-  const tripList = [...trips, [[1, 610], [3, 670]], [[1, 615], [3, 630]]];
-  const tripList = [...trips,
-    [[0, 590], [1, 600]],   // 4: 1本目（出発地→乗換駅 10:00着）
-  const tripList = [...trips, [[1, 625], [3, 631]]];
-  const slowTrips = Array.from({ length: 61 }, (_, i) => [[0, 400 + i], [1, 465]]);
-  const tripList = [...trips, ...slowTrips];
-    ...slowTrips.map((_, i) => [400 + i, 0, 0, trips.length + i]),
-  const tripList = [...trips, [[0, 1450], [1, 1465]], [[1, 1470], [3, 1490]]];
-  const data = { stops: stopList, trips: tripList, times, groups: [{}], routes: [], heads: [] };
-      const trips = transfer ? [[[0, 445], [3, 450]], [[3, 455], [1, 465], [2, 467]]]
-        : [[[0, 445], [1, 465], [2, 467]]];
-      const env = makeRouteEnv(stops, trips, times, new Map(), destination);
+public/js/map.js:function ensureLeaflet() {
+public/js/map.js-  if (window.L) return Promise.resolve(true);
+public/js/map.js-  if (!leafletPromise) {
+public/js/map.js-    leafletPromise = new Promise(resolve => {
+public/js/map.js-      const link = document.createElement("link");
+public/js/map.js-      link.rel = "stylesheet";
+public/js/map.js-      link.href = "/vendor/leaflet/leaflet.css";
+public/js/map.js-      const script = document.createElement("script");
+public/js/map.js-      script.src = "/vendor/leaflet/leaflet.js";
+public/js/map.js-      const fail = () => {
+public/js/map.js-        link.remove();
+public/js/map.js-        script.remove();
+public/js/map.js-        leafletPromise = undefined;
+public/js/map.js-        resolve(false);
+public/js/map.js-      };
+public/js/map.js-      link.onload = () => document.head.append(script);
+public/js/map.js-      link.onerror = fail;
+public/js/map.js-      script.onload = () => {
+public/js/map.js-        // 既定マーカー画像の参照先を自前ホストに固定する
+public/js/map.js-        // （通常は divIcon しか使わないが、保険として）。
+public/js/map.js-        if (!window.L) return fail();
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+  if (place.mapPick || place.name === mapPickName) return openMapPick($("place-map-open"), place);
+  $("place-map-title").textContent = `${placeLabelOf(place)} の地図`;
+  const status = $("place-map-status");
+  status.hidden = true;
+  status.textContent = "";
+  const request = openPlaceMapModal();
+  const ready = await ensureLeaflet();
+  if (request !== placeMapRequest) return;
+  if (!ready) {
+    status.hidden = false;
+    status.textContent = "地図を読み込めませんでした。";
+    return;
+  }
+  await ensureGeo();
+  if (request !== placeMapRequest) return;
+  ensurePlaceMap();
+  placeMapLayer?.remove();
+  const group = L.layerGroup();
+  const bounds = [[lat, lon]];
+  // 行き先の印の上に「行き先」バッジを重ねる。
+  const pinClass = pirateStatueNames.has(place.name) ? "place-pin-pirate map-pin-pirate" : "place-pin-mark";
+  L.marker([lat, lon], {
+    icon: L.divIcon({
+      className: "",
+      html: `<div class="place-pin-wrap"><span class="place-pin">行き先</span><span class="${pinClass}"></span></div>`,
+      iconSize: [40, 54],
+      iconAnchor: [20, 54],
+    }),
+  }).addTo(group).bindTooltip(element("span", placeLabelOf(place)),
+    { permanent: true, direction: "bottom", offset: [0, 8], className: "stop-label" });
+  // 一覧に出ている最寄りバス停（詳細画面の地図と同じピン＋名前）。
+  for (const { stop } of destination.stops ?? []) {
+<div id="walk-diagram-modal" class="family-modal" role="dialog" aria-modal="true" aria-labelledby="walk-diagram-title" hidden>
+      <p id="walk-diagram-title" class="family-title">降りたあとの歩き方</p>
+      <button type="button" id="walk-diagram-close">閉じる</button>
+    <div id="walk-diagram-content"></div>
+<div id="walk-direction-modal" class="family-modal" role="dialog" aria-modal="true" aria-labelledby="walk-direction-title" hidden>
+  <div class="family-box" id="walk-direction-text">
+      <p id="walk-direction-title" class="family-title">方向あってる？</p>
+      <button type="button" id="walk-direction-close">閉じる</button>
+      <p id="walk-direction-answer">わからない</p>
+      <p id="walk-direction-next">もう少し歩くと分かることがあります。図と地図でも確かめてください。</p>
+
+exec
+/bin/bash -lc "cd cloudflare
+sed -i 's/busdoko-v502/busdoko-v503/' public/sw.js tools/test-sw.mjs
+sed -i 's/APP_VERSION = 502/APP_VERSION = 503/' public/js/core.js
+sed -i 's/content=\"502\"/content=\"503\"/' public/index.html
+python3 - <<'PY'
+p='public/js/route.js'
+s=open(p).read().replace('  walkDiagramOpener = opener;', '''  if (latlngs.length >= 2) {
+    const compass = element(\"button\", \"コンパスで方向を確認\", \"walk-diagram-open\");
+    compass.type = \"button\";
+    compass.addEventListener(\"click\", () => openWalkCompass(latlngs));
+    content.append(compass);
+  }
+  walkDiagramOpener = opener;''')
+open(p,'w').write(s)
+p='public/index.html'
+s=open(p).read().replace('<div id=\"walk-direction-modal\"', '''<div id=\"walk-compass-modal\" class=\"family-modal\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"walk-compass-title\" hidden>
+  <div class=\"family-box\">
+    <div class=\"family-head\">
+      <p id=\"walk-compass-title\" class=\"family-title\">コンパスで方向を確認</p>
+      <button type=\"button\" id=\"walk-compass-close\">閉じる</button>
+    </div>
+    <p class=\"family-note\">スマホを水平に持ち、上端を進む方向に向けてください。</p>
+    <div id=\"walk-compass-frame\">
+      <div id=\"walk-compass-map\"></div>
+      <button type=\"button\" id=\"walk-compass-toggle\" aria-label=\"スマホの向きを上にする\" aria-pressed=\"false\" disabled>
+        <svg width=\"32\" height=\"32\" viewBox=\"0 0 32 32\" aria-hidden=\"true\">
+          <path fill=\"var(--alert)\" d=\"M16 1 23 16H9Z\"/>
+          <path fill=\"var(--muted)\" d=\"M16 31 23 16H9Z\"/>
+        </svg>
+      </button>
+      <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noopener\">© OpenStreetMap contributors</a>
+    </div>
+    <p id=\"walk-compass-answer\" role=\"status\"></p>
+    <div class=\"family-note\"><span id=\"walk-compass-mode\"></span> · <span class=\"walk-compass-here\">●</span> 現在地 · <span class=\"walk-compass-goal\">●</span> 行き先</div>
+  </div>
+</div>
+<div id=\"walk-direction-modal\"''')
+open(p,'w').write(s)
+PY
+cat >> public/style.css <<'EOF'
+
+  #walk-compass-frame { position: relative; overflow: hidden; isolation: isolate; width: min(100%, 56vh); aspect-ratio: 1; margin: auto; border-radius: .6rem; background: var(--bg); }
+  /* 一辺を対角線より長くして、45度回しても四隅を覆う。 */
+  #walk-compass-map { position: absolute; inset: -22%; pointer-events: none; }
+  #walk-compass-frame a { position: absolute; bottom: 0; left: 0; background: var(--surface); color: var(--ink); font-size: .7rem; padding: 0 .25rem; }
+  #walk-compass-toggle { position: absolute; right: .7rem; bottom: 1.6rem; width: 52px; height: 52px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: var(--surface); border: 2px solid var(--line); box-shadow: 0 2px 6px #0004; }
+  #walk-compass-toggle[aria-pressed=\"true\"] { border-color: var(--accent); }
+  #walk-compass-answer { text-align: center; font-weight: 800; font-size: 1.2rem; margin: .6rem 0; }
+  .walk-compass-here { color: #1665cf; }
+  .walk-compass-goal { color: var(--alert); }
+EOF
+sed -i '/"'^function closeWalkDirection() {/a'"\\  closeWalkCompass();' public/js/walk-direction.js
+rg 'walkDiagramOpener = opener' public/js/route.js; sed -n '104,124p' public/js/walk-direction.js" in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+ succeeded in 0ms:
+  walkDiagramOpener = opener;
+};
+
+let walkDirectionSession = null;
+let walkDirectionPhotoUrl = null;
+
+function walkDirectionArrow(routeBearing, heading) {
+  if (!Number.isFinite(routeBearing) || !Number.isFinite(heading)) {
+    return { angle: 0, result: "unknown" };
+  }
+  const angle = ((routeBearing - heading + 180) % 360 + 360) % 360 - 180;
+  const difference = Math.abs(angle);
+  const result = difference <= 30 ? "ok" : difference >= 150 ? "reverse" : "unknown";
+  return { angle, result };
+}
+
+function walkDirectionCameraBearing(route, position, now) {
+  if (!position || !isUsableWalkDirectionPosition(position) ||
+      position.at > now || now - position.at > 30000) return NaN;
+  const projection = projectWalkDirectionPoint(position, route);
+  if (!projection || projection.fraction === 1 || projection.distance > Math.max(30, position.accuracy)) return NaN;
+  // 経由点では、GPS の誤差で目標が利用者のどちら側にも見えうる。
+
+exec
+/bin/bash -lc "cd cloudflare
+cat >> public/js/walk-direction.js <<'EOF'
+
+// 徒歩の図と同じ経路を、歩き出す前に確認する。
+let walkCompassSession = null;
+
+function smoothWalkCompassHeading(previous, next) {
+  if ("'!Number.isFinite(previous)) return next;
+  const delta = (next - previous + 540) % 360 - 180;
+  return (previous + delta * 0.2 + 360) % 360;
+}
+
+function walkCompassVerdict(bearing, heading) {
+  if (!Number.isFinite(bearing) || !Number.isFinite(heading)) return "方向は分かりません";
+  const difference = walkDirectionAngle(bearing, heading);
+  if (difference <= 25) return "合ってます";
+  if (difference > 155) return "逆かもしれません";
+  return "道の線に向きを合わせてください";
+}
+
+function renderWalkCompass(session) {
+  const { heading, position, route } = session;
+  const available = Number.isFinite(heading);
+  const rotating = available && session.follow;
+  const rotation = `rotate(${rotating ? -heading : 0}deg)`;
+  $("walk-compass-map").style.transform = rotation;
+  const toggle = $("walk-compass-toggle");
+  toggle.disabled = !available;
+  toggle.setAttribute("aria-pressed", String(rotating));
+  toggle.querySelector("svg").style.transform = rotation;
+  $("walk-compass-mode").textContent = rotating ? "スマホの向きが上" : "北が上";
+  const bearing = walkDirectionCameraBearing(route, position, Date.now());
+  const answer = position ? walkCompassVerdict(bearing, heading) : "現在地が分かりません";
+  if ($("walk-compass-answer").textContent !== answer) $("walk-compass-answer").textContent = answer;
+}
+
+function updateWalkCompassMap(session) {
+  const { map, route, position } = session;
+  if (!map) return;
+  const bounds = L.latLngBounds(route);
+  if (position) {
+    const here = [position.lat, position.lon];
+    bounds.extend(here);
+    session.dot.setLatLng(here).addTo(map);
+  } else {
+    session.dot.remove();
+  }
+  // 回転後も経路全体が見えるよう、表示枠の内接円に収める。
+  const padding = Math.ceil(map.getSize().x * 0.28);
+  map.fitBounds(bounds, { padding: [padding, padding], maxZoom: 19, animate: false });
+}
+
+async function startWalkCompassOrientation(session) {
+  const orientation = window.DeviceOrientationEvent;
+  try {
+    if (orientation?.requestPermission && await orientation.requestPermission() !== "granted") return;
+  } catch {
+    return;
+  }
+  if (session !== walkCompassSession) return;
+  session.onHeading = event => {
+    const raw = readWalkDirectionHeading(event);
+    if (!Number.isFinite(raw)) return;
+    const screenAngle = window.screen?.orientation?.angle ?? window.orientation ?? 0;
+    session.heading = smoothWalkCompassHeading(session.heading, (raw + screenAngle + 360) % 360);
+    renderWalkCompass(session);
+    clearTimeout(session.headingExpiry);
+    session.headingExpiry = setTimeout(() => {
+      session.heading = NaN;
+      renderWalkCompass(session);
+    }, 5000);
+  };
+  window.addEventListener("deviceorientationabsolute", session.onHeading);
+  window.addEventListener("deviceorientation", session.onHeading);
+}
+
+async function openWalkCompass(route) {
+  if (walkCompassSession) return;
+  const session = { route, heading: NaN, follow: true, trigger: document.activeElement };
+  walkCompassSession = session;
+  // iOS の許可は Leaflet の読み込みを待たず、タップの中で求める。
+  void startWalkCompassOrientation(session);
+  $("walk-diagram-modal").inert = true;
+  $("walk-compass-modal").hidden = false;
+  $("walk-compass-close").focus();
+  renderWalkCompass(session);
+  function setPosition(position) {
+    if (session !== walkCompassSession) return;
+    clearTimeout(session.positionExpiry);
+    const age = position && Date.now() - position.at;
+    session.position = position && isUsableWalkDirectionPosition(position) && age >= 0 && age <= 30000
+      ? position : null;
+    if (session.position) session.positionExpiry = setTimeout(() => setPosition(null), 30001 - age);
+    updateWalkCompassMap(session);
+    renderWalkCompass(session);
+  }
+  session.watch = navigator.geolocation?.watchPosition(({ coords, timestamp }) => {
+    setPosition({ lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy, at: timestamp });
+  }, () => setPosition(null), { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+
+  const ready = await ensureLeaflet();
+  if (session !== walkCompassSession) return;
+  const container = $("walk-compass-map");
+  container.textContent = "";
+  if (!ready) {
+    container.textContent = "地図を読み込めませんでした";
+    container.style.inset = "0";
+    return;
+  }
+  container.style.inset = "";
+  const map = session.map = L.map(container, {
+    zoomControl: false, attributionControl: false, keyboard: false, dragging: false, zoomAnimation: false,
+  });
+  placeMapTileLayer().addTo(map);
+  L.polyline(route, { color: "#1665cf", weight: 5, opacity: 0.75 }).addTo(map);
+  const marker = { color: "#fff", weight: 3, fillOpacity: 1, radius: 9 };
+  L.circleMarker(route.at(-1), { ...marker, fillColor: "#b3261e" }).addTo(map);
+  session.dot = L.circleMarker(route[0], { ...marker, fillColor: "#1665cf" });
+  map.on("resize", () => updateWalkCompassMap(session));
+  updateWalkCompassMap(session);
+}
+
+function closeWalkCompass() {
+  const session = walkCompassSession;
+  if (!session) return;
+  walkCompassSession = null;
+  if (session.onHeading) {
+    window.removeEventListener("deviceorientationabsolute", session.onHeading);
+    window.removeEventListener("deviceorientation", session.onHeading);
+  }
+  if (session.watch != null) navigator.geolocation.clearWatch(session.watch);
+  clearTimeout(session.headingExpiry);
+  clearTimeout(session.positionExpiry);
+  session.map?.remove();
+  $("walk-compass-modal").hidden = true;
+  $("walk-diagram-modal").inert = false;
+  session.trigger?.focus();
+}
+
+$("walk-compass-close").addEventListener("click", closeWalkCompass);
+$("walk-compass-toggle").addEventListener("click", () => {
+  if (!walkCompassSession) return;
+  walkCompassSession.follow = !walkCompassSession.follow;
+  renderWalkCompass(walkCompassSession);
+});
+EOF
+sed -i '"'s/assert.equal(result.direction, undefined);/assert.equal(result.direction.text, \"コンパスで方向を確認\");/' tools/test-walkdiagram.mjs
+node tools/test-walkdiagram.mjs; node tools/test-walkdirection.mjs; node tools/test-sw.mjs 2>&1|tail -8; git status --short" in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+ succeeded in 995ms:
+walk diagram steps, landmarks, OSRM coordinates, minutes and button guards passed
+test-walkdirection: OK（GPS 判定 15 ケース、ソース検証 8 件、カメラ表示・フォールバック・停止）
+test-sw: OK（sw.js の構文、キャッシュ分岐、push / notificationclick ハンドラを確認）
+ M public/index.html
+ M public/js/core.js
+ M public/js/route.js
+ M public/js/walk-direction.js
+ M public/style.css
+ M public/sw.js
+ M tools/test-sw.mjs
+ M tools/test-walkdiagram.mjs
+ M ../codex-run.log
+ M ../codex-run2.log
+
+codex
+The compass view is wired up, and the three affected suites pass. I’ll add tests for the exact angle cutoffs, smoothing across north, and closing the view while iOS permission is pending.
+exec
+/bin/bash -lc "cd cloudflare; sed -n '24,38p;117,140p' tools/test-walkdirection.mjs; rg 'leaflet|\\[hidden\\]' public/style.css|head -12; ls tools/test-walk*; git diff --stat|head -12" in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+ succeeded in 499ms:
+const now = 100000;
+const point = (north, east = 0) => [32.8 + north * .00001, 130.7 + east * .00001];
+const straight = [point(0), point(200)];
+const corner = [point(0), point(100), point(100, 100)];
+function positions(norths, { east = 0, accuracy = 5, age = 0 } = {}) {
+  return norths.map((north, i) => {
+    const [lat, lon] = point(north, east);
+    return { lat, lon, accuracy, at: now - age - (norths.length - 1 - i) * 3000 };
+  });
+}
+
+const cases = [
+  ["約22m通過", straight, positions([180, 200, 220]), "passed"],
+  ["到着", straight, positions([160, 180, 200]), "arrived"],
+  ["わずかに通過", straight, positions([170, 190, 212]), "unknown"],
+assert.equal(walkDirectionCameraBearing(straight, positions([40])[0], now), 0);
+assert.ok(Number.isNaN(walkDirectionCameraBearing(straight, positions([210])[0], now)));
+assert.ok(Number.isNaN(walkDirectionCameraBearing(straight, positions([40], { age: 31000 })[0], now)));
+
+function assertTextView({ $, listeners, session }) {
+  assert.equal(session.camera, null);
+  assert.equal($("walk-direction-text").hidden, false);
+  assert.equal($("walk-direction-camera-view").hidden, true);
+  assert.equal($("walk-direction-camera").disabled, false);
+  assert.equal($("walk-direction-video").srcObject, null);
+  assert.equal(listeners.size, 0);
+}
+
+let cameraCalls = 0;
+const rejectedMedia = { getUserMedia: async () => { cameraCalls++; throw Error("denied"); } };
+for (const options of [
+  {},
+  { orientation: null, mediaDevices: rejectedMedia },
+  { orientation: { requestPermission: async () => "denied" }, mediaDevices: rejectedMedia },
+  { orientation: { requestPermission() { throw Error("denied"); } }, mediaDevices: rejectedMedia },
+]) {
+  const env = cameraEnvironment(options);
+  await env.context.startWalkDirectionCamera(env.session);
+  assertTextView(env);
+  body.roasso-win:not(.simple-mode) #delay-map-entry:not([hidden]):hover { background: rgba(255, 255, 255, .14); }
+  .norukuma-hitokoto[hidden] { display: none; }
+  .simple-mode:has(#simple-home[hidden]) .mode-switch { display: none; }
+  #delay-map-entry:not([hidden]) {
+  #delay-map-entry:not([hidden]):hover { background: var(--hover); }
+  #send-menu:not([hidden]) {
+  .leaflet-tooltip.map-poi-label { background: rgba(251, 249, 243, .94); border: 1px solid var(--line); color: var(--ink); font-weight: 700; font-size: 11px; line-height: 1.3; padding: 1px 7px; border-radius: 999px; box-shadow: 0 1px 4px rgba(38, 36, 31, .25); }
+  .leaflet-tooltip.map-poi-label::before { display: none; }
+  [hidden] { display: none !important; }
+  body:not(.simple-mode):has(#create-view:not([hidden])),
+  body:not(.simple-mode):has(#my-route-view:not([hidden])),
+  body:not(.simple-mode):has(#favorites-view:not([hidden])) { padding-bottom: var(--bottom-bar-space); }
+tools/test-walkdiagram.mjs
+tools/test-walkdirection.mjs
+tools/test-walkfold.mjs
+tools/test-walkmap.mjs
+ cloudflare/public/index.html           |   23 +-
+ cloudflare/public/js/core.js           |    2 +-
+ cloudflare/public/js/route.js          |    6 +
+ cloudflare/public/js/walk-direction.js |  144 +++
+ cloudflare/public/style.css            |   10 +
+ cloudflare/public/sw.js                |    2 +-
+ cloudflare/tools/test-sw.mjs           |    2 +-
+ cloudflare/tools/test-walkdiagram.mjs  |    4 +-
+ codex-run.log                          |  447 +-------
+ codex-run2.log                         | 1919 +++++++++++++++-----------------
+ 10 files changed, 1115 insertions(+), 1444 deletions(-)
 
 exec
 /bin/bash -lc "cd cloudflare
 python3 - <<'PY'
-from pathlib import Path
-p=Path('tools/test-route.mjs')
-lines=p.read_text().splitlines(True)
-for i in [52,132,191,354,402,404,430,432,457,459,488,490,492,549,567,585,603]:
- import re
- n=4 if i<=444 else 5 if i<500 else 3
- lines[i-1]=re.sub(r'\\[0, (\\d+)\\], ',lambda m:m[0]+f'[{n}, {int(m[1])+1}], ',lines[i-1]).replace('[1, 602]', '[1, 603]')
-for i in [50,352,399,428,454,485,542]:
- assert lines[i-1].strip()=='];', (i,lines[i-1])
- lines[i-1]=lines[i-2].split('{')[0]+'{ id: \"mid\", name: \"途中\" },\\n'+lines[i-1]
-s=''.join(lines).replace('[0, 400 + i], [1, 465]', '[0, 400 + i], [4, 462], [1, 465]')
-idx=s.index('// --- transferOptions')
-s=s[:idx]+'''// 乗り換え前の短い乗車だけを除く。2分と1区間はそれぞれ単独でも除外する。
-for (const [calls, expected] of [
-  [[[0, 619], [1, 620]], 0],
-  [[[0, 617], [1, 620]], 0],
-  [[[0, 618], [4, 619], [1, 620]], 0],
-  [[[0, 617], [4, 619], [1, 620]], 1],
-]) {
-  const times = { ...fullTimes, o: { 0: [[calls[0][1], 0, 0, 0]] } };
-  const search = makeEnv(times, [calls, ...trips.slice(1)]);
-  const found = await search.transferOptions(\"出発地\", destIds, start + 600 * 60);
-  assert.equal(found.length, expected, JSON.stringify(calls));
+p='public/js/walk-direction.js'
+s=open(p).read().replace('  const bearing = walkDirectionCameraBearing(route, position, Date.now());','  const bearing = session.bearing;').replace('const { heading, position, route }','const { heading, position }').replace('    if (session.position) session.positionExpiry','    session.bearing = walkDirectionCameraBearing(route, session.position, Date.now());\\n    if (session.position) session.positionExpiry')
+s=s.replace('  "'$("walk-compass-modal").hidden = false;'"', '  "'$("walk-compass-error").hidden = true;'"\\n  "'$("walk-compass-modal").hidden = false;'"').replace('  container.textContent = \"\";\\n','').replace('    container.textContent = \"地図を読み込めませんでした\";\\n    container.style.inset = \"0\";','    "'$("walk-compass-error").hidden = false;'"').replace('  container.style.inset = \"\";\\n','')
+open(p,'w').write(s)
+p='tools/test-walkdirection.mjs'
+s=open(p).read().replace('function assertTextView', '''const { walkCompassVerdict, smoothWalkCompassHeading } = cameraEnvironment().context;
+const eastBearing = walkDirectionCameraBearing(corner, positions([100], { east: 30 })[0], now);
+assert.equal(eastBearing, 90);
+for (const [bearing, heading, expected] of [
+  [eastBearing, 65, \"合ってます\"], [0, 335, \"合ってます\"], [-10, 5, \"合ってます\"],
+  [0, 26, \"道の線に向きを合わせてください\"], [0, 205, \"道の線に向きを合わせてください\"],
+  [0, 156, \"逆かもしれません\"], [-90, 90, \"逆かもしれません\"],
+  [NaN, 0, \"方向は分かりません\"], [0, NaN, \"方向は分かりません\"],
+]) assert.equal(walkCompassVerdict(bearing, heading), expected);
+assert.equal(smoothWalkCompassHeading(NaN, 85), 85);
+assert.equal(smoothWalkCompassHeading(359, 4), 0);
+assert.equal(smoothWalkCompassHeading(1, 356), 0);
+
+for (const permission of [\"granted\", \"denied\", \"pending\"]) {
+  let resolvePermission;
+  const compass = cameraEnvironment({ orientation: {
+    requestPermission: () => new Promise(resolve => { resolvePermission = resolve; }),
+  } });
+  const { context, "'$, listeners } = compass;
+  Object.assign(context, { ensureLeaflet: async () => false, clearTimeout, setTimeout });
+  Object.assign($("walk-compass-toggle"), { setAttribute() {}, querySelector: () => ({ style: {} }) });
+  let cleared;
+  context.navigator.geolocation = {
+    watchPosition(success) {
+      const [latitude, longitude] = point(40);
+      success({ coords: { latitude, longitude, accuracy: 5 }, timestamp: now });
+      return 0;
+    },
+    clearWatch(id) { cleared = id; },
+  };
+  const opened = context.openWalkCompass(straight);
+  assert.equal(typeof resolvePermission, "function");
+  if (permission === "pending") context.closeWalkCompass();
+  resolvePermission(permission === "denied" ? "denied" : "granted");
+  await opened;
+  if (permission === "granted") {
+    listeners.get("deviceorientationabsolute")({ absolute: true, alpha: 350 });
+    assert.equal($("walk-compass-map").style.transform, "rotate(-10deg)");
+    assert.equal($("walk-compass-answer").textContent, "合ってます");
+  } else {
+    assert.equal(listeners.size, 0);
+    assert.equal($("walk-compass-answer").textContent, "方向は分かりません");
+  }
+  context.closeWalkCompass();
+  assert.equal(cleared, 0);
+  assert.equal(listeners.size, 0);
 }
 
-'''+s[idx:]
-p.write_text(s)
+function assertTextView'"''')
+open(p,'w').write(s)
 PY
-node tools/test-route.mjs 2>&1 | head -13; sed -n '460,470p' public/js/departures.js" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 139ms:
-node:internal/modules/run_main:107
-    triggerUncaughtException(
-    ^
+sed -i '/<div id=\"walk-compass-map\"><\\/div>/a\\      <p id=\"walk-compass-error\" hidden>地図を読み込めませんでした</p>' public/index.html
+rg 'session.bearing|const bearing =' public/js/walk-direction.js
+node tools/test-walkdirection.mjs; git diff --check -- public tools" in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+ succeeded in 448ms:
+  const bearing = session.bearing;
+    session.bearing = walkDirectionCameraBearing(route, session.position, Date.now());
+test-walkdirection: OK（GPS 判定 15 ケース、ソース検証 8 件、カメラ表示・フォールバック・停止）
 
-AssertionError [ERR_ASSERTION]: [[0,619],[1,620]]
+exec
+/bin/bash -lc "cd cloudflare; rg -n 'walk-compass|walk-direction' public/js/route.js; rg 'leaflet-container' public/vendor/leaflet/leaflet.css|head -c400; which chromium; node -e 'console.log(require.resolve(\"playwright\"))' 2>&1|head; git diff --stat -- public tools" in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+ succeeded in 358ms:
+.leaflet-container {
+/* .leaflet-container svg: reset svg max-width decleration shipped in Joomla! (joomla.org) 3.x */
+/* .leaflet-container img: map is broken in FF if you have max-width: 100% on tiles */
+.leaflet-container .leaflet-overlay-pane svg {
+.leaflet-container .leaflet-marker-pane img,
+.leaflet-container .leaflet-shadow-pane img,
+.leaflet-container .leaflet-tile-pane img,
+.leaflenode:internal/modules/cjs/loader:1568
+  throw err;
+  ^
 
-1 !== 0
-
-    at file:///home/hatch/workspace/kumamoto-bus/.work/silly-transfer/cloudflare/tools/test-route.mjs:160:10 {
-  generatedMessage: false,
-  code: 'ERR_ASSERTION',
-  actual: 1,
-  expected: 0,
-function transferWalkMinutes(fromStop, toStop) {
-  if (!fromStop || !toStop || fromStop.id === toStop.id) return 0;
-  if (!Number.isFinite(fromStop.lat) || !Number.isFinite(fromStop.lon) ||
-      !Number.isFinite(toStop.lat) || !Number.isFinite(toStop.lon)) return 0;
-  const distance = distanceMeters(fromStop.lat, fromStop.lon, toStop);
-  return distance <= 50 ? 0 : Math.ceil(distance / 80);
-}
-
-// 乗り換えの実質の余裕（分）＝ 待ち時間 − のりば間の徒歩時間。
-// secondLeg が「徒歩で間に合わない乗り換え（待ち < 徒歩）」を候補から
-// 外しているため、余裕がマイナスになる候補は通常出ない。ただし余裕が
+Error: Cannot find module 'playwright'
+Require stack:
+- /home/hatch/workspace/kumamoto-bus/.work/walk-compass/cloudflare/[eval]
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1564:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1118:27)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1169:12)
+ cloudflare/public/index.html            |  24 +++++-
+ cloudflare/public/js/core.js            |   2 +-
+ cloudflare/public/js/route.js           |   6 ++
+ cloudflare/public/js/walk-direction.js  | 143 ++++++++++++++++++++++++++++++++
+ cloudflare/public/style.css             |  10 +++
+ cloudflare/public/sw.js                 |   2 +-
+ cloudflare/tools/test-sw.mjs            |   2 +-
+ cloudflare/tools/test-walkdiagram.mjs   |   4 +-
+ cloudflare/tools/test-walkdirection.mjs |  48 +++++++++++
+ 9 files changed, 235 insertions(+), 6 deletions(-)
 
 exec
 /bin/bash -lc "cd cloudflare
-sed -i '468i\\// 乗り換えのためだけに1区間、または2分以内しか乗らない候補を除く。\\nfunction isShortTransferLeg(stops, rideSeconds) {\\n  return stops === 1 || rideSeconds <= 2 * 60;\\n}\\n' public/js/departures.js
-sed -i '/const result = await secondLeg/i\\      if (isShortTransferLeg(i - position, arrival - dep)) continue;' public/js/departures.js
-sed -i '/function recordTramConnection/{n;s/"'!candidates/!candidates || isShortTransferLeg(end.pos - first.pos, end.arr - first.dep)/;}'"' public/js/tram.js
-sed -i 's/\"transferWalkMinutes\",/\"transferWalkMinutes\", \"isShortTransferLeg\",/; /stop(\"d\", \"バス目的地\"/a\\  stop(\"mid\", \"途中\", 32.785),
-s/\\[0, 541\\], \\[1, 550\\]/[0, 541], [4, 545], [1, 550]/;s/\\[4, 562\\]/[5, 562]/;s/32.82)\\],/32.82), stop(\"shiden:mid\", \"中間電停\", 32.795)],/;s/\\[0, 543 \\* 60\\], /[0, 543 * 60], [4, 548 * 60], /' tools/test-tram.mjs
-sed -i 's/495/496/' public/sw.js public/js/core.js tools/test-sw.mjs public/index.html
-for t in route tram arriveby itinreturn; do node tools/test-"'$t.mjs 2>&1 | head -16; done; git diff --stat; rg -l '"'\"transferOptions\"' tools" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 1532ms:
-node:internal/modules/run_main:107
-    triggerUncaughtException(
-    ^
-
-AssertionError [ERR_ASSERTION]: 前日サービス分の深夜便が乗り換えの1本目になる
-
-0 !== 1
-
-    at file:///home/hatch/workspace/kumamoto-bus/.work/silly-transfer/cloudflare/tools/test-route.mjs:215:10 {
-  generatedMessage: false,
-  code: 'ERR_ASSERTION',
-  actual: 0,
-  expected: 1,
-  operator: 'strictEqual',
-  diff: 'simple'
-}
-node:internal/modules/run_main:107
-    triggerUncaughtException(
-    ^
-
-AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
-+ actual - expected
-... Skipped lines
-
-  {
-    color: '#E50014',
-    points: [
-      [
-        32.8025,
-...
-      ],
--     [
-test-arriveby: ok
-test-itinreturn: ok
- cloudflare/public/index.html       |  2 +-
- cloudflare/public/js/core.js       |  2 +-
- cloudflare/public/js/departures.js |  6 +++++
- cloudflare/public/js/tram.js       |  2 +-
- cloudflare/public/sw.js            |  2 +-
- cloudflare/tools/test-route.mjs    | 54 ++++++++++++++++++++++++++------------
- cloudflare/tools/test-sw.mjs       |  2 +-
- cloudflare/tools/test-tram.mjs     | 11 ++++----
- 8 files changed, 54 insertions(+), 27 deletions(-)
-tools/test-tram.mjs
-
-exec
-/bin/bash -lc "cd cloudflare; sed -i 's/\\[0, 1450\\], \\[1, 1465\\]/[0, 1450], [4, 1455], [1, 1465]/' tools/test-route.mjs; node tools/test-route.mjs 2>&1 | head -15; sed -n '207,226p' tools/test-tram.mjs; git diff tools/test-route.mjs | grep '"'^+'"' | tail -24; rg -n 'slice\\(1|fixtureTram.stops' tools/test-tram.mjs | head" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 319ms:
-test-route: OK
-  env.collectTramCards(feed, origin, new Set(ids), now, deadline, {}, target(ids), () => true, point);
-const busToTram = (await collect(fixture, fixtureTram, "バス出発", ["t"]))[0];
-assert.equal(busToTram.kind, "transfer");
-assert.equal(busToTram.candidate.transferName, "桜町バスターミナル");
-assert.equal(busToTram.candidate.transferBoardName, "辛島町");
-assert.equal(busToTram.candidate.transferWalkMinutes, 4);
-const { kind, candidate } = busToTram;
-const detail = fixture.itineraryDetailPlan(kind, candidate, null);
-assert.ok(detail.rows.some(row => row.title === "途中電停"));
-assert.match(fixture.itineraryFareText(detail.legs), /400円（/);
-assert.match(fixture.itineraryFareText([{ tram }, { tram }]), /200円（/);
-assert.match(fixture.itineraryFareText([{ tram }, { bus: { route: 9 } }]), /200円から/);
-assert.match(fixture.buildItineraryShareText(kind, candidate, null, now), /市電 A系統.*\n[\s\S]*遅れは反映されません。/);
-const map = fixture.itineraryMapModel(kind, candidate, null, now);
-assert.deepEqual(map.tramLines[0], {
-  points: fixtureTram.stops.slice(1).map(({ lat, lon }) => [lat, lon]), color: "#E50014",
-});
-assert.equal(map.busLines.length, 1);
-assert.equal(map.walks.length, 1);
-
-+}
-+
-+  const slowTrips = Array.from({ length: 61 }, (_, i) => [[0, 400 + i], [4, 462], [1, 465]]);
-+  const tripList = [...trips, [[0, 1450], [4, 1455], [1, 1465]], [[1, 1470], [3, 1490]]];
-+      { id: "mid", name: "途中" },
-+      const trips = transfer ? [[[0, 445], [4, 446], [3, 450]], [[3, 455], [1, 465], [2, 467]]]
-+    { id: "mid", name: "途中" },
-+    [[0, 600], [4, 601], [1, 603]],   // 1: 1本目（A経由）
-+    [[0, 595], [4, 596], [2, 600]],   // 3: 1本目（B経由）
-+    { id: "mid", name: "途中" },
-+    [[0, 600], [4, 601], [1, 603]],
-+    [[0, 595], [4, 596], [2, 600]],
-+    { id: "mid", name: "途中" },
-+    [[0, 600], [5, 601], [1, 605]],   // 1: 1本目（乗換駅経由）
-+    [[0, 600], [5, 601], [2, 604]],   // 3: 1本目（乗換駅2経由）
-+    { id: "mid", name: "途中" },
-+    [[0, 690], [5, 691], [1, 695]],   // 1: 早く着く乗り換えの1本目
-+    [[0, 695], [5, 696], [2, 700]],   // 3: 支配される乗り換えの1本目
-+    [[0, 710], [5, 711], [3, 715]],   // 5: 遅く出られる乗り換えの1本目
-+  { id: "mid", name: "途中" },
-+    [[0, 600], [3, 601], [1, 610]],   // 0: 1本目（乗換駅 10:10 着）
-+    [[0, 600], [3, 601], [1, 610]],
-+    [[0, 600], [3, 601], [1, 610]],   // 1: 1本目
-+    [[0, 690], [3, 691], [1, 695]],   // 1: 1本目（乗換駅 11:35 着）
-88:    const timeText = time => new Date((time + jst) * 1000).toISOString().slice(11, 16);
-222:  points: fixtureTram.stops.slice(1).map(({ lat, lon }) => [lat, lon]), color: "#E50014",
-227:const tramToBus = await collect(fixture, fixtureTram, "市電出発", ["d"], fixtureTram.stops[0]);
-229:assert.ok((await collect(fixture, fixtureTram, "市電出発", ["t"], fixtureTram.stops[0]))
-
-exec
-/bin/bash -lc "cd cloudflare; sed -i 's/fixtureTram.stops.slice(1)/fixtureTram.stops.slice(1, 4)/' tools/test-tram.mjs; node tools/test-tram.mjs 2>&1 | head -15; git diff --check; git status -sb; git diff public/js/departures.js; gh pr list --limit 1 --state merged --json body --jq '.[0].body' | tail -5" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 3676ms:
-test-tram: OK
-## feat/silly-transfer...origin/main
- M public/index.html
- M public/js/core.js
- M public/js/departures.js
- M public/js/tram.js
- M public/sw.js
- M tools/test-route.mjs
- M tools/test-sw.mjs
- M tools/test-tram.mjs
-?? ../codex-run2.log
-diff --git a/cloudflare/public/js/departures.js b/cloudflare/public/js/departures.js
-index 4a94384..1359d68 100644
---- a/cloudflare/public/js/departures.js
-+++ b/cloudflare/public/js/departures.js
-@@ -465,6 +465,11 @@ function transferWalkMinutes(fromStop, toStop) {
-   return distance <= 50 ? 0 : Math.ceil(distance / 80);
- }
- 
-+// 乗り換えのためだけに1区間、または2分以内しか乗らない候補を除く。
-+function isShortTransferLeg(stops, rideSeconds) {
-+  return stops === 1 || rideSeconds <= 2 * 60;
-+}
-+
- // 乗り換えの実質の余裕（分）＝ 待ち時間 − のりば間の徒歩時間。
- // secondLeg が「徒歩で間に合わない乗り換え（待ち < 徒歩）」を候補から
- // 外しているため、余裕がマイナスになる候補は通常出ない。ただし余裕が
-@@ -662,6 +667,7 @@ async function transferOptions(originName, destinationIds, now, deadline = null,
-       const arrival = leg1.live?.trip ? estimate(bus, i, false, leg1.live).predicted
-         : leg1.day.start + xMinutes * 60;
-       if (deadline !== null && arrival > deadline) break;
-+      if (isShortTransferLeg(i - position, arrival - dep)) continue;
-       const result = await secondLeg(xStop, arrival, leg1.day, destinationIds, originIdSet, state, deadline === null ? undefined : arrivalLimit, destWalkSeconds);
-       if (data !== source || fullLoadFailed || !isCurrent()) return [];
-       if (!result || result.leg2.index === leg1.index) continue;
-## 確認
-test-sw、test-page、test-seasonalcheck が通りました。模擬データで色の境界、未来の到着の除外、現在地の判定、非表示中の更新停止、取得失敗時の表示を確認しました。
-
-v493、v494 の後に取り込む想定で、4か所を v495 に揃えています。
-
-
-codex
-The new regression failed on the original code and passes with the filter. The route, arrival-time, return-trip, and streetcar suites now pass. I’ll add a specific bus-to-streetcar regression and check the final diff before opening the PR.
-exec
-/bin/bash -lc "cd cloudflare; python3 - <<'PY'
-from pathlib import Path
-p=Path('tools/test-tram.mjs')
-s=p.read_text().replace('const busToTram =', '''const oneStopBus = harness(route, departures, {
-  ...fixtureData,
-  trips: [[[0, 541], [1, 550]], ...fixtureData.trips.slice(1)],
-}, fixtureTram);
-assert.deepEqual(await collect(oneStopBus, fixtureTram, \"バス出発\", [\"t\"]), [],
-  \"バスで1区間だけ乗って市電に乗り換える案は出さない\");
-const busToTram =''')
-p.write_text(s)
-PY
-set -e; for t in route tram arriveby itinreturn; do node tools/test-"'$t.mjs; done; git diff --check; git add public/{index.html,sw.js,js/{core,departures,tram}.js} tools/test-{route,sw,tram}.mjs; git commit -m '"'乗り換え前の乗車が2分以内または1区間の経路を除外する'; git push -u origin feat/silly-transfer" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 7002ms:
-test-route: OK
-test-tram: OK
-test-arriveby: ok
-test-itinreturn: ok
-[feat/silly-transfer 195bce0] 乗り換え前の乗車が2分以内または1区間の経路を除外する
- 8 files changed, 62 insertions(+), 29 deletions(-)
+sed -i 's/道の線に向きを合わせてください/道の線に向きを合わせて/g' public/js/walk-direction.js tools/test-walkdirection.mjs
+sed -i 's/        addEventListener() {},/        addEventListener(type, handler) { this[type] = handler; },/' tools/test-walkdirection.mjs
+sed -i '/assert.equal(\\"'$("walk-compass-answer").textContent, "合ってます");/a'"\\    "'$("walk-compass-toggle").click();'"\\n    assert.equal("'$("walk-compass-map").style.transform, "rotate(0deg)");'"\\n    "'$("walk-compass-toggle").click();'"\\n    assert.equal("'$("walk-compass-map").style.transform, "rotate(-10deg)");'"' tools/test-walkdirection.mjs
+sed -i 's/  const bearing = session.bearing;//;s/position ? walkCompassVerdict(bearing, heading)/position ? walkCompassVerdict(session.bearing, heading)/' public/js/walk-direction.js
+set -e
+node tools/test-walkdirection.mjs
+node tools/test-walkdiagram.mjs
+node tools/test-sw.mjs
+git add public tools
+git diff --cached --check
+git commit -m '徒歩の図に立ち止まったまま方向を確認できるコンパス地図を追加'
+git push -u origin feat/walk-compass" in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+ succeeded in 7525ms:
+test-walkdirection: OK（GPS 判定 15 ケース、ソース検証 8 件、カメラ表示・フォールバック・停止）
+walk diagram steps, landmarks, OSRM coordinates, minutes and button guards passed
+test-sw: OK（sw.js の構文、キャッシュ分岐、push / notificationclick ハンドラを確認）
+[feat/walk-compass 74db0c8] 徒歩の図に立ち止まったまま方向を確認できるコンパス地図を追加
+ 9 files changed, 240 insertions(+), 7 deletions(-)
 remote: 
-remote: Create a pull request for 'feat/silly-transfer' on GitHub by visiting:        
-remote:      https://github.com/tajumaru/kumamoto-bus-mcp/pull/new/feat/silly-transfer        
+remote: Create a pull request for 'feat/walk-compass' on GitHub by visiting:        
+remote:      https://github.com/tajumaru/kumamoto-bus-mcp/pull/new/feat/walk-compass        
 remote: 
 To https://github.com/tajumaru/kumamoto-bus-mcp.git
- * [new branch]      feat/silly-transfer -> feat/silly-transfer
-branch 'feat/silly-transfer' set up to track 'origin/feat/silly-transfer'.
-
-exec
-/bin/bash -lc "gh pr create --base main --head feat/silly-transfer --title '乗り換え前の乗車が2分以内または1区間の経路を除外（v496）' --body-file - <<'EOF'
-水前寺駅前を17:59に出るJ1-2に乗り、18:00に次の水前寺駅通りで降りて、18:05のK5-1に乗り換える案が先頭に出ていました。水前寺駅通りまで歩けば同じK5-1に乗れる例です。
-
-乗り換え直前の乗車が **2分以内**、または **次の停留所までの1区間** なら、その案を除きます。市電を含む乗り換えにも同じ条件を使います。
-
-直通と乗り換え後の最後の乗車は、短くても対象外です。通常の乗り換えは残し、候補の評価や並べ方も変えていません。版番号は4か所ともv496にそろえました。
-
-## 確認
-変更前に1分・1区間の案が出ることを再現しました。変更後は3分でも1区間なら除き、2区間なら2分で除外、3分で残ることを確認しました。test-route、test-tram、test-arriveby、test-itinreturn が通りました。全体の確認はCIに任せています。
-
-使用トークン数は実行環境で正確な合計を取得できませんでした。
-EOF
-git status -sb" in /home/hatch/workspace/kumamoto-bus/.work/silly-transfer
- succeeded in 4496ms:
-https://github.com/tajumaru/kumamoto-bus-mcp/pull/738
-## feat/silly-transfer...origin/feat/silly-transfer
-?? codex-run2.log
+ * [new branch]      feat/walk-compass -> feat/walk-compass
+branch 'feat/walk-compass' set up to track 'origin/feat/walk-compass'.
 
 codex
-Created [PR #738](https://github.com/tajumaru/kumamoto-bus-mcp/pull/738) on `feat/silly-transfer`.
+The angle, toggle, permission, and cleanup tests passed. I pushed `74db0c8` to `feat/walk-compass` and will open the PR with the Japanese summary and a note that phone testing is still outstanding.
+exec
+/bin/bash -lc "gh pr create --base main --head feat/walk-compass --title '徒歩の図に、歩き出す前に方向を確認できるコンパス地図を追加' --body-file - <<'EOF'
+## 使い方
 
-- Removed transfer itineraries with a preceding ride of ≤2 minutes or one stop.
-- Preserved direct routes, final legs, and ranking.
-- Bumped all four version references to v496.
-- All four affected route suites passed. Full verification is left to CI.
+降りたあとの歩き方や乗り換えなど、経路の線がある徒歩の図に「コンパスで方向を確認」を追加しました。従来の「方向あってる？」とカメラの動作は変えていません。
 
-Neither log file was committed. Exact token usage was unavailable, as noted in the Japanese PR body.
+スマホを水平に持つと、上端が向いている方向が画面の上になるように地図全体が回ります。青い線が経路、青い丸が現在地、赤い丸が行き先です。右下の丸いコンパスを押すと北が上に固定され、もう一度押すとスマホの向きに追従します。小刻みな揺れを抑えるため、毎回、北をまたぐ場合も短い方の角度差の20%だけ向きを更新します。
+
+次の経由点への方向と25度以内なら「合ってます」、155度を超えると「逆かもしれません」、その間は道の線に向きを合わせるよう案内します。
+
+## 分からないとき
+
+iOSでは開くタップでセンサーの許可を求めます。許可されない場合や方位が取れない場合は北を上にして「方向は分かりません」と表示します。現在地が不明なときは「現在地が分かりません」を優先し、青い丸を消します。閉じると方位と位置の取得を止めます。
+
+## 使用したトークンと確認
+
+既存の色トークン "'`--surface`、`--bg`、`--ink`、`--line`、`--accent`、`--alert`、`--muted` を使いました。地図は既存のLeafletとOpenStreetMapを使い、新しいAPIトークンは不要です。作業の正確な消費トークン数は取得できませんでした。
+
+版はv502からv503へ4か所更新しました。test-walkdirection、test-walkdiagram、test-sw が通りました。方位と許可の動作は模擬データで確認し、スマホ実機では未確認です。
+EOF' in /home/hatch/workspace/kumamoto-bus/.work/walk-compass
+ succeeded in 3374ms:
+https://github.com/tajumaru/kumamoto-bus-mcp/pull/744
+
+codex
+Created [PR #744](https://github.com/tajumaru/kumamoto-bus-mcp/pull/744) on `feat/walk-compass`.
+
+Added the rotating compass map, direction verdicts, permission fallbacks, and listener cleanup. Preserved the existing camera check and bumped all four version references to v503.
+
+All three requested test suites passed. Physical phone testing remains outstanding.
 tokens used
-26,186
-Created [PR #738](https://github.com/tajumaru/kumamoto-bus-mcp/pull/738) on `feat/silly-transfer`.
+27,388
+Created [PR #744](https://github.com/tajumaru/kumamoto-bus-mcp/pull/744) on `feat/walk-compass`.
 
-- Removed transfer itineraries with a preceding ride of ≤2 minutes or one stop.
-- Preserved direct routes, final legs, and ranking.
-- Bumped all four version references to v496.
-- All four affected route suites passed. Full verification is left to CI.
+Added the rotating compass map, direction verdicts, permission fallbacks, and listener cleanup. Preserved the existing camera check and bumped all four version references to v503.
 
-Neither log file was committed. Exact token usage was unavailable, as noted in the Japanese PR body.
+All three requested test suites passed. Physical phone testing remains outstanding.

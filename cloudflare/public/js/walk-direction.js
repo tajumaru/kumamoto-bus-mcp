@@ -453,7 +453,7 @@ async function openWalkCompass(route) {
   placeMapTileLayer().addTo(map);
   L.polyline(route, { color: "#1665cf", weight: 5, opacity: 0.75 }).addTo(map);
   const marker = { color: "#fff", weight: 3, fillOpacity: 1, radius: 9 };
-  L.circleMarker(route.at(-1), { ...marker, fillColor: "#b3261e" }).addTo(map);
+  L.circleMarker(route[route.length - 1], { ...marker, fillColor: "#b3261e" }).addTo(map);
   session.dot = L.circleMarker(route[0], { ...marker, fillColor: "#1665cf" });
   map.on("resize", () => updateWalkCompassMap(session));
   updateWalkCompassMap(session);
