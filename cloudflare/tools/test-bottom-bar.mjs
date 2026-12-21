@@ -36,6 +36,8 @@ for (const view of ["duty", "settings", "create", "my-route"]) {
     `${view} を開いたときだけ帯の下を隠す`);
 }
 const returnHeader = "body:not(.simple-mode):has(#home-view.gohome:not([hidden])) > header";
+assert.match(css, /#home-view\.gohome \.route-head,\s*#home-view\.gohome \.route-head ~ \.route-step\s*\{\s*display: none;/,
+  "自宅に帰る時だけ検索の見出しと手順1を隠す");
 assert.ok(slimRule.includes(returnHeader), "自宅に帰る画面では帯の下を隠す");
 assert.doesNotMatch(slimRule.replace(returnHeader, ""), /#home-view/, "ホームでは帯の下も表示する");
 assert.match(css, /#bottom-bar\s*\{[^}]*position: fixed/);
@@ -59,7 +61,11 @@ class Control extends EventTarget {
   focused = false;
   hidden = true;
   children = [];
-  classList = { add() {}, remove() {} };
+  classList = new Set();
+  constructor() {
+    super();
+    this.classList.remove = name => this.classList.delete(name);
+  }
   append(child) {
     if (child.parentNode) {
       child.parentNode.children = child.parentNode.children.filter(item => item !== child);
@@ -296,6 +302,7 @@ await Promise.resolve();
 assert.equal($("settings-view").hidden, true);
 assert.equal($("home-view").hidden, false);
 assert.equal($("bottom-return").attributes.get("aria-current"), "true");
+assert.ok($("home-view").classList.has("gohome"));
 assert.deepEqual(returnCalls, [[{ label: "自宅", lat: 32.8, lon: 130.7 }, { privateHome: true }]]);
 assert.equal($("route-panel").scrolls, 2);
 assert.equal(romajiPaints, 0);
@@ -306,6 +313,7 @@ $("bottom-home").click();
 assert.equal($("route-panel").hidden, true);
 assert.equal($("place-actions").hidden, true);
 assert.deepEqual($("route-results").children, []);
+assert.equal($("home-view").classList.has("gohome"), false, "通常検索に戻ると見出しと手順1を表示する");
 assert.equal(isArrival(), false);
 assert.equal($("arrive-by-time").value, "09:00");
 
