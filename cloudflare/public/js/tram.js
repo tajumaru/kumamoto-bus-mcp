@@ -179,7 +179,7 @@ function firstTramConnectionIndex(candidates, earliest) {
 
 // 乗り換えに間に合う便の範囲だけを見て、到着が最も早い便を選ぶ。
 function recordTramConnection(journeys, first, walk, end, candidates, transferWalk) {
-  if (!candidates) return;
+  if (!candidates || isShortTransferLeg(end.pos - first.pos, end.arr - first.dep)) return;
   const earliest = end.arr + transferWalk * 60;
   const latest = end.arr + 3600;
   let best = null;
