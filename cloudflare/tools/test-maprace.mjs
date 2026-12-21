@@ -109,7 +109,7 @@ const makeToggle = new Function("strictElements", "loadMap", "routeFollowsRoad =
 }
 
 const distanceSource = sliceBetween(mapSource, "function pointDistanceMeters", "// 現在位置（calls");
-const summarySource = sliceBetween(detailSource, "const remaining = remainingDistanceMeters", "summary.hidden = false;");
+const summarySource = sliceBetween(detailSource, "summary.textContent = `バスは今", "summary.hidden = false;");
 const renderSummary = new Function("data", "routeLatLngs", "routeFollowsRoad", `
   const activeBus = { index: 0, position: 1 };
   const mapBusIndex = 0;
@@ -121,10 +121,11 @@ const renderSummary = new Function("data", "routeLatLngs", "routeFollowsRoad", `
   return summary.textContent;
 `);
 const stops = [{ name: "出発", lat: 0, lon: 0 }, { lat: 0, lon: 0.011 }];
-assert.match(renderSummary({ stops }, undefined, false), /・約1\.2km（直線）/);
-assert.match(renderSummary({ stops }, [[0, 0], [0, 0.011]], false), /・約1\.2km（直線）/);
-assert.match(renderSummary({ stops }, [[0, 0], [0.003, 0.0055], [0, 0.011]], true), /・約1\.4km（道路）/);
+// 距離は出さない（2026-12-21）。どの経路形状でも文は同じ。
+assert.equal(renderSummary({ stops }, undefined, false), "バスは今「出発」（あと1停留所）");
+assert.equal(renderSummary({ stops }, [[0, 0], [0, 0.011]], false), "バスは今「出発」（あと1停留所）");
+assert.equal(renderSummary({ stops }, [[0, 0], [0.003, 0.0055], [0, 0.011]], true), "バスは今「出発」（あと1停留所）");
 assert.equal(renderSummary({ stops: [stops[0], {}] }, undefined, false),
-  "バスは今「出発」（ここまであと1停留所）");
+  "バスは今「出発」（あと1停留所）");
 
 console.log("test-maprace: ok");
