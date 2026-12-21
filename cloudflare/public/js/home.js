@@ -1968,6 +1968,22 @@ function paintBousaiBanner() {
     return;
   }
   const main = warnings[0];
+  // 注意報だけの時は1行に縮める（かんたんモードと同じ決めを通常
+  // モードにも広げる。本人の承認 2026-12-22）。警報・特別警報が
+  // 1つでもあれば従来どおり大きく出す。
+  if (bousaiAdvisoryOnly(warnings)) {
+    box.className = "bousai-banner bousai-advisory bousai-compact";
+    box.replaceChildren();
+    const link = element("a", undefined, "bousai-main");
+    link.href = bousaiJmaUrl;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.append(element("span", bousaiCompactLine(warnings), "bousai-name"));
+    box.append(link);
+    box.hidden = false;
+    updateNoticeShelf();
+    return;
+  }
   box.className = `bousai-banner bousai-${main.level}`;
   box.replaceChildren();
   const link = element("a", undefined, "bousai-main");

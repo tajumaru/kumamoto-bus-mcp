@@ -11,7 +11,7 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v515";
+const CACHE_NAME = "busdoko-v517";
 const TILE_CACHE_NAME = CACHE_NAME + "-tiles";
 const TILE_LIMIT = 300;
 
