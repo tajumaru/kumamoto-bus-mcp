@@ -75,7 +75,7 @@ function makeHarness(overrides = {}) {
     renderSimpleViews: () => { calls.renders++; },
     renderSimpleResults: () => { calls.resultsRendered++; },
     speakSimpleText: text => { calls.spoken.push(text); },
-    timeText: () => "8:05",
+    timeText: () => "8:05", dayPrefixOf: () => "",
     voicePlaceQuery: overrides.voicePlaceQuery ?? (text => text),
     poiCategoryKeyForQuery: categoryKey,
     categoryWordCandidates: overrides.categoryWordCandidates ?? (async () => []),
@@ -246,6 +246,61 @@ const flush = async () => {
   const none = api.buildSimpleVoiceSpeech("熊本城", "水前寺公園前", [], []);
   assert.equal(none, "熊本城へ行くバスは、今日はもうなかよ。");
 }
+
+// 時刻の変換に異なる値を渡し、先頭以外の便が混ざらないことも確かめる。
+{
+  const read = new Function("data", "speechTimeText", "speechCountdownText", "dayPrefixOf",
+    sliceFunction("buildSimpleVoiceSpeech") + "return buildSimpleVoiceSpeech;")(
+    { heads: ["駅", "港"] }, value => String(value), () => "あと5分", () => "");
+  const text = read("病院", "市役所", [
+    { dep: 101, arr: 203, head: 0 }, { dep: 304, arr: 405, head: 1 },
+  ], []);
+  assert.match(text, /病院.*市役所.*101発.*駅行き.*あと5分.*203に着く/);
+  assert.doesNotMatch(text, /304|405|港/);
+}
+
+// 認識後から実況更新、回答まで。先に出る別便を検索の先頭と取り違えない。
+async function askSituation(text, delay, passed = false, view = "voice", alert = false) {
+  const makeBus = (index, scheduled) => ({
+    index, scheduled, predicted: scheduled, head: 0, position: 1, day: { start: 0 }, route: 2,
+  });
+  const all = [makeBus(1, passed ? 900 : 1060), makeBus(2, 1300), makeBus(3, 2200)];
+  const status = { scrollIntoView() {} };
+  let spoken, refreshed;
+  const env = {
+    simpleMode: true, simpleView: view, simpleVoicePhase: "result", simpleVoiceRequest: 0,
+    simpleVoiceFailures: 0, simpleVoiceMessage: "", simpleVoiceResult: { originName: "県庁",
+      directs: [{ index: 2, dep: 1300, head: 0, route: 2, arrStopName: "病院" }], transfers: [] },
+    data: { heads: ["駅"] }, stopsByName: new Map([["病院", ["h"]]]),
+    $: () => status, renderSimpleViews() {}, speakSimpleText(value) { spoken = value; },
+    Date: { now: () => 1000000 }, targetStopIds: () => ["a"], ensureStopDepartures: () => null,
+    matchingBuses(filter) {
+      assert.equal(filter.route, 2);
+      assert.ok(filter.destinations.has("h"));
+      return { all, matches: all };
+    },
+    ensureTripMap() {}, tripMap: { 2: [["trip"]] }, refreshRealtime(ids) { refreshed = ids; },
+    estimate(bus) {
+      assert.deepEqual(refreshed, ["trip"]);
+      return bus.index === 2 ? { delay, live: delay != null, predicted: 1300 + (delay ?? 0) } : {};
+    },
+    vehiclePassedStop: bus => passed && bus.index === 2, eventPosition: () => -1, currentTrip() {},
+    realtime: { alerts: alert ? [{ routes: ["r"], header: "運休" }] : [] }, routeMap: { 2: ["r"] },
+    timeText: value => ({ 1300: "8:05", 2200: "8:20" })[value], dayPrefixOf: () => "",
+  };
+  const ask = new Function(...Object.keys(env),
+    ["speechTimeText", "speechCountdownText", "speechDelayText", "simpleSituationSpeech",
+      "simpleVoiceSituation", "startSimpleVoiceUnified"].map(sliceFunction).join("\n") +
+      "return startSimpleVoiceUnified;")(...Object.values(env));
+  await ask(text);
+  return spoken;
+}
+assert.match(await askSituation("遅れてる？", 180), /8時5分.*3分遅れ.*あと8分.*次の便.*8時20分.*あと20分/);
+assert.match(await askSituation("あと何分", null), /遅れは分かりません.*時刻表ではあと5分.*次の便.*8時20分/);
+assert.match(await askSituation("ぜんぜんバス来ない", null, false, "voice", true), /運休.*次の便.*8時20分/);
+assert.match(await askSituation("もう行った？", null, true), /もう出発.*次の便.*8時20分/);
+assert.match(await askSituation("市電遅れてる？", 180), /市電は時刻表だけ.*遅れは分かりません.*次の便の時刻は分かりません/);
+assert.equal(await askSituation("ぜんぜん来ない", null, false, "home"), "どのバス停で待ってる？");
 
 // --- 認識後の流れ（startSimpleVoiceRoute） ---
 const routeData = {
