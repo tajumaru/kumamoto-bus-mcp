@@ -2417,10 +2417,7 @@ async function renderRouteResults(refreshBusTimes = true) {
     return;
   }
   if (isAlreadyHome(routeDestination, routeOrigin)) {
-    box.append(element("p", "もう自宅の近くです"), button("行き先を探す", () => {
-      $("bottom-home").click();
-      $("place-query").focus();
-    }));
+    box.append(element("p", "もう自宅の近くです"));
     return;
   }
   if (!fullLoaded || fullLoadFailed) {

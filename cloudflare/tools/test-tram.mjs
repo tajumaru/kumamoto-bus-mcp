@@ -157,16 +157,14 @@ assert.deepEqual(tram.routes, [["A系統", "#E50014"], ["B系統", "#005BAC"]]);
 assert.ok(tram.trips.length > 1000 && tram.groups.length && tram.start < tram.end);
 assert.ok(data.stops.every(entry => !entry.id.startsWith("shiden:")));
 
-// 自宅付近では、便の検索そのものを省き、ホームの検索欄へ戻れる。
+// 自宅付近では、便の検索そのものを省き、知らせるだけにする。
 {
   const env = harness(route, departures, fixtureData, fixtureTram);
   const home = { ...target(["t"], { name: "自宅", lat: 32.82, lon: 130.7 }), privateHome: true };
   const near = { geo: true, lat: 32.8201, lon: 130.7, accuracy: 20, distance: 0 };
   await env.render("バス出発", home, now, near);
   assert.equal(env.searches(), 0);
-  assert.equal(contents(env.results), "もう自宅の近くです 行き先を探す");
-  env.results.children.find(child => child.tag === "button").click();
-  assert.deepEqual(env.actions, ["home", "focus"]);
+  assert.equal(contents(env.results), "もう自宅の近くです");
 
   // 遠い、精度不足、位置が取れずバス停を手で選んだ場合。
   for (const position of [{ ...near, lat: 32.78 }, { ...near, accuracy: 100 }, undefined]) {
