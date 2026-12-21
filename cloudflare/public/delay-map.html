@@ -34,6 +34,8 @@
   .me-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%;
     background: #075bbd66; animation: me-pulse 1.8s ease-out infinite; }
   @keyframes me-pulse { from { transform: scale(1); opacity: .7; } to { transform: scale(3); opacity: 0; } }
+  #map.no-buses .leaflet-tile-pane { filter: grayscale(1) brightness(1.06); }
+  .leaflet-tile-pane { transition: filter .6s; }
   .scale span::before { content: ""; display: inline-block; width: 1em; height: 1em;
     margin-right: .3em; vertical-align: -.12em; background: var(--color); border-radius: 2px; }
 </style>
@@ -75,9 +77,11 @@
     // 「遅れが無い」とは別のことなので、文言を分ける。
     if (cells.length === 0) {
       status.textContent = "今は走っているバスがありません";
+      map.getContainer().classList.add("no-buses");
       map.invalidateSize();
       return;
     }
+    map.getContainer().classList.remove("no-buses");
     const local = position && cells.find(cell => cell.bounds.contains(position));
     let worst = 0;
     let nearest = local && local.minutes >= 3 ? local : null;
