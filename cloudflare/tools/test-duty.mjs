@@ -570,8 +570,9 @@ const miraiKnown = {
   assert.equal(result.medical[0].lat, 32.79, "記憶が壊れていても座標が付く");
 }
 
-// --- 画面側の関数（poi.js / departures.js / core.js から切り出し） ---
+// --- 画面側の関数（poi.js / places.js / departures.js / core.js から切り出し） ---
 const poiSource = await readFile(new URL("../public/js/poi.js", import.meta.url), "utf8");
+const placesSource = await readFile(new URL("../public/js/places.js", import.meta.url), "utf8");
 const departuresSource = await readFile(new URL("../public/js/departures.js", import.meta.url), "utf8");
 const coreSource = await readFile(new URL("../public/js/core.js", import.meta.url), "utf8");
 
@@ -797,7 +798,7 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
     "home-view", "settings-view", "settings-title", "bottom-bar", "bottom-home",
     "my-route-view", "my-route-title", "favorites-view", "favorites-title", "home-place-favs", "place-favs", "bottom-favorites",
     "bottom-settings-button", "place-query", "place-status", "places",
-    "nearby", "nearby-heading", "place-actions", "route-panel",
+    "nearby", "nearby-heading", "place-actions", "route-panel", "route-time",
   ];
   const nodes = Object.fromEntries(ids.map(id => [id, node()]));
   const id = name => nodes[name];
@@ -843,6 +844,7 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
     ${sliceBetween(poiSource, "async function hasDutyToday", "\n}\n")}
     ${sliceBetween(poiSource, "function showDutySearchNotice", "\n}\n")}
     ${sliceBetween(poiSource, "async function categoryWordPlaces", "\n}\n")}
+    ${sliceBetween(placesSource, "function updateRouteOptionsVisibility", "\n}\n")}
     ${sliceBetween(poiSource, "async function searchPoiCategory", "\n}\n")}
     const dowChars = [..."月火水木金土日"];
     return { dutyEntryNode, openDutyEntry, searchPoiCategory, categoryWordPlaces, enableSimpleMode: () => { simpleMode = true; } };`,
@@ -915,7 +917,11 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
     assert.equal(selected.name, hospital.name);
     assert.equal(id("route-panel").scrolled, true);
 
+    id("route-time").hidden = id("nearby").hidden = true;
     await searchPoiCategory("hospital");
+    assert.equal(id("route-time").hidden, false, "カテゴリ検索で時間指定を戻す");
+    assert.equal(id("nearby").hidden, false);
+    assert.equal(id("nearby-heading").hidden, true);
     assert.equal(id("places").firstChild.name, "通常の病院");
     assert.equal((await categoryWordPlaces("hospital", new AbortController())).kind, "list");
     assert.equal(id("duty-view").hidden, true);
@@ -977,7 +983,6 @@ assert.ok(simpleSource.includes("dutyInShowWindow(duty?.date)"),
   "かんたんモードの当番医表示で今日・明日のゲートを使う");
 
 // --- 地図バッチ（通常モードのカードごと） ---
-const placesSource = await readFile(new URL("../public/js/places.js", import.meta.url), "utf8");
 assert.ok(!poiSource.includes("地図で見る"),
   "ブロック一括の「地図で見る」ボタンは置かない");
 assert.ok(!poiSource.includes("duty-map-open"),

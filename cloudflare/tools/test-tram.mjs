@@ -42,6 +42,8 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     "bottom-home": { click: () => actions.push("home") },
     "place-query": { focus: () => actions.push("focus") },
     "route-tram-toggle": toggle, "route-results": node("div"), itinerary: node("section"),
+    "route-time": node("div"), "nearby-heading": node("p"), nearby: node("ul"),
+    "place-actions": { hidden: false },
     "arrive-by-time": { value: "" }, "time-mode-arrive": { getAttribute: () => "false" },
   };
   const document = { body: node("body") };
@@ -94,6 +96,7 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     const TRANSFER_CAUTION_MARGIN_MINUTES = 3;
     let routeDestination, routeOrigin, routeRenderGeneration = 0;
     ${fn(places, "distanceMeters")}
+    ${fn(places, "updateRouteOptionsVisibility")}
     ${departuresMethods.map(name => fn(depSource, name)).join("\n")}
     ${methods.map(name => fn(routeSource, name)).join("\n")}
     ${feature}
@@ -101,7 +104,7 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     return {
       searches: () => searches,
       render: async (origin, destination, time, position) => {
-        routeOrigin = {name: origin, ...position};
+        routeOrigin = origin === null ? null : {name: origin, ...position};
         routeDestination = destination;
         const now = Date.now;
         try { Date.now = () => time * 1000; await renderRouteResults(); }
@@ -112,7 +115,7 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     };
   `);
   const env = factory(dataset, stopsById, stopsByName, node, routesAtStops, id => controls[id], document, fetch, liveTrips, indexedRoutes, stopIndex);
-  return { ...env, actions, stopsByName, requestLog, toggle, document, results: controls["route-results"] };
+  return { ...env, actions, stopsByName, requestLog, toggle, document, controls, results: controls["route-results"] };
 }
 
 const day = Date.parse("2026-12-07T00:00:00+09:00") / 1000;
@@ -159,21 +162,50 @@ assert.ok(data.stops.every(entry => !entry.id.startsWith("shiden:")));
 
 // 自宅付近では、便の検索そのものを省き、知らせるだけにする。
 {
+  assert.match(html, /<div class="route-time" id="route-time">/);
   const env = harness(route, departures, fixtureData, fixtureTram);
   const home = { ...target(["t"], { name: "自宅", lat: 32.82, lon: 130.7 }), privateHome: true };
   const near = { geo: true, lat: 32.8201, lon: 130.7, accuracy: 20, distance: 0 };
+  const checkVisibility = (hidden, headingHidden = hidden) => {
+    assert.equal(env.controls["route-time"].hidden, hidden, "時間指定");
+    assert.equal(env.controls["nearby-heading"].hidden, headingHidden, "周辺バス停の見出し");
+    assert.equal(env.controls.nearby.hidden, hidden, "周辺バス停の一覧");
+  };
+  env.controls.nearby.append(node("li", "市電目的地"));
   await env.render("バス出発", home, now, near);
   assert.equal(env.searches(), 0);
   assert.equal(contents(env.results), "もう自宅の近くです");
+  assert.equal(env.controls["place-actions"].hidden, false, "行き先カードは残す");
+  checkVisibility(true);
+
+  // 同じ現在地のまま別の行き先に切り替え、自宅に戻す。
+  const other = target(["d"], fixtureStops[2]);
+  await env.render("バス出発", other, now, near);
+  checkVisibility(false);
+  await env.render("バス出発", home, now, near);
+  checkVisibility(true);
 
   // 遠い、精度不足、位置が取れずバス停を手で選んだ場合。
   for (const position of [{ ...near, lat: 32.78 }, { ...near, accuracy: 100 }, undefined]) {
     const before = env.searches();
     await env.render("バス出発", home, now, position);
+    checkVisibility(false);
+    assert.equal(contents(env.controls.nearby), "市電目的地");
     assert.ok(env.searches() > before);
     assert.match(contents(env.results), /09:02/);
     assert.doesNotMatch(contents(env.results), /行き先を探す/);
   }
+
+  // 出発地の確定前にも戻す。地図で選んだ時とリセット時は元々見出しがない。
+  await env.render("バス出発", home, now, near);
+  await env.render(null, other, now);
+  checkVisibility(false);
+  env.controls.nearby.replaceChildren();
+  await env.render(null, { ...other, fromMapPick: true }, now);
+  checkVisibility(false, true);
+  await env.render("バス出発", home, now, near);
+  await env.render(null, null, now);
+  checkVisibility(false, true);
 }
 
 await fixture.render("バス出発", target(["t"]), now);

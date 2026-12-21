@@ -901,11 +901,11 @@ async function searchPoiCategory(key) {
   const places = $("places");
   places.replaceChildren();
   $("nearby").replaceChildren();
-  $("nearby-heading").hidden = true;
   $("place-actions").hidden = true;
   $("route-panel").hidden = true;
   routeDestination = null;
   routeOrigin = null;
+  updateRouteOptionsVisibility(false);
   const request = beginPlaceSearch();
   status.textContent = "現在地を確認しています…";
   const dutyToday = hasDutyToday(key);
