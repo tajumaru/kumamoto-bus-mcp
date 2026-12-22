@@ -51,7 +51,9 @@ assert.deepEqual(await (await request()).json(), body);
 
 const page = readFileSync(new URL("../public/delay-map.html", import.meta.url), "utf8");
 for (const match of page.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function(match[1]);
-assert.match(page, /value="delay".*遅れマップ[\s\S]*value="radar".*レーダー/);
+assert.match(page, /value="live".*今の遅れ[\s\S]*value="usual".*いつもの遅れ[\s\S]*value="radar".*レーダー/);
+assert.ok(!page.includes("<h1"), "見出しは置かない");
+assert.ok(page.includes("← アプリに戻る"), "戻るは小さい文字リンク");
 assert.ok(page.includes('new URLSearchParams(location.search).get("mode") === "radar"'));
 assert.ok(page.includes('fetch("/api/radar")'));
 assert.ok(page.includes('map.on("zoomend moveend", drawRadar)'));
