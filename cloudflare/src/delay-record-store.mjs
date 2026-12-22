@@ -1,3 +1,4 @@
+import { USUAL_BANDS } from "./delay-map.mjs";
 import { KEEP_DAYS, observationsFromSnapshot } from "./delay-record.mjs";
 import { jstDate, midnight } from "./predcheck.mjs";
 
@@ -7,8 +8,11 @@ export class DelayRecordStore {
     this.storage = state.storage;
     this.sql = this.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS obs (
-      date TEXT, trip_id TEXT, stop_id TEXT, max_delay INTEGER,
+      date TEXT, trip_id TEXT, stop_id TEXT, max_delay INTEGER, band INTEGER,
       PRIMARY KEY(date, trip_id, stop_id))`);
+    if (!this.sql.exec("PRAGMA table_info(obs)").toArray().some(column => column.name === "band")) {
+      this.sql.exec("ALTER TABLE obs ADD COLUMN band INTEGER");
+    }
     this.sql.exec(`CREATE TABLE IF NOT EXISTS coverage (
       date TEXT, hour INTEGER, samples INTEGER, PRIMARY KEY(date, hour))`);
     this.sampling = null;
@@ -30,11 +34,11 @@ export class DelayRecordStore {
     const oldest = jstDate(at - (KEEP_DAYS - 1) * 86400);
     const rows = observationsFromSnapshot(snapshot, at);
     this.storage.transactionSync(() => {
-      for (const { date, tripId, stopId, delaySec } of rows) {
+      for (const { date, tripId, stopId, delaySec, band } of rows) {
         if (delaySec < 60 || date < oldest) continue;
-        this.sql.exec(`INSERT INTO obs VALUES (?, ?, ?, ?)
-          ON CONFLICT(date, trip_id, stop_id) DO UPDATE SET max_delay = excluded.max_delay
-          WHERE excluded.max_delay > obs.max_delay`, date, tripId, stopId, delaySec);
+        this.sql.exec(`INSERT INTO obs (date, trip_id, stop_id, max_delay, band) VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(date, trip_id, stop_id) DO UPDATE SET max_delay = excluded.max_delay, band = excluded.band
+          WHERE excluded.max_delay > obs.max_delay`, date, tripId, stopId, delaySec, band);
       }
       this.sql.exec(`INSERT INTO coverage VALUES (?, ?, 1)
         ON CONFLICT(date, hour) DO UPDATE SET samples = samples + 1`, today, hour);
@@ -49,6 +53,21 @@ export class DelayRecordStore {
       this.sampling ??= this.collect().finally(() => { this.sampling = null; });
       await this.sampling;
       return new Response(null, { status: 204 });
+    }
+    if (request.method === "GET" && url.pathname === "/usual") {
+      const band = url.searchParams.get("band");
+      const days = Number(url.searchParams.get("days"));
+      if (!Object.hasOwn(USUAL_BANDS, band) || !Number.isInteger(days) || days < 1 || days > KEEP_DAYS) {
+        return new Response(null, { status: 400 });
+      }
+      const [start, end] = USUAL_BANDS[band];
+      const now = Math.floor(Date.now() / 1000);
+      const stops = this.sql.exec(`SELECT stop_id AS stopId, COUNT(DISTINCT date) AS days,
+        AVG(max_delay) AS avgMaxSec, MAX(max_delay) AS peakMaxSec FROM obs
+        WHERE date BETWEEN ? AND ? AND band >= ? AND band < ?
+        GROUP BY stop_id HAVING COUNT(DISTINCT date) >= 3`,
+        jstDate(now - (days - 1) * 86400), jstDate(now), start, end).toArray();
+      return Response.json({ stops });
     }
     if (request.method === "GET" && url.pathname === "/weekly") {
       const from = url.searchParams.get("from");

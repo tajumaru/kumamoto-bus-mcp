@@ -17,7 +17,11 @@ export function observationsFromSnapshot(snapshot, sampledAt) {
       if (!Number.isFinite(stop?.seq) || stop.seq >= vehicleSeq) continue;
       const delaySec = stop.delay ?? trip.delay;
       if (Number.isFinite(delaySec)) {
-        rows.push({ date, tripId, stopId: `${agency}:${rawStopId}`, delaySec });
+        // GTFS-RT の time は予測時刻。停留所の遅れを引いて定刻に戻す。
+        const estimated = stop.arr ?? stop.dep;
+        const band = Number.isFinite(estimated) && estimated > 0 && Number.isFinite(stop.delay)
+          ? new Date((estimated - stop.delay + 9 * 3600) * 1000).getUTCHours() : null;
+        rows.push({ date, tripId, stopId: `${agency}:${rawStopId}`, delaySec, band });
       }
     }
   }

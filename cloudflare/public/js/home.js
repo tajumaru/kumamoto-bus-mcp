@@ -1968,6 +1968,22 @@ function paintBousaiBanner() {
     return;
   }
   const main = warnings[0];
+  // 注意報だけの時は1行に縮める（かんたんモードと同じ決めを通常
+  // モードにも広げる。本人の承認 2026-12-22）。警報・特別警報が
+  // 1つでもあれば従来どおり大きく出す。
+  if (bousaiAdvisoryOnly(warnings)) {
+    box.className = "bousai-banner bousai-advisory bousai-compact";
+    box.replaceChildren();
+    const link = element("a", undefined, "bousai-main");
+    link.href = bousaiJmaUrl;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.append(element("span", bousaiCompactLine(warnings), "bousai-name"));
+    box.append(link);
+    box.hidden = false;
+    updateNoticeShelf();
+    return;
+  }
   box.className = `bousai-banner bousai-${main.level}`;
   box.replaceChildren();
   const link = element("a", undefined, "bousai-main");
@@ -2102,17 +2118,33 @@ function weatherMarksFor(code) {
 
 async function loadWeather() {
   const line = $("weather-line");
-  if (!line || simpleMode) return;
-  let marks = null;
+  if (!line) return;
+  let data;
   try {
-    const data = await getJson("/api/weather", { cache: "no-store" });
-    marks = weatherMarksFor(data?.weatherCode);
+    data = await getJson("/api/weather", { cache: "no-store" });
   } catch {
     // 取得に失敗したら前回の予報も隠す。
   }
-  line.firstElementChild.textContent = marks ?? "";
-  if (marks) line.setAttribute("aria-label", `今日の天気 ${marks}（気象庁）`);
+  const marks = weatherMarksFor(data?.weatherCode);
   line.hidden = !marks;
+  if (!marks) {
+    line.firstElementChild.textContent = "";
+    return;
+  }
+  const parts = [marks];
+  const labels = [`今日の天気 ${marks}`];
+  if (Number.isFinite(data.pop)) {
+    const pop = `降水確率${data.pop}%`;
+    parts.push(pop);
+    labels.push(pop);
+  }
+  const tomorrow = weatherMarksFor(data.tomorrowCode);
+  if (tomorrow) {
+    parts.push(`明日${tomorrow}`);
+    labels.push(`明日の天気 ${tomorrow}`);
+  }
+  line.firstElementChild.textContent = parts.join(" ");
+  line.setAttribute("aria-label", `${labels.join("、")}（気象庁）`);
 }
 
 // 戻ってきた時に注意報の帯が遅れて出て「ちらつく」のを防ぐため、
@@ -2779,85 +2811,21 @@ function isRoassoWinDay(result, nowMs) {
   return elapsed >= 0 && elapsed < 2 * daySeconds * 1000;
 }
 
-// のるくまの一言は、熊本の暦日と時刻で選ぶ。
-const norukumaMorningLines = [
-  "おはよう。今日も気をつけて行ってきなっせ",
-  "おはよう。バスはあったかよ",
-];
-const norukumaWeekdayLines = [
-  "月曜たい。ぼちぼちでよかよ",
-  "火曜たい。今日もぼちぼち",
-  "水曜たい。週の真ん中だけん",
-  "木曜たい。あと少しで週末",
-  "金曜たい。あとひとがんばり",
-  "土曜たい。お出かけはバスで行きなっせ",
-  "日曜たい。ゆっくりしなっせ",
-];
-
-function norukumaHitokoto(nowMs, events) {
-  const now = nowMs / 1000;
-  const today = serviceDay(now);
-  const isMatchday = events.some(event => {
-    if (event?.style !== "matchday") return false;
-    const kickoff = matchdayKickoff(event);
-    return kickoff !== null && serviceDay(kickoff).key === today.key;
-  });
-  if (isMatchday) return { face: "villain", line: "今日はロアッソの試合たい！勝つばい" };
-
-  const day = Number(today.key.slice(6, 8));
-  const hour = Math.floor(((now + jst) % daySeconds) / 3600);
-  if (hour >= 5 && hour < 10) {
-    return { face: "round", line: norukumaMorningLines[day % norukumaMorningLines.length] };
-  }
-
-  const month = Number(today.key.slice(4, 6));
-  let line = norukumaWeekdayLines[today.weekday];
-  if (day % 2 === 0) {
-    if (month === 12 || month <= 2) line = "寒かね。バスん中は暖かよ";
-    if (month >= 6 && month <= 8) line = "暑かね。水分ば忘れんごと";
-  }
-  return { face: "dots", line };
-}
-
 let norukumaRefreshTimer;
 let roassoResult = null;
 
+// ヘッダーのキャラクターのつぶやきは廃止した（2026-12-22 本人指示）。
+// ここでは気温の表示と、ロアッソ勝利日の背景の切り替えだけを行う。
 function paintNorukumaHitokoto() {
   void paintTempLine();
-  const box = $("norukuma-hitokoto");
-  if (!box) return;
   clearTimeout(norukumaRefreshTimer);
-  if (simpleMode) {
-    document.body.classList.remove("roasso-win");
-    box.hidden = true;
-    box.replaceChildren();
-    return;
-  }
-
-  // 初回はイベント定義を確認してから、その時点で使う顔だけ読み込む。
-  if (!eventsData && (eventsLoading || lastEventFetchAt === -Infinity)) return;
-  const events = Array.isArray(eventsData?.events) ? eventsData.events : [];
   const nowMs = Date.now();
-  const normal = norukumaHitokoto(nowMs, events);
-  const win = isRoassoWinDay(roassoResult, nowMs) &&
+  const win = !simpleMode &&
+    isRoassoWinDay(roassoResult, nowMs) &&
     typeof roassoResult.opponent === "string" && !!roassoResult.opponent.trim() &&
     Number.isSafeInteger(roassoResult.scoreFor) && Number.isSafeInteger(roassoResult.scoreAgainst) &&
     roassoResult.scoreFor > roassoResult.scoreAgainst && roassoResult.scoreAgainst >= 0;
   document.body.classList.toggle("roasso-win", win);
-  const { face } = normal;
-  const line = win
-    ? `ロアッソ、${roassoResult.opponent}に${roassoResult.scoreFor}-${roassoResult.scoreAgainst}で勝ったばい！`
-    : normal.line;
-  const src = `./norukuma-face-${face}.png`;
-  if (!box.firstElementChild) {
-    const image = element("img");
-    image.alt = "";
-    box.append(image, element("span"));
-  }
-  const image = box.firstElementChild;
-  if (image.getAttribute("src") !== src) image.src = src;
-  if (box.lastElementChild.textContent !== line) box.lastElementChild.textContent = line;
-  box.hidden = false;
 
   const elapsedToday = (nowMs + jst * 1000) % (daySeconds * 1000);
   const nextBoundary = [5, 10, 24].map(hour => hour * 3600000)
@@ -3469,6 +3437,52 @@ async function openEventDirections(destination, event) {
   showNearby(destination);
 }
 
+let delayMapEntryBusy = false;
+let delayMapEntryState = "";
+
+function paintDelayMapEntry(cells) {
+  const top = cells.filter(cell => cell.avgMin >= 3)
+    .sort((a, b) => b.avgMin - a.avgMin).slice(0, 3);
+  const state = JSON.stringify(top);
+  if (state === delayMapEntryState) return;
+  const percent = ratio => Math.max(0, Math.min(100, ratio * 100)) + "%";
+  const blobs = top.map(({ s, w, n, e, avgMin }) => {
+    const blob = element("span");
+    blob.style.left = percent(((w + e) / 2 - 130.55) / (130.86 - 130.55));
+    blob.style.top = percent((32.92 - (s + n) / 2) / (32.92 - 32.68));
+    blob.style.width = Math.min(84, 44 + avgMin * 3) + "px";
+    blob.style.setProperty("--heat", avgMin >= 8 ? "#d43a2f" : avgMin >= 5 ? "#ef8a2a" : "#f2c230");
+    return blob;
+  });
+  $("delay-map-blobs").replaceChildren(...blobs);
+  const summary = top.length ? `いま市内で平均約${top[0].avgMin}分の遅れが出ています` : "";
+  $("delay-map-summary").textContent = summary || "今、遅れているエリアを地図で見る";
+  $("delay-map-entry").setAttribute("aria-label", summary ? "遅れマップ " + summary : "遅れマップ");
+  delayMapEntryState = state;
+}
+
+async function refreshDelayMapEntry() {
+  if (simpleMode || $("home-view").hidden || delayMapEntryBusy) return;
+  delayMapEntryBusy = true;
+  const key = "kumamoto-bus-delaymap-entry-cache";
+  try {
+    const cached = JSON.parse(localStorage.getItem(key));
+    const age = Date.now() - cached?.at;
+    if (age >= 0 && age < 180000) paintDelayMapEntry(cached.payload.cells);
+  } catch { /* 保存データが読めなくても取得する */ }
+  try {
+    const payload = await getJson("/api/delay-map");
+    paintDelayMapEntry(payload.cells);
+    localStorage.setItem(key, JSON.stringify({ at: Date.now(), payload }));
+  } catch { /* 通信・保存失敗時は表示を維持 */ }
+  finally { delayMapEntryBusy = false; }
+}
+
+document.addEventListener("DOMContentLoaded", refreshDelayMapEntry);
+window.addEventListener("pageshow", event => {
+  if (event?.persisted) void refreshDelayMapEntry();
+});
+
 function paintEventPops() {
   paintEventPop();
 }
@@ -3968,3 +3982,5 @@ function selectSendBus(bus, name) {
     if (pickup === state) void refreshRealtime();
   });
 }
+
+// 遅れマップの入口。表示に使う上位3件だけを比較して描き直す。
