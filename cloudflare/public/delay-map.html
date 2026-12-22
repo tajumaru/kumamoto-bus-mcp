@@ -55,6 +55,25 @@
   .leaflet-tile-pane { transition: filter .6s; }
   .scale span::before { content: ""; display: inline-block; width: 1em; height: 1em;
     margin-right: .3em; vertical-align: -.12em; background: var(--color); border-radius: 2px; }
+  body.forecasting { background: #f4f2ec; color: #1c1a16; }
+  .forecasting main, #forecast, #outlook { width: min(46rem, 100% - 28px); margin: 14px auto 0; }
+  .forecasting main { flex: none; height: clamp(240px, 75vw, 48vh); }
+  .forecasting #map { border-radius: 14px; outline: 1px solid #ddd6c6; }
+  #forecast { padding: 18px; box-sizing: border-box; background: #17150f; color: #f3eddd;
+    border-radius: 14px; border-bottom: 4px solid #c9a227; }
+  #when { font-size: 12px; color: #d6b345; letter-spacing: .1em; }
+  #forecast strong { display: block; font-size: 27px; margin-top: 7px; }
+  #forecast b { color: #ef8a2a; }
+  #forecast small { display: block; margin-top: 6px; color: #cfc8b8; }
+  #outlook { margin-top: 6px; padding-bottom: 24px; font-size: 12px; color: #6b655a; }
+  #outlook h2 { margin: 20px 0 8px; font-size: 15px; color: #1c1a16; }
+  .area-row { display: flex; align-items: center; justify-content: space-between; background: white;
+    border: 1px solid #e3ddcd; border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; }
+  .area-row strong { display: block; font-size: 15px; color: #1c1a16; }
+  .area-row b { padding: 6px 11px; border-radius: 999px; background: #eee; }
+  b[data-grade="順調"] { background: #e7f0e4; color: #2e6b34; }
+  b[data-grade="やや遅れ"] { background: #fdf0da; color: #9a6206; }
+  b[data-grade="遅れ大きめ"] { background: #fbe3de; color: #a52a1e; }
 </style>
 <header>
   <div class="dm-top">
@@ -65,6 +84,7 @@
     <button value="live" aria-pressed="true">今の遅れ</button>
     <button value="usual" aria-pressed="false">いつもの遅れ</button>
     <button value="radar" aria-pressed="false">レーダー</button>
+    <button value="forecast" aria-pressed="false">予報</button>
   </div>
   <div id="delay-panel">
     <div class="choices" id="bands" hidden>
@@ -81,6 +101,7 @@
     <small>オレンジの輪は1〜4分、赤い輪は5分以上の遅れを示します</small>
   </p>
 </header>
+<section id="forecast" role="status" hidden></section>
 <main>
   <div id="map" aria-label="バスの遅れが出ているエリア"></div>
   <aside>
@@ -93,6 +114,12 @@
     <div id="basis" hidden>遅れが記録された日の平均です</div>
   </aside>
 </main>
+<section id="outlook" hidden>
+  遅れが出やすいエリアの予報（色が濃いほど遅れが大きい）
+  <h2>エリアごとの予報</h2>
+  <div id="area-list"></div>
+  <p>過去の同じ曜日・同じ時間帯に遅れが記録された分から出しています。雨の日は遅れが大きくなることがあります。</p>
+</section>
 <script src="/vendor/leaflet/leaflet.js"></script>
 <script>
 (function () {
@@ -110,14 +137,15 @@
   let daysRecorded;
   let radar = startRadar;
   let usual = false;
+  let forecast = false;
   let band;
   let generation = 0;
   const views = document.getElementById("views");
   const bands = document.getElementById("bands");
 
-  // 切替は1段にまとめた3つのボタン。押されているのは常に1つだけ。
+  // 切替は1段にまとめた4つのボタン。押されているのは常に1つだけ。
   function paintChips() {
-    const current = radar ? "radar" : usual ? "usual" : "live";
+    const current = forecast ? "forecast" : radar ? "radar" : usual ? "usual" : "live";
     for (const button of views.children) button.setAttribute("aria-pressed", button.value === current);
   }
 
@@ -130,7 +158,7 @@
   }
 
   function updateStatus() {
-    if (radar || !cells) return;
+    if (forecast || radar || !cells) return;
     // エリアが1つも無い＝直近45分に観測されたバスが無い（深夜など）。
     // 「遅れが無い」とは別のことなので、文言を分ける。
     if (!usual && cells.length === 0) {
@@ -195,6 +223,12 @@
   function paint({ generatedAt, cells: data, daysRecorded: days }) {
     if (!Number.isFinite(generatedAt)) throw new Error("Invalid timestamp");
     const time = new Date(generatedAt + 9 * 3600000).toISOString().slice(11, 16);
+    drawCells(data, days);
+    stamp.textContent = usual ? "過去4週間の記録から" : time + " 時点の情報";
+    updateStatus();
+  }
+
+  function drawCells(data, days) {
     cells = data.map(({ s, w, n, e, avgMin, maxMin }) => {
       if (![s, w, n, e, avgMin, maxMin].every(Number.isFinite)) throw new Error("Invalid cell");
       return { bounds: L.latLngBounds([s, w], [n, e]), minutes: avgMin, maxMinutes: maxMin };
@@ -208,7 +242,7 @@
       const color = colors[cell.minutes >= 8 ? 2 : cell.minutes >= 5 ? 1 : 0];
       const popup = document.createElement("span");
       popup.append((usual ? "このエリアはこの時間帯、いつも平均 約" : "このエリアの平均 約") + cell.minutes + "分遅れ",
-        document.createElement("br"), (usual ? "一番遅い日は約" : "一番遅いバスは約") + cell.maxMinutes + "分遅れ");
+        document.createElement("br"), (forecast ? "過去の最大は約" : usual ? "一番遅い日は約" : "一番遅いバスは約") + cell.maxMinutes + "分遅れ");
       const existing = rects.get(key);
       if (existing) {
         existing.rect.bindPopup(popup);
@@ -233,8 +267,6 @@
       const rect = entry.rect;
       tweenOpacity(rect, 0, () => areas.removeLayer(rect));
     }
-    stamp.textContent = usual ? "過去4週間の記録から" : time + " 時点の情報";
-    updateStatus();
   }
 
   const cacheKey = "kumamoto-bus-delaymap-cache";
@@ -356,47 +388,74 @@
     }
   }
 
-  function switchView(show) {
-    radar = show;
-    generation++;
-    loading = false;
-    lastAttempt = 0;
-    clearTimeout(timer);
-    paintChips();
-    if (radar) stamp.textContent = "";
-    document.getElementById("delay-panel").hidden = document.querySelector("aside").hidden = radar;
-    radarStatus.hidden = !radar;
-    map.getContainer().setAttribute("aria-label", radar ? "運行中のバス" : "バスの遅れが出ているエリア");
-    map.getContainer().classList.remove("no-buses");
-    if (radar) {
-      areas.remove();
-      markers.addTo(map);
-      showRadar();
-    } else {
-      markers.remove();
-      areas.addTo(map);
-      updateStatus();
-    }
-    map.invalidateSize();
-    if (!radar && usual) refresh();
-    else schedule();
+  const card = document.getElementById("forecast");
+  const outlook = document.getElementById("outlook");
+  const main = document.querySelector("main");
+  const slots = { morning: "あさ 6〜9時", daytime: "昼 9〜16時", evening: "夕方 16〜19時" };
+
+  function nextSlot(now) {
+    const hour = new Date(now + 9 * 3600000).getUTCHours();
+    if (hour < 6 || hour >= 16) return "morning";
+    return hour < 9 ? "daytime" : "evening";
   }
-  for (const button of views.children) button.onclick = () => {
-    if (button.value === "radar") {
-      if (!radar) switchView(true);
+
+  function showForecast({ targetDate, weekday, slot, basedOnDays, areas, cells }) {
+    if (basedOnDays < 2) {
+      card.textContent = "記録がまだ少ないため、予報はお休みです";
       return;
     }
-    const toUsual = button.value === "usual";
-    if (radar) {
-      usual = toUsual;
-      if (usual && band === undefined) band = defaultBand();
-      switchView(false);
-      changeView();
-    } else if (usual !== toUsual) {
-      usual = toUsual;
-      if (usual) band = defaultBand();
-      changeView();
+    const date = Number(targetDate.slice(4, 6)) + "月" + Number(targetDate.slice(6)) + "日";
+    card.innerHTML = '<div id="when"></div><strong></strong><small></small>';
+    card.querySelector("#when").textContent = date + "（" + "日月火水木金土"[weekday] + "） " + slots[slot];
+    const list = document.getElementById("area-list");
+    list.replaceChildren();
+    let worst = null;
+    for (const area of areas) {
+      const row = document.createElement("div");
+      row.className = "area-row";
+      row.innerHTML = "<div><strong></strong></div><b></b>";
+      row.querySelector("strong").textContent = area.name;
+      const chip = row.querySelector("b");
+      chip.textContent = area.grade ?? "記録不足";
+      if (area.grade) {
+        chip.dataset.grade = area.grade;
+        row.firstChild.append("平均 約" + Math.floor(area.avgMin) + "分");
+        if (!worst || area.avgMin > worst.avgMin) worst = area;
+      }
+      list.append(row);
     }
+    const headline = card.querySelector("strong");
+    if (worst) {
+      headline.innerHTML = "市内は <b></b>";
+      headline.querySelector("b").textContent = worst.grade;
+      card.querySelector("small").textContent = worst.name + "で平均約" + Math.floor(worst.avgMin) +
+        "分の遅れ。" + (worst.avgMin >= 3 ? "早めに出ると安心です。" : "");
+    } else {
+      headline.textContent = "エリアの記録が足りません";
+    }
+    main.hidden = outlook.hidden = false;
+    map.invalidateSize();
+    drawCells(cells);
+  }
+
+  async function refreshForecast(current, slot) {
+    try {
+      const response = await fetch("/api/delay-map/forecast?slot=" + slot);
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const data = await response.json();
+      if (current === generation) showForecast(data);
+    } catch {
+      if (current === generation) card.textContent = "予報を取得できませんでした";
+    }
+  }
+
+  for (const button of views.children) button.onclick = () => {
+    if (button.getAttribute("aria-pressed") === "true") return;
+    radar = button.value === "radar";
+    usual = button.value === "usual";
+    forecast = button.value === "forecast";
+    if (usual) band = defaultBand();
+    changeView();
   };
 
   let loading = false;
@@ -436,7 +495,11 @@
   let timer;
   function schedule() {
     clearTimeout(timer);
-    if (document.hidden || (!radar && usual)) return;
+    if (document.hidden || usual) return;
+    if (forecast) {
+      changeView();
+      return;
+    }
     if (radar) {
       if (loading) showRadar();
       else {
@@ -460,6 +523,21 @@
     areas.clearLayers();
     cells = null;
     map.getContainer().classList.remove("no-buses");
+    document.body.classList.toggle("forecasting", forecast);
+    card.hidden = !forecast;
+    main.hidden = forecast;
+    outlook.hidden = true;
+    document.getElementById("delay-panel").hidden = document.querySelector("aside").hidden = radar || forecast;
+    radarStatus.hidden = !radar;
+    map.getContainer().setAttribute("aria-label", radar ? "運行中のバス" : forecast ? "遅れ予報" : "バスの遅れが出ているエリア");
+    if (radar) {
+      areas.remove();
+      markers.addTo(map);
+      showRadar();
+    } else {
+      markers.remove();
+      areas.addTo(map);
+    }
     bands.hidden = document.getElementById("basis").hidden = !usual;
     paintChips();
     for (const button of bands.children) button.setAttribute("aria-pressed", button.value === band);
@@ -467,7 +545,16 @@
     stamp.textContent = usual ? "過去4週間の記録から" : "";
     map.invalidateSize();
     lastAttempt = 0;
-    if (usual) refresh();
+    if (forecast) {
+      card.textContent = "読み込み中…";
+      // 次の時間帯の開始時に切り替える。
+      const now = Date.now();
+      const slot = nextSlot(now);
+      refreshForecast(generation, slot);
+      const start = { morning: 6, daytime: 9, evening: 16 }[slot];
+      const elapsed = (now + 9 * 3600000) % 86400000;
+      timer = setTimeout(changeView, (start * 3600000 - elapsed + 86400000) % 86400000);
+    } else if (usual) refresh();
     else schedule();
   }
   for (const button of bands.children) button.onclick = () => {
@@ -476,7 +563,7 @@
     changeView();
   };
   document.addEventListener("visibilitychange", schedule);
-  if (radar) switchView(true);
+  if (radar) changeView();
   else schedule();
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(result => {

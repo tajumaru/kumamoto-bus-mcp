@@ -20,14 +20,44 @@ export function aggregateDelayCells(trips, stops, nowSec) {
 export const USUAL_BANDS = { morning: [6, 9], daytime: [9, 16], evening: [16, 19], night: [19, 22] };
 export const USUAL_DAYS = 28;
 
+export const FORECAST_SLOTS = ["morning", "daytime", "evening"];
+
+// 南端、西端、北端、東端。格子の中心で判定する。
+const forecastAreas = [
+  ["水道町・通町筋", 32.795, 130.705, 32.805, 130.720],
+  ["健軍・長嶺", 32.770, 130.750, 32.820, 130.785],
+  ["熊本駅前", 32.785, 130.685, 32.795, 130.695],
+  ["子飼・浄行寺", 32.805, 130.710, 32.820, 130.725],
+  ["植木・北方面", 32.865, 130.675, 32.910, 130.710],
+];
+
+export function aggregateForecast(stopAggs, stops) {
+  const cells = historicalCells(stopAggs, stops, 2, 5);
+  const areas = forecastAreas.map(([name, south, west, north, east]) => {
+    const inside = cells.filter(({ s, w, n, e }) => {
+      const lat = (s + n) / 2;
+      const lon = (w + e) / 2;
+      return lat >= south && lat < north && lon >= west && lon < east;
+    });
+    if (!inside.length) return { name, avgMin: null, grade: null };
+    const avgMin = inside.reduce((sum, cell) => sum + cell.avgMin, 0) / inside.length;
+    return { name, avgMin, grade: avgMin < 3 ? "順調" : avgMin < 6 ? "やや遅れ" : "遅れ大きめ" };
+  });
+  return { cells, areas };
+}
+
 export function aggregateUsualCells(stopAggs, stops) {
+  return historicalCells(stopAggs, stops, 3, 10);
+}
+
+function historicalCells(stopAggs, stops, minDays, minCount) {
   const byId = new Map(stops.map(stop => [stop.id, stop]));
   const grid = new Map();
   for (const { stopId, days, avgMaxSec, peakMaxSec } of stopAggs) {
     const stop = byId.get(stopId);
-    if (stop && days >= 3) addToGrid(grid, stop, avgMaxSec, peakMaxSec, days);
+    if (stop && days >= minDays) addToGrid(grid, stop, avgMaxSec, peakMaxSec, days);
   }
-  return cellsFromGrid(grid, 10);
+  return cellsFromGrid(grid, minCount);
 }
 
 function addToGrid(grid, stop, average, peak, count, weight = count) {
