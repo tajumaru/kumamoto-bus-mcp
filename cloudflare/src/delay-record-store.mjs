@@ -2,6 +2,10 @@ import { FORECAST_SLOTS, USUAL_BANDS, USUAL_DAYS } from "./delay-map.mjs";
 import { KEEP_DAYS, observationsFromSnapshot } from "./delay-record.mjs";
 import { jstDate, midnight } from "./predcheck.mjs";
 
+const dailyBandSql = Object.entries(USUAL_BANDS)
+  .map(([name, [start, end]]) => `WHEN band >= ${start} AND band < ${end} THEN '${name}'`)
+  .join(" ");
+
 export class DelayRecordStore {
   constructor(state, env) {
     this.env = env;
@@ -109,12 +113,21 @@ export class DelayRecordStore {
       GROUP BY date, trip_id, peak ORDER BY peak DESC, date, trip_id`, from, to).toArray();
       return Response.json({ from, to, candidates }, { headers: { "Cache-Control": "no-store" } });
     }
-    if (request.method !== "GET" || !["/summary", "/detail"].includes(url.pathname)) {
+    if (request.method !== "GET" || !["/summary", "/detail", "/daily"].includes(url.pathname)) {
       return new Response(null, { status: 404 });
     }
+    const daily = url.pathname === "/daily";
+    const headers = { "Cache-Control": "no-store" };
     const date = url.searchParams.get("date") ?? "";
     if (!/^\d{8}$/.test(date) || jstDate(midnight(date)) !== date) {
-      return new Response("集計日は YYYYMMDD で指定してください", { status: 400 });
+      return new Response("集計日は YYYYMMDD で指定してください", { status: 400, headers: daily ? headers : undefined });
+    }
+    if (daily) {
+      const today = midnight(jstDate(Date.now() / 1000));
+      const ageDays = (today - midnight(date)) / 86400;
+      if (ageDays < 0 || ageDays > 31) {
+        return new Response("今日から31日前までの日付を指定してください", { status: 400, headers });
+      }
     }
     if (url.pathname === "/detail") {
       const trips = (url.searchParams.get("trips") ?? "").split(",");
@@ -131,6 +144,14 @@ export class DelayRecordStore {
     const coverage = this.sql.exec(
       "SELECT hour, samples FROM coverage WHERE date = ? ORDER BY hour", date,
     ).toArray();
-    return Response.json({ date, ...summary, coverage }, { headers: { "Cache-Control": "no-store" } });
+    if (daily) {
+      // obs は60秒以上遅れた便×停留所のみ。n は全便数ではない。
+      const delayedRows = this.sql.exec(`SELECT stop_id AS stopId,
+        CASE ${dailyBandSql} ELSE 'other' END AS band,
+        COUNT(*) AS n, SUM(max_delay) AS sumMaxDelaySec, MAX(max_delay) AS maxDelaySec
+        FROM obs WHERE date = ? GROUP BY stop_id, 2 ORDER BY stop_id, 2`, date).toArray();
+      return Response.json({ date, obsRows: summary.obsRows, trips: summary.trips, coverage, delayedRows }, { headers });
+    }
+    return Response.json({ date, ...summary, coverage }, { headers });
   }
 }

@@ -86,6 +86,45 @@ let now = start;
 Date.now = () => now;
 try {
   for (const query of ["", "?date=123", "?date=20260230"]) assert.equal((await get(query)).status, 400);
+  // JST 12/16 00:00 (UTC 12/15)
+  for (const query of ["", "?date=2026-12-16", "?date=20261131", "?date=20261217", "?date=20261114"]) {
+    const response = await get("/daily" + query);
+    assert.equal(response.status, 400);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+  }
+  for (const method of ["POST", "HEAD", "DELETE"]) {
+    const response = await worker.fetch(new Request("https://norukuma.com/api/delay-record/daily?date=" + date,
+      { method }), env, {});
+    assert.equal(response.status, 405);
+    assert.equal(response.headers.get("Allow"), "GET");
+  }
+  assert.deepEqual(await (await get("/daily?date=20261115")).json(),
+    { date: "20261115", obsRows: 0, trips: 0, coverage: [], delayedRows: [] });
+  db.exec(`INSERT INTO coverage VALUES ('20261216',6,2);
+    INSERT INTO obs VALUES
+    ('20261215','x','a',999,6),
+    ('20261216','x','a',60,6), ('20261216','y','a',120,8),
+    ('20261216','x','b',90,6), ('20261216','d','a',150,9),
+    ('20261216','e','a',180,16), ('20261216','n','a',210,19),
+    ('20261216','l','a',240,22), ('20261216','p','a',300,5),
+    ('20261216','old','a',270,NULL)`);
+  const daily = await get("/daily?date=" + date);
+  assert.equal(daily.status, 200);
+  assert.equal(daily.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(await daily.json(), {
+    date, obsRows: 9, trips: 8, coverage: [{ hour: 6, samples: 2 }],
+    delayedRows: [
+      { stopId: "a", band: "daytime", n: 1, sumMaxDelaySec: 150, maxDelaySec: 150 },
+      { stopId: "a", band: "evening", n: 1, sumMaxDelaySec: 180, maxDelaySec: 180 },
+      { stopId: "a", band: "morning", n: 2, sumMaxDelaySec: 180, maxDelaySec: 120 },
+      { stopId: "a", band: "night", n: 1, sumMaxDelaySec: 210, maxDelaySec: 210 },
+      { stopId: "a", band: "other", n: 3, sumMaxDelaySec: 810, maxDelaySec: 300 },
+      { stopId: "b", band: "morning", n: 1, sumMaxDelaySec: 90, maxDelaySec: 90 },
+    ],
+  });
+  for (let i = 0; i < 51; i++) storage.sql.exec("INSERT INTO obs VALUES (?, 'x', ?, 60, 6)", date, "s" + i);
+  assert.equal((await (await get("/daily?date=" + date)).json()).delayedRows.length, 57);
+  db.exec("DELETE FROM obs; DELETE FROM coverage");
   await tick(start + 60000);
   await Promise.all([tick(start), tick(start)]);
   trips["other:y"].stops.a.arr = sampledAt - 60;
