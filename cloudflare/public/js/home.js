@@ -3450,12 +3450,12 @@ function paintDelayMapEntry(cells) {
     const blob = element("span");
     blob.style.left = percent(((w + e) / 2 - 130.55) / (130.86 - 130.55));
     blob.style.top = percent((32.92 - (s + n) / 2) / (32.92 - 32.68));
-    blob.style.width = Math.min(84, 44 + avgMin * 3) + "px";
+    blob.style.width = Math.min(58, 34 + avgMin * 2) + "px";
     blob.style.setProperty("--heat", avgMin >= 8 ? "#d43a2f" : avgMin >= 5 ? "#ef8a2a" : "#f2c230");
     return blob;
   });
   $("delay-map-blobs").replaceChildren(...blobs);
-  const summary = top.length ? `いま市内で平均約${top[0].avgMin}分の遅れが出ています` : "";
+  const summary = top.length ? `いま市内で平均約${top[0].avgMin}分の遅れ` : "";
   $("delay-map-summary").textContent = summary || "今、遅れているエリアを地図で見る";
   $("delay-map-entry").setAttribute("aria-label", summary ? "遅れマップ " + summary : "遅れマップ");
   delayMapEntryState = state;
