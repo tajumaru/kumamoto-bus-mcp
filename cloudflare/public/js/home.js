@@ -335,10 +335,6 @@ function stopNameButton(stop, label, action) {
   return node;
 }
 
-function filterLabel(value, labels) {
-  return value === undefined ? undefined : labels[value] ?? value;
-}
-
 function countdownText(predicted, now) {
   const minutes = Math.ceil((predicted - now) / 60);
   return minutes < 1 ? "まもなく" : minutes < 60 ? `あと${minutes}分`

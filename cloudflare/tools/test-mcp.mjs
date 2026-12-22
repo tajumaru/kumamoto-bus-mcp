@@ -257,6 +257,21 @@ assert.deepEqual((await query('next_buses')).split('\n'), expectedNext);
 assert.deepEqual((await query('direct_routes', { destination: 'a:2' })).split('\n'),
   expectedNext.map(row => row.split(' 見込み')[0] + ' → 終点 (a:2)'));
 
+{
+  const counts = new Map();
+  const counted = { ...fixture, ASSETS: { fetch(req) {
+    const path = new URL(req.url).pathname;
+    counts.set(path, (counts.get(path) ?? 0) + 1);
+    return fixture.ASSETS.fetch(req);
+  } } };
+  const expected = await query('direct_routes', { stop: '始発', destination: 'a:2' });
+  for (const n of [1, 2]) {
+    const result = await lookup(counted, base, 'direct_routes', { stop: '始発', destination: '終点' }, morning);
+    assert.equal(result, expected);
+    for (const path of ['/stops-geo.json', '/poi.json']) assert.equal(counts.get(path), n);
+  }
+}
+
 // 先発便の停車順に乗車バス停がなくても、後続便は返す。
 const mixed = structuredClone(files);
 mixed['/stops-lite.json'].tripCount = 2;

@@ -150,17 +150,33 @@ function matchRouteCodes(query) {
   return [...exact, ...prefix];
 }
 
-// 指定した路線の集合が停まるバス停を、同名は1つにまとめて返す。
+// 分割読込・全件読込で stopRoutes が差し替わるたびに初回だけ逆引きを作る。
+let indexedStopRoutes;
+let stopIndicesByRoute;
 function stopsForRoutes(routes) {
+  if (indexedStopRoutes !== stopRoutes) {
+    stopIndicesByRoute = new Map();
+    stopRoutes.forEach((entries, index) => {
+      for (const route of entries ?? []) {
+        if (!stopIndicesByRoute.has(route)) stopIndicesByRoute.set(route, []);
+        stopIndicesByRoute.get(route).push(index);
+      }
+    });
+    indexedStopRoutes = stopRoutes;
+  }
+  const indices = new Set();
+  for (const route of routes) {
+    for (const index of stopIndicesByRoute.get(route) ?? []) indices.add(index);
+  }
+  // 路線の順によらず、同名なら元の停留所順で最初のものを採用する。
   const seenNames = new Set();
   const stops = [];
-  data.stops.forEach((stop, index) => {
-    const routesAtStop = stopRoutes[index];
-    if (!routesAtStop || ![...routesAtStop].some(route => routes.has(route))) return;
-    if (seenNames.has(stop.name)) return;
+  for (const index of [...indices].sort((a, b) => a - b)) {
+    const stop = data.stops[index];
+    if (!stop || seenNames.has(stop.name)) continue;
     seenNames.add(stop.name);
     stops.push(stop);
-  });
+  }
   return stops;
 }
 

@@ -243,7 +243,13 @@ function alight(calls, position, targets, origins, times, group, trip) {
 
 export async function lookup(env, url, name, args, now) {
   let version;
-  async function read(path) {
+  const shared = new Map();
+  function read(path) {
+    if (path !== '/stops-geo.json' && path !== '/poi.json') return load(path);
+    if (!shared.has(path)) shared.set(path, load(path));
+    return shared.get(path);
+  }
+  async function load(path) {
     const response = await env.ASSETS.fetch(new Request(new URL(path, url)));
     if (!response.ok) throw new Error(path);
     const data = await response.json();

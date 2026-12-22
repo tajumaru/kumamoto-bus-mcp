@@ -1022,11 +1022,25 @@ function dutyHeadingChildren(dateKey) {
   ];
 }
 
+let dutyExpiresAt = 0;
 function loadDutyData() {
   const today = dutyDayKeys().today;
-  if (!dutyDataPromise || loadDutyData.fetchedDay !== today) {
-    // 同じ日の取得結果だけ使い回す。失敗したら次回また試せるよう戻す。
-    const request = getJson("/api/duty").catch(error => {
+  const now = Date.now();
+  if (!dutyDataPromise || loadDutyData.fetchedDay !== today || now >= dutyExpiresAt) {
+    // 取得中は同日の呼び出しで共有し、成功後は残りの有効期間だけ保持する。
+    dutyExpiresAt = Infinity;
+    let expiresAt = now;
+    const request = getJson("/api/duty", {
+      cache: "no-store",
+      onHeaders(headers) {
+        const maxAge = headers.get("Cache-Control")?.match(/(?:^|,)\s*max-age=(\d+)/i);
+        const age = Number(headers.get("Age") ?? 0);
+        expiresAt = now + Math.max(0, Number(maxAge?.[1] ?? 0) - age) * 1000;
+      },
+    }).then(payload => {
+      if (dutyDataPromise === request) dutyExpiresAt = expiresAt;
+      return payload;
+    }).catch(error => {
       if (dutyDataPromise === request) dutyDataPromise = null;
       throw error;
     });

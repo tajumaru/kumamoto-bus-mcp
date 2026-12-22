@@ -92,4 +92,27 @@ const romajiRank = query => rank(normalize(romajiToKana(query)));
 assert.deepEqual(romajiRank("suizenji"), suizenji, "suizenji が すいぜんじ と同じ結果になる");
 assert.deepEqual(romajiRank("kumamoto"), kumamoto, "kumamoto が くまもと と同じ結果になる");
 
+{
+  const source = sliceBetween("let indexedStopRoutes;", "let lastStopSearch = null;");
+  const stops = ["同名", "別", "同名", "対象外"].map((name, index) => ({ name, index }));
+  let scans = 0;
+  const rows = [[1], new Set([0, 1]), [0], null];
+  rows.forEach = callback => {
+    scans++;
+    Array.prototype.forEach.call(rows, callback);
+  };
+  const search = new Function("data", `
+    let stopRoutes;
+    ${source}
+    return (rows, routes) => {
+      stopRoutes = rows;
+      return stopsForRoutes(new Set(routes));
+    };
+  `)({ stops });
+  assert.deepEqual(search(rows, [0, 1]), [stops[0], stops[1]]);
+  assert.equal(search(rows, [0])[1], stops[2]);
+  assert.equal(scans, 1);
+  assert.deepEqual(search([null, null, null, [0]], [0]), [stops[3]]);
+}
+
 console.log("test-search: OK（ローマ字→かな変換と検索の並びを実データで確認）");
