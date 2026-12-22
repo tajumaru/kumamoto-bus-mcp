@@ -8,12 +8,15 @@
 <script>
   // 地図の部品（Leaflet）を読み込む間に、遅れデータの取得を先に
   // 始めておく。最初の refresh() がこの結果を使い回す。
-  window.__delayMapEarly = fetch("/api/delay-map").then(response => {
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    return response.json();
-  });
-  // 使われなかった場合の未処理エラーだけ抑える（使う側で改めて受ける）。
-  window.__delayMapEarly.catch(() => {});
+  const startRadar = new URLSearchParams(location.search).get("mode") === "radar";
+  if (!startRadar) {
+    window.__delayMapEarly = fetch("/api/delay-map").then(response => {
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return response.json();
+    });
+    // 使われなかった場合の未処理エラーだけ抑える（使う側で改めて受ける）。
+    window.__delayMapEarly.catch(() => {});
+  }
 </script>
 <style>
   html, body { height: 100%; margin: 0; }
@@ -27,7 +30,14 @@
   #bands button { font-size: .78rem; }
   h1 { margin: 0; font-size: 1.25rem; }
   time { float: right; line-height: 1.875rem; font-size: .85rem; color: #ddd; }
-  #status { margin: .35rem 0 0; font-size: .9rem; }
+  .radar-bus, .radar-group { display: grid; place-items: center; box-sizing: border-box;
+    background: black; border-radius: 50%; color: white; font-weight: bold; }
+  .radar-group { border: 2px solid gold; }
+  .radar-bus::before { content: ""; position: absolute; inset: -3px; border: 1px solid black;
+    border-radius: 50%; pointer-events: none; animation: radar-pulse 3s ease-out infinite; }
+  @keyframes radar-pulse { to { transform: scale(1.6); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .radar-bus::before { animation: none; } }
+  #status, #radar-status { margin: .35rem 0 0; font-size: .9rem; }
   main { position: relative; flex: 1; }
   #map { position: absolute; inset: 0; width: 100%; height: 100%; }
   aside { position: absolute; bottom: 2rem; left: .65rem; z-index: 500; pointer-events: none;
@@ -46,19 +56,26 @@
 </style>
 <header>
   <a class="back-app" href="/">アプリに戻る</a>
-  <div class="choices" id="modes">
-    <button value="live" aria-pressed="true">今の遅れ</button>
-    <button value="usual" aria-pressed="false">いつもの遅れ</button>
+  <div class="choices" id="views">
+    <button value="delay" aria-pressed="true">遅れマップ</button>
+    <button value="radar" aria-pressed="false">レーダー</button>
   </div>
-  <div class="choices" id="bands" hidden>
-    <button value="morning">朝 6〜9時</button>
-    <button value="daytime">昼 9〜16時</button>
-    <button value="evening">夕方 16〜19時</button>
-    <button value="night">夜 19〜22時</button>
+  <div id="delay-panel">
+    <div class="choices" id="modes">
+      <button value="live" aria-pressed="true">今の遅れ</button>
+      <button value="usual" aria-pressed="false">いつもの遅れ</button>
+    </div>
+    <div class="choices" id="bands" hidden>
+      <button value="morning">朝 6〜9時</button>
+      <button value="daytime">昼 9〜16時</button>
+      <button value="evening">夕方 16〜19時</button>
+      <button value="night">夜 19〜22時</button>
+    </div>
+    <time id="stamp"></time>
+    <h1>遅れマップ</h1>
+    <p id="status" role="status">読み込み中…</p>
   </div>
-  <time id="stamp"></time>
-  <h1>遅れマップ</h1>
-  <p id="status" role="status">読み込み中…</p>
+  <p id="radar-status" role="status" hidden>読み込み中…</p>
 </header>
 <main>
   <div id="map" aria-label="バスの遅れが出ているエリア"></div>
@@ -86,6 +103,7 @@
     item => item.style.getPropertyValue("--color"));
   let position = null;
   let cells = null;
+  let radar = startRadar;
   let usual = false;
   let band;
   let generation = 0;
@@ -101,7 +119,7 @@
   }
 
   function updateStatus() {
-    if (!cells) return;
+    if (radar || !cells) return;
     // エリアが1つも無い＝直近45分に観測されたバスが無い（深夜など）。
     // 「遅れが無い」とは別のことなので、文言を分ける。
     if (!usual && cells.length === 0) {
@@ -208,13 +226,129 @@
   const cacheKey = "kumamoto-bus-delaymap-cache";
   try {
     const cached = JSON.parse(localStorage.getItem(cacheKey));
-    if (Number.isFinite(cached?.at)) {
+    if (!radar && Number.isFinite(cached?.at)) {
       const age = Date.now() - cached.at;
       if (age >= 0 && age <= 10 * 60000) paint(cached.payload);
     }
   } catch { /* キャッシュが読めなくても通常どおり取得する */ }
 
-  const interval = 180000;
+  const clusterPx = 30;
+  const fadeMs = 3 * 60000;
+  const dropMs = 5 * 60000;
+  const operators = {
+    kumabus: "熊本バス", toshibus: "熊本都市バス", sankobus: "産交バス", dentetsu: "熊本電鉄バス",
+  };
+  const busIcon = L.divIcon({
+    className: "radar-bus", iconSize: [26, 26],
+    html: '<svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">' +
+      '<rect x="3" y="1" width="14" height="16" rx="3" fill="white"/>' +
+      '<path stroke="white" stroke-width="3" d="M6 16v3m8-3v3"/>' +
+      '<rect x="5" y="5" width="10" height="6" rx="1"/>' +
+      '<path stroke="black" d="M8 3h4"/><circle cx="6" cy="14" r="1.2"/><circle cx="14" cy="14" r="1.2"/></svg>',
+  });
+  const markers = L.layerGroup();
+  const radarStatus = document.getElementById("radar-status");
+  let tracks = new Map();
+  let buses = null;
+
+  function trackPositions(vehicles, now) {
+    const next = new Map();
+    const visible = [];
+    for (const bus of vehicles) {
+      const prev = tracks.get(bus.id);
+      const since = prev && prev.lat === bus.lat && prev.lon === bus.lon ? prev.since : now;
+      // 非表示になった便も記録に残し、同じ座標のまま復活するのを防ぐ。
+      next.set(bus.id, { lat: bus.lat, lon: bus.lon, since });
+      if (now - since <= dropMs) visible.push({ ...bus, faded: now - since > fadeMs });
+    }
+    tracks = next;
+    return visible;
+  }
+
+  function drawRadar() {
+    if (!radar || !buses) return;
+    const groups = [];
+    for (const bus of buses) {
+      const point = map.project([bus.lat, bus.lon]);
+      const group = groups.find(g => Math.abs(g.point.x - point.x) <= clusterPx &&
+        Math.abs(g.point.y - point.y) <= clusterPx);
+      if (group) {
+        group.count++;
+        group.faded &&= bus.faded;
+      } else {
+        groups.push({ point, bus, count: 1, faded: bus.faded });
+      }
+    }
+    markers.clearLayers();
+    for (const { bus, count, faded } of groups) {
+      const center = [bus.lat, bus.lon];
+      const opacity = faded ? 0.45 : 1;
+      if (count > 1) {
+        const icon = L.divIcon({ className: "radar-group", iconSize: [30, 30], html: String(count) });
+        L.marker(center, { icon, opacity }).on("click", () => map.setView(center, map.getZoom() + 1)).addTo(markers);
+        continue;
+      }
+      const seconds = bus.delaySec;
+      const delay = Math.abs(seconds) >= 60
+        ? Math.floor(Math.abs(seconds) / 60) + (seconds > 0 ? "分遅れ" : "分早着") : "定刻通り";
+      const popup = document.createElement("span");
+      popup.textContent = (operators[bus.op] ?? bus.op) + " " + delay;
+      L.marker(center, { icon: busIcon, opacity }).bindPopup(popup, { autoPan: false }).addTo(markers);
+    }
+  }
+  map.on("zoomend moveend", drawRadar);
+
+  function showRadar() {
+    if (!buses) return;
+    radarStatus.textContent = buses.length ? "いま走っているバス " + buses.length + "台" : "今は走っているバスがありません";
+    map.getContainer().classList.toggle("no-buses", !buses.length);
+    drawRadar();
+  }
+
+  async function refreshRadar(current) {
+    try {
+      const response = await fetch("/api/radar");
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const { vehicles } = await response.json();
+      if (current !== generation) return;
+      buses = trackPositions(vehicles, Date.now());
+      showRadar();
+    } catch {
+      if (current === generation && !buses) radarStatus.textContent = "バスの位置を取得できませんでした";
+    } finally {
+      if (current === generation) loading = false;
+    }
+  }
+
+  const views = document.getElementById("views");
+  function switchView(show) {
+    radar = show;
+    generation++;
+    loading = false;
+    lastAttempt = 0;
+    clearTimeout(timer);
+    for (const button of views.children) button.setAttribute("aria-pressed", button.value === (radar ? "radar" : "delay"));
+    document.getElementById("delay-panel").hidden = document.querySelector("aside").hidden = radar;
+    radarStatus.hidden = !radar;
+    map.getContainer().setAttribute("aria-label", radar ? "運行中のバス" : "バスの遅れが出ているエリア");
+    map.getContainer().classList.remove("no-buses");
+    if (radar) {
+      areas.remove();
+      markers.addTo(map);
+      showRadar();
+    } else {
+      markers.remove();
+      areas.addTo(map);
+      updateStatus();
+    }
+    map.invalidateSize();
+    if (!radar && usual) refresh();
+    else schedule();
+  }
+  for (const button of views.children) button.onclick = () => {
+    if (radar !== (button.value === "radar")) switchView(!radar);
+  };
+
   let loading = false;
   let lastAttempt = 0;
   async function refresh() {
@@ -252,7 +386,16 @@
   let timer;
   function schedule() {
     clearTimeout(timer);
-    if (usual || document.hidden) return;
+    if (document.hidden || (!radar && usual)) return;
+    if (radar) {
+      if (!loading) {
+        loading = true;
+        refreshRadar(generation);
+      }
+      timer = setTimeout(schedule, 30000);
+      return;
+    }
+    const interval = 180000;
     if (Date.now() - lastAttempt >= interval) refresh();
     timer = setTimeout(schedule, Math.max(1000, lastAttempt + interval - Date.now()));
   }
@@ -288,12 +431,13 @@
     changeView();
   };
   document.addEventListener("visibilitychange", schedule);
-  schedule();
+  if (radar) switchView(true);
+  else schedule();
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(result => {
       position = L.latLng(result.coords.latitude, result.coords.longitude);
       map.setView(position, 13);
-      L.marker(position, { icon: L.divIcon({ className: "me-icon", html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) })
+      L.marker(position, { zIndexOffset: 1000, icon: L.divIcon({ className: "me-icon", html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) })
         .bindPopup("現在地").addTo(map);
       updateStatus();
     });

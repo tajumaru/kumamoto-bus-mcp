@@ -49,3 +49,16 @@ function cellsFromGrid(grid, minimum) {
     avgMin: Math.floor(total / count / 60), maxMin: Math.floor(max / 60), count,
   }));
 }
+
+export function radarVehicles(trips) {
+  const vehicles = [];
+  for (const [id, trip] of Object.entries(trips)) {
+    const { lat, lon } = trip?.vehicle ?? {};
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    vehicles.push({
+      id, op: id.split(":", 1)[0], lat, lon,
+      delaySec: Number.isFinite(trip.delay) ? trip.delay : null,
+    });
+  }
+  return vehicles;
+}
