@@ -22,14 +22,14 @@
   html, body { height: 100%; margin: 0; }
   body { display: flex; flex-direction: column; font: 1rem/1.5 sans-serif; color: #222; }
   header { padding: .75rem 1rem; background: #111; color: white; }
-  .back-app { display: block; margin: 0 0 .6rem; padding: .75rem; border-radius: 2rem; background: white; color: #111; font-weight: bold; text-align: center; text-decoration: none; }
+  .dm-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .5rem; }
+  .back-app { color: white; text-decoration: none; font-size: .95rem; }
   .choices:not([hidden]) { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .5rem; }
   .choices button { flex: auto; padding: .4rem .3rem; border: 1px solid #aaa; border-radius: 2rem;
     background: #111; color: white; font-weight: bold; cursor: pointer; }
   .choices button[aria-pressed="true"] { background: white; color: #111; }
   #bands button { font-size: .78rem; }
-  h1 { margin: 0; font-size: 1.25rem; }
-  time { float: right; line-height: 1.875rem; font-size: .85rem; color: #ddd; }
+  time { font-size: .85rem; color: #ddd; }
   .radar-bus, .radar-group { display: grid; place-items: center; box-sizing: border-box;
     background: black; border-radius: 50%; color: white; font-weight: bold; }
   .radar-group { border: 2px solid gold; }
@@ -55,24 +55,22 @@
     margin-right: .3em; vertical-align: -.12em; background: var(--color); border-radius: 2px; }
 </style>
 <header>
-  <a class="back-app" href="/">アプリに戻る</a>
+  <div class="dm-top">
+    <a class="back-app" href="/">← アプリに戻る</a>
+    <time id="stamp"></time>
+  </div>
   <div class="choices" id="views">
-    <button value="delay" aria-pressed="true">遅れマップ</button>
+    <button value="live" aria-pressed="true">今の遅れ</button>
+    <button value="usual" aria-pressed="false">いつもの遅れ</button>
     <button value="radar" aria-pressed="false">レーダー</button>
   </div>
   <div id="delay-panel">
-    <div class="choices" id="modes">
-      <button value="live" aria-pressed="true">今の遅れ</button>
-      <button value="usual" aria-pressed="false">いつもの遅れ</button>
-    </div>
     <div class="choices" id="bands" hidden>
       <button value="morning">朝 6〜9時</button>
       <button value="daytime">昼 9〜16時</button>
       <button value="evening">夕方 16〜19時</button>
       <button value="night">夜 19〜22時</button>
     </div>
-    <time id="stamp"></time>
-    <h1>遅れマップ</h1>
     <p id="status" role="status">読み込み中…</p>
   </div>
   <p id="radar-status" hidden>
@@ -111,8 +109,14 @@
   let usual = false;
   let band;
   let generation = 0;
-  const modes = document.getElementById("modes");
+  const views = document.getElementById("views");
   const bands = document.getElementById("bands");
+
+  // 切替は1段にまとめた3つのボタン。押されているのは常に1つだけ。
+  function paintChips() {
+    const current = radar ? "radar" : usual ? "usual" : "live";
+    for (const button of views.children) button.setAttribute("aria-pressed", button.value === current);
+  }
 
   function defaultBand() {
     const hour = new Date(Date.now() + 9 * 3600000).getUTCHours();
@@ -326,6 +330,9 @@
       const data = await response.json();
       if (!Array.isArray(data.vehicles)) throw new Error("Invalid vehicles");
       if (current !== generation) return;
+      if (Number.isFinite(data.generatedAt)) {
+        stamp.textContent = new Date(data.generatedAt + 9 * 3600000).toISOString().slice(11, 16) + " 時点の情報";
+      }
       vehicles = data.vehicles;
       showRadar();
     } catch {
@@ -337,14 +344,14 @@
     }
   }
 
-  const views = document.getElementById("views");
   function switchView(show) {
     radar = show;
     generation++;
     loading = false;
     lastAttempt = 0;
     clearTimeout(timer);
-    for (const button of views.children) button.setAttribute("aria-pressed", button.value === (radar ? "radar" : "delay"));
+    paintChips();
+    if (radar) stamp.textContent = "";
     document.getElementById("delay-panel").hidden = document.querySelector("aside").hidden = radar;
     radarStatus.hidden = !radar;
     map.getContainer().setAttribute("aria-label", radar ? "運行中のバス" : "バスの遅れが出ているエリア");
@@ -363,7 +370,21 @@
     else schedule();
   }
   for (const button of views.children) button.onclick = () => {
-    if (radar !== (button.value === "radar")) switchView(!radar);
+    if (button.value === "radar") {
+      if (!radar) switchView(true);
+      return;
+    }
+    const toUsual = button.value === "usual";
+    if (radar) {
+      usual = toUsual;
+      if (usual && band === undefined) band = defaultBand();
+      switchView(false);
+      changeView();
+    } else if (usual !== toUsual) {
+      usual = toUsual;
+      if (usual) band = defaultBand();
+      changeView();
+    }
   };
 
   let loading = false;
@@ -428,7 +449,7 @@
     cells = null;
     map.getContainer().classList.remove("no-buses");
     bands.hidden = document.getElementById("basis").hidden = !usual;
-    for (const button of modes.children) button.setAttribute("aria-pressed", button.value === (usual ? "usual" : "live"));
+    paintChips();
     for (const button of bands.children) button.setAttribute("aria-pressed", button.value === band);
     status.textContent = "読み込み中…";
     stamp.textContent = usual ? "過去4週間の記録から" : "";
@@ -437,12 +458,6 @@
     if (usual) refresh();
     else schedule();
   }
-  for (const button of modes.children) button.onclick = () => {
-    if (usual === (button.value === "usual")) return;
-    usual = button.value === "usual";
-    if (usual) band = defaultBand();
-    changeView();
-  };
   for (const button of bands.children) button.onclick = () => {
     if (band === button.value) return;
     band = button.value;
