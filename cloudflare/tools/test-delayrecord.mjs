@@ -122,9 +122,12 @@ try {
       ('20261119','a','test',60,${first}), ('20261215','b','test',120,${end - 1}),
       ('20261215','c','test',180,${first}), ('20261216','d','test',900,${end}),
       ('20261216','e','test',900,${first - 1}), ('20261216','legacy','test',900,NULL)`);
-    assert.deepEqual(await usual(key), { stops: [] });
+    db.exec(`INSERT INTO coverage VALUES ('20261215',${first},1), ('20261215',${end - 1},2),
+      ('20261214',${end},1), ('20261213',${first},1)`);
+    assert.deepEqual(await usual(key), { daysRecorded: 2, stops: [] });
     db.exec(`INSERT INTO obs VALUES ('20261216','f','test',240,${first})`);
-    assert.deepEqual(await usual(key), { stops: [{ stopId: "test", days: 3, avgMaxSec: 150, peakMaxSec: 240 }] });
+    assert.deepEqual(await usual(key), { daysRecorded: 2, stops: [{ stopId: "test", days: 3, avgMaxSec: 150, peakMaxSec: 240 }] });
+    db.exec("DELETE FROM coverage WHERE date BETWEEN '20261213' AND '20261215'");
     db.exec("DELETE FROM obs WHERE stop_id = 'test'");
   }
   delete trips["other:y"];

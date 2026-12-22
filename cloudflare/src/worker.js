@@ -2777,6 +2777,20 @@ const delayMapResultCache = { ttl: 60, body: null };
 const radarResultCache = { ttl: 30, body: null };
 const delayMapStopsTtlMs = 10 * 60 * 1000;
 
+let radarTripsCache;
+async function radarTrips(env, requestUrl) {
+  if (radarTripsCache && Date.now() - radarTripsCache.at < delayMapStopsTtlMs) return radarTripsCache.data;
+  try {
+    const asset = await env.ASSETS.fetch(new Request(new URL("/trips-lite.json", requestUrl.origin)));
+    if (!asset.ok) return null;
+    const data = await asset.json();
+    radarTripsCache = { at: Date.now(), data };
+    return data;
+  } catch {
+    return null; // 行き先が取得できなくても位置は表示する。
+  }
+}
+
 async function delayMapStops(env, requestUrl) {
   const nowMs = Date.now();
   if (delayMapStopsCache.stops && nowMs - delayMapStopsCache.at < delayMapStopsTtlMs) {
@@ -2813,13 +2827,13 @@ async function delayMapResponse(env, requestUrl) {
       const store = env.DELAY_RECORD_STORE.get(env.DELAY_RECORD_STORE.idFromName("global"));
       const response = await store.fetch(new Request(`https://records.internal/usual?band=${band}&days=${USUAL_DAYS}`));
       if (!response.ok) throw new Error("遅れの記録を取得できませんでした");
-      const { stops: rows } = await response.json();
+      const { stops: rows, daysRecorded } = await response.json();
       if (!Array.isArray(rows) || rows.some(row => !row.stopId || !Number.isInteger(row.days)
           || !Number.isFinite(row.avgMaxSec) || !Number.isFinite(row.peakMaxSec))) {
         throw new Error("遅れの記録が不正です");
       }
       const cells = aggregateUsualCells(rows, await delayMapStops(env, requestUrl));
-      return Response.json({ mode: "usual", band, days: USUAL_DAYS, generatedAt: Date.now(), cells },
+      return Response.json({ mode: "usual", band, days: USUAL_DAYS, daysRecorded, generatedAt: Date.now(), cells },
         { headers: { "Cache-Control": "public, max-age=300" } });
     }
     // Cloudflare のエッジキャッシュ（データセンター単位で共有）。
@@ -2839,7 +2853,9 @@ async function delayMapResponse(env, requestUrl) {
     }
     const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
     const rtPromise = stub.fetch(new Request("https://rt.internal/api/rt"));
-    const [rt, stops] = await Promise.all([rtPromise, radar ? null : delayMapStops(env, requestUrl)]);
+    const [rt, lookup] = await Promise.all([
+      rtPromise, radar ? radarTrips(env, requestUrl) : delayMapStops(env, requestUrl),
+    ]);
     if (!rt.ok) throw new Error("遅れマップのデータを取得できませんでした");
     const { trips } = await rt.json();
     if (!trips || typeof trips !== "object" || Array.isArray(trips)) {
@@ -2847,8 +2863,8 @@ async function delayMapResponse(env, requestUrl) {
     }
     const generatedAt = Date.now();
     memo.body = radar
-      ? { generatedAt, vehicles: radarVehicles(trips) }
-      : { generatedAt, cells: aggregateDelayCells(trips, stops, generatedAt / 1000) };
+      ? { generatedAt, vehicles: radarVehicles(trips, lookup) }
+      : { generatedAt, cells: aggregateDelayCells(trips, lookup, generatedAt / 1000) };
     const response = Response.json(memo.body, { headers });
     if (edgeCache) await edgeCache.put(cacheKey, response.clone());
     return response;

@@ -62,12 +62,15 @@ export class DelayRecordStore {
       }
       const [start, end] = USUAL_BANDS[band];
       const now = Math.floor(Date.now() / 1000);
+      const range = [jstDate(now - (days - 1) * 86400), jstDate(now), start, end];
+      const [{ daysRecorded }] = this.sql.exec(`SELECT COUNT(DISTINCT date) AS daysRecorded FROM coverage
+        WHERE date BETWEEN ? AND ? AND hour >= ? AND hour < ? AND samples > 0`, ...range).toArray();
       const stops = this.sql.exec(`SELECT stop_id AS stopId, COUNT(DISTINCT date) AS days,
         AVG(max_delay) AS avgMaxSec, MAX(max_delay) AS peakMaxSec FROM obs
         WHERE date BETWEEN ? AND ? AND band >= ? AND band < ?
         GROUP BY stop_id HAVING COUNT(DISTINCT date) >= 3`,
-        jstDate(now - (days - 1) * 86400), jstDate(now), start, end).toArray();
-      return Response.json({ stops });
+        ...range).toArray();
+      return Response.json({ stops, daysRecorded });
     }
     if (request.method === "GET" && url.pathname === "/weekly") {
       const from = url.searchParams.get("from");

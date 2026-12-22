@@ -31,6 +31,22 @@ def calendar_key(slug, mask, start, end, add, remove):
     return slug, mask, start, end, tuple(sorted(add)), tuple(sorted(remove))
 
 
+def write_radar_trips(data, entries):
+    # 行き先と系統番号の組を共有し、便ごとには番号だけを持つ。
+    labels = {}
+    trips = {}
+    for groups in data["times"].values():
+        for rows in groups.values():
+            for _, route, head, index in rows:
+                prefix, sep, _ = data["routes"][route].partition("：")
+                number = prefix if sep and re.search(r"\d", prefix) else ""
+                label = (data["heads"][head], number)
+                for trip_id, *_ in entries[index] or ():
+                    trips[trip_id] = labels.setdefault(label, len(labels))
+    (ROOT / "public/trips-lite.json").write_text(
+        json.dumps({"labels": list(labels), "trips": trips}, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+
 def main(directory):
     check_feeds(directory)
     closures = load_closures()
@@ -120,6 +136,7 @@ def main(directory):
     print(f"{len(matches)}/{len(output)} trips matched")
     (ROOT / "public/trip-map.json").write_text(
         json.dumps({"version": data["version"], "entries": output}, separators=(",", ":")) + "\n")
+    write_radar_trips(data, output)
     route_output = [sorted(route_ids.get(i) or ()) or None for i in range(len(data["routes"]))]
     print(f"{len(route_ids)}/{len(route_output)} routes matched")
     (ROOT / "public/route-map.json").write_text(

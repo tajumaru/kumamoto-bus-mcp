@@ -20,10 +20,16 @@ const trips = {
   "other:y": { stops: { a: { arr: now, delay: -120 } } },
   "bus:empty": {},
 };
-const cell = { s: 32.8, w: 130.7, n: 32.805, e: 130.705, avgMin: 2, maxMin: 6, count: 3 };
+const cell = { s: 32.8, w: 130.7, n: 32.805, e: 130.705, avgMin: 4, maxMin: 6, count: 3 };
 assert.deepEqual(aggregateDelayCells(trips, stops, now), [cell]);
 assert.deepEqual(aggregateDelayCells(trips, stops, now + 0.001), []);
 assert.deepEqual(aggregateDelayCells({}, stops, now), []);
+// 30分前・15分前・現在の重みは 1:2:4。件数と最大値はそのまま。
+assert.deepEqual(aggregateDelayCells({
+  "bus:old": { stops: { a: { arr: now - 1800, delay: 840 } } },
+  "bus:mid": { stops: { a: { arr: now - 900, delay: 210 } } },
+  "bus:new": { stops: { a: { arr: now, delay: 0 } } },
+}, stops, now), [{ ...cell, avgMin: 3, maxMin: 14 }]);
 
 // 別事業者の同名停留所は別のマス。負の遅れも最大値・平均ともに切り下げる。
 assert.deepEqual(aggregateDelayCells({
@@ -139,12 +145,17 @@ for (const fetch of [() => new Response(null, { status: 503 }), () => Response.j
 for (const band of ["morning", "daytime", "evening", "night"]) {
   const response = await usual("?band=" + band, request => {
     assert.equal(new URL(request.url).search, "?band=" + band + "&days=28");
-    return Response.json({ stops: rows });
+    return Response.json({ stops: rows, daysRecorded: 12 });
   });
   assert.equal(response.headers.get("Cache-Control"), "public, max-age=300");
   const body = await response.json();
   assert.ok(Number.isFinite(body.generatedAt));
-  assert.deepEqual(body, { mode: "usual", band, days: 28, generatedAt: body.generatedAt, cells: usualCells });
+  assert.deepEqual(body, { mode: "usual", band, days: 28, daysRecorded: 12, generatedAt: body.generatedAt, cells: usualCells });
 }
 
+for (const daysRecorded of [0, 2]) {
+  const body = await (await usual("?band=morning", () => Response.json({ stops: [], daysRecorded }))).json();
+  assert.equal(body.daysRecorded, daysRecorded);
+  assert.deepEqual(body.cells, []);
+}
 console.log("delay map tests passed");
