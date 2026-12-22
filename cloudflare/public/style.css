@@ -175,7 +175,7 @@
   .delay-preview { display: block; position: relative; height: 92px; overflow: hidden; background: #e5e9df; }
   #delay-map-blobs span {
     position: absolute; transform: translate(-50%, -50%); aspect-ratio: 100 / 72;
-    background: radial-gradient(ellipse closest-side, var(--heat), transparent); opacity: .85;
+    background: radial-gradient(ellipse closest-side, var(--heat), color-mix(in srgb, var(--heat) 45%, transparent) 55%, transparent 78%); opacity: .85;
   }
   .delay-entry-row { display: flex; align-items: center; gap: .65rem; padding: .75rem 1rem; }
   .delay-entry-row svg { flex: none; box-sizing: content-box; padding: 7px; background: black; color: white; border-radius: 50%; }
