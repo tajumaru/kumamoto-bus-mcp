@@ -1424,8 +1424,10 @@ export function predictDepartureMs(watch, rtTrips, nowMs = Date.now()) {
   const trip = watch.rtTrip && rtTrips ? rtTrips[watch.rtTrip] : undefined;
   if (trip && predictionFresh(trip, nowMs) && predictionDateMatches(watch, trip)) {
     const bySeq = watch.rtSeq != null ? trip.sequence?.[watch.rtSeq] : undefined;
+    const byStop = trip.stops?.[watch.rtStopId];
     const event = bySeq && (!bySeq.stopId || bySeq.stopId === watch.rtStopId)
-      ? bySeq : trip.stops?.[watch.rtStopId];
+      ? bySeq : (watch.rtSeq == null || byStop?.seq == null || byStop.seq === watch.rtSeq)
+        ? byStop : undefined;
     const reported = event?.dep ?? event?.arr;
     if (reported != null) ms = reported * 1000;
     else {
@@ -1515,6 +1517,14 @@ export class PushStore {
     return "s:" + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
   }
 
+  // 送信中に登録が更新されていれば、古い送信の404/410では削除しない。
+  async deleteIfUnchanged(key, snapshot) {
+    const fresh = await this.state.storage.get(key);
+    if (JSON.stringify(fresh) !== snapshot) return false;
+    await this.state.storage.delete(key);
+    return true;
+  }
+
   async subscribe(body, nowMs = Date.now()) {
     const subscription = body?.subscription;
     const stop = body?.stop;
@@ -1596,6 +1606,7 @@ export class PushStore {
     // 再充填（silent: true）はアプリ起動のたびに起こりうるので送らない。
     let testSent = false;
     if (pushConfigured(this.env) && body.silent !== true) {
+      const snapshot = JSON.stringify(record);
       try {
         await sendPush(record, JSON.stringify({
           title: "Kumamoto BusDoko",
@@ -1604,7 +1615,7 @@ export class PushStore {
         testSent = true;
       } catch (error) {
         if (error instanceof ExpiredPushSubscription) {
-          await this.state.storage.delete(key);
+          await this.deleteIfUnchanged(key, snapshot);
           return Response.json({ ok: false, testSent: false, stops: 0, retainedStops: [] }, { status: 410 });
         }
         // 一時的な送信失敗なら登録を残す。
@@ -1658,6 +1669,7 @@ export class PushStore {
       // 走査開始時点の便の姿。書き戻しの直前に再読込した記録と
       // 見比べ、走査中に変わっていない便だけを処理結果で差し替える
       // （監査ラウンド7・A5）。
+      const snapshot = JSON.stringify(record);
       const originalJson = new Map((record.stops ?? []).map(
         watch => [watchLabel(watch), JSON.stringify(watch)]));
       let changed = false;
@@ -1706,10 +1718,9 @@ export class PushStore {
         }
         kept.push(watch);
       }
-      if (dead || !kept.length) {
-        await this.state.storage.delete(key);
-        if (dead) result.dropped++;
-      } else if (changed) {
+      if (dead) {
+        if (await this.deleteIfUnchanged(key, snapshot)) result.dropped++;
+      } else if (changed || !kept.length) {
         // 書き戻し直前に再読込し、走査中に届いた解除・追加を古い
         // 走査結果で上書きしない（監査ラウンド7・A5）。再読込した
         // 記録で「走査時点の姿のまま」残っている便だけを処理結果

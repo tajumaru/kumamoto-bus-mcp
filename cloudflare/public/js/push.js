@@ -165,7 +165,11 @@ async function refillDailyPush() {
   let changed = false;
   let retainedStops;
   try {
-    if (await ensureTimesForStops(dailyEntries.map(entry => entry.anchorId)) === false) return;
+    const [timesReady] = await Promise.all([
+      ensureTimesForStops(dailyEntries.map(entry => entry.anchorId)),
+      ensureRouteInfo(),
+    ]);
+    if (timesReady === false || !routeInfoReady) return;
     let subscription = await pushRegistration.pushManager.getSubscription();
     if (!subscription) {
       // 許可済みなら聞き直さずに購読だけ作り直せる。未許可なら諦める
