@@ -79,4 +79,29 @@ assert.equal(track([bus], 299999)[0].faded, true);
 assert.deepEqual(track([bus], 300000), []);
 assert.deepEqual(track([bus], 330000), []);
 assert.equal(track([{ ...bus, lon: 131 }], 360000)[0].faded, false);
+assert.ok(page.includes("オレンジの輪は1〜4分、赤い輪は5分以上の遅れを示します"));
+const draw = new Function("L", "map", "document", "markers", "radar",
+  page.slice(page.indexOf("  const clusterPx"), page.indexOf("  const markers =")) +
+  page.slice(page.indexOf("  function drawRadar"), page.indexOf('  map.on("zoomend moveend", drawRadar)')) +
+  "let buses; return vehicles => { buses = vehicles; drawRadar(); return markers.icon.className; };")({
+  divIcon: options => options,
+  marker: (_, { icon }) => ({
+    bindPopup() { return this; },
+    on() { return this; },
+    addTo(markers) { markers.icon = icon; },
+  }),
+}, { project: () => ({ x: 0, y: 0 }) }, { createElement: () => ({ append() {} }) },
+{ clearLayers() { this.icon = null; } }, true);
+const ring = (...delays) => draw(delays.map((delaySec, i) => ({ ...vehicles[i], delaySec })));
+assert.equal(ring(null), "radar-bus");
+assert.equal(ring(-300), "radar-bus");
+assert.equal(ring(59), "radar-bus");
+assert.equal(ring(60), "radar-bus delay-warn");
+assert.equal(ring(299), "radar-bus delay-warn");
+assert.equal(ring(300), "radar-bus delay-late");
+assert.equal(ring(0), "radar-bus");
+assert.equal(ring(null, 59), "radar-group");
+assert.equal(ring(null, 60, 0), "radar-group delay-warn");
+assert.equal(ring(299, 300, null), "radar-group delay-late");
+assert.equal(ring(600, 60), "radar-group delay-late");
 console.log("radar tests passed");
