@@ -2088,7 +2088,13 @@ const tramScheduleNote = "市電の時刻は時刻表どおりです。遅れは
 const tramAttribution = "市電データ：熊本市交通局（CC BY 2.1 JP）";
 const tramPreference = "kumamoto-bus-include-tram";
 const tramToggle = $("route-tram-toggle");
+const directPreference = "kumamoto-bus-direct-only";
+const directToggle = $("route-direct-toggle");
 let tramRequest = null;
+
+function routeDirectOnly() {
+  return directToggle?.getAttribute("aria-pressed") === "true" && !document.body.classList.contains("simple-mode");
+}
 
 function routeIncludesTram() {
   return tramToggle?.getAttribute("aria-pressed") === "true" && !document.body.classList.contains("simple-mode");
@@ -2435,6 +2441,7 @@ async function renderRouteResults(refreshBusTimes = true) {
   const { ids, wideIds } = destination;
   const originName = routeOrigin.name;
   const includeTram = typeof routeIncludesTram === "function" && routeIncludesTram();
+  const directOnly = typeof routeDirectOnly === "function" && routeDirectOnly();
   const plan = routeSearchPlan(now, originName, ids, wideIds);
   if (plan === null) {
     box.append(element("p", "着きたい時刻を入力してください。", "muted"));
@@ -2452,6 +2459,8 @@ async function renderRouteResults(refreshBusTimes = true) {
       searchFrom, deadline, attempt.marks, destination, isCurrent, includeTram);
     if (!isCurrent()) return;
     if (fullLoadFailed) break;
+    // 乗り換えしかない時は、近くのバス停でも直通を探す。
+    if (directOnly) cards = cards.filter(card => card.kind === "direct");
     if (cards.length) { usedNote = attempt.note; break; }
   }
   if (includeTram && !fullLoadFailed) {
@@ -2459,6 +2468,7 @@ async function renderRouteResults(refreshBusTimes = true) {
     cards = await routeCardsWithTram(cards, originName, tramDestIds, searchFrom,
       deadline, primaryMarks, destination, isCurrent, routeOrigin.geo ? routeOrigin : null);
     if (!isCurrent()) return;
+    if (directOnly) cards = cards.filter(card => card.kind === "direct");
   }
   // 到着指定では、市電込みでも並びを「着く時刻が指定時刻に近い順」
   // （遅く出られる順）にそろえる。routeCardsWithTram は着くのが
@@ -2470,6 +2480,10 @@ async function renderRouteResults(refreshBusTimes = true) {
   waiting.remove();
   if (fullLoadFailed) {
     box.append(element("p", "発車時刻のデータを読み込めませんでした。", "muted"));
+    return;
+  }
+  if (directOnly && !cards.length) {
+    box.append(element("p", "この時間は直通がありません", "muted"));
     return;
   }
   if (!cards.length && deadline !== null) {
@@ -2638,6 +2652,20 @@ async function renderRouteResults(refreshBusTimes = true) {
     box.append(element("p", honestNote));
     return false;
   }
+}
+
+if (directToggle) {
+  try {
+    directToggle.setAttribute("aria-pressed", String(localStorage.getItem(directPreference) === "1"));
+  } catch { /* 保存できない環境でも切り替えられる */ }
+  directToggle.addEventListener("click", () => {
+    const on = directToggle.getAttribute("aria-pressed") !== "true";
+    directToggle.setAttribute("aria-pressed", String(on));
+    try {
+      localStorage.setItem(directPreference, on ? "1" : "0");
+    } catch { /* 保存できない環境でも切り替えられる */ }
+    renderRouteResults();
+  });
 }
 
 if (tramToggle) {
