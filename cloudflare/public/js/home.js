@@ -3445,6 +3445,7 @@ function paintDelayMapEntry(cells) {
     .sort((a, b) => b.avgMin - a.avgMin).slice(0, 3);
   const state = JSON.stringify(top);
   if (state === delayMapEntryState) return;
+  $("delay-map-entry").hidden = !(top[0]?.avgMin >= 8);
   const percent = ratio => Math.max(0, Math.min(100, ratio * 100)) + "%";
   const blobs = top.map(({ s, w, n, e, avgMin }) => {
     const blob = element("span");
