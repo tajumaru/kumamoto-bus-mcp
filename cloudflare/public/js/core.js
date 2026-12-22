@@ -1228,7 +1228,6 @@ function showHomeView() {
   $("delay-record-view").hidden = true;
   if (favorites && favorites.parentNode === $("favorites-view")) $("home-place-favs").append(favorites);
   $("home-view").hidden = false;
-  if (typeof refreshDelayMapEntry === "function") void refreshDelayMapEntry();
   return true;
 }
 

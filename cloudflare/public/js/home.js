@@ -2811,85 +2811,21 @@ function isRoassoWinDay(result, nowMs) {
   return elapsed >= 0 && elapsed < 2 * daySeconds * 1000;
 }
 
-// のるくまの一言は、熊本の暦日と時刻で選ぶ。
-const norukumaMorningLines = [
-  "おはよう。今日も気をつけて行ってきなっせ",
-  "おはよう。バスはあったかよ",
-];
-const norukumaWeekdayLines = [
-  "月曜たい。ぼちぼちでよかよ",
-  "火曜たい。今日もぼちぼち",
-  "水曜たい。週の真ん中だけん",
-  "木曜たい。あと少しで週末",
-  "金曜たい。あとひとがんばり",
-  "土曜たい。お出かけはバスで行きなっせ",
-  "日曜たい。ゆっくりしなっせ",
-];
-
-function norukumaHitokoto(nowMs, events) {
-  const now = nowMs / 1000;
-  const today = serviceDay(now);
-  const isMatchday = events.some(event => {
-    if (event?.style !== "matchday") return false;
-    const kickoff = matchdayKickoff(event);
-    return kickoff !== null && serviceDay(kickoff).key === today.key;
-  });
-  if (isMatchday) return { face: "villain", line: "今日はロアッソの試合たい！勝つばい" };
-
-  const day = Number(today.key.slice(6, 8));
-  const hour = Math.floor(((now + jst) % daySeconds) / 3600);
-  if (hour >= 5 && hour < 10) {
-    return { face: "round", line: norukumaMorningLines[day % norukumaMorningLines.length] };
-  }
-
-  const month = Number(today.key.slice(4, 6));
-  let line = norukumaWeekdayLines[today.weekday];
-  if (day % 2 === 0) {
-    if (month === 12 || month <= 2) line = "寒かね。バスん中は暖かよ";
-    if (month >= 6 && month <= 8) line = "暑かね。水分ば忘れんごと";
-  }
-  return { face: "dots", line };
-}
-
 let norukumaRefreshTimer;
 let roassoResult = null;
 
+// ヘッダーのキャラクターのつぶやきは廃止した（2026-12-22 本人指示）。
+// ここでは気温の表示と、ロアッソ勝利日の背景の切り替えだけを行う。
 function paintNorukumaHitokoto() {
   void paintTempLine();
-  const box = $("norukuma-hitokoto");
-  if (!box) return;
   clearTimeout(norukumaRefreshTimer);
-  if (simpleMode) {
-    document.body.classList.remove("roasso-win");
-    box.hidden = true;
-    box.replaceChildren();
-    return;
-  }
-
-  // 初回はイベント定義を確認してから、その時点で使う顔だけ読み込む。
-  if (!eventsData && (eventsLoading || lastEventFetchAt === -Infinity)) return;
-  const events = Array.isArray(eventsData?.events) ? eventsData.events : [];
   const nowMs = Date.now();
-  const normal = norukumaHitokoto(nowMs, events);
-  const win = isRoassoWinDay(roassoResult, nowMs) &&
+  const win = !simpleMode &&
+    isRoassoWinDay(roassoResult, nowMs) &&
     typeof roassoResult.opponent === "string" && !!roassoResult.opponent.trim() &&
     Number.isSafeInteger(roassoResult.scoreFor) && Number.isSafeInteger(roassoResult.scoreAgainst) &&
     roassoResult.scoreFor > roassoResult.scoreAgainst && roassoResult.scoreAgainst >= 0;
   document.body.classList.toggle("roasso-win", win);
-  const { face } = normal;
-  const line = win
-    ? `ロアッソ、${roassoResult.opponent}に${roassoResult.scoreFor}-${roassoResult.scoreAgainst}で勝ったばい！`
-    : normal.line;
-  const src = `./norukuma-face-${face}.png`;
-  if (!box.firstElementChild) {
-    const image = element("img");
-    image.alt = "";
-    box.append(image, element("span"));
-  }
-  const image = box.firstElementChild;
-  if (image.getAttribute("src") !== src) image.src = src;
-  if (box.lastElementChild.textContent !== line) box.lastElementChild.textContent = line;
-  box.hidden = false;
 
   const elapsedToday = (nowMs + jst * 1000) % (daySeconds * 1000);
   const nextBoundary = [5, 10, 24].map(hour => hour * 3600000)
