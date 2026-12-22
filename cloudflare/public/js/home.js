@@ -1851,13 +1851,11 @@ function renderUsual() {
   }
   const displayNames = [...stopFavNames, ...learnedNames];
   const shownCards = cards.filter(card => card.kind === "line" || displayNames.includes(card.name));
-  // 中身が無い間は、データ読み込み後に限り「どうすれば増えるか」の
-  // 1行だけを出す。読み込み前はセクション自体を隠したままにする。
-  section.hidden = !shownCards.length && !learnedNames.length && !data;
   // 編集ボタンは、「いつものバス停」にカードが1件でもあれば出す
   // （☆ だけの時も、カードが1枚だけの時も、消す・並べ替える対象が
   // あることに変わりはない）。
   const canEdit = shownCards.length >= 1 || learnedNames.length >= 1;
+  section.hidden = !canEdit;
   if (favOrderEditing && !canEdit) favOrderEditing = false;
   const toggle = $("fav-order-toggle");
   if (toggle) {
@@ -1865,16 +1863,9 @@ function renderUsual() {
     toggle.textContent = favOrderEditing ? "完了" : "編集";
     toggle.setAttribute("aria-pressed", String(favOrderEditing));
   }
-  if (!shownCards.length && !learnedNames.length) {
-    if (data) {
-      const box = $("usual-stops");
-      box.replaceChildren();
-      box.append(element("p", "バス停を開くと、よく使うバス停がここに出ます。", "muted"));
-    }
-    return;
-  }
   const box = $("usual-stops");
   box.replaceChildren();
+  if (!canEdit) return;
   const now = Date.now() / 1000;
   shownCards.forEach((card, index) => {
     const move = favOrderEditing ? favoriteEditControls(shownCards, index) : null;
