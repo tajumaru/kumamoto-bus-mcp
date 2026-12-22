@@ -3,7 +3,7 @@ import { PredcheckStore } from "./predcheck-store.mjs";
 export { PredcheckStore };
 import { DelayRecordStore } from "./delay-record-store.mjs";
 export { DelayRecordStore };
-import { radarVehicles, aggregateDelayCells, aggregateUsualCells, USUAL_BANDS, USUAL_DAYS } from "./delay-map.mjs";
+import { aggregateForecast, FORECAST_SLOTS, radarVehicles, aggregateDelayCells, aggregateUsualCells, USUAL_BANDS, USUAL_DAYS } from "./delay-map.mjs";
 
 const decoder = new TextDecoder();
 export const operators = ["kumabus", "toshibus", "sankobus", "dentetsu"];
@@ -2819,6 +2819,20 @@ async function delayMapStops(env, requestUrl) {
 
 async function delayMapResponse(env, requestUrl) {
   try {
+    if (requestUrl.pathname === "/api/delay-map/forecast") {
+      const slot = requestUrl.searchParams.get("slot");
+      if (!FORECAST_SLOTS.includes(slot)) {
+        return Response.json({ error: "時間帯を指定してください" }, { status: 400 });
+      }
+      const store = env.DELAY_RECORD_STORE.get(env.DELAY_RECORD_STORE.idFromName("global"));
+      const response = await store.fetch(new Request(`https://records.internal/forecast?slot=${slot}`));
+      if (!response.ok) throw new Error("遅れの記録を取得できませんでした");
+      const { targetDate, weekday, stops, basedOnDays } = await response.json();
+      if (!Number.isInteger(basedOnDays) || !Array.isArray(stops)) throw new Error("遅れの記録が不正です");
+      const forecast = basedOnDays < 2 ? { cells: [], areas: [] }
+        : aggregateForecast(stops, await delayMapStops(env, requestUrl));
+      return Response.json({ targetDate, weekday, slot, ...forecast, basedOnDays });
+    }
     if (requestUrl.pathname === "/api/delay-map/usual") {
       const band = requestUrl.searchParams.get("band");
       if (!Object.hasOwn(USUAL_BANDS, band)) {
@@ -2947,7 +2961,8 @@ export default {
       const stub = env.HANDOFF_STORE.get(env.HANDOFF_STORE.idFromName("global"));
       return stub.fetch(request);
     }
-    if (requestUrl.pathname === "/api/radar" || requestUrl.pathname === "/api/delay-map" || requestUrl.pathname === "/api/delay-map/usual") {
+    if (requestUrl.pathname === "/api/radar" || requestUrl.pathname === "/api/delay-map" ||
+        requestUrl.pathname === "/api/delay-map/usual" || requestUrl.pathname === "/api/delay-map/forecast") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       return delayMapResponse(env, requestUrl);
     }

@@ -1,4 +1,4 @@
-import { USUAL_BANDS } from "./delay-map.mjs";
+import { FORECAST_SLOTS, USUAL_BANDS, USUAL_DAYS } from "./delay-map.mjs";
 import { KEEP_DAYS, observationsFromSnapshot } from "./delay-record.mjs";
 import { jstDate, midnight } from "./predcheck.mjs";
 
@@ -53,6 +53,26 @@ export class DelayRecordStore {
       this.sampling ??= this.collect().finally(() => { this.sampling = null; });
       await this.sampling;
       return new Response(null, { status: 204 });
+    }
+    if (request.method === "GET" && url.pathname === "/forecast") {
+      const slot = url.searchParams.get("slot");
+      if (!FORECAST_SLOTS.includes(slot)) return new Response(null, { status: 400 });
+      const [start, end] = USUAL_BANDS[slot];
+      const now = Date.now() / 1000;
+      const today = midnight(jstDate(now));
+      const target = now < today + start * 3600 ? today : today + 86400;
+      const targetDate = jstDate(target);
+      const weekday = new Date((target + 9 * 3600) * 1000).getUTCDay();
+      const dates = [];
+      for (let days = 7; days <= USUAL_DAYS; days += 7) dates.push(jstDate(target - days * 86400));
+      const filter = "date IN (" + dates.map(() => "?").join(",") + ")";
+      const [{ basedOnDays }] = this.sql.exec(`SELECT COUNT(DISTINCT date) AS basedOnDays FROM coverage
+        WHERE ${filter} AND hour >= ? AND hour < ? AND samples > 0`, ...dates, start, end).toArray();
+      const stops = basedOnDays < 2 ? [] : this.sql.exec(`SELECT stop_id AS stopId, COUNT(DISTINCT date) AS days,
+        AVG(max_delay) AS avgMaxSec, MAX(max_delay) AS peakMaxSec FROM obs
+        WHERE ${filter} AND band >= ? AND band < ?
+        GROUP BY stop_id HAVING COUNT(DISTINCT date) >= 2`, ...dates, start, end).toArray();
+      return Response.json({ targetDate, weekday, slot, stops, basedOnDays });
     }
     if (request.method === "GET" && url.pathname === "/usual") {
       const band = url.searchParams.get("band");
