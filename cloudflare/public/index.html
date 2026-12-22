@@ -247,10 +247,25 @@ function splashIsDay(now) {
     </div>
     <div id="nearby-home-body"></div>
   </section>
-  <a id="delay-map-entry" href="/delay-map">
-    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>
-    <span>遅れマップ<small>今、遅れているエリアを地図で見る</small></span>
-    <span class="duty-entry-arrow" aria-hidden="true">→</span>
+  <a id="delay-map-entry" href="/delay-map" aria-label="遅れマップ">
+    <span class="delay-preview" aria-hidden="true">
+      <svg width="100%" height="92" viewBox="0 0 360 92" preserveAspectRatio="none">
+        <defs>
+          <pattern id="delay-streets" width="52" height="36" patternUnits="userSpaceOnUse" patternTransform="rotate(-14)">
+            <path d="M0 1H52M1 0V36M24 0V36M24 18H52" fill="none" stroke="#fff" stroke-width="1.5"/>
+          </pattern>
+        </defs>
+        <rect width="360" height="92" fill="url(#delay-streets)"/>
+        <path d="M-5 76Q68 17 145 49T365 14" fill="none" stroke="#c7e4eb" stroke-width="9"/>
+        <path d="M-5 56L143 19L228 40L365 6M56 -5L82 97M196 -5L170 97M278 -5L302 97M86 97L228 40L365 86" fill="none" stroke="white" stroke-width="5"/>
+      </svg>
+      <span id="delay-map-blobs"></span>
+    </span>
+    <span class="delay-entry-row">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>
+      <span>遅れマップ<small id="delay-map-summary">今、遅れているエリアを地図で見る</small></span>
+      <span class="duty-entry-arrow" aria-hidden="true">→</span>
+    </span>
   </a>
   <p id="status" role="status">時刻表を読み込んでいます…</p>
   <aside id="data-update" aria-label="時刻表データ更新のお知らせ" hidden>
@@ -552,6 +567,7 @@ function splashIsDay(now) {
     </div>
     <div class="row" id="detail-back-row" hidden><button type="button" id="detail-back-itinerary">行き方に戻る</button></div>
     <button type="button" id="detail-record" hidden>遅れの記録を出す</button>
+    <a id="detail-delay-map" href="/delay-map" hidden>この辺りの遅れを地図で見る</a>
     <p id="detail-fare" class="muted" hidden></p>
     <p id="detail-trend" class="muted" hidden></p>
     <p id="detail-status" class="muted" hidden></p>
