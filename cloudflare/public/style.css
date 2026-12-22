@@ -1875,11 +1875,11 @@
   #pickup-result.pickup-track h2 { font-size: 1.2rem; margin-bottom: .25rem; }
   .pickup-track strong { display: block; margin: 1.5rem 0; font-size: 1.5rem; }
   .pickup-track .pickup-minutes { font-size: min(8vw, 2.5rem); }
-  .pickup-track b { margin: 0 .06em; font-size: min(23vw, 7rem); line-height: 1; }
+  .pickup-track b { margin: 0 .06em; font-size: min(23vw, 7rem); line-height: 1; color: #a87f14; }
   .pickup-track h3 { font-size: 1.2rem; margin: .5rem 0; }
   .pickup-track .pickup-delay { display: inline-block; margin: .25rem 0 1rem; padding: .25rem .8rem;
-    border-radius: 2rem; background: #f0f0f0; color: #333; font-size: .9rem; }
-  .pickup-track button { width: 100%; margin-top: 1rem; background: #000; color: white; }
+    border-radius: 2rem; background: #f6ecd2; color: #7a5c0e; font-size: .9rem; }
+  .pickup-track button { width: 100%; margin-top: 1rem; background: #c9a227; color: #141414; }
   .send-list button { width: 100%; margin-top: .5rem; }
   .send-list .bus { text-align: left; }
   .send-list [role="status"] { overflow-wrap: anywhere; }
