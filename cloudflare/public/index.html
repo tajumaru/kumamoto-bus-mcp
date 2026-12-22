@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="525">
+<meta name="busdoko-app-version" content="528">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -518,6 +518,7 @@ function splashIsDay(now) {
     </div>
     <div class="route-tram">
       <button type="button" id="route-tram-toggle" aria-pressed="false" aria-describedby="route-tram-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.4 12 3l3 2.4"/><rect x="5" y="5.4" width="14" height="10.6" rx="2"/><path d="M5 10.6h14"/><circle cx="9" cy="13.4" r=".7" fill="currentColor" stroke="none"/><circle cx="15" cy="13.4" r=".7" fill="currentColor" stroke="none"/><path d="M8.5 16l-1.6 4.2M15.5 16l1.6 4.2"/></svg>市電も含める</button>
+      <button type="button" id="route-direct-toggle" aria-pressed="false">乗り換えなし</button>
       <small id="route-tram-note" class="muted">市電は時刻表のみ（遅れは反映されません）</small>
     </div>
     </div>
