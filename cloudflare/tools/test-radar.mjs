@@ -23,6 +23,10 @@ assert.deepEqual(vehicles, [
 
 const url = "https://example.org/api/radar";
 const request = fetch => worker.fetch(new Request(url + "?test"), {
+  ASSETS: { fetch(req) {
+    assert.equal(new URL(req.url).pathname, "/trips-lite.json");
+    return Response.json({ labels: [["桜町", "C1-2"], ["熊本駅", ""]], trips: { "kumabus:a:b": 0, "dentetsu:2": 1 } });
+  } },
   RT_STORE: { idFromName: name => name, get: () => ({ fetch }) },
 });
 assert.equal((await worker.fetch(new Request(url, { method: "POST" }), {})).status, 405);
@@ -44,7 +48,11 @@ const response = await request(req => {
 assert.equal(response.headers.get("Cache-Control"), "public, max-age=30");
 const body = await response.json();
 assert.ok(Number.isFinite(body.generatedAt));
-assert.deepEqual(body.vehicles, vehicles);
+assert.deepEqual(body.vehicles, [
+  { ...vehicles[0], headsign: "桜町", route: "C1-2" },
+  { ...vehicles[1], headsign: "熊本駅" },
+  ...vehicles.slice(2),
+]);
 assert.equal(await request(), cached);
 delete globalThis.caches;
 assert.deepEqual(await (await request()).json(), body);
@@ -63,10 +71,10 @@ const track = new Function("let tracks = new Map();\n" +
   "return trackPositions;")();
 const bus = vehicles[0];
 assert.equal(track([bus], 0)[0].faded, false);
-assert.equal(track([bus], 180000)[0].faded, false);
-assert.equal(track([bus], 180001)[0].faded, true);
-assert.equal(track([bus], 300000)[0].faded, true);
-assert.deepEqual(track([bus], 300001), []);
+assert.equal(track([bus], 179999)[0].faded, false);
+assert.equal(track([bus], 180000)[0].faded, true);
+assert.equal(track([bus], 299999)[0].faded, true);
+assert.deepEqual(track([bus], 300000), []);
 assert.deepEqual(track([bus], 330000), []);
 assert.equal(track([{ ...bus, lon: 131 }], 360000)[0].faded, false);
 console.log("radar tests passed");

@@ -75,7 +75,10 @@
     <h1>遅れマップ</h1>
     <p id="status" role="status">読み込み中…</p>
   </div>
-  <p id="radar-status" role="status" hidden>読み込み中…</p>
+  <p id="radar-status" hidden>
+    <span role="status">読み込み中…</span><br>
+    <small>位置が古いバスは薄く、5分以上前のものは出していません</small>
+  </p>
 </header>
 <main>
   <div id="map" aria-label="バスの遅れが出ているエリア"></div>
@@ -103,6 +106,7 @@
     item => item.style.getPropertyValue("--color"));
   let position = null;
   let cells = null;
+  let daysRecorded;
   let radar = startRadar;
   let usual = false;
   let band;
@@ -151,7 +155,9 @@
     if (usual) {
       status.textContent = nearest ? "この時間帯、あなたのエリアはいつも平均約" + nearest.minutes + "分の遅れが出ます"
         : worst ? "この時間帯、熊本市内で一番遅れるエリアはいつも平均約" + worst + "分です"
-        : "この時間帯の記録はまだ貯まっていません";
+        : !cells.length && Number.isInteger(daysRecorded) && daysRecorded < 3
+          ? "この時間帯の記録は" + daysRecorded + "日分あります。3日分たまると色が出ます"
+          : "この時間帯の記録はまだ貯まっていません";
     } else if (position) {
       status.textContent = nearest ? "あなたのエリアは今、平均約" + nearest.minutes + "分の遅れが出ています"
         : "あなたのエリアに目立つ遅れはありません";
@@ -179,13 +185,14 @@
     tweens.set(rect, requestAnimationFrame(step));
   }
 
-  function paint({ generatedAt, cells: data }) {
+  function paint({ generatedAt, cells: data, daysRecorded: days }) {
     if (!Number.isFinite(generatedAt)) throw new Error("Invalid timestamp");
     const time = new Date(generatedAt + 9 * 3600000).toISOString().slice(11, 16);
     cells = data.map(({ s, w, n, e, avgMin, maxMin }) => {
       if (![s, w, n, e, avgMin, maxMin].every(Number.isFinite)) throw new Error("Invalid cell");
       return { bounds: L.latLngBounds([s, w], [n, e]), minutes: avgMin, maxMinutes: maxMin };
     });
+    daysRecorded = days;
     const seen = new Set();
     for (const cell of cells) {
       if (cell.minutes < 3) continue;
@@ -248,7 +255,9 @@
   });
   const markers = L.layerGroup();
   const radarStatus = document.getElementById("radar-status");
+  const radarCount = radarStatus.querySelector("span");
   let tracks = new Map();
+  let vehicles = null;
   let buses = null;
 
   function trackPositions(vehicles, now) {
@@ -259,7 +268,7 @@
       const since = prev && prev.lat === bus.lat && prev.lon === bus.lon ? prev.since : now;
       // 非表示になった便も記録に残し、同じ座標のまま復活するのを防ぐ。
       next.set(bus.id, { lat: bus.lat, lon: bus.lon, since });
-      if (now - since <= dropMs) visible.push({ ...bus, faded: now - since > fadeMs });
+      if (now - since < dropMs) visible.push({ ...bus, faded: now - since >= fadeMs });
     }
     tracks = next;
     return visible;
@@ -273,34 +282,39 @@
       const group = groups.find(g => Math.abs(g.point.x - point.x) <= clusterPx &&
         Math.abs(g.point.y - point.y) <= clusterPx);
       if (group) {
-        group.count++;
+        group.points.push([bus.lat, bus.lon]);
         group.faded &&= bus.faded;
       } else {
-        groups.push({ point, bus, count: 1, faded: bus.faded });
+        groups.push({ point, bus, points: [[bus.lat, bus.lon]], faded: bus.faded });
       }
     }
     markers.clearLayers();
-    for (const { bus, count, faded } of groups) {
+    for (const { bus, points, faded } of groups) {
       const center = [bus.lat, bus.lon];
       const opacity = faded ? 0.45 : 1;
-      if (count > 1) {
-        const icon = L.divIcon({ className: "radar-group", iconSize: [30, 30], html: String(count) });
-        L.marker(center, { icon, opacity }).on("click", () => map.setView(center, map.getZoom() + 1)).addTo(markers);
+      if (points.length > 1) {
+        const icon = L.divIcon({ className: "radar-group", iconSize: [30, 30], html: String(points.length) });
+        L.marker(center, { icon, opacity }).on("click", () => {
+          map.fitBounds(points, { padding: [40, 40], maxZoom: 17 });
+        }).addTo(markers);
         continue;
       }
       const seconds = bus.delaySec;
       const delay = Math.abs(seconds) >= 60
         ? Math.floor(Math.abs(seconds) / 60) + (seconds > 0 ? "分遅れ" : "分早着") : "定刻通り";
       const popup = document.createElement("span");
-      popup.textContent = (operators[bus.op] ?? bus.op) + " " + delay;
+      const destination = [bus.route, bus.headsign].filter(Boolean).join(" ");
+      if (destination) popup.append(destination, document.createElement("br"));
+      popup.append((operators[bus.op] ?? bus.op) + " " + delay);
       L.marker(center, { icon: busIcon, opacity }).bindPopup(popup, { autoPan: false }).addTo(markers);
     }
   }
   map.on("zoomend moveend", drawRadar);
 
   function showRadar() {
-    if (!buses) return;
-    radarStatus.textContent = buses.length ? "いま走っているバス " + buses.length + "台" : "今は走っているバスがありません";
+    if (!vehicles) return;
+    buses = trackPositions(vehicles, Date.now());
+    radarCount.textContent = buses.length ? "いま走っているバス " + buses.length + "台" : "今は走っているバスがありません";
     map.getContainer().classList.toggle("no-buses", !buses.length);
     drawRadar();
   }
@@ -309,12 +323,15 @@
     try {
       const response = await fetch("/api/radar");
       if (!response.ok) throw new Error("HTTP " + response.status);
-      const { vehicles } = await response.json();
+      const data = await response.json();
+      if (!Array.isArray(data.vehicles)) throw new Error("Invalid vehicles");
       if (current !== generation) return;
-      buses = trackPositions(vehicles, Date.now());
+      vehicles = data.vehicles;
       showRadar();
     } catch {
-      if (current === generation && !buses) radarStatus.textContent = "バスの位置を取得できませんでした";
+      if (current !== generation) return;
+      if (vehicles) showRadar();
+      else radarCount.textContent = "バスの位置を取得できませんでした";
     } finally {
       if (current === generation) loading = false;
     }
@@ -388,7 +405,8 @@
     clearTimeout(timer);
     if (document.hidden || (!radar && usual)) return;
     if (radar) {
-      if (!loading) {
+      if (loading) showRadar();
+      else {
         loading = true;
         refreshRadar(generation);
       }
