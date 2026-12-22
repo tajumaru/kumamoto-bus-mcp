@@ -1,15 +1,43 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { fileURLToPath } from "node:url";
 
-const files = process.argv.slice(2);
+const batchRunner = fileURLToPath(new URL("./run-test-batch.mjs", import.meta.url));
+const files = [];
+const jobs = [];
+let batch;
+
+// グローバル状態を変更しないテストだけ package.json で明示的にまとめる。
+// 追加時は既定で従来どおりファイルごとにプロセスを分ける。
+for (const arg of process.argv.slice(2)) {
+  if (arg === "--batch" || arg === "--isolated") {
+    batch = arg === "--batch" ? [] : undefined;
+    continue;
+  }
+  if (files.includes(arg)) throw new Error(`テストの重複: ${arg}`);
+  files.push(arg);
+  if (!batch) {
+    jobs.push([arg]);
+    continue;
+  }
+  if (batch.length === 8) batch = [];
+  if (!batch.length) jobs.push(batch);
+  batch.push(arg);
+}
 if (!files.length) throw new Error("テストファイルを指定してください");
 
-const queue = files.values();
+const queue = jobs.values();
 const failures = [];
 
 async function worker() {
-  for (const file of queue) {
-    const child = spawn(process.execPath, [file], { stdio: ["ignore", "pipe", "pipe"] });
+  for (const group of queue) {
+    const shared = group.length > 1;
+    const args = shared ? [batchRunner, ...group] : group;
+    const stdio = ["ignore", "pipe", "pipe"];
+    if (shared) stdio.push("ipc");
+    const child = spawn(process.execPath, args, { stdio });
+    const results = new Map();
+    child.on("message", ({ file, error }) => results.set(file, error));
     let tail = "";
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding("utf8").on("data", chunk => {
@@ -18,13 +46,14 @@ async function worker() {
     }
     try {
       const [code, signal] = await once(child, "close");
-      if (code === 0) {
-        console.log(`PASS ${file}`);
-        continue;
+      if (code !== 0) throw new Error(signal ?? "exit " + code);
+      for (const file of group) {
+        if (shared && !results.has(file)) failures.push(`FAIL ${file} (結果なし)\n${tail}`);
+        else if (results.get(file) !== undefined) failures.push(`FAIL ${file}\n${results.get(file)}`);
+        else console.log(`PASS ${file}`);
       }
-      failures.push(`FAIL ${file} (${signal ?? "exit " + code})\n${tail}`);
     } catch (error) {
-      failures.push(`FAIL ${file}\n${error.message}\n${tail}`);
+      for (const file of group) failures.push(`FAIL ${file} (${error.message})\n${tail}`);
     }
   }
 }
