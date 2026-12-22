@@ -211,9 +211,9 @@
     touch-action: manipulation;
   }
   input { min-width: 0; flex: 1 1 12rem; background: white; border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; }
-  button, #settings-support, #detail-delay-map { background: white; color: var(--primary); border: 1px solid var(--line); border-radius: 999px; padding: .5rem .95rem; cursor: pointer; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }
+  button, :is(#settings-support, #settings-gallery), #detail-delay-map { background: white; color: var(--primary); border: 1px solid var(--line); border-radius: 999px; padding: .5rem .95rem; cursor: pointer; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }
   #detail-delay-map { display: block; width: fit-content; margin-top: .5rem; text-decoration: none; }
-  button:hover, #settings-support:hover, #detail-delay-map:hover { background: var(--hover); }
+  button:hover, :is(#settings-support, #settings-gallery):hover, #detail-delay-map:hover { background: var(--hover); }
   button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); font-weight: 700; }
   a { color: var(--primary); }
   select { font: inherit; border: 1px solid var(--line); border-radius: 999px; padding: .5rem .8rem; background: white; max-width: 100%; }
@@ -1562,7 +1562,7 @@
   body:not(.simple-mode):has(#my-route-view:not([hidden])) .road,
   body:has(#favorites-view:not([hidden])) .road { display: none; }
   #settings-view button { display: block; width: 100%; min-height: 44px; }
-  #settings-support { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; gap: .5rem; text-decoration: none; }
+  :is(#settings-support, #settings-gallery) { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; gap: .5rem; text-decoration: none; }
   #settings-view :not(.display-tiles) > button + button { margin-top: .5rem; }
   .display-tiles {
     grid-auto-rows: 1fr;
