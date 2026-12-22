@@ -3436,7 +3436,8 @@ function paintDelayMapEntry(cells) {
     .sort((a, b) => b.avgMin - a.avgMin).slice(0, 3);
   const state = JSON.stringify(top);
   if (state === delayMapEntryState) return;
-  $("delay-map-entry").hidden = !(top[0]?.avgMin >= 8);
+  const entry = $("delay-map-entry");
+  const hidden = !(top[0]?.avgMin >= 8);
   const percent = ratio => Math.max(0, Math.min(100, ratio * 100)) + "%";
   const blobs = top.map(({ s, w, n, e, avgMin }) => {
     const blob = element("span");
@@ -3449,7 +3450,8 @@ function paintDelayMapEntry(cells) {
   $("delay-map-blobs").replaceChildren(...blobs);
   const summary = top.length ? `いま市内で平均約${top[0].avgMin}分の遅れ` : "";
   $("delay-map-summary").textContent = summary || "今、遅れているエリアを地図で見る";
-  $("delay-map-entry").setAttribute("aria-label", summary ? "遅れマップ " + summary : "遅れマップ");
+  entry.setAttribute("aria-label", summary ? "遅れマップ " + summary : "遅れマップ");
+  if (entry.hidden !== hidden) entry.hidden = hidden;
   delayMapEntryState = state;
 }
 
