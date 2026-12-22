@@ -47,13 +47,13 @@ assert.ok(css.includes("h2 { font-size: 1.55rem; }"),
   "見出しの大きさ（h2: 1.55rem）が明示されていない");
 
 // 遅れマップは通常モードだけ。キャッシュ描画後も最新の集計で更新する。
-assert.match(html, /id="delay-map-entry" href="\/delay-map"/);
+assert.match(html, /id="delay-map-entry" href="\/delay-map" hidden\b/);
 assert.match(css, /body\.simple-mode #delay-map-entry \{ display: none;/);
 const entryCode = home.slice(home.indexOf("let delayMapEntryBusy"), home.indexOf('document.addEventListener("DOMContentLoaded", refreshDelayMapEntry)'));
 const cell = avgMin => ({ avgMin, s: 32.79, n: 32.81, w: 130.7, e: 130.71 });
 const nodes = {
   "home-view": {},
-  "delay-map-entry": { setAttribute(key, value) { this[key] = value; } },
+  "delay-map-entry": { hidden: true, setAttribute(key, value) { this[key] = value; } },
   "delay-map-summary": {},
   "delay-map-blobs": { replaceChildren(...items) { this.items = items; } },
 };
@@ -72,7 +72,10 @@ const refresh = simple => new Function("$", "element", "simpleMode", "localStora
 await refresh(true)();
 assert.equal(requests, 0);
 const run = refresh(false);
-await run();
+const firstOpen = run();
+assert.equal(nodes["delay-map-entry"].hidden, true);
+await firstOpen;
+assert.equal(nodes["delay-map-entry"].hidden, false);
 assert.deepEqual(blobs().map(b => b.style.width), ["58px", "50px", "44px"]);
 assert.deepEqual(blobs().map(b => b.style["--heat"]), ["#d43a2f", "#d43a2f", "#ef8a2a"]);
 assert.equal(summary.textContent, "いま市内で平均約20分の遅れ");
@@ -97,7 +100,7 @@ cache(20000);
 await run();
 assert.equal(blobs().length, 0);
 cache(20001);
-const pending = run();
+const pending = refresh(false)();
 assert.equal(nodes["delay-map-entry"].hidden, true);
 assert.equal(blobs().length, 1);
 assert.equal(blobs()[0].style["--heat"], "#f2c230");
@@ -105,7 +108,8 @@ for (const axis of ["left", "top"]) assert.ok(Math.abs(parseFloat(blobs()[0].sty
 await pending;
 assert.match(summary.textContent, /約3分/);
 storage.set(key, JSON.stringify({ at: 200000, payload: { cells: [cell(8)] } }));
-const failedRefresh = run();
+const failedRefresh = refresh(false)();
+assert.equal(summary.textContent, "いま市内で平均約8分の遅れ");
 assert.equal(nodes["delay-map-entry"].hidden, false);
 await failedRefresh;
 assert.equal(nodes["delay-map-entry"].hidden, false);
