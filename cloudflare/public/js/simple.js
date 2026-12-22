@@ -1114,13 +1114,13 @@ async function simpleVoiceShowReturn(request, selectedStop) {
   const pending = ensureStopDepartures(stopsByName.get(returnOriginName) ?? []);
   const loaded = pending ? await pending : true;
   if (request !== simpleVoiceRequest || !simpleMode) return;
-  if (!loaded) {
+  function showLoadError() {
     simpleVoicePhase = "message";
     simpleVoiceMessage = "発車時刻のデータを読み込めませんでした。ページを再読み込みしてください。";
     renderSimpleViews();
     speakSimpleText(simpleVoiceMessage);
-    return;
   }
+  if (!loaded) return showLoadError();
   const destinationIds = simpleVoiceStopDestinationIds(out.originName);
   const now = Date.now() / 1000;
   const directs = directOptions(returnOriginName, destinationIds, now).slice(0, 3);
@@ -1128,6 +1128,7 @@ async function simpleVoiceShowReturn(request, selectedStop) {
     ? []
     : (await transferOptions(returnOriginName, destinationIds, now)).slice(0, 1);
   if (request !== simpleVoiceRequest || !simpleMode) return;
+  if (fullLoadFailed) return showLoadError();
   simpleVoiceResult = {
     placeLabel: out.originName, originName: returnOriginName, directs, transfers,
     direction: "back", destStopName: out.originName, outbound: out,

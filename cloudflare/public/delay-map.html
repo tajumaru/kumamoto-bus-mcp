@@ -134,6 +134,7 @@
     item => item.style.getPropertyValue("--color"));
   let position = null;
   let cells = null;
+  let refreshFailed = false;
   let daysRecorded;
   let radar = startRadar;
   let usual = false;
@@ -159,10 +160,10 @@
 
   function updateStatus() {
     if (forecast || radar || !cells) return;
-    // エリアが1つも無い＝直近45分に観測されたバスが無い（深夜など）。
-    // 「遅れが無い」とは別のことなので、文言を分ける。
+    if (refreshFailed) return;
+    // 観測数の少ないマスは集計から除外される。
     if (!usual && cells.length === 0) {
-      status.textContent = "今は走っているバスがありません";
+      status.textContent = "表示できる観測データがありません";
       map.getContainer().classList.add("no-buses");
       map.invalidateSize();
       return;
@@ -225,6 +226,7 @@
     const time = new Date(generatedAt + 9 * 3600000).toISOString().slice(11, 16);
     drawCells(data, days);
     stamp.textContent = usual ? "過去4週間の記録から" : time + " 時点の情報";
+    refreshFailed = false;
     updateStatus();
   }
 
@@ -348,7 +350,7 @@
         continue;
       }
       const seconds = bus.delaySec;
-      const delay = Math.abs(seconds) >= 60
+      const delay = !Number.isFinite(seconds) ? "遅れ不明" : Math.abs(seconds) >= 60
         ? Math.floor(Math.abs(seconds) / 60) + (seconds > 0 ? "分遅れ" : "分早着") : "定刻通り";
       const popup = document.createElement("span");
       const destination = [bus.route, bus.headsign].filter(Boolean).join(" ");
@@ -359,10 +361,13 @@
   }
   map.on("zoomend moveend", drawRadar);
 
+  let radarFailed = false;
+  let radarStamp = "";
   function showRadar() {
     if (!vehicles) return;
     buses = trackPositions(vehicles, Date.now());
-    radarCount.textContent = buses.length ? "いま走っているバス " + buses.length + "台" : "今は走っているバスがありません";
+    radarCount.textContent = radarFailed ? "バスの位置を取得できませんでした"
+      : buses.length ? "いま走っているバス " + buses.length + "台" : "表示できる観測データがありません";
     map.getContainer().classList.toggle("no-buses", !buses.length);
     drawRadar();
   }
@@ -375,12 +380,15 @@
       if (!Array.isArray(data.vehicles)) throw new Error("Invalid vehicles");
       if (current !== generation) return;
       if (Number.isFinite(data.generatedAt)) {
-        stamp.textContent = new Date(data.generatedAt + 9 * 3600000).toISOString().slice(11, 16) + " 時点の情報";
+        radarStamp = new Date(data.generatedAt + 9 * 3600000).toISOString().slice(11, 16) + " 時点の情報";
       }
+      stamp.textContent = radarStamp;
+      radarFailed = false;
       vehicles = data.vehicles;
       showRadar();
     } catch {
       if (current !== generation) return;
+      radarFailed = true;
       if (vehicles) showRadar();
       else radarCount.textContent = "バスの位置を取得できませんでした";
     } finally {
@@ -483,7 +491,8 @@
         localStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), payload }));
       } catch { /* 保存できなくても表示は維持する */ }
     } catch {
-      if (current === generation && !cells) {
+      if (current === generation && (!usual || !cells)) {
+        refreshFailed = true;
         status.textContent = usual ? "いつもの遅れの情報が取れませんでした" : "今の遅れの情報が取れませんでした";
         map.invalidateSize();
       }
@@ -522,6 +531,7 @@
     rects.clear();
     areas.clearLayers();
     cells = null;
+    refreshFailed = false;
     map.getContainer().classList.remove("no-buses");
     document.body.classList.toggle("forecasting", forecast);
     card.hidden = !forecast;
@@ -542,7 +552,7 @@
     paintChips();
     for (const button of bands.children) button.setAttribute("aria-pressed", button.value === band);
     status.textContent = "読み込み中…";
-    stamp.textContent = usual ? "過去4週間の記録から" : "";
+    stamp.textContent = usual ? "過去4週間の記録から" : radar ? radarStamp : "";
     map.invalidateSize();
     lastAttempt = 0;
     if (forecast) {

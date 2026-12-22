@@ -80,6 +80,7 @@ assert.deepEqual(track([bus], 300000), []);
 assert.deepEqual(track([bus], 330000), []);
 assert.equal(track([{ ...bus, lon: 131 }], 360000)[0].faded, false);
 assert.ok(page.includes("オレンジの輪は1〜4分、赤い輪は5分以上の遅れを示します"));
+let popupText;
 const draw = new Function("L", "map", "document", "markers", "radar",
   page.slice(page.indexOf("  const clusterPx"), page.indexOf("  const markers =")) +
   page.slice(page.indexOf("  function drawRadar"), page.indexOf('  map.on("zoomend moveend", drawRadar)')) +
@@ -90,18 +91,35 @@ const draw = new Function("L", "map", "document", "markers", "radar",
     on() { return this; },
     addTo(markers) { markers.icon = icon; },
   }),
-}, { project: () => ({ x: 0, y: 0 }) }, { createElement: () => ({ append() {} }) },
+}, { project: () => ({ x: 0, y: 0 }) }, { createElement: () => ({ append(text) { popupText = text; } }) },
 { clearLayers() { this.icon = null; } }, true);
 const ring = (...delays) => draw(delays.map((delaySec, i) => ({ ...vehicles[i], delaySec })));
 assert.equal(ring(null), "radar-bus");
+assert.match(popupText, /遅れ不明$/);
 assert.equal(ring(-300), "radar-bus");
 assert.equal(ring(59), "radar-bus");
 assert.equal(ring(60), "radar-bus delay-warn");
 assert.equal(ring(299), "radar-bus delay-warn");
 assert.equal(ring(300), "radar-bus delay-late");
 assert.equal(ring(0), "radar-bus");
+assert.match(popupText, /定刻通り$/);
 assert.equal(ring(null, 59), "radar-group");
 assert.equal(ring(null, 60, 0), "radar-group delay-warn");
 assert.equal(ring(299, 300, null), "radar-group delay-late");
 assert.equal(ring(600, 60), "radar-group delay-late");
+
+// 更新失敗時、古い座標が表示対象外でも運行ゼロとは言えない。
+{
+  const radarCount = {}, stamp = { textContent: "12:00 時点の情報" };
+  const refresh = new Function("radarCount", "stamp", `
+    let generation = 1, loading = true, vehicles = [{}], buses;
+    const fetch = async () => ({ ok: false }), trackPositions = () => [], drawRadar = () => {};
+    const map = { getContainer: () => ({ classList: { toggle() {} } }) };
+    ${page.slice(page.indexOf("  let radarFailed"), page.indexOf("  const card ="))}
+    return refreshRadar;
+  `)(radarCount, stamp);
+  await refresh(1);
+  assert.equal(radarCount.textContent, "バスの位置を取得できませんでした");
+  assert.equal(stamp.textContent, "12:00 時点の情報");
+}
 console.log("radar tests passed");

@@ -21,7 +21,7 @@ function sliceFunction(name) {
 }
 
 // --- 位置の取り直し -------------------------------------------------
-function makeEnv({ geoImpl, stops }) {
+function makeEnv({ geoImpl, stops, geoReady = true, ensureGeo = () => null }) {
   const elements = new Map();
   const el = id => {
     if (!elements.has(id)) {
@@ -45,7 +45,7 @@ function makeEnv({ geoImpl, stops }) {
     },
   };
   const factory = new Function(
-    "$", "navigator", "data", "stopsByName", "selectStop",
+    "$", "navigator", "data", "stopsByName", "selectStop", "geoReady", "ensureGeo",
     sliceFunction("distanceMeters") + "\n" +
     sliceFunction("showStatusError") + "\n" +
     sliceFunction("clearStatusError") + "\n" +
@@ -53,11 +53,11 @@ function makeEnv({ geoImpl, stops }) {
     html.match(/^const locateNearbyGuard = .*;$/m)[0] + "\n" +
     "let selection = null;\n" +
     sliceFunction("locateNearbyStops") +
-    "\nreturn { locateNearbyStops };",
+    "\nreturn { locateNearbyStops, setReady(value) { geoReady = value; } };",
   );
   const env = factory(
     el, navigator, data, stopsByName,
-    selection => { calls.selected = selection; },
+    selection => { calls.selected = selection; }, geoReady, ensureGeo,
   );
   return { ...env, calls, status: el("geo-status") };
 }
@@ -143,4 +143,21 @@ assert.ok(refreshBlock.includes("if (selection.distances)"), "更新ボタンは
 assert.ok(refreshBlock.includes('classList.add("icon-btn", "geo-refresh-icon")'), "更新ボタンは見出し列のアイコンボタン（.icon-btn）になっている");
 assert.ok(refreshBlock.includes('setAttribute("aria-label", "現在地を更新")'), "更新ボタンに「現在地を更新」の aria-label が付いている");
 
+
+for (const success of [true, false]) {
+  const stop = { id: "a", name: "駅前" };
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const env = makeEnv({ stops: [stop], geoImpl: ok => ok(here), geoReady: false,
+    ensureGeo: () => pending });
+  env.locateNearbyStops(false, () => env.calls.settled++);
+  assert.equal(env.calls.settled, 0);
+  if (success) Object.assign(stop, { lat: 32.8, lon: 130.7 });
+  env.setReady(success);
+  finish();
+  await pending;
+  assert.equal(env.calls.settled, 1);
+  if (success) assert.deepEqual(env.calls.selected.ids, ["a"]);
+  else assert.match(env.status.textContent, /バス停の位置情報を利用できません/);
+}
 console.log("test-georefresh: ok");

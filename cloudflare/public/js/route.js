@@ -2008,7 +2008,7 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
     }
     cards.sort((a, b) => b.arr - a.arr);
   } else {
-    for (const candidate of directOptions(originName, destinationIds, withLive ? earliest ?? now : now, withLive, destWalkSeconds)) {
+    for (const candidate of directOptions(originName, destinationIds, earliest ?? now, withLive, destWalkSeconds)) {
       if (earliest !== null && candidate.dep < earliest) continue;
       addDirectCard(candidate);
     }
@@ -2021,7 +2021,7 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
         direct.arr + destWalkSeconds(direct.arrStopName));
     }
     const arrivesAfterBestDirect = (dep, total) => total > bestDirectTotal;
-    for (const transfer of await transferOptions(originName, destinationIds, withLive ? earliest ?? now : now, null, undefined, isCurrent, withLive, destWalkSeconds)) {
+    for (const transfer of await transferOptions(originName, destinationIds, earliest ?? now, null, undefined, isCurrent, withLive, destWalkSeconds)) {
       if (!isCurrent()) return [];
       if (earliest !== null && transfer.dep1 < earliest) continue;
       addTransferCard(transfer, arrivesAfterBestDirect);
