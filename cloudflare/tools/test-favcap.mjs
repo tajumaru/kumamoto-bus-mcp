@@ -170,14 +170,24 @@ const learned = (...names) => names.map(name => ({ name, count: 5, last: 0 }));
 {
   const { api, boxes } = makeEnv({ favorites: favStops("バス停A") });
   api.renderUsual();
+  assert.equal(boxes["usual-section"].hidden, false);
   assert.equal(boxes["fav-order-toggle"].hidden, false,
     "☆ カードが1件だけでも編集ボタンが出ること");
 }
 
-// 9) カードが無ければ編集ボタンは出ない
+// 9) 自動学習だけでも2回目から見出しと編集ボタンを出す
 {
-  const { api, boxes } = makeEnv({});
+  const stop = { name: "バス停A", count: 1, last: 0 };
+  const { api, boxes } = makeEnv({ usualStops: [stop] });
   api.renderUsual();
+  assert.equal(boxes["usual-section"].hidden, true);
+  stop.count = 2;
+  api.renderUsual();
+  assert.equal(boxes["usual-section"].hidden, false);
+  assert.equal(boxes["fav-order-toggle"].hidden, false);
+  stop.count = 0;
+  api.renderUsual();
+  assert.equal(boxes["usual-section"].hidden, true);
   assert.equal(boxes["fav-order-toggle"].hidden, true,
     "カードが無い時は編集ボタンを出さないこと");
 }

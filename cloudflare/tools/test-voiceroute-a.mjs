@@ -5,24 +5,7 @@
 // なければ通常の検索（フォーム送信＝候補表示）に落ちること。
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-
-// 本体スクリプトは public/js/ へ分割済み。検査対象は index.html と、
-// <script src> の読み込み順に連結した JS 全文とする（他のテストと同方式）。
-const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
-const scriptParts = [];
-for (const match of pageHtml.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/script>/g)) {
-  scriptParts.push(await readFile(new URL(`../public/js/${match[1]}.js`, import.meta.url), "utf8"));
-}
-assert.ok(scriptParts.length > 0, "分割した JS が index.html から参照されていない");
-const html = pageHtml + "\n" + scriptParts.join("\n");
-
-function sliceFunction(name) {
-  let start = html.indexOf(`function ${name}`);
-  assert.ok(start >= 0, `${name} が無い`);
-  // async 関数は接頭辞ごと切り出す（await が構文エラーになるため）。
-  if (html.slice(start - 6, start) === "async ") start -= 6;
-  return html.slice(start, html.indexOf("\n}\n", start) + 3);
-}
+import { html, pageHtml, sliceFunction, place, makeHarness } from "./voiceroute-helpers.mjs";
 
 const factory = new Function(
   sliceFunction("placeShortLabel") +
@@ -40,9 +23,6 @@ const factory = new Function(
 const { voiceRoutePick, startVoiceRoute } = factory();
 
 // --- 行き先が定まるかの判定（voiceRoutePick） ---
-const place = (label, tier, lat = 32.8, lon = 130.7) =>
-  ({ name: label, label, display_name: label, lat, lon, matchTier: tier });
-
 assert.equal(voiceRoutePick([]), null, "候補なしは定まらない");
 assert.equal(voiceRoutePick([place("熊本城", 0)]).label, "熊本城", "完全一致1件は定まる");
 assert.equal(voiceRoutePick([place("熊本駅前", 1)]).label, "熊本駅前", "前方一致1件は定まる");
@@ -66,43 +46,6 @@ assert.equal(
 assert.equal(
   voiceRoutePick([place("マックスバリュ", 0, 32.80, 130.70), place("マックスバリュ", 0, 32.85, 130.78)]),
   null, "同名でも離れた候補は定まらない");
-
-// --- 認識後の流れ（startVoiceRoute）：$ と検索・表示をモックする ---
-function makeHarness(localResults) {
-  const calls = { shown: [], submitted: 0, inputEvents: 0 };
-  const elements = {
-    "place-query": {
-      value: "",
-      dispatchEvent(event) { if (event.type === "input") calls.inputEvents++; return true; },
-    },
-    "place-form": {
-      dispatchEvent(event) { if (event.type === "submit") calls.submitted++; return true; },
-    },
-  };
-  const harnessFactory = new Function(
-    "$", "searchLocalPlaces", "showNearby",
-    "let placeRequest;\n" +
-    sliceFunction("beginPlaceSearch") +
-    sliceFunction("withLocalDeadline") +
-    sliceFunction("placeShortLabel") +
-    sliceFunction("placeLabelOf") +
-    sliceFunction("distanceMeters") +
-    sliceFunction("dedupePlaces") +
-    sliceFunction("placeNameOf") +
-    sliceFunction("placeNameKeys") +
-    sliceFunction("samePlaceByName") +
-    sliceFunction("placePreferredOver") +
-    sliceFunction("voiceRoutePick") +
-    sliceFunction("startVoiceRoute") +
-    "\nreturn { startVoiceRoute, beginPlaceSearch };",
-  );
-  const { startVoiceRoute: run, beginPlaceSearch } = harnessFactory(
-    id => elements[id],
-    async query => typeof localResults === "function" ? localResults(query) : localResults,
-    placeArg => { calls.shown.push(placeArg); },
-  );
-  return { calls, elements, run, beginPlaceSearch };
-}
 
 // 定まる場合：候補タップなしでそのまま行き方（showNearby）へ進み、
 // フォーム送信（候補表示）はしない。検索欄には聞いた語が残る。
@@ -132,37 +75,6 @@ function makeHarness(localResults) {
   assert.equal(calls.submitted, 1, "同梱候補が無くても通常検索に落とす");
 }
 
-// --- 世代管理（監査ラウンド7・A3）：古い声の結果が後から選ばれない ---
-// 続けて2回声で検索し、2回目を先に解決すると、1回目の結果は
-// 遅れて届いても行き方にも候補表示にも出ない。
-{
-  const deferred = {};
-  const { calls, run } = makeHarness(query => new Promise(resolve => { deferred[query] = resolve; }));
-  const targetA = place("熊本城", 0);
-  const targetB = place("桜町", 0);
-  const runA = run("熊本城");
-  const runB = run("桜町");
-  deferred["桜町"]([targetB]);
-  await runB;
-  assert.deepEqual(calls.shown, [targetB], "新しい声の結果が選ばれる");
-  deferred["熊本城"]([targetA]);
-  await runA;
-  assert.deepEqual(calls.shown, [targetB], "古い声の結果が後から選ばれない");
-  assert.equal(calls.submitted, 0, "古い声の結果が候補表示も発火させない");
-}
-// 待機中にリセットや手入力の検索（＝新しい世代の開始）が割り込むと、
-// 声の結果は行き方にも候補表示にも出ない。
-{
-  const deferred = {};
-  const { calls, run, beginPlaceSearch } = makeHarness(query => new Promise(resolve => { deferred[query] = resolve; }));
-  const pending = run("熊本城");
-  beginPlaceSearch();
-  deferred["熊本城"]([place("熊本城", 0)]);
-  await pending;
-  assert.equal(calls.shown.length, 0, "割り込まれた声の結果は行き方に出ない");
-  assert.equal(calls.submitted, 0, "割り込まれた声の結果は候補表示も発火させない");
-}
-
 // --- 画面と配線の存在 ---
 assert.ok(pageHtml.includes('id="route-voice-button"'), "声で行き方を聞くボタンが index.html にない");
 assert.ok(pageHtml.includes('id="route-voice-status"'), "声で行き方の状態表示が index.html にない");
@@ -183,4 +95,4 @@ assert.ok(html.includes("void startVoiceRoute(query)"), "認識結果が一気�
 // 許可拒否の時は行き先の音声検索と同じ案内にする。
 assert.ok(html.includes('routeVoiceStatus.textContent = "音声入力の許可が必要です'), "許可拒否時の案内がない");
 
-console.log("test-voiceroute: OK（判定9パターン＋流れ3パターン＋世代管理2パターン＋配線）");
+console.log("test-voiceroute-a: OK（判定9パターン＋流れ3パターン＋配線）");

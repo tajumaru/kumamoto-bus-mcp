@@ -1851,13 +1851,11 @@ function renderUsual() {
   }
   const displayNames = [...stopFavNames, ...learnedNames];
   const shownCards = cards.filter(card => card.kind === "line" || displayNames.includes(card.name));
-  // 中身が無い間は、データ読み込み後に限り「どうすれば増えるか」の
-  // 1行だけを出す。読み込み前はセクション自体を隠したままにする。
-  section.hidden = !shownCards.length && !learnedNames.length && !data;
   // 編集ボタンは、「いつものバス停」にカードが1件でもあれば出す
   // （☆ だけの時も、カードが1枚だけの時も、消す・並べ替える対象が
   // あることに変わりはない）。
   const canEdit = shownCards.length >= 1 || learnedNames.length >= 1;
+  section.hidden = !canEdit;
   if (favOrderEditing && !canEdit) favOrderEditing = false;
   const toggle = $("fav-order-toggle");
   if (toggle) {
@@ -1865,16 +1863,9 @@ function renderUsual() {
     toggle.textContent = favOrderEditing ? "完了" : "編集";
     toggle.setAttribute("aria-pressed", String(favOrderEditing));
   }
-  if (!shownCards.length && !learnedNames.length) {
-    if (data) {
-      const box = $("usual-stops");
-      box.replaceChildren();
-      box.append(element("p", "バス停を開くと、よく使うバス停がここに出ます。", "muted"));
-    }
-    return;
-  }
   const box = $("usual-stops");
   box.replaceChildren();
+  if (!canEdit) return;
   const now = Date.now() / 1000;
   shownCards.forEach((card, index) => {
     const move = favOrderEditing ? favoriteEditControls(shownCards, index) : null;
@@ -3445,7 +3436,8 @@ function paintDelayMapEntry(cells) {
     .sort((a, b) => b.avgMin - a.avgMin).slice(0, 3);
   const state = JSON.stringify(top);
   if (state === delayMapEntryState) return;
-  $("delay-map-entry").hidden = !(top[0]?.avgMin >= 8);
+  const entry = $("delay-map-entry");
+  const hidden = !(top[0]?.avgMin >= 8);
   const percent = ratio => Math.max(0, Math.min(100, ratio * 100)) + "%";
   const blobs = top.map(({ s, w, n, e, avgMin }) => {
     const blob = element("span");
@@ -3458,7 +3450,8 @@ function paintDelayMapEntry(cells) {
   $("delay-map-blobs").replaceChildren(...blobs);
   const summary = top.length ? `いま市内で平均約${top[0].avgMin}分の遅れ` : "";
   $("delay-map-summary").textContent = summary || "今、遅れているエリアを地図で見る";
-  $("delay-map-entry").setAttribute("aria-label", summary ? "遅れマップ " + summary : "遅れマップ");
+  entry.setAttribute("aria-label", summary ? "遅れマップ " + summary : "遅れマップ");
+  if (entry.hidden !== hidden) entry.hidden = hidden;
   delayMapEntryState = state;
 }
 
