@@ -110,4 +110,20 @@ for (const label of ["2026年12月18日（金）", "競輪場前 → 東水前�
   assert.equal($("record-status").textContent, "時刻表を読み込めませんでした。");
   assert.equal($("record-run").disabled, true);
 }
+
+// 便詳細の再描画では固定のリンク1件だけを切り替える。
+{
+  const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.equal(html.match(/id="detail-delay-map"/g)?.length, 1);
+  assert.match(html, /id="detail-delay-map" href="\/delay-map" hidden>この辺りの遅れを地図で見る/);
+  const link = {};
+  const code = source.slice(source.indexOf("function updateDetailDelayMap("), source.indexOf("function updateDetails("));
+  const render = new Function("$", "simpleMode", code + "return updateDetailDelayMap;")(
+    id => { assert.equal(id, "detail-delay-map"); return link; }, false);
+  for (const delay of [null, 179, 180, 180, 240, undefined, 180, 0]) {
+    render(delay);
+    assert.equal(link.hidden, !(delay >= 180));
+  }
+  assert.match(source, /updateDetailDelayMap\(boardingCall.delay\)/);
+}
 console.log("delay record view tests passed");

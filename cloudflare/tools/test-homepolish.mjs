@@ -46,4 +46,52 @@ assert.ok(css.includes("section, aside { background: var(--surface); border-radi
 assert.ok(css.includes("h2 { font-size: 1.55rem; }"),
   "見出しの大きさ（h2: 1.55rem）が明示されていない");
 
+// 遅れマップは通常モードだけ。キャッシュ描画後も最新の集計で更新する。
+assert.match(html, /id="delay-map-entry" href="\/delay-map"/);
+assert.match(css, /body\.simple-mode #delay-map-entry \{ display: none;/);
+const entryCode = home.slice(home.indexOf("let delayMapEntryBusy"), home.indexOf('document.addEventListener("DOMContentLoaded", refreshDelayMapEntry)'));
+const cell = avgMin => ({ avgMin, s: 32.79, n: 32.81, w: 130.7, e: 130.71 });
+const nodes = {
+  "home-view": {},
+  "delay-map-entry": { setAttribute(key, value) { this[key] = value; } },
+  "delay-map-summary": {},
+  "delay-map-blobs": { replaceChildren(...items) { this.items = items; } },
+};
+const blobs = () => nodes["delay-map-blobs"].items;
+const summary = nodes["delay-map-summary"];
+const storage = new Map();
+const key = "kumamoto-bus-delaymap-entry-cache";
+const storageApi = { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) };
+let requests = 0;
+let payload = { cells: [2, 4, 5, 20, 8].map(cell) };
+const refresh = simple => new Function("$", "element", "simpleMode", "localStorage", "getJson", "Date",
+  entryCode + "return refreshDelayMapEntry;")(
+  id => nodes[id], () => ({ style: { setProperty(k, v) { this[k] = v; } } }), simple, storageApi,
+  async url => { requests++; assert.equal(url, "/api/delay-map"); if (!payload) throw Error(); return payload; },
+  { now: () => 200000 });
+await refresh(true)();
+assert.equal(requests, 0);
+const run = refresh(false);
+await run();
+assert.deepEqual(blobs().map(b => b.style.width), ["84px", "68px", "59px"]);
+assert.deepEqual(blobs().map(b => b.style["--heat"]), ["#d43a2f", "#d43a2f", "#ef8a2a"]);
+assert.equal(summary.textContent, "いま市内で平均約20分の遅れが出ています");
+assert.equal(nodes["delay-map-entry"]["aria-label"], "遅れマップ " + summary.textContent);
+assert.deepEqual(JSON.parse(storage.get(key)).payload, payload);
+payload = { cells: [cell(2)] };
+await run();
+assert.equal(blobs().length, 0);
+assert.equal(summary.textContent, "今、遅れているエリアを地図で見る");
+payload = null;
+const cache = at => storage.set(key, JSON.stringify({ at, payload: { cells: [cell(3), cell(2)] } }));
+cache(20000);
+await run();
+assert.equal(blobs().length, 0);
+cache(20001);
+const pending = run();
+assert.equal(blobs().length, 1);
+assert.equal(blobs()[0].style["--heat"], "#f2c230");
+for (const axis of ["left", "top"]) assert.ok(Math.abs(parseFloat(blobs()[0].style[axis]) - 50) < .001);
+await pending;
+assert.match(summary.textContent, /約3分/);
 console.log("test-homepolish: ok");
