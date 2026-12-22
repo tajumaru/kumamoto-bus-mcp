@@ -73,12 +73,11 @@
      下部に産交バスが右奥から走ってきて止まり、最下部に読み込みバー。
      昼夜は <head> のスクリプトが熊本の日の出・日の入りで判定して
      dataset.splash に入れる（日の出〜日の入りが day、それ以外が night）。
-     表示時間は従来どおり
-     最短1,200ms・上限2,000ms（startup-timeout と startup.js が時計）で、
-     バスの走行は最短の窓（1.2秒）の中に収まる長さにしてある。 */
+     バスとバーは650msで完了し、通常はそこから180msで消える。
+     JS が遅れた場合は startup-timeout が910msからフェードし、1秒で消える。 */
   .startup-splash { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 2000; display: flex; flex-direction: column; align-items: center;
     overflow: hidden; pointer-events: none; background: linear-gradient(180deg, #171713, #0b0b0d);
-    animation: startup-timeout 2s ease forwards; }
+    animation: startup-timeout 1s ease forwards; }
   .startup-splash.is-ready { animation: startup-fade .18s ease forwards; }
   /* 同じ利用中（別ページから戻った時）はスプラッシュを出さない。 */
   :root[data-splash-skip="1"] .startup-splash { display: none; }
@@ -95,12 +94,12 @@
   :root[data-splash="day"] .startup-sub { color: #97781a; }
   .startup-buslane { position: relative; width: 100%; margin-top: auto; }
   .startup-bus { width: min(344px, 88vw); margin: 0 auto; transform-origin: 50% 100%;
-    animation: startup-arrive 1s cubic-bezier(.25,.7,.3,1) .1s both; }
-  .startup-bus-body { transform-origin: 50% 100%; animation: startup-bob 1s linear .1s both; }
+    animation: startup-arrive .6s cubic-bezier(.25,.7,.3,1) .05s both; }
+  .startup-bus-body { transform-origin: 50% 100%; animation: startup-bob .6s linear .05s both; }
   .startup-bus svg { display: block; width: 100%; height: auto; }
   :root[data-splash="day"] .startup-bus svg { filter: drop-shadow(0 3px 5px rgba(84,66,18,.30)); }
   .startup-bus .wheel { transform-box: fill-box; transform-origin: center;
-    animation: startup-spin 1s cubic-bezier(.25,.7,.3,1) .1s both; }
+    animation: startup-spin .6s cubic-bezier(.25,.7,.3,1) .05s both; }
   .startup-ground { position: absolute; left: 0; right: 0; bottom: 10%; height: 2px;
     background: linear-gradient(90deg, rgba(201,162,39,0), rgba(201,162,39,.55) 18%, rgba(201,162,39,.55) 82%, rgba(201,162,39,0)); }
   :root[data-splash="day"] .startup-ground { background: linear-gradient(90deg, rgba(176,141,32,0), rgba(176,141,32,.65) 18%, rgba(176,141,32,.65) 82%, rgba(176,141,32,0)); }
@@ -108,7 +107,7 @@
     margin-top: 2.4rem; margin-bottom: clamp(5vh, 42vh - 13rem, 16vh); overflow: hidden; }
   :root[data-splash="day"] .startup-bar { background: #e8e2d1; }
   .startup-bar::before { content: ""; display: block; height: 100%; border-radius: inherit; background: #c9a227;
-    transform-origin: left; animation: startup-fill 1.3s ease both; }
+    transform-origin: left; animation: startup-fill .65s ease both; }
   :root[data-splash="day"] .startup-bar::before { background: #bd971f; }
   .startup-splash.is-ready .startup-bar::before { animation: none; }
   @keyframes startup-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
