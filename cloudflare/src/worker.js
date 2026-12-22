@@ -2966,11 +2966,15 @@ export default {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       return delayMapResponse(env, requestUrl);
     }
-    if (requestUrl.pathname === "/api/delay-record" || requestUrl.pathname === "/api/delay-record/weekly") {
-      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    if (["/api/delay-record", "/api/delay-record/weekly", "/api/delay-record/daily"].includes(requestUrl.pathname)) {
+      if (request.method !== "GET") {
+        const headers = new Headers({ Allow: "GET" });
+        if (requestUrl.pathname.endsWith("/daily")) headers.set("Cache-Control", "no-store");
+        return new Response(null, { status: 405, headers });
+      }
       const store = env.DELAY_RECORD_STORE.get(env.DELAY_RECORD_STORE.idFromName("global"));
-      requestUrl.pathname = requestUrl.pathname.endsWith("/weekly") ? "/weekly"
-        : requestUrl.searchParams.has("trips") ? "/detail" : "/summary";
+      requestUrl.pathname = requestUrl.pathname.slice("/api/delay-record".length) || (
+        requestUrl.searchParams.has("trips") ? "/detail" : "/summary");
       return store.fetch(new Request(requestUrl));
     }
     if (requestUrl.pathname === "/api/predcheck") {
