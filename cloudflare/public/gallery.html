@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>のるくまギャラリー | くまもとバスどこ？</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#131211; color:#efe9dc; font-family:"Hiragino Sans","Noto Sans JP",sans-serif;
+         background-image: radial-gradient(ellipse 120% 60% at 50% 0%, #232019 0%, #131211 60%); }
+  .wrap { max-width:375px; margin:0 auto; padding:28px 22px 40px; }
+  header { text-align:center; margin-bottom:44px; }
+  .rule { width:54px; height:2px; background:#c9a227; margin:0 auto 16px; }
+  h1 { font-family:"Hiragino Mincho ProN","Yu Mincho",serif; font-size:25px; font-weight:600; letter-spacing:.28em; text-indent:.28em; color:#f3eddd; }
+  .sub { margin-top:9px; font-size:10px; letter-spacing:.42em; text-indent:.42em; color:#c9a227; }
+  .note { margin-top:14px; font-size:11px; color:#9d968a; letter-spacing:.08em; }
+  .piece { margin-bottom:58px; }
+  .frame { display:block; width:100%; cursor:zoom-in; background:#f8f4e9; padding:24px; border:3px solid #c9a227; outline:1px solid #6e5716; outline-offset:5px;
+           box-shadow:0 18px 38px rgba(0,0,0,.65), 0 4px 10px rgba(0,0,0,.5); }
+  .frame canvas { display:block; width:100%; }
+  .plate { display:flex; justify-content:flex-end; margin-top:16px; }
+  .plate-in { border:1px solid #8a6d1f; background:#1d1b17; padding:7px 12px 8px; text-align:right;
+              box-shadow: inset 0 0 0 1px #0c0b09; }
+  .plate .t { font-family:"Hiragino Mincho ProN","Yu Mincho",serif; font-size:13.5px; color:#f0e9d8; letter-spacing:.06em; }
+  .plate .y { font-size:10px; color:#c9a227; letter-spacing:.18em; margin-top:2px; }
+  footer { text-align:center; margin-top:6px; }
+  footer .rule { margin-bottom:14px; }
+  footer p { font-size:11px; color:#8d867a; letter-spacing:.14em; }
+  .back-app { display:inline-block; padding:.75rem 1rem; color:white; text-decoration:none; font-size:.95rem; }
+  .frame, dialog { -webkit-touch-callout:none; user-select:none; -webkit-user-select:none; }
+  body:has(dialog[open]) { overflow:hidden; }
+  dialog { background:#090908; color:#efe9dc; border:none; width:100%; max-width:none;
+           height:100%; max-height:none; padding:12px; touch-action:pan-y; }
+  dialog[open] { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; gap:12px; }
+  dialog canvas { width:100%; height:100%; object-fit:contain; }
+  dialog button { color:#c9a227; background:transparent; border:0; font-size:28px; width:48px; height:48px; cursor:pointer; }
+  #close { justify-self:end; }
+  .controls { display:flex; justify-content:space-between; align-items:center; text-align:center; }
+  #caption { font-family:"Hiragino Mincho ProN","Yu Mincho",serif; }
+  #year { color:#c9a227; font-size:13px; margin-top:4px; }
+</style></head>
+<body>
+<a class="back-app" href="/">← アプリに戻る</a>
+<div class="wrap">
+  <header>
+    <div class="rule"></div>
+    <h1>のるくまギャラリー</h1>
+    <div class="sub">NORUKUMA GALLERY</div>
+    <p class="note">タップすると、暗い部屋で1枚だけ大きく見られます</p>
+  </header>
+
+  <div class="piece">
+    <button class="frame" aria-label="のるくまロゴ（一筆書き）を拡大"><canvas width="720" height="540" data-src="/gallery/logo.webp"></canvas></button>
+    <div class="plate"><div class="plate-in"><div class="t">のるくまロゴ（一筆書き）</div><div class="y">2026</div></div></div>
+  </div>
+
+  <div class="piece">
+    <button class="frame" aria-label="美容室の絵を拡大"><canvas width="720" height="720" data-src="/gallery/salon.webp"></canvas></button>
+    <div class="plate"><div class="plate-in"><div class="t">美容室の絵</div><div class="y">2027</div></div></div>
+  </div>
+
+  <div class="piece">
+    <button class="frame" aria-label="草の上でを拡大"><canvas width="720" height="720" data-src="/gallery/grass.webp"></canvas></button>
+    <div class="plate"><div class="plate-in"><div class="t">草の上で</div><div class="y">2026</div></div></div>
+  </div>
+
+  <div class="piece">
+    <button class="frame" aria-label="ミルメーク どっち？を拡大"><canvas width="720" height="720" data-src="/gallery/milmake.webp"></canvas></button>
+    <div class="plate"><div class="plate-in"><div class="t">ミルメーク どっち？</div><div class="y">2026</div></div></div>
+  </div>
+
+  <div class="piece">
+    <button class="frame" aria-label="通町筋を拡大"><canvas width="720" height="1280" data-src="/gallery/tsuruya.webp"></canvas></button>
+    <div class="plate"><div class="plate-in"><div class="t">通町筋</div><div class="y">2026</div></div></div>
+  </div>
+
+  <footer>
+    <div class="rule"></div>
+    <p>くまもとバスどこ？</p>
+  </footer>
+</div>
+<dialog aria-labelledby="caption">
+  <button id="close" aria-label="閉じる">×</button>
+  <canvas></canvas>
+  <div class="controls">
+    <button id="prev" aria-label="前の作品">‹</button>
+    <div aria-live="polite"><div id="caption"></div><div id="year"></div></div>
+    <button id="next" aria-label="次の作品">›</button>
+  </div>
+</dialog>
+<script>
+const pieces = [...document.querySelectorAll(".piece")];
+const room = document.querySelector("dialog");
+const large = room.querySelector("canvas");
+let current = 0;
+
+async function draw(canvas, src) {
+  canvas.dataset.src = src;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  try {
+    const response = await fetch(src);
+    if (!response.ok) throw new Error(response.status);
+    const url = URL.createObjectURL(await response.blob());
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      if (canvas.dataset.src !== src) return;
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      ctx.drawImage(image, 0, 0);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } catch {
+    if (canvas.dataset.src !== src) return;
+    ctx.fillStyle = "#99751e";
+    ctx.font = "28px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("作品を読み込めませんでした", canvas.width / 2, canvas.height / 2);
+  }
+}
+
+const observer = new IntersectionObserver(entries => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting) continue;
+    observer.unobserve(target);
+    draw(target, target.dataset.src);
+  }
+}, { rootMargin: "250px" });
+
+function show(index) {
+  current = (index + pieces.length) % pieces.length;
+  const piece = pieces[current];
+  document.querySelector("#caption").textContent = piece.querySelector(".t").textContent;
+  document.querySelector("#year").textContent = piece.querySelector(".y").textContent;
+  draw(large, piece.querySelector("canvas").dataset.src);
+}
+
+pieces.forEach((piece, index) => {
+  observer.observe(piece.querySelector("canvas"));
+  piece.querySelector("button").onclick = () => {
+    show(index);
+    room.showModal();
+  };
+});
+document.querySelector("#close").onclick = () => room.close();
+document.querySelector("#prev").onclick = () => show(current - 1);
+document.querySelector("#next").onclick = () => show(current + 1);
+room.onkeydown = event => {
+  if (event.key === "ArrowLeft") show(current - 1);
+  if (event.key === "ArrowRight") show(current + 1);
+};
+
+let start;
+room.ontouchstart = event => { start = event.touches.length === 1 ? event.touches[0] : null; };
+room.ontouchend = event => {
+  if (!start) return;
+  const end = event.changedTouches[0];
+  const dx = end.clientX - start.clientX;
+  if (Math.abs(dx) > Math.max(45, Math.abs(end.clientY - start.clientY))) {
+    show(current + (dx < 0 ? 1 : -1));
+  }
+  start = null;
+};
+document.addEventListener("contextmenu", event => {
+  if (event.target.closest(".frame, dialog")) event.preventDefault();
+});
+</script>
+</body></html>
