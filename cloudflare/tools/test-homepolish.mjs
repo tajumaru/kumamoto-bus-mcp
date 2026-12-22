@@ -1,5 +1,5 @@
 // ホーム画面の洗練（2026-12-06 本人承認プレビュー）の回帰テスト。
-// 1. 中身が無い時の「いつものバス停」は説明1行に畳む（長い説明に戻さない）
+// 1. 中身が無い時の「いつものバス停」は見出しごと隠す
 // 2. 「現在地から すぐ来るバス」は他のボタンと同じピル型（金の下線つき
 //    文字リンクに戻さない）
 // 3. 「時間を指定する」は①の枠（.route-group）の中にあり、区切り線で
@@ -13,9 +13,9 @@ const html = await readFile(new URL("../public/index.html", import.meta.url), "u
 const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
 const home = await readFile(new URL("../public/js/home.js", import.meta.url), "utf8");
 
-// --- 1. いつものバス停：空の時の説明は1行 ---
-assert.ok(home.includes("バス停を開くと、よく使うバス停がここに出ます。"),
-  "空の時の説明が1行版になっていない");
+// --- 1. いつものバス停：初期表示は両モードとも見出しごと隠す ---
+assert.match(html, /<section id="usual-section" hidden>/);
+assert.match(html, /<div id="simple-usual-card" class="simple-card" hidden>\s*<h2>いつものバス停<\/h2>/);
 assert.ok(!home.includes("よく使うバス停が自動でここに表示されます"),
   "通常モードに長い説明文が残っている");
 assert.ok(!home.includes("バス停の画面で ☆ を押したバス停も、ここに出ます"),

@@ -443,6 +443,7 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
     "simple-home": { querySelector: () => null },
     "simple-dests": wrap,
     "simple-dest-list": list,
+    "simple-usual-card": {},
     "simple-usual": usual,
     "simple-dest-delete": destToggle,
     "simple-usual-delete": stopToggle,
@@ -484,6 +485,7 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
   renderSimpleViews();
   assert.equal(destToggle.hidden, false);
   assert.equal(stopToggle.hidden, true);
+  assert.equal(nodes["simple-usual-card"].hidden, true);
   const point = { clientX: 20, clientY: 20 };
   const button = list.children[1];
   let contextMenuSuppressed = false;
@@ -577,9 +579,11 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
       assertSaved(choice === 0);
     }
   }
+  assert.equal(nodes["simple-usual-card"].hidden, false, "残り1件なら見出しも表示する");
   stopToggle.emit("click");
   usual.children[0].emit("click");
   usual.children[0].children[1].children[0].emit("click");
+  assert.equal(nodes["simple-usual-card"].hidden, true);
   assert.equal(stopToggle.hidden, true, "最後のバス停を消すと削除ボタンを隠す");
 }
 
@@ -691,7 +695,7 @@ function makeRenderHomeHarness(homeFns) {
   const box = { replaceChildren: () => {}, append: () => {} };
   const homeEl = { querySelector: () => null };
   const deleteToggle = { setAttribute() {} };
-  const nodes = { "simple-usual": box, "simple-home": homeEl, "simple-usual-delete": deleteToggle };
+  const nodes = { "simple-usual-card": {}, "simple-usual": box, "simple-home": homeEl, "simple-usual-delete": deleteToggle };
   const $ = id => nodes[id];
   const factory = new Function(
     "$", "data", "element",
@@ -707,12 +711,13 @@ function makeRenderHomeHarness(homeFns) {
     homeFns.paintSimpleBousai, homeFns.paintSimpleShelter, homeFns.paintSimpleKansui,
     record("paintSimpleDests"), record("paintSimpleHomeStop"),
   );
-  return { api, calls };
+  return { api, calls, card: nodes["simple-usual-card"] };
 }
 {
   // home.js の関数がまだ無い状態：例外なく、行き先ボタンまで描く。
-  const { api, calls } = makeRenderHomeHarness({});
+  const { api, calls, card } = makeRenderHomeHarness({});
   api.renderSimpleHome();
+  assert.equal(card.hidden, true);
   assert.deepEqual(calls, ["paintSimpleDutyButton", "paintSimpleDests", "paintSimpleHomeStop"],
     "home.js の描画が未定義でも、行き先ボタンの描画まで到達する");
 }

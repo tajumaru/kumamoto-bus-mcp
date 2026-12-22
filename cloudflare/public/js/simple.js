@@ -140,14 +140,8 @@ function renderSimpleHome() {
   box.replaceChildren();
   const hint = $("simple-home")?.querySelector(".simple-hint");
   const deleteButton = $("simple-usual-delete");
-  if (!data) {
-    if (hint) hint.hidden = true;
-    simpleStopDeleteMode = false;
-    deleteButton.hidden = true;
-    deleteButton.setAttribute("aria-pressed", "false");
-    return;
-  }
-  const names = usualNames();
+  const names = data ? usualNames() : [];
+  $("simple-usual-card").hidden = !names.length;
   if (!names.length) simpleStopDeleteMode = false;
   deleteButton.hidden = !names.length;
   deleteButton.setAttribute("aria-pressed", String(simpleStopDeleteMode));
@@ -158,10 +152,6 @@ function renderSimpleHome() {
   };
   if (hint) hint.hidden = !names.length;
   if (simpleDeleteConfirm && !names.includes(simpleDeleteConfirm)) simpleDeleteConfirm = null;
-  if (!names.length) {
-    box.append(element("p", "バス停を開くと、よく使うバス停が自動でここに表示されます。", "muted"));
-    return;
-  }
   for (const name of names) {
     if (name === simpleDeleteConfirm) {
       box.append(simpleDeleteConfirmBox(name, () => {

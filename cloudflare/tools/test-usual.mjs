@@ -141,7 +141,7 @@ function makeEnv({ saved = null, favorites = [] } = {}) {
     "声の行き方の出発地フォールバックは記録全体版を使う");
   assert.ok(!origin.includes("usualNames()"),
     "声の行き方の出発地フォールバックは表示用を使わない");
-  assert.ok(simpleJs.includes("const names = usualNames();"),
+  assert.ok(simpleJs.includes("const names = data ? usualNames() : [];"),
     "かんたんホームの表示は表示用 usualNames のまま");
   assert.ok(realtimeJs.includes("for (const name of usualNames())"),
     "リアルタイム収集の対象は表示用 usualNames（表示しないバス停は集めない）");
