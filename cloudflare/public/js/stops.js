@@ -45,14 +45,18 @@ function clearAlightAlarm() {
 
 let stopReturn = null;
 
-$("stop-back")?.addEventListener("click", () => {
-  const previous = stopReturn;
+function closeStopView() {
   stopReturn = null;
   stopSpeech();
   selection = null;
   activeBus = undefined;
   $("details").hidden = true;
   $("departures").hidden = true;
+}
+
+$("stop-back")?.addEventListener("click", () => {
+  const previous = stopReturn;
+  closeStopView();
   history.replaceState(null, "", previous ? previous.url : location.pathname);
   if (!previous) {
     $("bottom-home").click();
@@ -89,6 +93,8 @@ function selectStop(target, updateUrl = true, { shared = false } = {}) {
   platformFilter = null;
   headChipsExpanded = false;
   platformChipsExpanded = false;
+  $("departures").classList.toggle("nearby", !!target.distances);
+  $("nearby-refresh-status").hidden = true;
   selection = target;
   activeBus = undefined;
   clearAlightAlarm();
@@ -414,7 +420,7 @@ function locateNearbyStops(fresh, onSettled) {
   const initialSelection = selection;
   const isStale = () => !locateNearbyGuard.isCurrent(generation) || selection !== initialSelection;
   if (!data) { onSettled?.(); return; }
-  const status = $("geo-status");
+  const status = $(fresh ? "nearby-refresh-status" : "geo-status");
   status.hidden = false;
   clearStatusError(status);
   if (!navigator.geolocation) {
@@ -436,9 +442,8 @@ function locateNearbyStops(fresh, onSettled) {
     }
     status.hidden = true;
     selectStop(nearbyStopSelection(nearbyStops), false);
-    // 結果はボタンから離れた下のセクションに出るので、見出しが見える
-    // 位置まで滑らかにスクロールして「何が起きたか」を伝える。
-    $("stop-title").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("stop-title").focus({ preventScroll: true });
+    $("departures").scrollIntoView({ block: "start" });
     onSettled?.();
   }, error => {
     if (isStale()) {

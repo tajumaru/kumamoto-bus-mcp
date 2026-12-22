@@ -245,7 +245,7 @@ const generationGuard = fn(core, "makeGenerationGuard");
     const stopsByName = new Map([[stop.name, [stop.id]]]);
     const distanceMeters = () => 0;
     const clearStatusError = () => {};
-    const $ = () => ({ scrollIntoView() { calls.scrolled++; } });
+    const $ = () => ({ focus() {}, scrollIntoView() { calls.scrolled++; } });
     const navigator = { geolocation: { getCurrentPosition(ok) { callbacks.push(ok); } } };
     let selection;
     const selectStop = target => { selection = target; };

@@ -1052,7 +1052,7 @@ async function openDelayRecord(ids, bus) {
   openBottomView("delay-record-view", "bottom-home", "delay-record-title");
   $("record-from").textContent = "";
   $("record-back").onclick = () => {
-    showHomeView();
+    showHomeView({ keepNearby: true });
     window.scrollTo({ top: homeScrollTop });
   };
   $("record-print").onclick = () => window.print();
