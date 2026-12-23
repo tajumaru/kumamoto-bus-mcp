@@ -47,12 +47,18 @@
   .led-text { position: relative; z-index: 1; }
   .led-title { font-weight: 900; font-size: clamp(1.55rem, 6vw, 2.1rem); letter-spacing: .05em; color: #f3ead2; transition: font-size .18s ease; }
   .led-sub { font-family: "Courier New", monospace; color: #c9a227; font-size: .8rem; letter-spacing: .34em; margin-top: .3rem; }
-  .temp-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; margin: .2rem 1rem 0; }
+  .temp-row { container-type: inline-size; display: flex; flex-wrap: wrap; align-items: start; gap: .5rem; margin: .2rem 1rem 0; }
+  /* 取得前・失敗時も同じ幅と行高を確保し、応答順で折り返し位置を変えない。 */
+  .temp-row > * { flex: 0 1 300px; min-width: 0; min-height: 1lh; line-height: 1.4; }
+  #weather-line[hidden], body:not(.simple-mode) .temp-line[hidden] { display: block !important; visibility: hidden; }
+  /* 狭い画面では気温の地点名が折り返す分も確保する。 */
+  @container (width < 300px) {
+    .temp-line { min-height: 2lh; }
+  }
   .temp-line {
     margin: 0;
     color: #cfc7ab;
     font-size: 12.5px;
-    line-height: 1.4;
     /* 折り返す時は区切り（全角スペース）でのみ折る。（熊本市）等の
        塊の途中で割らない（2026-12-17 実機指摘）。 */
     word-break: keep-all;
