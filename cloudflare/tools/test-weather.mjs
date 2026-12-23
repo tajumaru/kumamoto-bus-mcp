@@ -159,6 +159,10 @@ for (const simpleMode of [false, true]) {
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 assert.match(html, /<div class="temp-row">\s*<a id="weather-line"[^>]*\shidden>[\s\S]*?<\/a>\s*<p id="temp-line"[^>]*\shidden><\/p>\s*<\/div>/);
 assert.ok(html.indexOf('id="weather-line"') < html.indexOf('id="home-view"'));
+const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+assert.match(css, /\.temp-row > \* \{[^}]*flex: 0 1 300px;[^}]*min-height: 1lh;/);
+assert.match(css, /#weather-line\[hidden\], body:not\(\.simple-mode\) \.temp-line\[hidden\] \{ display: block !important; visibility: hidden; \}/);
+assert.match(css, /body\.simple-mode \.temp-line \{ display: none; \}/);
 assert.match(home, /getJson\("\/api\/weather"/);
 const simple = await readFile(new URL("../public/js/simple.js", import.meta.url), "utf8");
 assert.doesNotMatch(simple, /weather-line/);
