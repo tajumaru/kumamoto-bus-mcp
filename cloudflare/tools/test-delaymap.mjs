@@ -81,7 +81,17 @@ try {
   const response = await get();
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Cache-Control"), "public, max-age=60");
-  assert.deepEqual(await response.json(), { generatedAt: now * 1000, cells: [cell] });
+  assert.deepEqual(await response.json(), { generatedAt: now * 1000, feedStatus: "ok", cells: [cell] });
+  const outage = { feedStatus: "outage", feedOutageSince: (now - 600) * 1000 };
+  Date.now = () => (now + 61) * 1000;
+  const flagged = await get({ DELAY_RECORD_STORE: {
+    idFromName: name => name,
+    get: () => ({ fetch: async request => {
+      assert.equal(new URL(request.url).pathname, "/feed");
+      return Response.json(outage);
+    } }),
+  } });
+  assert.deepEqual(await flagged.json(), { ...outage, generatedAt: Date.now(), cells: [] });
 } finally {
   Date.now = realNow;
 }
@@ -162,12 +172,15 @@ for (const daysRecorded of [0, 2]) {
 {
   const page = (await import("node:fs")).readFileSync(new URL("../public/delay-map.html", import.meta.url), "utf8");
   const status = {};
-  new Function("status", `
+  const render = new Function("status", "feedOutage", `
     const refreshFailed = false, cells = [], forecast = false, radar = false, usual = false;
-    const map = { getContainer: () => ({ classList: { add() {} } }), invalidateSize() {} };
+    const map = { getContainer: () => ({ classList: { add() {}, toggle() {} } }), invalidateSize() {} };
     ${page.match(/  function updateStatus\(\) \{[\s\S]*?\n  \}/)[0]}
     updateStatus();
-  `)(status);
+  `);
+  render(status, true);
+  assert.equal(status.textContent, "遅れ情報が取得できていません");
+  render(status, false);
   assert.equal(status.textContent, "表示できる観測データがありません");
 }
 console.log("delay map tests passed");

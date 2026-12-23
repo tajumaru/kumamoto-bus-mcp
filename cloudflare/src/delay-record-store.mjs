@@ -1,3 +1,4 @@
+import { advanceFeed, expectedTrips, observedTrips } from "./feed-outage.mjs";
 import { FORECAST_SLOTS, USUAL_BANDS, USUAL_DAYS } from "./delay-map.mjs";
 import { KEEP_DAYS, observationsFromSnapshot } from "./delay-record.mjs";
 import { jstDate, midnight } from "./predcheck.mjs";
@@ -19,20 +20,54 @@ export class DelayRecordStore {
     }
     this.sql.exec(`CREATE TABLE IF NOT EXISTS coverage (
       date TEXT, hour INTEGER, samples INTEGER, PRIMARY KEY(date, hour))`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS feed_state (
+      id INTEGER PRIMARY KEY, slot INTEGER, streak INTEGER, since INTEGER)`);
+    this.sql.exec("CREATE TABLE IF NOT EXISTS feed_outages (start INTEGER PRIMARY KEY, end INTEGER)");
     this.sampling = null;
+  }
+
+  feedState() {
+    return this.sql.exec("SELECT slot, streak, since FROM feed_state WHERE id = 1").toArray()[0];
+  }
+
+  async sampleFeed(trips, at) {
+    if (!this.env.ASSETS) return;
+    if (!this.timetable || at >= this.timetable.expires) {
+      const response = await this.env.ASSETS.fetch(new Request("https://assets.internal/feed-timetable.json"));
+      if (!response.ok) throw new Error(`feed-timetable HTTP ${response.status}`);
+      this.timetable = { groups: await response.json(), expires: at + 600 };
+    }
+    const expected = expectedTrips(this.timetable.groups, at);
+    const observed = observedTrips(trips, at);
+    this.storage.transactionSync(() => {
+      const previous = this.feedState();
+      const next = advanceFeed(previous, { at, observed, expected });
+      if (next === previous) return;
+      const { slot, streak, since } = next;
+      this.sql.exec("INSERT OR REPLACE INTO feed_state VALUES (1, ?, ?, ?)", slot, streak, since);
+      if (since != null && previous?.since == null) {
+        this.sql.exec("INSERT INTO feed_outages (start) VALUES (?)", since);
+      } else if (since == null && previous?.since != null) {
+        this.sql.exec("UPDATE feed_outages SET end = ? WHERE start = ?", slot, previous.since);
+      }
+      this.sql.exec("DELETE FROM feed_outages WHERE end < ?", midnight(jstDate(at)) - 31 * 86400);
+    });
   }
 
   async collect() {
     const rt = this.env.RT_STORE.get(this.env.RT_STORE.idFromName("global"));
     const response = await rt.fetch(new Request("https://rt.internal/api/rt"));
     if (!response.ok) throw new Error(`delay-record: /api/rt HTTP ${response.status}`);
-    if (response.headers.has("X-RT-Stale")) return;
     const snapshot = await response.json();
-    if (snapshot.stale) return;
+    const at = Math.floor(Date.now() / 1000);
+    const stale = response.headers.has("X-RT-Stale") || snapshot.stale;
+    if (stale) {
+      await this.sampleFeed({}, at);
+      return;
+    }
     if (!snapshot.trips || typeof snapshot.trips !== "object" || Array.isArray(snapshot.trips)) {
       throw new Error("delay-record: /api/rt に便の一覧がありません");
     }
-    const at = Math.floor(Date.now() / 1000);
     const today = jstDate(at);
     const hour = Math.floor((at - midnight(today)) / 3600);
     const oldest = jstDate(at - (KEEP_DAYS - 1) * 86400);
@@ -49,10 +84,17 @@ export class DelayRecordStore {
       this.sql.exec("DELETE FROM obs WHERE date < ?", oldest);
       this.sql.exec("DELETE FROM coverage WHERE date < ?", oldest);
     });
+    // 時刻表の取得失敗でも従来の観測記録は残す。
+    await this.sampleFeed(snapshot.trips, at);
   }
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/feed") {
+      const since = this.feedState()?.since;
+      return Response.json(since == null ? { feedStatus: "ok" }
+        : { feedStatus: "outage", feedOutageSince: since * 1000 });
+    }
     if (request.method === "POST" && url.pathname === "/sample") {
       this.sampling ??= this.collect().finally(() => { this.sampling = null; });
       await this.sampling;
@@ -150,7 +192,10 @@ export class DelayRecordStore {
         CASE ${dailyBandSql} ELSE 'other' END AS band,
         COUNT(*) AS n, SUM(max_delay) AS sumMaxDelaySec, MAX(max_delay) AS maxDelaySec
         FROM obs WHERE date = ? GROUP BY stop_id, 2 ORDER BY stop_id, 2`, date).toArray();
-      return Response.json({ date, obsRows: summary.obsRows, trips: summary.trips, coverage, delayedRows }, { headers });
+      const start = midnight(date);
+      const feedOutages = this.sql.exec(`SELECT start * 1000 AS start, end * 1000 AS end FROM feed_outages
+        WHERE start < ? AND (end IS NULL OR end > ?) ORDER BY start`, start + 86400, start).toArray();
+      return Response.json({ date, feedOutages, obsRows: summary.obsRows, trips: summary.trips, coverage, delayedRows }, { headers });
     }
     return Response.json({ date, ...summary, coverage }, { headers });
   }

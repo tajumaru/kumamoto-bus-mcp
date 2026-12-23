@@ -22,7 +22,10 @@ jobs:
         run: |
           rt_status=$(curl -s --max-time 30 -o rt.json -w '%{http_code}' 'https://kumamoto-bus.tajumaru.workers.dev/api/rt' || echo 000)
           echo "rt_status=${rt_status}" >> "$GITHUB_OUTPUT"
-          RT_STATUS="$rt_status" node -e "
+          feed=$(curl -fsS --max-time 30 'https://kumamoto-bus.tajumaru.workers.dev/api/delay-map' | jq -r '.feedStatus // "unknown"' || echo unknown)
+          feed=${feed:-unknown}
+          echo "feed=$feed" >> "$GITHUB_OUTPUT"
+          FEED="$feed" RT_STATUS="$rt_status" node -e "
             const fs = require('fs');
             const status = process.env.RT_STATUS;
             let running = 0;
@@ -50,7 +53,7 @@ jobs:
             const inService = hour >= 6 && hour < 23;
             // API 自体が落ちている（HTTP 200 でない／本文が壊れている）場合や更新が30分以上止まった場合は
             // 時間帯によらず異常。便数の少なさは従来どおり運行時間内だけ異常。
-            const healthy = fetchOk && !stale && (!inService || running >= 30);
+            const healthy = process.env.FEED !== 'outage' && fetchOk && !stale && (!inService || running >= 30);
             console.log('HTTP:', status, '走行中:', running, 'JST時:', hour, '健全:', healthy);
             fs.appendFileSync(process.env.GITHUB_OUTPUT, 'running=' + running + '\nhealthy=' + healthy + '\nstale=' + stale + '\n');
           "
@@ -89,6 +92,7 @@ jobs:
       - name: 異常なら Issue を立て、回復なら閉じる
         env:
           GH_TOKEN: ${{ github.token }}
+          FEED: ${{ steps.count.outputs.feed }}
           HEALTHY: ${{ steps.count.outputs.healthy }}
           STALE: ${{ steps.count.outputs.stale }}
           RUNNING: ${{ steps.count.outputs.running }}
@@ -100,6 +104,8 @@ jobs:
             {
               if [ "$RT_STATUS" != "200" ]; then
                 echo "本番API（/api/rt）が HTTP ${RT_STATUS} を返しています。リアルタイム配信が止まっている可能性があります。"
+              elif [ "$FEED" = "outage" ]; then
+                echo "車両位置の観測便数が時刻表の運行予定便数の半分を3回連続で下回りました（/api/delay-map）。"
               elif [ "$STALE" = "true" ]; then
                 echo "バスの位置情報が30分以上更新されていません。"
               else
@@ -118,7 +124,7 @@ jobs:
               --title 'BusDoko リアルタイム健全性アラート' \
               --body-file body.md
           fi
-          if [ "$HEALTHY" = "true" ] && [ -n "$open" ]; then
+          if [ "$HEALTHY" = "true" ] && [ "$FEED" = "ok" ] && [ -n "$open" ]; then
             gh issue close "$open" --repo "$GITHUB_REPOSITORY" \
               --comment "回復しました（走行中 ${RUNNING} 便）。"
           fi

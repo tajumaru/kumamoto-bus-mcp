@@ -2828,6 +2828,19 @@ async function delayMapStops(env, requestUrl) {
   return stops;
 }
 
+async function currentFeed(env) {
+  if (!env.DELAY_RECORD_STORE) return { feedStatus: "ok" };
+  try {
+    const store = env.DELAY_RECORD_STORE.get(env.DELAY_RECORD_STORE.idFromName("global"));
+    const response = await store.fetch(new Request("https://records.internal/feed"));
+    if (!response.ok) throw new Error(`feed status HTTP ${response.status}`);
+    return await response.json();
+  } catch (error) {
+    console.error(error);
+    return {};
+  }
+}
+
 async function delayMapResponse(env, requestUrl) {
   try {
     if (requestUrl.pathname === "/api/delay-map/forecast") {
@@ -2878,8 +2891,9 @@ async function delayMapResponse(env, requestUrl) {
     }
     const stub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
     const rtPromise = stub.fetch(new Request("https://rt.internal/api/rt"));
-    const [rt, lookup] = await Promise.all([
+    const [rt, lookup, feed] = await Promise.all([
       rtPromise, radar ? radarTrips(env, requestUrl) : delayMapStops(env, requestUrl),
+      radar ? null : currentFeed(env),
     ]);
     if (!rt.ok) throw new Error("遅れマップのデータを取得できませんでした");
     const { trips } = await rt.json();
@@ -2889,7 +2903,7 @@ async function delayMapResponse(env, requestUrl) {
     const generatedAt = Date.now();
     memo.body = radar
       ? { generatedAt, vehicles: radarVehicles(trips, lookup) }
-      : { generatedAt, cells: aggregateDelayCells(trips, lookup, generatedAt / 1000) };
+      : { generatedAt, ...feed, cells: aggregateDelayCells(trips, lookup, generatedAt / 1000) };
     const response = Response.json(memo.body, { headers });
     if (edgeCache) await edgeCache.put(cacheKey, response.clone());
     return response;

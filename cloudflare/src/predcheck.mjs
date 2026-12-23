@@ -23,7 +23,7 @@ export function midnight(date) {
   return Date.UTC(+date.slice(0, 4), +date.slice(4, 6) - 1, +date.slice(6, 8)) / 1000 - JST_OFFSET;
 }
 
-function runsOn(group, date, start) {
+export function runsOn(group, date, start) {
   if (!group || group.rem?.includes(date)) return false;
   if (group.add?.includes(date)) return true;
   const weekday = (new Date((start + JST_OFFSET) * 1000).getUTCDay() + 6) % 7;

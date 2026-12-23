@@ -134,6 +134,7 @@
     item => item.style.getPropertyValue("--color"));
   let position = null;
   let cells = null;
+  let feedOutage = false;
   let refreshFailed = false;
   let daysRecorded;
   let radar = startRadar;
@@ -161,6 +162,12 @@
   function updateStatus() {
     if (forecast || radar || !cells) return;
     if (refreshFailed) return;
+    if (!usual && feedOutage) {
+      status.textContent = "遅れ情報が取得できていません";
+      map.getContainer().classList.toggle("no-buses", cells.length === 0);
+      map.invalidateSize();
+      return;
+    }
     // 観測数の少ないマスは集計から除外される。
     if (!usual && cells.length === 0) {
       status.textContent = "表示できる観測データがありません";
@@ -221,9 +228,10 @@
     tweens.set(rect, requestAnimationFrame(step));
   }
 
-  function paint({ generatedAt, cells: data, daysRecorded: days }) {
+  function paint({ generatedAt, feedStatus, cells: data, daysRecorded: days }) {
     if (!Number.isFinite(generatedAt)) throw new Error("Invalid timestamp");
     const time = new Date(generatedAt + 9 * 3600000).toISOString().slice(11, 16);
+    feedOutage = feedStatus === "outage";
     drawCells(data, days);
     stamp.textContent = usual ? "過去4週間の記録から" : time + " 時点の情報";
     refreshFailed = false;

@@ -1,3 +1,4 @@
+import { advanceFeed, observedTrips, expectedTrips } from "../src/feed-outage.mjs";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { mergeObservations, observationsFromSnapshot } from "../src/delay-record.mjs";
@@ -49,6 +50,31 @@ assert.deepEqual(mergeObservations(rows, [higher, rows[0], nextDay, anotherTrip]
   [higher, ...rows.slice(1), nextDay, anotherTrip]);
 assert.equal(rows[0].delaySec, 0);
 
+const morning = Date.parse("2026-12-23T06:00:00+09:00") / 1000;
+const series = (counts, expected = 120) => counts.map((observed, i) =>
+  ({ at: morning + i * 300, observed, expected })).reduce(advanceFeed, null);
+assert.equal(series(Array(36).fill(110)).since, null);
+assert.equal(series(Array(36).fill(0), 9).since, null);
+assert.equal(series([120, 20, 120, 120]).since, null);
+assert.equal(series([40, 40]).since, null);
+const failure = Array(36).fill(40);
+assert.equal(series(failure).since, morning + 600);
+assert.equal(series([...failure, 60]).since, morning + 600);
+assert.equal(series([...failure, 60, 60]).since, null);
+const two = series([0, 0]);
+assert.equal(advanceFeed(two, { at: morning + 900, observed: 0, expected: 10 }).since, null);
+assert.equal(advanceFeed(two, { at: morning + 600, observed: 0, expected: 9 }).streak, 0);
+assert.equal(observedTrips({
+  a: { ...passed, vehicleAt: morning },
+  b: { ...passed, vehicleAt: morning - 301, feedAt: morning },
+  c: { feedAt: morning },
+}, morning), 1);
+assert.equal(expectedTrips([
+  { add: ["20261222"], ranges: [[1790, 1810]] },
+  { add: ["20261223"], ranges: [[360, 400], [361, 400]] },
+  { add: ["20261223"], rem: ["20261223"], ranges: [[350, 400]] },
+], morning), 2);
+
 const db = new DatabaseSync(":memory:");
 const storage = {
   sql: { exec(query, ...args) {
@@ -99,7 +125,7 @@ try {
     assert.equal(response.headers.get("Allow"), "GET");
   }
   assert.deepEqual(await (await get("/daily?date=20261115")).json(),
-    { date: "20261115", obsRows: 0, trips: 0, coverage: [], delayedRows: [] });
+    { date: "20261115", obsRows: 0, trips: 0, coverage: [], feedOutages: [], delayedRows: [] });
   db.exec(`INSERT INTO coverage VALUES ('20261216',6,2);
     INSERT INTO obs VALUES
     ('20261215','x','a',999,6),
@@ -113,7 +139,7 @@ try {
   assert.equal(daily.headers.get("Cache-Control"), "no-store");
   assert.deepEqual(await daily.json(), {
     date, obsRows: 9, trips: 8, coverage: [{ hour: 6, samples: 2 }],
-    delayedRows: [
+    feedOutages: [], delayedRows: [
       { stopId: "a", band: "daytime", n: 1, sumMaxDelaySec: 150, maxDelaySec: 150 },
       { stopId: "a", band: "evening", n: 1, sumMaxDelaySec: 180, maxDelaySec: 180 },
       { stopId: "a", band: "morning", n: 2, sumMaxDelaySec: 180, maxDelaySec: 120 },
@@ -196,6 +222,29 @@ try {
   const { candidates } = await (await get(`/weekly?from=${date}&to=${date}`)).json();
   assert.equal(candidates.length, 50);
   assert.equal(candidates.at(-1).maxDelaySec, 61);
+
+  const timetable = [{ add: ["20261223"], ranges: Array(10).fill([360, 420]) }];
+  env.ASSETS = { fetch: async () => Response.json(timetable) };
+  const vehicles = {};
+  env.RT_STORE = binding(async () => Response.json({ trips: vehicles }));
+  const outages = async () => (await (await get("/daily?date=20261223")).json()).feedOutages;
+  const feed = async () => (await store.fetch(new Request("https://records.internal/feed"))).json();
+  now = morning * 1000;
+  for (const minute of [0, 5, 5, 10]) {
+    now = (morning + minute * 60) * 1000;
+    await tick(now);
+    if (minute < 10) assert.deepEqual(await outages(), []);
+  }
+  const onset = now;
+  assert.deepEqual(await feed(), { feedStatus: "outage", feedOutageSince: onset });
+  assert.deepEqual(await outages(), [{ start: onset, end: null }]);
+  for (const minute of [15, 20]) {
+    now = (morning + minute * 60) * 1000;
+    for (let i = 0; i < 5; i++) vehicles[i] = { vehicle: { seq: 1 }, vehicleAt: now / 1000 };
+    await tick(now);
+  }
+  assert.deepEqual(await feed(), { feedStatus: "ok" });
+  assert.deepEqual(await outages(), [{ start: onset, end: now }]);
 } finally {
   Date.now = realNow;
   db.close();
