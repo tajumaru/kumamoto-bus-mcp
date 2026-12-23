@@ -626,13 +626,32 @@
   if (radar) changeView();
   else schedule();
   if (navigator.geolocation) {
-    navigator.geolocation.getCurrentPosition(result => {
+    let watchId = null;
+    let positionMarker = null;
+    function updatePosition(result) {
       position = L.latLng(result.coords.latitude, result.coords.longitude);
-      map.setView(position, 13);
-      L.marker(position, { zIndexOffset: 1000, icon: L.divIcon({ className: "me-icon", html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) })
-        .bindPopup("現在地").addTo(map);
+      if (positionMarker) {
+        positionMarker.setLatLng(position);
+      } else {
+        map.setView(position, 13);
+        positionMarker = L.marker(position, { zIndexOffset: 1000, icon: L.divIcon({ className: "me-icon", html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) })
+          .bindPopup("現在地").addTo(map);
+      }
       updateStatus();
-    });
+    }
+    function stopWatch() {
+      if (watchId === null) return;
+      navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+    }
+    function syncWatch() {
+      if (document.hidden) stopWatch();
+      else if (watchId === null) watchId = navigator.geolocation.watchPosition(updatePosition);
+    }
+    document.addEventListener("visibilitychange", syncWatch);
+    window.addEventListener("pagehide", stopWatch);
+    window.addEventListener("pageshow", syncWatch);
+    syncWatch();
   }
 })();
 </script>
