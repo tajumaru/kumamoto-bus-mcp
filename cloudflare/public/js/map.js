@@ -159,47 +159,6 @@ function cumulativeRouteMeters(points) {
   return meters;
 }
 
-// バスの現在位置（calls の from 番目）から乗車停留所（to 番目）までの
-// 残り距離（m）を、ルート線の形状に沿って累積して測る。
-// 地図のルート線（OSRM の道路形状。取得前は停留所列そのもの）が
-// ある時はその頂点列を使い、無い時は間の停留所座標を順に結んだ線で
-// 測る。どちらの場合も測り方は「線沿いの累積」で一貫させる。
-// 座標が足りない・対応が取れない時は null（表示を出さない）。
-function remainingDistanceMeters(calls, from, to) {
-  if (!calls || from < 0 || to <= from || to >= calls.length) return null;
-  const stopAt = position => mapStopWithCoordinates(calls[position][0]);
-  if (!stopAt(from) || !stopAt(to)) return null;
-  if (!(routeLatLngs?.length >= 2 && mapBusIndex === activeBus?.index)) {
-    // ルート線が無い時は、間の停留所座標を順に結んだ線で測る。
-    let meters = 0;
-    let previous = null;
-    for (let position = from; position <= to; position++) {
-      const stop = stopAt(position);
-      if (!stop) return null;
-      if (previous) meters += pointDistanceMeters(previous, [stop.lat, stop.lon]);
-      previous = [stop.lat, stop.lon];
-    }
-    return { meters, road: false };
-  }
-  // ルート線の頂点列に沿って測る。各停留所の頂点は停車順に前方へ
-  // たどって対応付ける。同じ停留所に2回停まる便（循環・往復）でも、
-  // 序盤の出現ではなく停車順どおりの到達点を拾うため。
-  const points = routeLatLngs;
-  const metersAtPoint = cumulativeRouteMeters(points);
-  let cursor = nearestRoutePointIndex(points, stopAt(from), 0);
-  if (cursor < 0) return null;
-  const startMeters = metersAtPoint[cursor];
-  for (let position = from + 1; position <= to; position++) {
-    const stop = stopAt(position);
-    if (!stop) return null;
-    const next = nearestRoutePointIndex(points, stop, cursor);
-    if (next < 0) return null;
-    cursor = next;
-  }
-  const meters = metersAtPoint[cursor] - startMeters;
-  return meters > 0 ? { meters, road: routeFollowsRoad } : null;
-}
-
 function distanceText(meters) {
   if (meters == null || !Number.isFinite(meters)) return "";
   if (meters < 1000) return `約${Math.round(meters / 10) * 10}m`;

@@ -29,12 +29,13 @@ function anySignal(signals) {
 }
 
 async function getJson(url, options = {}) {
-  const { timeoutMs = 45000, ...fetchOptions } = options;
+  const { timeoutMs = 45000, onHeaders, ...fetchOptions } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(url, { ...fetchOptions, signal: controller.signal });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    onHeaders?.(response.headers);
     return await response.json();
   } finally {
     clearTimeout(timer);

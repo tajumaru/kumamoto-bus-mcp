@@ -970,7 +970,6 @@ assert.ok(workerSource.includes('"/internal/duty-memory"'),
   "RtStore に施設の記憶の内部エンドポイントが無い");
 assert.ok(workerSource.includes("dutyFacilities"),
   "diag に施設の記憶の件数（観測用）が出ていない");
-assert.ok(poiSource.includes('getJson("/api/duty")'), "画面側が /api/duty を引いていない");
 assert.ok(poiSource.includes("dutyHeadingChildren"), "見出しの組み立てが無い");
 assert.ok(poiSource.includes("dutyDowColorClass(dateKey)"),
   "見出しの曜日の字に色クラスが付いていない");
@@ -1155,6 +1154,40 @@ try {
     { lat: 32.72, lon: 130.72 });
   assert.deepEqual(await geocodeDutyAddress(fetcher, "熊本市中央区新大江1-12"),
     { lat: 32.71, lon: 130.71 });
+}
+
+{
+  const dataSource = await readFile(new URL("../public/js/data.js", import.meta.url), "utf8");
+  const extract = (source, start) => source.slice(source.indexOf(start), source.indexOf("\n}", source.indexOf(start)) + 2);
+  let now = Date.parse("2026-12-05T23:50:00+09:00");
+  let calls = 0;
+  const load = new Function("Date", "fetch", `
+    const jst = 32400, daySeconds = 86400;
+    const serviceDay = t => ({ key: String(t) });
+    let dutyDataPromise;
+    ${extract(dataSource, "async function getJson(")}
+    ${extract(poiSource, "function dutyDayKeys()")}
+    ${extract(poiSource, "let dutyExpiresAt")}
+    return loadDutyData;
+  `)({ now: () => now }, async (url, options) => {
+    assert.equal(url, "/api/duty");
+    assert.equal(options.cache, "no-store");
+    calls++;
+    return Response.json(calls, { headers: {
+      "Cache-Control": "public, max-age=" + (calls === 1 ? 300 : 10800), Age: "10",
+    } });
+  });
+  const first = load();
+  assert.equal(load(), first);
+  assert.equal(await first, 1);
+  now += 289999;
+  assert.equal(await load(), 1);
+  now++;
+  assert.equal(await load(), 2);
+  now += 309999;
+  assert.equal(await load(), 2);
+  now++;
+  assert.equal(await load(), 3);
 }
 
 console.log("test-duty: ok");
