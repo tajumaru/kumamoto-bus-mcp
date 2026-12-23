@@ -144,7 +144,9 @@ assert.ok(Buffer.byteLength(liteText) < 1200 * 1024,
 assert.equal(lite.tripCount, trips.length);
 assert.equal(lite.chunkCount, 32);
 assert.equal(lite.tripChunkCount, 256);
+const arrivals = {};
 for (const [kind, expected, indices, total, chunkCount] of [
+  ["arrivals", null, key => stopIndexById.get(key), stops.length, lite.chunkCount],
   ["times", times, key => stopIndexById.get(key), stops.length, lite.chunkCount],
   ["trips", Object.assign({}, trips), Number, trips.length, lite.tripChunkCount],
 ]) {
@@ -162,8 +164,55 @@ for (const [kind, expected, indices, total, chunkCount] of [
       merged[key] = value;
     }
   }
-  assert.deepEqual(merged, expected);
+  if (kind === "arrivals") {
+    for (const { id } of stops) assert.ok(Array.isArray(merged[id]));
+    Object.assign(arrivals, merged);
+  } else {
+    assert.deepEqual(merged, expected);
+  }
 }
+
+// 待つココの実装同士を比較する。分割側には times と trips を渡さない。
+const departures = await readFile(new URL("../public/js/departures.js", import.meta.url), "utf8");
+const pickupSource = departures.slice(departures.indexOf("function callAllowsDrop("),
+  departures.indexOf("function pickupTiming("));
+const makePickup = new Function("data", "timetableChunks", "stopIndexById", "ensureTripsFor", `
+  const routeInfoReady = true;
+  const ensureRouteInfo = () => null;
+  const ensureArrivalsForStops = () => null;
+  const stopsByName = new Map();
+  for (const { name, id } of data.stops) {
+    if (!stopsByName.has(name)) stopsByName.set(name, []);
+    stopsByName.get(name).push(id);
+  }
+  ${pickupSource}
+  return loadPickupCalls;
+`);
+const scan = makePickup(data, null);
+let requested;
+const lookup = makePickup({ stops, groups, arrivals }, {}, stopIndexById, indices => {
+  requested = indices;
+});
+let hasDropOnly = false;
+for (const name of ["熊本駅前", "原水駅（終点）", "桜町バスターミナル", "水道町"]) {
+  const expected = await scan(name);
+  assert.ok(expected.length > 0, name);
+  assert.deepEqual(await lookup(name), expected, name);
+  assert.deepEqual(requested, expected.map(call => call.index));
+  if (name === "桜町バスターミナル") assert.ok(new Set(expected.map(c => c.stopId)).size > 1);
+  if (name === "原水駅（終点）") assert.ok(expected.every(c => c.position === trips[c.index].length - 1));
+  const departing = new Set(expected.map(c => c.stopId));
+  const keys = new Set();
+  for (const id of departing) {
+    for (const rows of Object.values(times[id])) {
+      for (const [minute, , , index] of rows) keys.add([id, minute, index].join());
+    }
+  }
+  hasDropOnly ||= expected.some(c => c.position < trips[c.index].length - 1 &&
+    !keys.has([c.stopId, c.minutes, c.index].join()));
+  console.log(name, expected.length);
+}
+assert.ok(hasDropOnly, "終点以外の降車専用停車も比較する");
 
 // --- fares: flat（均一運賃）+ zones/base/over（区間運賃）の形と範囲 ---
 const fares = JSON.parse(await readFile(new URL("../public/fares.json", import.meta.url), "utf8"));

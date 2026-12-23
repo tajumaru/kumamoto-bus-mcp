@@ -101,6 +101,9 @@ function missingTimetableEntries(source, kind, bucketIndices) {
     return bucketIndices.some(index =>
       !Array.isArray(source.trips[index]) || !source.trips[index].length);
   }
+  if (kind === "arrivals") {
+    return bucketIndices.some(index => !Array.isArray(source.arrivals[source.stops[index].id]));
+  }
   // 発車のないバス停にも空の項目があるため、キーの有無で判定する。
   return bucketIndices.some(index =>
     !Object.prototype.hasOwnProperty.call(source.times, source.stops[index]?.id));
@@ -169,6 +172,10 @@ function ensureTimetableBuckets(kind, indices, total) {
 
 function ensureTimesForStops(stopIds) {
   return ensureTimetableBuckets("times", stopIds.map(id => stopIndexById.get(id)), data.stops.length);
+}
+
+function ensureArrivalsForStops(stopIds) {
+  return ensureTimetableBuckets("arrivals", stopIds.map(id => stopIndexById.get(id)), data.stops.length);
 }
 
 function ensureTripsFor(tripIndices) {
@@ -705,7 +712,7 @@ function dataFingerprint() {
 // で読み直される小さなものなので対象にしない。掃除は Cache Storage だけが
 // 対象で、表示中のデータ（メモリ上の data）には触らない。
 const dataCacheName = "busdoko-data";
-const versionedDataPath = /^\/(?:data\.json|fares\.json|trip-map\.json|route-map\.json|times-chunks\/times-\d+\.json|trips-chunks\/trips-\d+\.json)$/;
+const versionedDataPath = /^\/(?:data\.json|fares\.json|trip-map\.json|route-map\.json|arrivals-chunks\/arrivals-\d+\.json|times-chunks\/times-\d+\.json|trips-chunks\/trips-\d+\.json)$/;
 
 async function deleteDataCacheEntries(matches) {
   try {

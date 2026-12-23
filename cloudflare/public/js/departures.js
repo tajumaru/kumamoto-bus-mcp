@@ -2085,6 +2085,29 @@ function pickupCalls(name) {
   return calls;
 }
 
+async function loadPickupCalls(name) {
+  if (!timetableChunks) return pickupCalls(name);
+  const source = data;
+  const ids = stopsByName.get(name) ?? [];
+  const [ok] = await Promise.all([ensureArrivalsForStops(ids) ?? true, ensureRouteInfo()]);
+  if (!ok || data !== source || !routeInfoReady) return null;
+  if (!timetableChunks) return pickupCalls(name);
+
+  const calls = [];
+  for (const stopId of ids) {
+    for (const [index, position, minutes, route, head, groups, noDrop] of data.arrivals[stopId]) {
+      if (!callAllowsDrop([stopIndexById.get(stopId), minutes, noDrop])) continue;
+      calls.push({ index, position, stopId, minutes, route, head,
+        groups: new Set(groups.map(group => data.groups[group])) });
+    }
+  }
+  // 同名ののりばをまとめた後も全便走査と同じ順序にする。
+  calls.sort((a, b) => a.index - b.index || a.position - b.position);
+  const request = ensureTripsFor(calls.map(call => call.index));
+  if (request && !await request) return null;
+  return timetableChunks ? calls : pickupCalls(name);
+}
+
 function pickupTiming(bus, now) {
   const live = currentTrip(bus);
   const timing = estimate(bus, bus.position, false, live);

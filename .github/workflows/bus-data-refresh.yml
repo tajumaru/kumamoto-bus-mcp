@@ -72,7 +72,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$(git status --porcelain -- cloudflare/public/tram.json cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/stops-routes.json cloudflare/public/stops-geo.json cloudflare/public/trip-map.json cloudflare/public/trips-lite.json cloudflare/public/route-map.json cloudflare/public/poi.json cloudflare/public/fares.json cloudflare/public/times-chunks cloudflare/public/trips-chunks cloudflare/public/stop cloudflare/public/sitemap.xml)" ]; then
+          if [ -z "$(git status --porcelain -- cloudflare/public/tram.json cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/stops-routes.json cloudflare/public/stops-geo.json cloudflare/public/trip-map.json cloudflare/public/trips-lite.json cloudflare/public/route-map.json cloudflare/public/poi.json cloudflare/public/fares.json cloudflare/public/arrivals-chunks cloudflare/public/times-chunks cloudflare/public/trips-chunks cloudflare/public/stop cloudflare/public/sitemap.xml)" ]; then
             echo "時刻表データに差分なし"
             exit 0
           fi
@@ -80,10 +80,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
-          git add cloudflare/public/tram.json cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/stops-routes.json cloudflare/public/stops-geo.json cloudflare/public/trip-map.json cloudflare/public/trips-lite.json cloudflare/public/route-map.json cloudflare/public/poi.json cloudflare/public/fares.json cloudflare/public/times-chunks cloudflare/public/trips-chunks cloudflare/public/stop cloudflare/public/sitemap.xml
+          git add cloudflare/public/tram.json cloudflare/public/data.json cloudflare/public/stops-lite.json cloudflare/public/stops-routes.json cloudflare/public/stops-geo.json cloudflare/public/trip-map.json cloudflare/public/trips-lite.json cloudflare/public/route-map.json cloudflare/public/poi.json cloudflare/public/fares.json cloudflare/public/arrivals-chunks cloudflare/public/times-chunks cloudflare/public/trips-chunks cloudflare/public/stop cloudflare/public/sitemap.xml
           git commit -m "時刻表データを GTFS フィードから再生成"
           git push origin "$branch"
-          printf '%s\n\n' "bus-data-refresh ワークフローが GTFS 4フィード（km.bus-vision.jp）から data.json / stops-lite.json / stops-routes.json / stops-geo.json / times-chunks / trips-chunks / trip-map.json / trips-lite.json / route-map.json / fares.json（運賃表）を、市電の公式GTFSから tram.json を、OSM（Geofabrik の九州抽出ファイル）から poi.json（施設データ）を再生成しました。自動テスト（npm test）は通過しています。内容を確認してからマージしてください（マージで本番に反映されます）。" > "$RUNNER_TEMP/pr-body.md"
+          printf '%s\n\n' "bus-data-refresh ワークフローが GTFS 4フィード（km.bus-vision.jp）から data.json / stops-lite.json / stops-routes.json / stops-geo.json / arrivals-chunks / times-chunks / trips-chunks / trip-map.json / trips-lite.json / route-map.json / fares.json（運賃表）を、市電の公式GTFSから tram.json を、OSM（Geofabrik の九州抽出ファイル）から poi.json（施設データ）を再生成しました。自動テスト（npm test）は通過しています。内容を確認してからマージしてください（マージで本番に反映されます）。" > "$RUNNER_TEMP/pr-body.md"
           cat "$RUNNER_TEMP/poi-report.md" >> "$RUNNER_TEMP/pr-body.md"
           gh pr create --base main --head "$branch" \
             --title "時刻表データの定期再生成" \
