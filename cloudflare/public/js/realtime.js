@@ -388,8 +388,8 @@ function detectStopNotice(alert, nowMs = Date.now()) {
     if (!ranges.length || separator === "・") {
       ranges.push({ from: key, to: key });
       inRange = false;
-    } else if (separator === "~" && !inRange && key >= ranges.at(-1).from) {
-      ranges.at(-1).to = key;
+    } else if (separator === "~" && !inRange && key >= ranges[ranges.length - 1].from) {
+      ranges[ranges.length - 1].to = key;
       inRange = true;
     } else return null;
     previousEnd = match.index + match[0].length;
