@@ -10,6 +10,7 @@ const noop = () => {};
 const nodes = new Map();
 function $(id) {
   if (!nodes.has(id)) nodes.set(id, {
+    classList: { toggle(name, on) { this[name] = on; } },
     hidden: true, focus: noop, replaceChildren: noop, scrollIntoView: noop,
     addEventListener(type, handler) { this[type] = handler; },
   });
@@ -58,4 +59,33 @@ context.selectStop({ stopName: "A" }, false, { shared: true });
 context.selectStop({ stopName: "B" });
 back();
 assert.equal(homeClicks, 1);
+const css = await read("style.css");
+assert.match(css, /:has\(> #departures\.nearby:not\(\[hidden\]\)\) > :not\(#departures, #details\) \{ display: none;/);
+assert.match(css, /#departures \.stop-head\s*\{[^}]*display: grid;[^}]*grid-template-columns:/);
+assert.match(css, /#stop-back\s*\{[^}]*grid-column: 1 \/ -1;/);
+
+const nearby = { ids: ["a"], distances: { a: 100 } };
+$("route-panel").hidden = false;
+window.scrollY = 275;
+context.selectStop(nearby, false);
+assert.equal($("departures").classList.nearby, true);
+window.scrollY = 0;
+context.selectStop(nearby, false);
+back();
+assert.equal($("departures").hidden, true);
+assert.equal($("route-panel").hidden, false);
+assert.equal(window.scrollY, 275);
+context.selectStop({ stopName: "A" });
+assert.equal($("departures").classList.nearby, false);
+const core = await read("js/core.js");
+const start = core.indexOf("function showHomeView(");
+context.leaveReturnView = noop;
+$("home-view").hidden = false;
+runInNewContext(core.slice(start, core.indexOf("\n}\n", start) + 2), context);
+context.selectStop(nearby, false);
+context.showHomeView({ keepNearby: true });
+assert.equal($("departures").hidden, false, "遅れの記録からは一覧に戻る");
+context.showHomeView();
+assert.equal($("departures").hidden, true, "ホームに戻れば付近の一覧を閉じる");
+assert.equal(context.selection, null, "自動更新で一覧が復活しない");
 console.log("test-stop-back: OK");

@@ -36,6 +36,8 @@ for (const view of ["duty", "settings", "create", "my-route"]) {
   assert.ok(slimRule.includes(`body:not(.simple-mode):has(#${view}-view:not([hidden])) > header`),
     `${view} を開いたときだけ帯の下を隠す`);
 }
+assert.match(css, /#home-view\.gohome > #departures\s*\{\s*display: none;/,
+  "帰宅中は前の停留所が再描画されても発車一覧を隠す");
 const returnHeader = "body:not(.simple-mode):has(#home-view.gohome:not([hidden])) > header";
 assert.match(css, /#home-view\.gohome \.route-head,\s*#home-view\.gohome \.route-head ~ \.route-step\s*\{\s*display: none;/,
   "自宅に帰る時だけ検索の見出しと手順1を隠す");

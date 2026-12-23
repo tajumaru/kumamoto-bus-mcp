@@ -823,7 +823,7 @@ const simpleSource = await readFile(new URL("../public/js/simple.js", import.met
     "isDutyDay", "dutyDateRelation", "dutyDateParts", "dutyDateLabel", "dutyDowColorClass",
     "dutySubjectMatches", "dutyMappable", "dutyReceptionEnded",
     `let simpleMode = false, dutySubjectFilter = "", lastPosition = null;
-    let routeDestination, routeOrigin;
+    let routeDestination, routeOrigin, selection;
     const data = {}, poiCategories = { hospital: { label: "病院" } };
     const poiCategoryCenter = async () => ({ center: {}, centerNote: "現在地" });
     const poiCategoryResults = async () => [{ name: "通常の病院" }];

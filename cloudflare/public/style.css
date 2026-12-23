@@ -1325,10 +1325,15 @@
   .simple-search-btn { flex: none; font-size: 1.3rem; font-weight: 800; padding: .9rem 1.4rem; background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
   .simple-search-btn:hover { background: var(--primary-dark); }
   .simple-back { font-size: 1.2rem; font-weight: 800; padding: .8rem 1.3rem; margin-bottom: .8rem; }
-  #stop-back { flex: none; font-size: 1rem; padding: .6rem .45rem; margin: 0; }
-  #departures .stop-head { flex-wrap: wrap; }
-  #stop-title { flex-basis: 5em; overflow-wrap: anywhere; }
-  #stop-head-icons { margin-left: auto; max-width: 100%; flex-wrap: wrap; justify-content: flex-end; }
+  /* 戻るボタンだけを上段に置き、長い停留所名はアイコンの隣で折り返す。 */
+  #departures .stop-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(60%);
+    align-items: center;
+  }
+  #stop-back { grid-column: 1 / -1; justify-self: start; font-size: 1rem; padding: .6rem .45rem; margin: 0; }
+  #stop-title { overflow-wrap: anywhere; }
+  #stop-head-icons { min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
   .simple-bus { display: flex; flex-wrap: wrap; align-items: baseline; width: 100%; text-align: left; padding: 1rem 1.2rem; margin: .6rem 0; border-radius: 1rem; }
   .simple-bus-time { flex: none; font-size: 2.4rem; font-weight: 900; line-height: 1.1; margin-right: .8rem; font-variant-numeric: tabular-nums; }
   .simple-bus-cd { flex: none; font-size: 1.3rem; font-weight: 800; white-space: nowrap; }
@@ -1699,10 +1704,16 @@
   .my-route-card .my-route-next { font-size: .875rem; }
   #my-route-status:empty,
   #favorites-view:has(.my-route-card, #favorites-stops .bus) #bottom-favorites-status { display: none; }
+  /* 現在地の一覧を開いている間だけホームを退避し、もどる操作で復元する。 */
+  body:not(.simple-mode):has(#home-view:not([hidden], .gohome) > #departures.nearby:not([hidden])) > :is(header, footer, .road),
+  body:not(.simple-mode) #home-view:not(.gohome):has(> #departures.nearby:not([hidden])) > :not(#departures, #details) { display: none; }
+
   /* 自宅に帰る画面では、ホームの入口類は出さない（本人の指摘
      2026-12-14「赤部分はいらない」）。帰り方だけに絞る。
      行き先の入力（検索・地図・声・カテゴリ）も、行き先が自宅に
      決まっているので出さない（同日の追加の指摘）。 */
+  /* 選択中の停留所は自動更新されても帰りの結果の下に出さない。 */
+  #home-view.gohome > #departures { display: none; }
   #home-view.gohome > :is(#stop-search-section, #delay-map-entry, #notice-shelf, .major-stops, #usual-section, #guide-card, #install-guide, #data-update) { display: none; }
   /* 行き先は自宅に決まっているので、検索の見出しと手順1だけを隠す。 */
   #home-view.gohome .route-head,

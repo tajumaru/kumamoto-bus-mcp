@@ -25,7 +25,7 @@ function makeEnv({ geoImpl, stops }) {
   const elements = new Map();
   const el = id => {
     if (!elements.has(id)) {
-      elements.set(id, { hidden: true, textContent: "", scrollIntoView() {}, classList: { add() {}, remove() {} } });
+      elements.set(id, { hidden: true, textContent: "", focus() {}, scrollIntoView() {}, classList: { add() {}, remove() {} } });
     }
     return elements.get(id);
   };
@@ -59,7 +59,7 @@ function makeEnv({ geoImpl, stops }) {
     el, navigator, data, stopsByName,
     selection => { calls.selected = selection; },
   );
-  return { ...env, calls, status: el("geo-status") };
+  return { ...env, calls, status: el("nearby-refresh-status") };
 }
 
 const here = { coords: { latitude: 32.8, longitude: 130.7 } };

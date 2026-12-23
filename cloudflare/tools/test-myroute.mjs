@@ -130,7 +130,7 @@ const create = new Function("$", "element", "button", "localStorage", "data", "D
   const normalize = text => text.trim();
   const document = { body: $("body") };
   const window = { scrollTo() {}, scrollY: 0, stopSearch };
-  let homeScrollTop;
+  let homeScrollTop, selection;
   const leaveReturnView = () => {};
   ${fn(core, "showHomeView")}
   ${fn(core, "openBottomView")}
