@@ -351,6 +351,87 @@ function shortenAlertDescription(text) {
   return departure + "発の" + (via ? via + " " : "") + destination + "行きは、" + minutes + "分遅れます。";
 }
 
+let stopNotices = [];
+
+function detectStopNotice(alert, nowMs = Date.now()) {
+  const text = alert.description ?? "";
+  if (/遅延|遅れ|運休|再開|中止|取消|取り消|解除|通常運行|場合|なら|とき|可能性|予定変更|次第|によっては|に限り|であれば|たら|取りやめ|見合わせ|平常運行/.test((alert.header ?? "") + text)) return null;
+  const clause = text.match(/(?:^|[。\n、】])\s*([^。\s、【】]{1,30}?)バス停(?:のみ|は)[、,，]?(工事期間中|工事中|工事のため|迂回運行のため|迂回運行中|期間中)?停車(?:いた)?しません(?=のでご了承ください。?$|。|$)/u);
+  if (!clause) return null;
+
+  // 複数の時間帯や、日付の一部だけが読めた場合は対象にしない。
+  const normalized = text.replace(/[０-９：～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  const hours = normalized.match(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)~([01]?\d|2[0-3]):([0-5]\d)(?!\d)/);
+  if (!hours || normalized.match(/\d:/g).length !== 2) return null;
+  const startMinute = Number(hours[1]) * 60 + Number(hours[2]);
+  const endMinute = Number(hours[3]) * 60 + Number(hours[4]);
+  if (startMinute >= endMinute) return null;
+
+  let year = new Date(nowMs + jst * 1000).getUTCFullYear();
+  const dates = [...normalized.matchAll(/(?<![\d年])(?:令和(\d{1,2})年)?(\d{1,2})月(\d{1,2})日(?:（[月火水木金土日]）)?/g)];
+  if (!dates.length || dates.length !== normalized.match(/\d月/g).length ||
+      dates.length !== normalized.match(/\d日/g).length) return null;
+  const ranges = [];
+  let previousEnd;
+  let inRange = false;
+  for (const match of dates) {
+    const [, era, m, d] = match;
+    if (era !== undefined) {
+      if (!Number(era)) return null;
+      year = 2018 + Number(era);
+    }
+    const month = Number(m), day = Number(d);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+    const key = year * 10000 + month * 100 + day;
+    const separator = previousEnd === undefined ? "" : normalized.slice(previousEnd, match.index);
+    if (!ranges.length || separator === "・") {
+      ranges.push({ from: key, to: key });
+      inRange = false;
+    } else if (separator === "~" && !inRange && key >= ranges[ranges.length - 1].from) {
+      ranges[ranges.length - 1].to = key;
+      inRange = true;
+    } else return null;
+    previousEnd = match.index + match[0].length;
+  }
+  if (/^[~・]/.test(normalized.slice(previousEnd)) || /[~・]$/.test(normalized.slice(0, dates[0].index))) return null;
+  const reason = clause[2]?.match(/^(工事|迂回運行)/)?.[1];
+  return { name: clause[1], ranges, startMinute, endMinute, reason };
+}
+
+function updateStopNotices(alerts) {
+  stopNotices = [];
+  if (!data || !stopsByName) return;
+  for (const alert of alerts) {
+    const notice = detectStopNotice(alert);
+    if (!notice) continue;
+    let ids = [];
+    for (const [name, group] of stopsByName) {
+      if (name.replace(/（[^（）]*）$|\([^()]*\)$/, "") === notice.name) ids.push(...group);
+    }
+    if (ids.length > 1) {
+      ids = ids.filter(id => [...(routesAtStops([id]) ?? [])].some(route =>
+        routeMap[route]?.some(routeId => alert.routes?.includes(routeId))));
+    }
+    if (ids.length === 1) stopNotices.push({ ...notice, stopId: ids[0] });
+  }
+}
+
+function activeStopNotice(selection, nowMs) {
+  const date = new Date(nowMs + jst * 1000);
+  const day = date.getUTCFullYear() * 10000 + (date.getUTCMonth() + 1) * 100 + date.getUTCDate();
+  const minute = date.getUTCHours() * 60 + date.getUTCMinutes();
+  const notice = stopNotices.find(n =>
+    (selection.stopId === n.stopId || selection.ids?.includes(n.stopId)) &&
+    n.startMinute <= minute && minute < n.endMinute &&
+    n.ranges.some(({ from, to }) => from <= day && day <= to));
+  if (!notice) return "";
+  const time = m => Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0");
+  const message = notice.reason ? notice.reason + "のため停車しません" : "運行情報により停車しません";
+  return (notice.reason ? "運行情報：" : "") + message + "（" + time(notice.startMinute) + "～" + time(notice.endMinute) + "）";
+}
+
+
 // 戻ってきた時に運行情報の帯が遅れて出て「ちらつく」のを防ぐため、
 // 前回取れた運行情報を覚えておき、起動直後にまずそれで描く。
 // 30分を超えたものは出さない。新しいデータが届けば描き直される。
@@ -379,6 +460,7 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
 }
 
 function renderAlertsBanner(banner, alerts) {
+  updateStopNotices(alerts);
   const visible = alerts.filter(alert => !isTouchPaymentNotice(alert.description));
   const related = relatedAlerts(visible);
   const ordered = visible.sort((a, b) => Number(related.has(b)) - Number(related.has(a)));

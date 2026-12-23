@@ -177,8 +177,6 @@ const factory = new Function(
     sliceFunction("paintRtStatus"),
     sliceFunction("emptyDayMessage"),
     sliceLine("const jst ="),
-    html.slice(html.indexOf("const stopNotice ="), html.indexOf("function stopNoticeVisible")),
-    sliceFunction("stopNoticeVisible"),
     sliceFunction("renderDepartures"),
   ].join("\n") +
   "\nreturn { renderDepartures, paintRtStatus, boxes, detailUpdates: () => detailUpdates, select: () => { selection = { stopId: \"s1\" }; } };",
