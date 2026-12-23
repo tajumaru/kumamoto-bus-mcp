@@ -160,6 +160,51 @@ assert.deepEqual(json, { enabled: true, publicKey: env.VAPID_PUBLIC_KEY }, "鍵�
     "ベルの開閉状態（aria-expanded）が出ていない");
 }
 
+// --- 購読先が変わったら同じ予定でも全件再登録し、失敗・休眠分は端末に残す ---
+{
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../public/js/push.js", import.meta.url), "utf8");
+  const upcoming = [Date.UTC(2026, 0, 6)];
+  let saved = JSON.stringify(["A", "B", "C"].map(name => ({
+    name, kind: "daily", anchorId: name, trip: 1, minutes: 600, upcoming,
+  })));
+  const server = new PushStore({ storage: new FakeStorage() }, env);
+  async function refill(endpoint, failB = false) {
+    const sent = [];
+    const context = {
+      localStorage: {
+        getItem: key => key === "kumamoto-bus-push-stops" ? saved : null,
+        setItem: (_, value) => { saved = value; },
+      },
+      fullLoaded: true, routeInfoReady: true, selection: null,
+      ensureTimesForStops() {}, ensureRouteInfo() {},
+      data: { times: { A: { g: [[600, 0, 0, 1]] }, B: { g: [[600, 0, 0, 1]] } } },
+      manager: { getSubscription: () => ({ endpoint, toJSON: () => ({ ...subscription, endpoint }) }) },
+      schedule: () => upcoming,
+      fetch: async (_, options) => {
+        const body = JSON.parse(options.body);
+        sent.push(body.stop.name);
+        if (failB && body.stop.name === "B") return new Response(null, { status: 503 });
+        return server.subscribe(body);
+      },
+    };
+    await new Function(...Object.keys(context), source + `
+      pushRegistration = { pushManager: manager };
+      dailyUpcoming = schedule;
+      return refillDailyPush();
+    `)(...Object.values(context));
+    return sent;
+  }
+  const oldEndpoint = subscription.endpoint;
+  const newEndpoint = oldEndpoint + "/new";
+  assert.deepEqual(await refill(oldEndpoint), ["A", "B"], "同期先未記録の旧データも登録");
+  assert.deepEqual(await refill(oldEndpoint), [], "同じ購読先・予定なら送らない");
+  assert.deepEqual(await refill(newEndpoint, true), ["A", "B"], "購読先変更時は両方送る");
+  assert.deepEqual(JSON.parse(saved).map(entry => entry.name), ["A", "B", "C"], "失敗・休眠分を保持");
+  assert.deepEqual(await refill(newEndpoint), ["B"], "次回は失敗分だけ再送");
+  assert.deepEqual(await refill(newEndpoint), []);
+}
+
 // --- 定期送信と解除の競合（監査ラウンド7・A5） ---
 // 定期送信の走査中に解除が届いても、書き戻しで購読が復活しない
 // こと。再読込して差分だけを反映するため、送信の裏で消えた記録は

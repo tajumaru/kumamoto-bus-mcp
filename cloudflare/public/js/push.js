@@ -54,9 +54,9 @@ function samePushStop(a, b) {
   return (a.name ?? null) === (b.name ?? null) && (a.id ?? null) === (b.id ?? null);
 }
 
-function reconcilePushStops(localStops, retainedStops) {
+function reconcilePushStops(localStops, retainedStops, canRemove) {
   if (!Array.isArray(retainedStops)) return localStops;
-  return localStops.filter(entry => retainedStops.some(stop => samePushStop(entry, stop)));
+  return localStops.filter(entry => !canRemove(entry) || retainedStops.some(stop => samePushStop(entry, stop)));
 }
 
 function savePushStops() {
@@ -138,7 +138,7 @@ function resolveDailyAnchor(entry) {
 }
 
 // 毎日購読の再充填: 起動時に端末側の購読一覧にある「毎日」について
-// 7日分を再計算し、前回送ったリストと変わっていれば送り直す。
+// 7日分を再計算し、購読先か発車リストが変わっていれば送り直す。
 // サーバー側で休眠した購読はこれで目覚める。確認通知は silent で抑止。
 async function refillDailyPush() {
   if (!pushRegistration || !fullLoaded) return;
@@ -163,6 +163,7 @@ async function refillDailyPush() {
   }
 
   let changed = false;
+  const synced = new Set();
   let retainedStops;
   try {
     const [timesReady] = await Promise.all([
@@ -189,7 +190,6 @@ async function refillDailyPush() {
         if (!entry.stale) { entry.stale = true; changed = true; }
         continue;
       }
-      let tripChanged = false;
       if (entry.stale) { delete entry.stale; changed = true; }
       if (resolvedTrip !== entry.trip) {
         entry.trip = resolvedTrip;
@@ -198,27 +198,30 @@ async function refillDailyPush() {
         delete entry.rtStopId;
         delete entry.rtSeq;
         changed = true;
-        tripChanged = true;
+        delete entry.syncedEndpoint;
       }
       const upcoming = dailyUpcoming({ id: entry.anchorId, trip: entry.trip, minutes: entry.minutes });
       if (!upcoming.length) continue; // 運行が無い期間は休眠のまま置く
-      // 便が変わった時は、発車リストが同じでも（RT 照合キーを外した
-      // 分を反映するため）送り直す。
-      if (!tripChanged && JSON.stringify(upcoming) === JSON.stringify(entry.upcoming ?? [])) continue;
+      // 旧レコードや便の変更後は同期先が未記録なので、同じ予定でも送る。
+      if (entry.syncedEndpoint === subscription.endpoint
+        && JSON.stringify(upcoming) === JSON.stringify(entry.upcoming ?? [])) continue;
       const watch = buildRefillWatch(entry, upcoming);
-      const response = await fetch("/api/push/subscribe", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subscription: subscription.toJSON(), stop: watch, silent: true }),
-      });
-      if (response.ok) {
-        entry.upcoming = upcoming;
-        changed = true;
+      try {
+        const response = await fetch("/api/push/subscribe", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ subscription: subscription.toJSON(), stop: watch, silent: true }),
+        });
+        if (!response.ok) continue;
         retainedStops = (await response.json()).retainedStops;
-      }
+        entry.upcoming = upcoming;
+        entry.syncedEndpoint = subscription.endpoint;
+        synced.add(entry);
+        changed = true;
+      } catch { /* この停留所は次回再試行し、残りの登録を続ける */ }
     }
   } catch { /* 再充填できなくても通常動作は続ける。次回起動で再試行する */ }
-  // 新しい購読先に再充填する場合もあるので、再送を終えた時点の一覧で照合する。
-  const reconciled = reconcilePushStops(pushStops, retainedStops);
+  // 新しい購読先の一覧は不完全な場合がある。今回登録できた分だけ照合する。
+  const reconciled = reconcilePushStops(pushStops, retainedStops, entry => synced.has(entry));
   const removed = reconciled.length !== pushStops.length;
   pushStops = reconciled;
   if (changed || removed) savePushStops();
@@ -440,8 +443,10 @@ async function togglePush(actionButton, stop) {
     });
     if (!response.ok) throw new Error("購読の登録に失敗しました");
     const result = await response.json();
+    if (localEntry.kind === "daily") localEntry.syncedEndpoint = activeSubscription.endpoint;
     pushStops.push({ ...localEntry, leadMinutes: leadSnapshot });
-    pushStops = reconcilePushStops(pushStops, result.retainedStops);
+    pushStops = reconcilePushStops(pushStops, result.retainedStops,
+      entry => entry.kind !== "daily" || entry.syncedEndpoint === activeSubscription.endpoint);
     savePushStops();
     pushOptionsFor = null;
     renderDepartures();
