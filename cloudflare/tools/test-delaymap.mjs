@@ -158,4 +158,16 @@ for (const daysRecorded of [0, 2]) {
   assert.equal(body.daysRecorded, daysRecorded);
   assert.deepEqual(body.cells, []);
 }
+
+{
+  const page = (await import("node:fs")).readFileSync(new URL("../public/delay-map.html", import.meta.url), "utf8");
+  const status = {};
+  new Function("status", `
+    const refreshFailed = false, cells = [], forecast = false, radar = false, usual = false;
+    const map = { getContainer: () => ({ classList: { add() {} } }), invalidateSize() {} };
+    ${page.match(/  function updateStatus\(\) \{[\s\S]*?\n  \}/)[0]}
+    updateStatus();
+  `)(status);
+  assert.equal(status.textContent, "表示できる観測データがありません");
+}
 console.log("delay map tests passed");

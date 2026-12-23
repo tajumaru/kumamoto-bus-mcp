@@ -84,7 +84,7 @@ function makeHarness(overrides = {}) {
   };
   const factory = new Function(
     ...Object.keys(mocks),
-    "let data = null; let stopsByName = new Map(); let simpleMode = true; let simpleView = 'home';\n" +
+    "let fullLoadFailed = false; let data = null; let stopsByName = new Map(); let simpleMode = true; let simpleView = 'home';\n" +
     "let simpleVoicePhase = 'idle'; let simpleVoiceMessage = ''; let simpleVoiceCandidates = [];\n" +
     "let simpleVoiceResult = null; let simpleVoiceRequest = 0; let simpleVoiceFailures = 0, simpleVoiceIsStop = false;\n" +
     sliceFunction("placeShortLabel") +
@@ -117,6 +117,7 @@ function makeHarness(overrides = {}) {
     sliceFunction("simpleVoiceShowOutbound") +
     "\nreturn { renderSimpleVoice, answer: simpleVoiceAnswer, disable() { simpleMode = false; }, startSimpleVoiceUnified, startSimpleVoiceRoute, simpleVoiceChoice, simpleVoiceDestinationIds," +
     " simpleVoiceOriginName, buildSimpleVoiceSpeech, buildSimpleReturnSpeech, simpleVoiceStopDestinationIds," +
+    " failLoad: () => { fullLoadFailed = true; }," +
     " showReturn: () => simpleVoiceShowReturn(++simpleVoiceRequest)," +
     " showOutbound: () => simpleVoiceShowOutbound()," +
     " setData(d, sbn) { data = d; stopsByName = sbn; }," +
@@ -642,12 +643,12 @@ const returnStopsByName = new Map([["最寄りバス停", ["s:o1"]], ["目的地
 }
 // 行きの便が無い時は、帰りの出発点は行き先の最寄りのバス停に倒れる。
 {
-  const { api } = makeHarness({
+  const { api, calls } = makeHarness({
     searchLocalPlaces: async () => [place("熊本城", 0, 32.8000, 130.7000)],
     currentPosition: async () => ({ lat: 32.81, lon: 130.71 }),
     nearestStopNameWide: (lat, lon) => (lat === 32.8000 ? "目的地前" : "最寄りバス停"),
     directOptions: () => [],
-    transferOptions: async () => [],
+    transferOptions: async origin => { if (origin === "目的地前") api.failLoad(); return []; },
   });
   api.setData(returnData, returnStopsByName);
   await api.startSimpleVoiceRoute("熊本城");
@@ -658,6 +659,9 @@ const returnStopsByName = new Map([["最寄りバス停", ["s:o1"]], ["目的地
   await flush();
   assert.equal(api.state().result.destStopName, "目的地前",
     "便が無ければ行き先の最寄りのバス停が帰りの出発点になる");
+  await api.showReturn();
+  assert.match(calls.spoken.at(-1), /発車時刻のデータを読み込めませんでした/);
+  assert.equal(api.state().message, calls.spoken.at(-1));
 }
 
 // --- 帰りの行き先ID群（simpleVoiceStopDestinationIds） ---

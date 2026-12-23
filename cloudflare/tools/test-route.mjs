@@ -656,4 +656,22 @@ const walkPlace = { lat: 32.8058, lon: 130.7 };
     "名簿に無いバス停でも座標から徒歩3分が埋まる");
 }
 
+
+// 徒歩10分で乗れる9便目を、先発8便の件数制限で落とさない。
+{
+  let transferStart;
+  const collect = new Function("directOptions", "transferOptions", `
+    const stopsByName = new Map(), ensureStopDepartures = () => null;
+    const directCard = () => null, destWalkMinutes = () => 0;
+    async ${sliceFunction("collectRouteCards")}
+    return collectRouteCards;
+  `)(
+    (_, ids, start) => [1, 2, 3, 4, 5, 6, 7, 8, 12].map(m => ({ dep: m * 60, arr: m * 60 + 900 }))
+      .filter(bus => bus.dep >= start).slice(0, 8),
+    (_, ids, start) => { transferStart = start; return []; },
+  );
+  const cards = await collect("出発", new Set(), 0, null, { walkOriginMinutes: 10 }, {}, () => true);
+  assert.deepEqual(cards.map(card => card.dep), [720]);
+  assert.equal(transferStart, 600);
+}
 console.log("test-route: OK");

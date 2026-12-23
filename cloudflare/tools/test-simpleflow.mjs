@@ -26,7 +26,7 @@ function setup(position = null, stops = []) {
   const $ = id => nodes[id] ||= element("div");
   const calls = [];
   const ctx = {
-    $, element, document: { createElement: element }, simpleMode: true, simpleVoiceRequest: 0,
+    $, element, document: { createElement: element }, fullLoadFailed: false, simpleMode: true, simpleVoiceRequest: 0,
     simpleView: "home", simpleVoicePhase: "idle", simpleVoiceResult: null, simpleVoiceMessage: "",
     applySimpleMode(on, save, view) { ctx.simpleView = view; },
     loadReturnKeepPlan: () => null, loadHomePlace: async () => ({ name: "家", lat: 1 }),

@@ -429,8 +429,15 @@ function locateNearbyStops(fresh, onSettled) {
     return;
   }
   status.textContent = "現在地を探しています…";
-  navigator.geolocation.getCurrentPosition(position => {
+  const pendingGeo = ensureGeo();
+  navigator.geolocation.getCurrentPosition(async position => {
+    if (pendingGeo) await pendingGeo;
     if (isStale()) {
+      onSettled?.();
+      return;
+    }
+    if (!geoReady) {
+      showStatusError(status, "バス停の位置情報を利用できません。", true);
       onSettled?.();
       return;
     }

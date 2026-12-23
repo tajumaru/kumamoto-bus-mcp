@@ -240,6 +240,7 @@ const generationGuard = fn(core, "makeGenerationGuard");
   const calls = { settled: 0, scrolled: 0 };
   const makeLocate = new Function("callbacks", "calls",
     generationGuard + declaration(stops, "locateNearbyGuard") + fn(stops, "locateNearbyStops") + `
+    const geoReady = true, ensureGeo = () => null;
     const stop = { id: 1, name: "バス停", lat: 32.79, lon: 130.68 };
     const data = { stops: [stop] };
     const stopsByName = new Map([[stop.name, [stop.id]]]);
