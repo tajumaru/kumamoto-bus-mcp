@@ -3527,7 +3527,8 @@ function openPickupSearch(sending) {
   $("pickup-code").value = "";
   codeForm.onsubmit = sending ? null : submitPickupCode;
   const query = $("pickup-query");
-  query.setAttribute("aria-label", sending ? "乗ったバス停" : "待つバス停");
+  query.placeholder = sending ? "乗ったバス停" : "待つバス停";
+  query.setAttribute("aria-label", query.placeholder);
   query.value = "";
   const list = $("pickup-stops");
   function appendStop(results, name, label) {
@@ -3594,10 +3595,13 @@ async function selectPickupStop(name) {
   const panel = $("pickup-result");
   panel.hidden = false;
   panel.className = "";
-  panel.textContent = "着くバスを調べています…";
+  const message = element("p", "着くバスを調べています…");
+  const again = element("button", "バス停を選び直す", "bar-go");
+  again.onclick = openPickup;
+  panel.replaceChildren(message, again);
   window.scrollTo({ top: 0 });
   if (!fullLoaded || fullLoadFailed || !await loadFullTimetable().catch(() => false)) {
-    if (pickup === state) panel.textContent = "時刻表を読み込めませんでした。もどって選び直してください。";
+    if (pickup === state) message.textContent = "時刻表を読み込めませんでした";
     return;
   }
   if (pickup !== state) return;
@@ -3623,10 +3627,9 @@ async function submitPickupCode(event) {
   const result = /^\d{4}$/.test(code) ? await claimPickupCode(code) : { reason: "not_found" };
   if (!pickupNearbyGuard.isCurrent(gen) || $("pickup-search").hidden) return;
   if (!result.ok) {
-    const wrong = "番号がちがうようです。確かめてください。";
     message.textContent = ({
-      not_found: wrong,
-      used: wrong,
+      not_found: "番号がちがうようです。確かめてください。",
+      used: "使用済みです。新しい番号を作ってもらってください",
       expired: "番号の期限が切れています。もう一度作ってもらってください。",
       limited: "何度もまちがえたので、しばらく使えません。少し待ってください。",
       destination: "この番号は行き先の番号です。行き先の取り込みは、かんたんモードの番号入力で使ってください。",
@@ -3740,9 +3743,9 @@ async function selectSendStop(name) {
   const target = { stopName: name };
   const ok = await ensureStopDepartures(targetStopIds(target));
   if (pickup !== state) return;
-  panel.replaceChildren(element("h2", name));
+  panel.replaceChildren(element("h2", name), back);
   if (ok === false) {
-    panel.append(element("p", "時刻表を読み込めませんでした。"), back);
+    panel.append(element("p", "時刻表を読み込めませんでした。"));
     return;
   }
   const now = Date.now() / 1000;
@@ -3768,8 +3771,10 @@ async function selectSendStop(name) {
         const row = element("div", undefined, "row");
         const { routeName, chainOnly, cardVia } = routeParts(bus);
         const dest = (chainOnly ? "" : routeName + " ／ ") + data.heads[bus.head] + "行き";
-        row.append(element("time", nextDayPrefix(bus, midnight) + timeText(bus.scheduled)),
-          element("span", dest, "dest"));
+        const prefix = bus.predicted >= midnight + daySeconds ? "翌日 " : "";
+        row.append(element("time", (bus.live ? "" : "定刻 ") + prefix + timeText(bus.predicted)));
+        if (bus.live) row.append(element("small", "予測（定刻 " + timeText(bus.scheduled) + "）"));
+        row.append(element("span", dest, "dest"));
         card.append(row);
         if (cardVia) card.append(element("small", "経由：" + cardVia));
         section.append(card);
@@ -3781,7 +3786,6 @@ async function selectSendStop(name) {
   }
   appendBuses(past, "発車時刻を過ぎた便");
   appendBuses(future, "これからの便");
-  panel.append(back);
 }
 
 function pickupPaperButton(label, accessibleName, path, action) {
@@ -3805,7 +3809,8 @@ function selectSendBus(bus, name) {
   const live = currentTrip(bus);
   const at = eventPosition(bus, live);
   panel.replaceChildren(element("h2", "降りるバス停を選ぶ"),
-    element("p", timeText(bus.scheduled) + "発　" + data.heads[bus.head] + "行き"), list);
+    element("p", timeText(bus.scheduled) + "発　" + data.heads[bus.head] + "行き"),
+    button("便を選び直す", () => selectSendStop(name)), list);
   data.trips[bus.index].forEach((call, position) => {
     if (!alightSettable(bus, position, at) || !callAllowsDrop(call)) return;
     const row = button("", async () => {
@@ -3836,7 +3841,7 @@ function selectSendBus(bus, name) {
       }
       const { code, expiresAt } = issued;
       const until = timeText(expiresAt / 1000);
-      const share = text + `\nアプリ「くまもとバスどこ？」の「待つココ」で、番号 ${code} を入れてね（${until}まで有効）。`;
+      const share = text + `\nアプリ「くまもとバスどこ？」の通常モードの「待つココ」で、番号 ${code} を入れてね（${until}まで有効）。`;
       status.textContent = "";
       panel.className = "";
       const paper = element("div", undefined, "pickup-paper");
@@ -3856,7 +3861,7 @@ function selectSendBus(bus, name) {
             status.textContent = "コピーできませんでした。番号を直接伝えてください。";
           }
         }),
-        pickupPaperButton("選び直す", "便を選び直す", "M10 5 4 11l6 6M4 11h9q7 0 7 8", tearOff));
+        pickupPaperButton("番号を取り消す", "番号を取り消して便を選び直す", "M10 5 4 11l6 6M4 11h9q7 0 7 8", tearOff));
 
       function tearOff() {
         if (paper.classList.contains("torn")) return;
@@ -3868,93 +3873,6 @@ function selectSendBus(bus, name) {
         }, 600);
       }
 
-      const stops = [0,3,6,10,14,21,26,29,32,37,42,48,52,57,61,67,70,78,83,88,92,96,100];
-      let tracking = false;
-      let suppressClick = false;
-      paper.addEventListener("click", event => {
-        if (!suppressClick || event.detail === 0) return;
-        suppressClick = false;
-        event.stopPropagation();
-        event.preventDefault();
-      }, true);
-
-      paper.addEventListener("pointerdown", event => {
-        if (event.button !== 0 || event.isPrimary === false || tracking || paper.classList.contains("torn")) return;
-        suppressClick = false;
-        if (paper.classList.contains("tearing")) return;
-        const { pointerId, clientX: startX, clientY: startY } = event;
-        const rect = paper.getBoundingClientRect();
-        const fromLeft = startX < rect.left + rect.width / 2;
-        let progress = 0;
-        let tearing = false;
-
-        function renderTear(value) {
-          const upper = [];
-          const lower = [];
-          const front = value * 100;
-          stops.forEach((x, i) => {
-            const distance = fromLeft ? x : 100 - x;
-            const gap = value > 0 && distance <= front ? (i % 2 ? 9 : 5) : 0;
-            upper.push(x + "% " + (100 - gap) + "%");
-            lower.push(x + "% " + gap + "%");
-          });
-          top.style.clipPath = "polygon(0 0,100% 0," + upper.reverse().join(",") + ")";
-          actions.style.clipPath = "polygon(" + lower.join(",") + ",100% 100%,0 100%)";
-          actions.style.transformOrigin = fromLeft ? "right top" : "left top";
-          actions.style.transform = "translateY(" + value * .5 + "rem) rotate(" + value * (fromLeft ? -4 : 4) + "deg)";
-        }
-
-        function move(e) {
-          if (e.pointerId !== pointerId) return;
-          if (!tearing) {
-            const dx = Math.abs(e.clientX - startX);
-            if (dx < 14 || dx <= Math.abs(e.clientY - startY)) return;
-            tearing = true;
-            suppressClick = true;
-            paper.classList.add("tearing");
-          }
-          const distance = fromLeft ? e.clientX - rect.left : rect.right - e.clientX;
-          progress = Math.max(progress, Math.min(1, distance / rect.width));
-          renderTear(progress);
-        }
-
-        function reset() {
-          top.removeAttribute("style");
-          actions.removeAttribute("style");
-          paper.classList.remove("tearing");
-        }
-
-        function finish(e) {
-          if (e.pointerId !== pointerId) return;
-          tracking = false;
-          window.removeEventListener("pointermove", move);
-          window.removeEventListener("pointerup", finish);
-          window.removeEventListener("pointercancel", finish);
-          window.removeEventListener("blur", cancel);
-          if (!tearing) return;
-          if (e.type === "pointerup") {
-            move(e);
-            if (progress >= .8) {
-              reset();
-              tearOff();
-              return;
-            }
-          }
-          top.style.transition = actions.style.transition = "clip-path .18s ease, transform .18s ease";
-          renderTear(0);
-          setTimeout(reset, 180);
-        }
-
-        function cancel() {
-          finish({ pointerId, type: "blur" });
-        }
-
-        tracking = true;
-        window.addEventListener("pointermove", move);
-        window.addEventListener("pointerup", finish);
-        window.addEventListener("pointercancel", finish);
-        window.addEventListener("blur", cancel);
-      });
       paper.append(top, actions);
       panel.replaceChildren(paper, status);
       window.scrollTo({ top: 0 });
@@ -3966,7 +3884,6 @@ function selectSendBus(bus, name) {
     listItem(list, row);
   });
   if (!list.children.length) panel.append(element("p", "この先に降りられるバス停がありません。"));
-  panel.append(button("便を選び直す", () => selectSendStop(name)));
   window.scrollTo({ top: 0 });
   void ensureTripMap().then(() => {
     if (pickup === state) void refreshRealtime();

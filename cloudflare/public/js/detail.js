@@ -213,7 +213,8 @@ async function restoreSharedBus(params) {
     head: params.get("head") || undefined,
   };
   if (params.get("pickup") === "1") {
-    if (!simpleMode) await restorePickup(link, params);
+    if (simpleMode) applySimpleMode(false, false);
+    await restorePickup(link, params);
     return;
   }
   if (!link.stopId || !stopsById.has(link.stopId) || !selection) return;

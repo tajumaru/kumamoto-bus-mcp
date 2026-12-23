@@ -1821,8 +1821,6 @@
   #pickup-entry .pickup-entry-arrow { margin-left: auto; }
   #pickup-entry small, #pickup-view small { display: block; color: var(--muted); font-weight: normal; }
   body.simple-mode :is(#pickup-entry, #pickup-view) { display: none; }
-  #pickup-nearby { display: grid; grid-template-columns: auto 1fr; row-gap: 0; }
-  #pickup-nearby svg { grid-row: span 2; }
   #pickup-code-form { margin-top: .75rem; }
   @font-face {
     font-family: Yomogi;
@@ -1831,7 +1829,7 @@
   }
   #pickup-result:has(.pickup-paper) { padding: 0; background: transparent; }
   .pickup-paper {
-    background: var(--bg); touch-action: pan-y; border-radius: 10px;
+    background: var(--bg); border-radius: 10px;
     font-family: Yomogi, sans-serif; color: #322c20;
     filter: drop-shadow(0 7px 10px #39280738);
     --paper: radial-gradient(ellipse, #f9f3df, #f6efd9 68%, #ede4cc);
@@ -1857,7 +1855,6 @@
     display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 50%;
     background: #fffdf2; border: 2px solid currentColor; box-shadow: 0 4px 6px #49391726;
   }
-  .pickup-paper.tearing { -webkit-user-select: none; user-select: none; }
   .pickup-paper.torn { filter: none; }
   .torn .paper-top {
     clip-path: polygon(0 0,100% 0,100% 99%,96% 100%,92% 98%,88% 99%,83% 98%,78% 100%,70% 99%,67% 100%,61% 98%,57% 99%,52% 98%,48% 100%,42% 98%,37% 100%,32% 98%,29% 99%,26% 98%,21% 100%,14% 98%,10% 100%,6% 98%,3% 100%,0 99%);
