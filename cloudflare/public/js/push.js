@@ -54,7 +54,7 @@ function samePushStop(a, b) {
   return (a.name ?? null) === (b.name ?? null) && (a.id ?? null) === (b.id ?? null);
 }
 
-function reconcilePushStops(localStops, retainedStops, canRemove) {
+function reconcilePushStops(localStops, retainedStops, canRemove = () => true) {
   if (!Array.isArray(retainedStops)) return localStops;
   return localStops.filter(entry => !canRemove(entry) || retainedStops.some(stop => samePushStop(entry, stop)));
 }
@@ -191,7 +191,8 @@ async function refillDailyPush() {
         continue;
       }
       if (entry.stale) { delete entry.stale; changed = true; }
-      if (resolvedTrip !== entry.trip) {
+      const tripChanged = resolvedTrip !== entry.trip;
+      if (tripChanged) {
         entry.trip = resolvedTrip;
         // RT 照合キーは旧便のものなので外す（次に送る分から付けない）。
         delete entry.rtTrip;
@@ -203,7 +204,7 @@ async function refillDailyPush() {
       const upcoming = dailyUpcoming({ id: entry.anchorId, trip: entry.trip, minutes: entry.minutes });
       if (!upcoming.length) continue; // 運行が無い期間は休眠のまま置く
       // 旧レコードや便の変更後は同期先が未記録なので、同じ予定でも送る。
-      if (entry.syncedEndpoint === subscription.endpoint
+      if (!tripChanged && entry.syncedEndpoint === subscription.endpoint
         && JSON.stringify(upcoming) === JSON.stringify(entry.upcoming ?? [])) continue;
       const watch = buildRefillWatch(entry, upcoming);
       try {
