@@ -444,6 +444,7 @@
   li { margin: .45rem 0; }
   .results { list-style: none; padding: 0; }
   .results button { text-align: left; }
+  #places button, #nearby button, #route-origin-results button { width: 100%; min-height: 44px; }
   /* 行き先候補の選択中。タップで付くベージュ（:hover）は別の場所を
      タップすると消える残像なので、選択はクラスで保持して残す。色は
      そのベージュを土台に、金の枠と太字で「選択中」と分かる形にする。
