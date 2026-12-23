@@ -122,19 +122,23 @@ function dailyUpcoming(anchor, nowMs = Date.now()) {
   return [...new Set(epochs)].sort((a, b) => a - b).slice(0, 7);
 }
 
-// 毎日購読の対象便を、現在の時刻表で特定し直す。登録時の便番号
-// （trip）がそのままあればそれを使い、ダイヤ改正で番号がずれて
-// いても、発車分と路線名・行き先名が同じ便があればその番号を返す。
-// どちらでも特定できない時は null（便が消えた・手掛かり不足）。
+// 同じ版では便番号と発車分を優先する。改正後や版のない旧登録は
+// 発車分・路線名・行き先名から便番号を一つに絞れる場合だけ使う。
 function resolveDailyAnchor(entry) {
   const rows = Object.values(data.times[entry.anchorId] ?? {}).flat();
-  if (rows.some(([minutes, , , index]) => index === entry.trip && minutes === entry.minutes)) {
+  if (entry.timetableVersion === data.version
+      && rows.some(([minutes, , , index]) => index === entry.trip && minutes === entry.minutes)) {
     return entry.trip;
   }
   if (entry.routeName == null || entry.headName == null) return null;
-  const found = rows.find(([minutes, route, head, index]) => minutes === entry.minutes
-    && data.routes[route] === entry.routeName && data.heads[head] === entry.headName);
-  return found ? found[3] : null;
+  let found = null;
+  for (const [minutes, route, head, index] of rows) {
+    if (minutes !== entry.minutes || data.routes[route] !== entry.routeName
+        || data.heads[head] !== entry.headName) continue;
+    if (found !== null && found !== index) return null;
+    found = index;
+  }
+  return found;
 }
 
 // 毎日購読の再充填: 起動時に端末側の購読一覧にある「毎日」について
@@ -191,9 +195,10 @@ async function refillDailyPush() {
         continue;
       }
       if (entry.stale) { delete entry.stale; changed = true; }
-      const tripChanged = resolvedTrip !== entry.trip;
+      const tripChanged = resolvedTrip !== entry.trip || entry.timetableVersion !== data.version;
       if (tripChanged) {
         entry.trip = resolvedTrip;
+        entry.timetableVersion = data.version;
         // RT 照合キーは旧便のものなので外す（次に送る分から付けない）。
         delete entry.rtTrip;
         delete entry.rtStopId;
@@ -517,7 +522,7 @@ function prepareDailyPush(stop, nextBus, watch) {
   if (watch.rtTrip) watch.rtDate = serviceDay(upcoming[0] / 1000 - anchor.minutes * 60).key;
   const localEntry = {
     ...stop, kind: "daily", anchorId: anchor.id, trip: anchor.trip,
-    minutes: anchor.minutes, label: watch.label, upcoming,
+    timetableVersion: data.version, minutes: anchor.minutes, label: watch.label, upcoming,
     // ダイヤ改正で便の番号（trip）がずれても同じ便を探せるよう、
     // 時刻表の版をまたいで使える手掛かり（路線名・行き先名）も
     // 一緒に持つ。

@@ -166,9 +166,12 @@ assert.deepEqual(json, { enabled: true, publicKey: env.VAPID_PUBLIC_KEY }, "鍵�
   const source = await readFile(new URL("../public/js/push.js", import.meta.url), "utf8");
   const upcoming = [Date.UTC(2026, 0, 6)];
   let saved = JSON.stringify(["A", "B", "C"].map(name => ({
-    name, kind: "daily", anchorId: name, trip: 1, minutes: 600, upcoming,
+    name, kind: "daily", anchorId: name, trip: 1, minutes: 600, upcoming, routeName: "東線", headName: "駅前",
   })));
   const server = new PushStore({ storage: new FakeStorage() }, env);
+  const timetable = { version: "v2", routes: ["東線"], heads: ["駅前"],
+    times: { A: { g: [[600, 0, 0, 1]] }, B: { g: [[600, 0, 0, 1]] } } };
+  const scheduled = [];
   async function refill(endpoint, failB = false) {
     const sent = [];
     const context = {
@@ -178,9 +181,9 @@ assert.deepEqual(json, { enabled: true, publicKey: env.VAPID_PUBLIC_KEY }, "鍵�
       },
       fullLoaded: true, routeInfoReady: true, selection: null,
       ensureTimesForStops() {}, ensureRouteInfo() {},
-      data: { times: { A: { g: [[600, 0, 0, 1]] }, B: { g: [[600, 0, 0, 1]] } } },
+      data: timetable,
       manager: { getSubscription: () => ({ endpoint, toJSON: () => ({ ...subscription, endpoint }) }) },
-      schedule: () => upcoming,
+      schedule: anchor => { scheduled.push(anchor.trip); return upcoming; },
       fetch: async (_, options) => {
         const body = JSON.parse(options.body);
         sent.push(body.stop.name);
@@ -203,6 +206,33 @@ assert.deepEqual(json, { enabled: true, publicKey: env.VAPID_PUBLIC_KEY }, "鍵�
   assert.deepEqual(JSON.parse(saved).map(entry => entry.name), ["A", "B", "C"], "失敗・休眠分を保持");
   assert.deepEqual(await refill(newEndpoint), ["B"], "次回は失敗分だけ再送");
   assert.deepEqual(await refill(newEndpoint), []);
+
+  const original = { ...JSON.parse(saved)[0], timetableVersion: "v1",
+    rtTrip: "old", rtStopId: "old-stop", rtSeq: 2 };
+  async function revised(overrides, trips) {
+    scheduled.length = 0;
+    saved = JSON.stringify([{ ...original, ...overrides }]);
+    assert.deepEqual(await refill(newEndpoint), trips.length ? ["A"] : []);
+    assert.deepEqual(scheduled, trips, "休眠中は予定を生成しない");
+    const [entry] = JSON.parse(saved);
+    assert.equal(Boolean(entry.stale), !trips.length);
+    return entry;
+  }
+  await revised({ routeName: "西線" }, []);
+  await revised({ headName: "空港" }, []);
+  await revised({ timetableVersion: undefined, routeName: "西線" }, []);
+  const matched = await revised({}, [1]);
+  assert.equal(matched.timetableVersion, "v2");
+  for (const key of ["rtTrip", "rtStopId", "rtSeq"]) assert.ok(!(key in matched));
+  timetable.times.A.g.push([600, 0, 0, 2]);
+  await revised({}, []);
+  timetable.times.A.g.shift();
+  assert.equal((await revised({}, [2])).trip, 2);
+  saved = JSON.stringify([{ ...original, timetableVersion: "v2", trip: 2, routeName: "西線" }]);
+  scheduled.length = 0;
+  assert.deepEqual(await refill(newEndpoint), []);
+  assert.deepEqual(scheduled, [2], "同じ版では便番号と発車分を優先");
+  assert.equal(JSON.parse(saved)[0].rtTrip, "old");
 }
 
 // --- 定期送信と解除の競合（監査ラウンド7・A5） ---
