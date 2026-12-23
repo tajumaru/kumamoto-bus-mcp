@@ -37,7 +37,7 @@ const tripMap = {
   ],
 };
 const trip = (dep, delayAt, vehicleSeq = 2) => ({
-  date, stops: { a: { dep, seq: 2 }, b: { dep, seq: 3 } }, delayAt, feedAt: delayAt, vehicle: { seq: vehicleSeq },
+  date, stops: { a: { dep, seq: 2 }, b: { dep, seq: 3 } }, delayAt, feedAt: delayAt, vehicleAt: delayAt, vehicle: { seq: vehicleSeq },
 });
 
 let records = [];
@@ -48,9 +48,11 @@ const byKind = (kind) => records.filter((row) => row.kind === kind);
 
 const actual = scheduledDep + 120;
 const old = actual - 1801;
-take(actual, { "bus:normal": { ...trip(actual, old, 3), vehicleAt: actual, lastSeen: old } });
-assert.equal(byKind("final").length, 0);
 take(actual, { "bus:normal": { ...trip(actual, actual, 3), vehicleAt: old } });
+assert.equal(byKind("final").length, 0);
+take(actual, { "bus:normal": { ...trip(actual, actual, 3), vehicleAt: undefined, lastSeen: actual } });
+assert.equal(byKind("final").length, 0);
+take(actual, { "bus:normal": { ...trip(actual, old, 3), vehicleAt: actual, lastSeen: old } });
 assert.equal(byKind("final")[0].evidence, "vehicle");
 records = [];
 
@@ -81,7 +83,7 @@ take(scheduledDep + 1, {
   "bus:normal": trip(actual, scheduledDep),
   "other:trip": trip(actual, scheduledDep),
   "bus:stale": trip(actual, scheduledDep - 180),
-  "bus:no-time": { date, feedAt: scheduledDep, stops: { a: { seq: 1 } }, vehicle: { seq: 2 } },
+  "bus:no-time": { date, vehicleAt: scheduledDep, stops: { a: { seq: 1 } }, vehicle: { seq: 2 } },
 });
 take(scheduledDep + 2, {
   "bus:normal": trip(actual, scheduledDep),
@@ -193,7 +195,7 @@ take(actual + 1, {}, { stale: true });
 take(actual + 2, {}, { feedAt: actual - 121 });
 assert.equal(byKind("final").length, 0);
 assert.equal(byKind("missed").length, 0);
-take(actual + 3, { "bus:normal": { ...trip(actual, actual, 3), feedAt: actual - 1800 } });
+take(actual + 3, { "bus:normal": { ...trip(actual, actual, 3), vehicleAt: actual - 1800 } });
 assert.equal(byKind("final").length, 0);
 
 // A prediction at A does not cover B. Two IDs at A share one final.
@@ -203,7 +205,7 @@ const twoStops = {
   times: { [stopId]: { 0: [[600, 0, 0, 4]] }, "bus:b": { 0: [[600, 0, 0, 4]] } },
 };
 let shared = [];
-const seenAtA = at => ({ date, delayAt: at, feedAt: at, stops: { a: { dep: actual, seq: 2 } }, vehicle: { seq: 3 } });
+const seenAtA = at => ({ date, delayAt: at, feedAt: at, vehicleAt: at, stops: { a: { dep: actual, seq: 2 } }, vehicle: { seq: 3 } });
 for (let at = scheduledDep; at <= scheduledDep + 3900; at += 300) {
   shared = sample(shared, twoStops, tripMap, {
     feedAt: at, trips: { "bus:seen": seenAtA(at), "bus:alias": seenAtA(at) },

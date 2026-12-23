@@ -167,8 +167,8 @@ export class DelayRecordStore {
     if (daily) {
       const today = midnight(jstDate(Date.now() / 1000));
       const ageDays = (today - midnight(date)) / 86400;
-      if (ageDays < 0 || ageDays > 31) {
-        return new Response("今日から31日前までの日付を指定してください", { status: 400, headers });
+      if (ageDays < 0 || ageDays > KEEP_DAYS - 1) {
+        return new Response(`今日から${KEEP_DAYS - 1}日前までの日付を指定してください`, { status: 400, headers });
       }
     }
     if (url.pathname === "/detail") {
