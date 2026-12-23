@@ -125,7 +125,7 @@ const factory = new Function(
     "const fares = { flat: {} };",
     "const daySeconds = 86400;",
     "const boxes = {};",
-    "for (const id of [\"departures\", \"stop-title\", \"stop-head-icons\", \"stop-actions\", \"buses\", \"bus-status\"]) boxes[id] = document.createElement(\"div\");",
+    "for (const id of [\"departures\", \"stop-title\", \"stop-notice\", \"stop-head-icons\", \"stop-actions\", \"buses\", \"bus-status\"]) boxes[id] = document.createElement(\"div\");",
     "const $ = id => boxes[id] ?? null;",
     "const kickTripMap = () => {};",
     // 終バス後の取得停止（rtQuietHours）は test-rtquiet が守る。ここでは
@@ -176,6 +176,9 @@ const factory = new Function(
     sliceFunction("unconfirmedDeparture"),
     sliceFunction("paintRtStatus"),
     sliceFunction("emptyDayMessage"),
+    sliceLine("const jst ="),
+    html.slice(html.indexOf("const stopNotice ="), html.indexOf("function stopNoticeVisible")),
+    sliceFunction("stopNoticeVisible"),
     sliceFunction("renderDepartures"),
   ].join("\n") +
   "\nreturn { renderDepartures, paintRtStatus, boxes, detailUpdates: () => detailUpdates, select: () => { selection = { stopId: \"s1\" }; } };",
@@ -212,6 +215,7 @@ function assertSingleRender(env, label) {
   env.renderDepartures();
   assert.equal(env.detailUpdates(), 0, "鮮度が変わらなければ割り込み描画は走らない");
   assertSingleRender(env, "通常描画");
+  assert.equal(env.boxes["stop-notice"].hidden, true, "対象外の停留所 s1 では非停車案内を表示しない");
 }
 
 // --- 2) 描画の途中で鮮度が切れる（paintRtStatus が呼び戻す）：二重にならない ---
