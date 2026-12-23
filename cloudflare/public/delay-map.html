@@ -23,15 +23,17 @@
   body { display: flex; flex-direction: column; font: 1rem/1.5 sans-serif; color: #222; }
   header { padding: .75rem 1rem; background: #111; color: white; }
   .dm-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .5rem; }
-  .back-app { color: white; text-decoration: none; font-size: .95rem; }
+  .back-app { display: inline-flex; align-items: center; min-height: 44px; color: white; text-decoration: none; font-size: .95rem; }
   .choices:not([hidden]) { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .5rem; }
   .choices button { flex: auto; padding: .4rem .3rem; border: 1px solid #aaa; border-radius: 2rem;
     background: #111; color: white; font-weight: bold; cursor: pointer; }
   .choices button[aria-pressed="true"] { background: white; color: #111; }
-  #bands button { font-size: .78rem; }
+  #bands button { min-height: 44px; font-size: 1rem; }
   time { font-size: .85rem; color: #ddd; }
   .radar-bus, .radar-group { display: grid; place-items: center; box-sizing: border-box;
     background: black; border-radius: 50%; color: white; font-weight: bold; }
+  .radar-bus::after, .radar-group::after { content: ""; position: absolute; width: 44px; height: 44px;
+    top: 50%; left: 50%; transform: translate(-50%, -50%); }
   .radar-group { border: 2px solid gold; }
   .radar-bus::before { content: ""; position: absolute; inset: -3px; border: 1px solid black;
     border-radius: 50%; pointer-events: none; animation: radar-pulse 3s ease-out infinite; }
@@ -170,7 +172,7 @@
     }
     // 観測数の少ないマスは集計から除外される。
     if (!usual && cells.length === 0) {
-      status.textContent = "表示できる観測データがありません";
+      status.textContent = "現在の遅れ情報がありません";
       map.getContainer().classList.add("no-buses");
       map.invalidateSize();
       return;
@@ -288,7 +290,7 @@
     }
   } catch { /* キャッシュが読めなくても通常どおり取得する */ }
 
-  const clusterPx = 30;
+  const clusterPx = 44;
   const fadeMs = 3 * 60000;
   const dropMs = 5 * 60000;
   const operators = {
@@ -375,7 +377,7 @@
     if (!vehicles) return;
     buses = trackPositions(vehicles, Date.now());
     radarCount.textContent = radarFailed ? "バスの位置を取得できませんでした"
-      : buses.length ? "いま走っているバス " + buses.length + "台" : "表示できる観測データがありません";
+      : buses.length ? "いま走っているバス " + buses.length + "台" : "現在地を確認できるバスがありません";
     map.getContainer().classList.toggle("no-buses", !buses.length);
     drawRadar();
   }

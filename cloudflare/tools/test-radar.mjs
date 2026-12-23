@@ -65,7 +65,6 @@ assert.ok(page.includes("← アプリに戻る"), "戻るは小さい文字リ�
 assert.ok(page.includes('new URLSearchParams(location.search).get("mode") === "radar"'));
 assert.ok(page.includes('fetch("/api/radar")'));
 assert.ok(page.includes('map.on("zoomend moveend", drawRadar)'));
-assert.ok(page.includes("const clusterPx = 30"));
 assert.ok(page.includes("prefers-reduced-motion: reduce"));
 const track = new Function("let tracks = new Map();\n" +
   page.slice(page.indexOf("  const fadeMs"), page.indexOf("  const operators")) +
@@ -116,10 +115,15 @@ assert.equal(ring(600, 60), "radar-group delay-late");
     const fetch = async () => ({ ok: false }), trackPositions = () => [], drawRadar = () => {};
     const map = { getContainer: () => ({ classList: { toggle() {} } }) };
     ${page.slice(page.indexOf("  let radarFailed"), page.indexOf("  const card ="))}
-    return refreshRadar;
+    showRadar(); return refreshRadar;
   `)(radarCount, stamp);
+  assert.equal(radarCount.textContent, "現在地を確認できるバスがありません");
   await refresh(1);
   assert.equal(radarCount.textContent, "バスの位置を取得できませんでした");
   assert.equal(stamp.textContent, "12:00 時点の情報");
 }
+assert.ok(page.includes("const clusterPx = 44"));
+assert.match(page, /\.radar-bus::after, \.radar-group::after\s*\{[^}]*width: 44px; height: 44px/);
+assert.match(page, /\.back-app\s*\{[^}]*min-height: 44px/);
+assert.match(page, /#bands button\s*\{[^}]*min-height: 44px; font-size: 1rem/);
 console.log("radar tests passed");

@@ -118,8 +118,9 @@ const simpleFactory = new Function(
   "return { simplePositionText };",
 );
 const simpleEnv = simpleFactory();
-const mkBus = (trip, delay = null) => ({ index: 0, position: 2, trip, delay, predicted: nowSec() + 9 * 60 + 30 });
-assert.equal(simpleEnv.simplePositionText(mkBus(2, 45)), "今、乗るバス停におるよ・定刻通り");
+const mkBus = (trip, delay = null) => ({ live: true, index: 0, position: 2, trip, delay, predicted: nowSec() + 9 * 60 + 30 });
+assert.equal(simpleEnv.simplePositionText(mkBus(2, 45)), "今、乗るバス停におるよ");
+assert.equal(simpleEnv.simplePositionText({ ...mkBus(0), live: false }), "今 甲におるよ");
 
 {
   const text = simpleEnv.simplePositionText(mkBus(2));
@@ -132,9 +133,9 @@ assert.equal(simpleEnv.simplePositionText(mkBus(2, 45)), "今、乗るバス停�
   assertClean(text);
 }
 {
-  // 遅れの付け足し（標準語の delayText）はそのまま残る
+  // 遅れはカウントダウン欄にだけ出す
   const text = simpleEnv.simplePositionText(mkBus(0, 300));
-  assert.equal(text, "今 甲におるよ（あと10分）・5分遅れ");
+  assert.equal(text, "今 甲におるよ（あと10分）");
   assertClean(text);
 }
 

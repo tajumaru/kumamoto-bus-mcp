@@ -126,4 +126,9 @@ for (const label of ["2026年12月18日（金）", "競輪場前 → 東水前�
   }
   assert.match(source, /updateDetailDelayMap\(boardingCall.delay\)/);
 }
+
+const sheetSource = source.slice(source.indexOf("function renderRecordSheet("), source.indexOf("  sheet.hidden = false;"));
+assert.equal(sheetSource.match(/リアルタイム情報/g)?.length, 1);
+assert.ok(sheetSource.includes('element("h2", "遅れの記録")'));
+assert.ok(sheetSource.includes('element("p", "バス会社の遅延証明書ではありません。提出先によっては受け付けられません。"'));
 console.log("delay record view tests passed");
