@@ -802,8 +802,8 @@ function directAlightPosition(calls, position, destinationIds, originIds, group,
   return best;
 }
 
-// 締切までに目的地側の停留所へ着く直通便を、到着が締切に近い順
-// （＝最も遅く出られる順）に最大3件返す。対象は締切当日の
+// 締切までに目的地に着く直通便を、出発地を遅く出られる順に
+// 最大3件返す。対象は締切当日の
 // サービスデーと前日分（深夜便が締切当日の未明に着くことがある）。
 // 徒歩（乗るバス停まで／降りてから行き先まで）は件数を絞る前に
 // 考慮する。バス停への到着だけで先に3件へ絞ると、徒歩を足すと
@@ -852,10 +852,8 @@ function arriveByOptions(originName, destinationIds, deadline, now, walk = {}) {
       }
     }
   }
-  if (walk.withLive) {
-    const total = card => card.arr + (walk.destWalkSeconds?.(card.arrStopName) ?? 0);
-    found.sort((a, b) => total(a) - total(b) || b.dep - a.dep);
-  } else found.sort((a, b) => b.arr - a.arr || b.dep - a.dep);
+  // 同じ出発停留所までの徒歩時間は全便共通なので、乗車時刻だけで比較できる。
+  found.sort((a, b) => b.dep - a.dep);
   return found.slice(0, 3);
 }
 
