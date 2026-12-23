@@ -267,7 +267,8 @@ function element(tag, textContent, className) {
 {
   const upcoming = [Date.parse("2026-12-09T08:00:00+09:00")];
   const posts = [];
-  const refill = new Function("upcoming", "posts", [
+  const routes = Promise.withResolvers();
+  const refill = new Function("upcoming", "posts", "routes", [
     declarations(core, ["jst"]),
     declarations(push, ["pushLeadOptions"]),
     functions(departures, ["serviceDay"]),
@@ -279,7 +280,15 @@ function element(tag, textContent, className) {
     } } };
     const data = { times: { stop: { weekday: [[480, 0, 0, 2]] } }, routes: ["路線"], heads: ["行き先"] };
     const ensureTimesForStops = async () => true;
-    const dailyUpcoming = () => upcoming.slice();
+    let routeInfoReady = false;
+    const ensureRouteInfo = async () => {
+      await routes;
+      routeInfoReady = true;
+    };
+    const dailyUpcoming = () => {
+      if (!routeInfoReady) throw new Error("運行日が未取得");
+      return upcoming.slice();
+    };
     const savePushStops = () => {};
     const fetch = async (url, options) => {
       posts.push({ url, method: options.method, body: JSON.parse(options.body) });
@@ -288,14 +297,18 @@ function element(tag, textContent, className) {
     let pushStops;
     return entry => { pushStops = [entry]; return refillDailyPush(); };
     `,
-  ].join("\n"))(upcoming, posts);
+  ].join("\n"))(upcoming, posts, routes.promise);
 
   const entry = {
     name: "停留所", id: "stop", anchorId: "stop", kind: "daily", minutes: 480,
     routeName: "路線", headName: "行き先", rtTrip: "old-trip", rtStopId: "old-stop",
     rtSeq: 5, upcoming,
   };
-  await refill({ ...entry, trip: 1 });
+  const pending = refill({ ...entry, trip: 1 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(posts.length, 0);
+  routes.resolve();
+  await pending;
   assert.equal(posts.length, 1);
   const [{ url, method, body: { stop: sent } }] = posts;
   assert.equal(url, "/api/push/subscribe");

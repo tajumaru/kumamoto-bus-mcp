@@ -186,6 +186,25 @@ assert.deepEqual(json, { enabled: true, publicKey: env.VAPID_PUBLIC_KEY }, "鍵�
     assert.equal(result.sent, 1, "送信自体は行われる");
     assert.equal(storage2.map.size, 0, "走査中に解除された購読は書き戻しで復活しない");
 
+    // 一覧取得後、先の端末への送信中に次の端末へ新規登録する。
+    const second = { ...subscription, endpoint: subscription.endpoint + "2" };
+    const register = (subscription, name, time) =>
+      store2.subscribe({ subscription, silent: true, stop: { name, departAt: time } }, now);
+    await register(subscription, "送信中", departAt);
+    await register(second, "期限切れ", now - 1);
+    const list = storage2.list.bind(storage2);
+    storage2.list = async options => structuredClone(await list(options));
+    globalThis.fetch = async () => {
+      await register(second, "追加", departAt);
+      await register(subscription, "再登録", departAt);
+      return new Response(null, { status: 410 });
+    };
+    await store2.runNotifications(now);
+    const names = async sub => (await storage2.get(await store2.keyFor(sub.endpoint)))?.stops.map(s => s.name);
+    assert.deepEqual(await names(second), ["追加"], "期限切れの掃除中に追加された通知を残す");
+    assert.ok((await names(subscription))?.includes("再登録"), "古い送信の410で再登録を消さない");
+    storage2.map.clear();
+
     // 通常時（競合なし）は送信済みの印が付いて記録が残る。
     await store2.subscribe({ subscription, silent: true, stop: { name: "競合テスト", departAt } }, now);
     globalThis.fetch = async () => new Response(null, { status: 201 });

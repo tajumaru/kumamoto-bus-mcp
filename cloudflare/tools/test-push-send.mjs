@@ -42,6 +42,9 @@ const eventTrips = { "sankobus:t1": { delay: 0, delayAt: NOW / 1000, stops: { "1
 assert.equal(predictDepartureMs(rtWatch, eventTrips), NOW + 8 * MIN, "停留所イベントの実時刻を優先する");
 assert.equal(decideWatch(rtWatch, eventTrips, NOW), "send", "実時刻で10分以内なら送る");
 const seqWatch = { ...rtWatch, rtSeq: 7 };
+const firstPass = { delayAt: NOW / 1000, delay: 120, stops: { "123": { seq: 2, dep: (NOW + 8 * MIN) / 1000 } } };
+assert.equal(predictDepartureMs(seqWatch, { "sankobus:t1": firstPass }, NOW),
+  NOW + 17 * MIN, "別の停車順の予測を使わず便全体の遅れに戻す");
 const seqTrips = { "sankobus:t1": { delay: 0, delayAt: NOW / 1000, stops: {}, sequence: { 7: { dep: (NOW + 3 * MIN) / 1000, stopId: "123" } } } };
 assert.equal(predictDepartureMs(seqWatch, seqTrips), NOW + 3 * MIN, "停車順のイベントも使う");
 
