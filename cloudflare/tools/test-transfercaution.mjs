@@ -30,7 +30,7 @@ function sliceConst(name) {
 const factory = new Function(
   "data",
   `${sliceConst("TRANSFER_CAUTION_MARGIN_MINUTES")}\n` +
-  `${sliceFunction("transferMarginMinutes")}\n${sliceFunction("transferCautionText")}\n` +
+  `${sliceFunction("transferTimeText")}\n${sliceFunction("transferMarginMinutes")}\n${sliceFunction("transferCautionText")}\n` +
   `${sliceFunction("routeLineLabel")}\n${sliceFunction("itineraryGuideSteps")}\n` +
   "return { transferMarginMinutes, transferCautionText, itineraryGuideSteps };",
 );
@@ -87,7 +87,8 @@ function transferItem(wait, transferWalkMinutes) {
   // 待ち10分・徒歩8分 → 実質2分。乗り換えの段（steps[2]）に注意が付く。
   const steps = itineraryGuideSteps("transfer", transferItem(600, 8), null, now);
   const change = steps.find(step => step.divider === "break");
-  assert.equal(change.caution, "乗り換え注意（余裕 約2分）");
+  assert.equal(change.sub, "乗換10分（徒歩8分、余裕2分）");
+  assert.equal(change.caution, "乗り換え注意");
 }
 {
   // ゆったりした接続では注意は付かない（null）。
@@ -105,9 +106,9 @@ function transferItem(wait, transferWalkMinutes) {
 }
 
 // --- 配線：候補カード・案内・全体の時刻表・かんたんモード ---
-assert.match(html, /transferCautionText\(t\.wait, t\.transferWalkMinutes\)/,
-  "候補カードとかんたんモードが実質の余裕で注意を判定する");
-assert.match(html, /transferCautionText\(item\.wait, item\.transferWalkMinutes\)/,
+assert.match(html, /transferCautionText\(t\.wait, t\.transferWalkMinutes, true\)/,
+  "候補カードが実質の余裕で注意を判定する");
+assert.match(html, /transferCautionText\(item\.wait, item\.transferWalkMinutes, true\)/,
   "案内手順が実質の余裕で注意を判定する");
 assert.match(html, /element\("p", caution, "itin-caution"\)/, "候補カードに注意の段落が出る");
 assert.match(html, /element\("span", step\.caution, "guide-caution"\)/, "案内に注意が出る");

@@ -16,7 +16,7 @@ const requiredIds = [
   "home-view", "settings-view", "settings-title", "settings-display-title",
   "settings-home-title", "settings-home-status", "settings-home-edit",
   "data-update", "data-update-text", "data-update-close",
-  "install-guide", "install-ios", "install-android", "install-guide-close",
+  "install-guide", "home-install", "home-install-note", "install-guide-close",
   "guide-card", "guide-close", "guide-open",
   "stop-form", "stop-query", "stop-results", "geo-button", "geo-status",
   "voice-button", "voice-status",

@@ -207,7 +207,7 @@ const itinFactory = new Function(
   "data", "routeDestination", "timeText", "jst", "daySeconds",
   [itinUrlDecl[0], sliceFunction("routeLineLabel"), sliceFunction("durationText"),
     sliceFunction("dayPrefixOf"), sliceFunction("dayPrefixSequence"), sliceFunction("placeShortLabel"),
-    cautionDecl[0], sliceFunction("transferMarginMinutes"), sliceFunction("transferCautionText"),
+    cautionDecl[0], sliceFunction("transferTimeText"), sliceFunction("transferMarginMinutes"), sliceFunction("transferCautionText"),
     sliceFunction("itineraryGuideSteps"), sliceFunction("itineraryDestinationOf"),
     sliceFunction("buildItineraryShareText")].join("\n") +
   "\nreturn { buildItineraryShareText };",
@@ -242,7 +242,7 @@ checkItin("transfer", {
   "上保田窪 → 菊南病院 の行き方",
   "21:58 上保田窪 発（H1-1 ／ 桜町バスターミナル行き）",
   "22:14 通町筋 着",
-  "通町筋で乗り換え（待ち約50分・のりば間 徒歩 約1分）",
+  "通町筋で乗り換え 乗換50分（徒歩1分、余裕49分）",
   "23:04 通町筋 発（C1-2 ／ 菊池プラザ行き）",
   "23:25 須屋西 着",
   "須屋西から徒歩 約3分",

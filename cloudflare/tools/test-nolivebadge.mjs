@@ -22,10 +22,9 @@ assert.ok(
   !departures.includes("定刻を過ぎていますが、運行情報がまだ届いていません"),
   "長い説明文が残っている",
 );
-assert.ok(
-  departures.includes('if (pending) card.append(element("small", "遅れている可能性があります。", "muted"));'),
-  "1行の補足が無い",
-);
+assert.match(departures, /if \(pending\) hasUnconfirmed = true;/);
+assert.match(departures, /if \(hasUnconfirmed\) \{\s*list\.prepend\(element\("p", "運行情報なし：遅れている可能性があります。", "muted"\)\);/);
+assert.equal(departures.split("遅れている可能性があります。").length - 1, 1, "補足は一覧の上に一度だけ出す");
 
 // バッジの見た目（ピル型）が style.css にある。
 assert.match(

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="547">
+<meta name="busdoko-app-version" content="548">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -281,10 +281,11 @@ function splashIsDay(now) {
     <button type="button" id="guide-close">わかった</button>
   </section>
   <aside id="install-guide" aria-label="ホーム画面への追加のご案内" hidden>
-    <p class="install-title">ホーム画面に追加すると、毎朝1タップで開けます。バスが近づいたときに通知で知らせることもできます。</p>
-    <p id="install-ios">iPhone／iPad の場合：下の共有ボタン（四角から上向き矢印が出たマーク）を押して、「ホーム画面に追加」を選んでください。</p>
-    <p id="install-android">Android の場合：右上のメニュー（点が縦に3つのボタン）を開いて、「ホーム画面に追加」または「アプリをインストール」を選んでください。</p>
-    <button type="button" id="install-guide-close">閉じる</button>
+    <button type="button" id="home-install" aria-expanded="false" aria-controls="home-install-note">ホーム画面に追加する</button>
+    <div id="home-install-note" hidden>
+      <p></p>
+      <button type="button" id="install-guide-close">閉じる</button>
+    </div>
   </aside>
   <section id="return-keep-section" hidden>
     <div id="return-keep"></div>
@@ -344,13 +345,13 @@ function splashIsDay(now) {
     </div>
     <div id="simple-dests" class="simple-card" hidden>
       <h2>行きたい場所</h2>
-      <button type="button" id="simple-dest-delete" class="simple-stop-btn simple-delete-toggle" aria-pressed="false" hidden>ボタンを消す</button>
+      <button type="button" id="simple-dest-delete" class="simple-delete-toggle" aria-pressed="false" hidden>行き先を編集</button>
       <div id="simple-dest-list"></div>
     </div>
     <div id="simple-usual-card" class="simple-card" hidden>
       <h2>いつものバス停</h2>
       <p class="simple-hint" hidden>長押しで消せます</p>
-      <button type="button" id="simple-usual-delete" class="simple-stop-btn simple-delete-toggle" aria-pressed="false" hidden>ボタンを消す</button>
+      <button type="button" id="simple-usual-delete" class="simple-delete-toggle" aria-pressed="false" hidden>バス停を編集</button>
       <div id="simple-usual"></div>
     </div>
     <div id="simple-duty" hidden>
@@ -505,15 +506,15 @@ function splashIsDay(now) {
     <div class="route-time" id="route-time">
       <p class="route-time-heading">時間を指定する</p>
       <div class="seg" role="group" aria-label="時間の探し方">
-        <button type="button" id="time-mode-depart" aria-pressed="true">出発する時間</button>
-        <button type="button" id="time-mode-arrive" aria-pressed="false">着きたい時間</button>
+        <button type="button" id="time-mode-depart" aria-pressed="true">出発時刻</button>
+        <button type="button" id="time-mode-arrive" aria-pressed="false">到着時刻</button>
       </div>
       <div class="seg" role="group" aria-label="いつの日か">
         <button type="button" id="time-day-today" aria-pressed="true">今日</button>
         <button type="button" id="time-day-tomorrow" aria-pressed="false">明日</button>
       </div>
       <div class="row">
-        <input type="time" id="arrive-by-time" aria-label="出発する時間">
+        <input type="time" id="arrive-by-time" aria-label="出発時刻">
       </div>
     </div>
     <div class="route-tram">
@@ -849,6 +850,7 @@ function splashIsDay(now) {
         <div id="family-code-box" hidden>
           <p class="family-code-label">この番号を伝えてください（10分だけ有効です）</p>
           <p class="family-code-text" id="family-code-text"></p>
+          <p>かんたんモード → QR読み込み → 番号で受け取る</p>
         </div>
         <p id="family-code-status" class="muted" role="status" hidden></p>
       </div>

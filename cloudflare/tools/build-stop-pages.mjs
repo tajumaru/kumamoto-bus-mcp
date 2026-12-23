@@ -305,6 +305,7 @@ const stopStyles = `<style>
   .card h3 { font-size: 14px; margin-top: 12px; }
   .card ul { padding-inline-start: 1.25em; margin-top: 4px; }
   .description { margin: 12px 20px 0; }
+  nav.card li a { display: flex; align-items: center; min-height: 44px; }
   a { color: #c9a86a; }
   .foot a { display: inline-block; margin-top: 4px; }
 </style>`;
@@ -435,7 +436,7 @@ function stopIndex() {
   const sections = groups.filter(([, , stops]) => stops.length).map(([label, , stops]) => {
     const rows = stops.sort((a, b) => byReading.compare(a.reading, b.reading))
       .map(({ name, slug, reading }) =>
-        `<li class="row"><div><a href="/stop/${slug}/">${escapeHtml(name)}</a><br><span class="cnt">${escapeHtml(reading)}</span></div></li>`);
+        `<li><a class="row" href="/stop/${slug}/"><div>${escapeHtml(name)}<br><span class="cnt">${escapeHtml(reading)}</span></div></a></li>`);
     return `<section class="card">
 <h2>${label}</h2>
 <ul>

@@ -150,7 +150,7 @@ function renderSimpleHome() {
     simpleDeleteConfirm = null;
     renderSimpleHome();
   };
-  if (hint) hint.hidden = !names.length;
+  if (hint) hint.hidden = !simpleStopDeleteMode;
   if (simpleDeleteConfirm && !names.includes(simpleDeleteConfirm)) simpleDeleteConfirm = null;
   for (const name of names) {
     if (name === simpleDeleteConfirm) {
@@ -1700,7 +1700,7 @@ let familyBoardResults = [];
 let familyBoardIndex = -1;
 // 近くのバス停で現在地が取れなかった時の案内（結果欄に出す）。
 let familyBoardNote = "";
-// 「変える」で検索欄を開いた行き先の番号。-1 ならすべて閉じている。
+// 「選ぶ」で検索欄を開いた行き先の番号。-1 ならすべて閉じている。
 let familyBoardEditIndex = -1;
 
 // 家族画面の非同期処理の世代管理（共通部品 core.js の
@@ -2015,7 +2015,7 @@ function renderFamilyBoard(dest, index) {
   const board = familyBoardFor(dest);
   const editing = familyBoardEditIndex === index;
   const head = element("div", undefined, "family-board-head");
-  head.append(element("p", `乗るバス停：${board ? board.name : "まだ"}`, "family-board-picked"));
+  head.append(element("p", `乗るバス停（任意）：${board ? board.name : "未指定"}`, "family-board-picked"));
   function changeBoard(next) {
     familyBoardNearbyGuard.invalidate();
     invalidateFamilyHandoff();
@@ -2025,7 +2025,7 @@ function renderFamilyBoard(dest, index) {
     familyBoardResults = [];
     renderFamilyNames();
   }
-  const action = element("button", "変える", "family-board-clear");
+  const action = element("button", "選ぶ", "family-board-clear");
   action.type = "button";
   if (editing) action.textContent = "閉じる";
   action.setAttribute("aria-expanded", String(editing));

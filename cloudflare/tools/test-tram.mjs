@@ -64,7 +64,7 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     .slice(featureStart, routeSource.indexOf("// 出発地の座標。", featureStart))
     .replace('import("/js/tram.js")', 'Promise.resolve({ collectTramCards })');
   const methods = [
-    "routeLineLabel", "clickableCard", "durationText", "directCard", "transferCard", "transferWalkOption",
+    "routeLineLabel", "clickableCard", "durationText", "directCard", "transferTimeText", "transferCard", "transferWalkOption",
     "walkTransferCard", "itineraryLegBus", "itineraryDestinationOf", "itineraryGuideSteps",
     "itineraryLegFare", "itineraryFareText", "buildItineraryShareText", "itineraryStopPoint",
     "itineraryMapModel", "itineraryDetailPlan", "destWalkMinutes", "collectRouteCards", "routeOriginPoint",
