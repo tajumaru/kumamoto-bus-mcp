@@ -1,32 +1,66 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-// 段階3: 本体スクリプトは public/js/ へ分割した。検査対象は index.html と、
-// <script src> の読み込み順に連結した JS 全文とする（検査の総量は分割前と同じ）。
-const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
-const scriptParts = [];
-for (const match of pageHtml.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/script>/g)) {
-  scriptParts.push(await readFile(new URL(`../public/js/${match[1]}.js`, import.meta.url), "utf8"));
-}
-assert.ok(scriptParts.length > 0, "分割した JS が index.html から参照されていない");
-const html = pageHtml + "\n" + scriptParts.join("\n");
-
-const start = html.indexOf("const stopNotice =");
-const end = html.indexOf("function renderDepartures()", start);
-assert.ok(start >= 0 && end > start);
-const [jst] = html.match(/^const jst = .*;$/m);
-const visible = new Function(jst + "\n" + html.slice(start, end) +
-  "return stopNoticeVisible.bind(null, stopNotice);")();
-
+const src = await readFile(new URL("../public/js/realtime.js", import.meta.url), "utf8");
+const fixture = {
+  header: "迂回運行のお知らせ",
+  description: "【熊本バス・通潤山荘線】令和8年12月18日（金）・12月21日（月）～12月25日（金）9：00～17：00の期間で、水ノ田尾神社前工事に伴う迂回運行を行います。中島小学校入口バス停のみ、工事期間中停車いたしませんのでご了承ください。",
+  routes: ["kumabus:1_1313_2", "kumabus:1_1314_1", "kumabus:1_1515_2", "kumabus:1_1516_1"],
+  stops: [],
+};
 const target = "kumabus:100054_9";
-const timestamp = time => Date.parse(`2026-12-${time}+09:00`);
-for (const time of ["18T09:00", "21T10:00", "25T16:59"]) {
-  assert.equal(visible(target, timestamp(time)), true, time);
+const others = ["sankobus:104789_1", "sankobus:104789_2"];
+const names = new Map([
+  ["中島小学校入口（上益城）", [target]], ["中島小学校入口（熊本）", others],
+  ...["上島", "上島病院前", "浜町", "浜町中央"].map(name => [name, [name]]),
+]);
+const indexes = new Map([...names.values()].flat().map((id, i) => [id, i]));
+const routes = fixture.routes.map(id => [id]);
+const stopRoutes = [[0, 1, 2, 3], [4], [4], [0], [0], [0], [0]];
+const [detect, update, active] = new Function("stopsByName", "stopIndexById", "stopRoutes", "routeMap",
+  "const jst = 9 * 3600, data = {};\n" +
+  src.slice(src.indexOf("function routesAtStops"), src.indexOf("function relatedAlerts")) +
+  src.slice(src.indexOf("let stopNotices"), src.indexOf("const alertsCacheKey")) +
+  "return [detectStopNotice, updateStopNotices, activeStopNotice];")(names, indexes, stopRoutes, routes);
+
+const at = time => Date.parse("2026-12-" + time + "+09:00");
+const selected = { stopId: target };
+const message = "運行情報：工事のため停車しません（9:00～17:00）";
+update([fixture]);
+for (let day = 17; day <= 26; day++) {
+  for (const time of ["08:59", "09:00", "16:59", "17:00"]) {
+    const visible = [18, 21, 22, 23, 24, 25].includes(day) && time >= "09:00" && time < "17:00";
+    assert.equal(active(selected, at(day + "T" + time)), visible ? message : "", day + time);
+  }
 }
-for (const time of ["18T08:59", "19T10:00", "25T17:00", "26T10:00"]) {
-  assert.equal(visible(target, timestamp(time)), false, time);
+const now = at("21T09:00");
+assert.equal(active({ ids: [...others, target] }, now), message);
+for (const stopId of others) assert.equal(active({ stopId }, now), "");
+routes[4] = fixture.routes;
+update([fixture]);
+assert.equal(active(selected, now), "");
+routes.length = 0;
+update([fixture]);
+assert.equal(active(selected, now), "");
+
+const alert = clause => ({ description: "令和８年１２月２１日９:００~１７:００。" + clause });
+for (const [short, long] of [["上島", "上島病院前"], ["浜町", "浜町中央"]]) {
+  update([alert(short + "バス停は停車しません。")]);
+  assert.equal(active({ stopId: short }, now), "運行情報により停車しません（9:00～17:00）");
+  assert.equal(active({ stopId: long }, now), "");
 }
-for (const id of ["sankobus:104789_1", "sankobus:104789_2", undefined]) {
-  assert.equal(visible(id, timestamp("21T10:00")), false, String(id));
+const clause = "上島バス停は迂回運行のため停車しません";
+for (const text of ["遅延しています", "運休します", "運行再開", clause + "でしたが、本日から通常運行です",
+  clause + "でした。", clause + "。通常運行に戻ります", "天候によっては、" + clause, "雨の場合、" + clause, clause + "が中止です"]) {
+  assert.equal(detect(alert(text)), null, text);
 }
-console.log("stop notice OK");
+for (const schedule of ["", "本日9:00~17:00", "2月30日9:00~17:00", "12月21日", "12月21日9:00~25:00"]) {
+  assert.equal(detect({ description: schedule + "。" + clause }, now), null);
+}
+assert.equal(detect({ description: "１２月２１日（月）9:00~17:00。" + clause }, at("31T23:59")).ranges[0].from, 20261221);
+update([alert(clause), alert("上島バス停は停車しません")]);
+assert.match(active({ stopId: "上島" }, now), /迂回運行のため/);
+update([alert(clause), { description: "令和8年12月21日17:00~18:00。上島バス停は停車しません" }]);
+assert.match(active({ stopId: "上島" }, at("21T17:00")), /17:00～18:00/);
+update([]);
+assert.equal(active({ stopId: "上島" }, now), "");
