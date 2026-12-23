@@ -130,7 +130,7 @@ for (const fetch of [
 // 予測到着は9:01、定刻は8:59。便全体の遅れだけでは停留所の定刻は不明。
 const estimated = Date.parse("2026-12-16T09:01:00+09:00") / 1000;
 const observations = observationsFromSnapshot({ trips: { "bus:x": {
-  feedAt: now, vehicle: { seq: 5 }, delay: 90, stops: {
+  vehicleAt: now, vehicle: { seq: 5 }, delay: 90, stops: {
     a: { seq: 1, arr: estimated, delay: 120 },
     b: { seq: 2, dep: estimated, delay: 60 },
     c: { seq: 3, arr: estimated },

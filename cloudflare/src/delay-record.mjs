@@ -1,15 +1,13 @@
-import { jstDate } from "./predcheck.mjs";
+import { hasFreshVehicle, jstDate } from "./predcheck.mjs";
 
-const VEHICLE_TTL = 1800; // predcheck.mjs の車両位置による通過判定と同じ秒数
 export const KEEP_DAYS = 30;
 
 export function observationsFromSnapshot(snapshot, sampledAt) {
   const today = jstDate(sampledAt);
   const rows = [];
   for (const [tripId, trip] of Object.entries(snapshot.trips)) {
-    const vehicleSeq = trip.vehicle?.seq;
-    const feedAt = trip.feedAt ?? trip.lastSeen;
-    if (!Number.isFinite(vehicleSeq) || !(feedAt > 0 && sampledAt - feedAt <= VEHICLE_TTL)) continue;
+    if (!hasFreshVehicle(trip, sampledAt)) continue;
+    const vehicleSeq = trip.vehicle.seq;
     const agency = tripId.split(":", 1)[0];
     const date = /^\d{8}$/.test(trip.date) ? String(trip.date) : today;
     if (date > today) continue;

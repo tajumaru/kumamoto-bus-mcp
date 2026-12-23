@@ -7,7 +7,7 @@ import worker, { DelayRecordStore } from "../src/worker.js";
 const date = "20261216";
 const start = Date.parse("2026-12-16T00:00:00+09:00");
 const sampledAt = start / 1000;
-const passed = { vehicle: { seq: 5 }, feedAt: sampledAt };
+const passed = { vehicle: { seq: 5 }, vehicleAt: sampledAt };
 const trips = {
   "bus:x:1": { ...passed, date: "20261215", delay: 90, stops: {
     a: { seq: 1, delay: 0 }, b: { seq: 2, delay: null },
@@ -27,7 +27,7 @@ assert.deepEqual(rows, [
 ]);
 
 const route = {
-  vehicle: { seq: 2 }, lastSeen: sampledAt - 1800,
+  vehicle: { seq: 2 }, vehicleAt: sampledAt - 1800,
   stops: {
     a: { seq: 1, delay: 60 }, b: { seq: 2, delay: 900 }, c: { seq: 3, delay: 1200 },
     d: { delay: 600 }, e: { seq: "1", delay: 600 },
@@ -37,8 +37,10 @@ const observe = changes => observationsFromSnapshot({ trips: { "bus:r": { ...rou
 assert.deepEqual(observe({}), [{ date, tripId: "bus:r", band: null, stopId: "bus:a", delaySec: 60 }]);
 assert.deepEqual(observe({ vehicle: null }), []);
 assert.deepEqual(observe({ vehicle: { seq: Infinity } }), []);
-assert.deepEqual(observe({ feedAt: sampledAt - 1801 }), []);
-assert.deepEqual(observe({ feedAt: 0 }), []);
+assert.deepEqual(observe({ feedAt: sampledAt, vehicleAt: sampledAt - 1801 }), []);
+assert.deepEqual(observe({ feedAt: sampledAt - 1801 }), observe({}));
+assert.deepEqual(observe({ feedAt: sampledAt, lastSeen: sampledAt, vehicleAt: undefined }), []);
+assert.deepEqual(observe({ vehicleAt: 0 }), []);
 
 const upcoming = { trips: { "bus:w": { ...passed, date, delay: 90, stops: { a: { seq: 1 } } } } };
 assert.deepEqual(observationsFromSnapshot(upcoming, start / 1000 - 1), []);
@@ -113,7 +115,7 @@ Date.now = () => now;
 try {
   for (const query of ["", "?date=123", "?date=20260230"]) assert.equal((await get(query)).status, 400);
   // JST 12/16 00:00 (UTC 12/15)
-  for (const query of ["", "?date=2026-12-16", "?date=20261131", "?date=20261217", "?date=20261114"]) {
+  for (const query of ["", "?date=2026-12-16", "?date=20261131", "?date=20261217", "?date=20261116", "?date=20261115", "?date=20261114"]) {
     const response = await get("/daily" + query);
     assert.equal(response.status, 400);
     assert.equal(response.headers.get("Cache-Control"), "no-store");
@@ -124,8 +126,8 @@ try {
     assert.equal(response.status, 405);
     assert.equal(response.headers.get("Allow"), "GET");
   }
-  assert.deepEqual(await (await get("/daily?date=20261115")).json(),
-    { date: "20261115", obsRows: 0, trips: 0, coverage: [], feedOutages: [], delayedRows: [] });
+  assert.deepEqual(await (await get("/daily?date=20261117")).json(),
+    { date: "20261117", obsRows: 0, trips: 0, coverage: [], feedOutages: [], delayedRows: [] });
   db.exec(`INSERT INTO coverage VALUES ('20261216',6,2);
     INSERT INTO obs VALUES
     ('20261215','x','a',999,6),

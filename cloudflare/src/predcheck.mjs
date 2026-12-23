@@ -38,6 +38,11 @@ function stopKey(date, tripId, stopId) {
   return JSON.stringify([date, tripId, stopId]);
 }
 
+export function hasFreshVehicle(trip, sampledAt) {
+  return Number.isFinite(trip.vehicle?.seq) && Number.isFinite(trip.vehicleAt) &&
+    trip.vehicleAt > 0 && sampledAt - trip.vehicleAt <= VEHICLE_TTL;
+}
+
 function fresh(delayAt, sampledAt) {
   return Number.isFinite(delayAt) && sampledAt - delayAt <= PREDICTION_TTL;
 }
@@ -205,9 +210,7 @@ export function sample(records, data, tripMap, snapshot, sampledAt, keepDays = K
       const seq = Number.isFinite(stop?.seq) ? stop.seq :
         previous?.tripId === tripId ? previous.seq : undefined;
       const dep = predictedDep ?? previous?.dep ?? null;
-      const feedAt = trip.feedAt ?? trip.lastSeen;
-      if (Number.isFinite(seq) && Number.isFinite(trip.vehicle?.seq) && trip.vehicle.seq > seq &&
-          feedAt > 0 && sampledAt - feedAt <= VEHICLE_TTL) {
+      if (Number.isFinite(seq) && hasFreshVehicle(trip, sampledAt) && trip.vehicle.seq > seq) {
         finalize(key, identity, dep, "vehicle");
         continue;
       }
