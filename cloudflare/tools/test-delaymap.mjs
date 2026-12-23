@@ -78,6 +78,13 @@ try {
   for (const geo of [[point, point], [point, null, point], [point, [null, 130.7], point]]) {
     assert.equal((await get({ ASSETS: stopAssets(geo) })).status, 502);
   }
+  const stale = await get({ RT_STORE: { ...env.RT_STORE, get: () => ({
+    fetch: () => Response.json({ trips, generatedAt: now - 10 }, { headers: { "X-RT-Stale": "1" } }),
+  }) } });
+  assert.equal(stale.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(await stale.json(), {
+    generatedAt: (now - 10) * 1000, stale: true, feedStatus: "ok", cells: [cell],
+  });
   const response = await get();
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Cache-Control"), "public, max-age=60");

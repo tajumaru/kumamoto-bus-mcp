@@ -41,6 +41,19 @@ globalThis.caches = { default: {
   match: key => { assert.equal(key.url, url); return cached; },
   put: (key, response) => { assert.equal(key.url, url); cached = response; },
 } };
+const observed = Math.floor(Date.now() / 1000) - 5;
+const stale = await request(() => Response.json({
+  feedAt: observed, generatedAt: observed + 2,
+  trips: { old: { vehicle, vehicleAt: observed - 120 }, recent: { vehicle, vehicleAt: observed } },
+}, { headers: { "X-RT-Stale": "1" } }));
+assert.equal(stale.headers.get("Cache-Control"), "no-store");
+assert.equal(stale.headers.get("X-RT-Stale"), "1");
+assert.deepEqual(await stale.json(), {
+  generatedAt: observed * 1000, stale: true,
+  vehicles: [{ id: "recent", op: "recent", ...vehicle, delaySec: null }],
+});
+assert.equal(cached, undefined);
+// TTL 内でも次のリクエストで RT を取り直す。
 const response = await request(req => {
   assert.equal(req.url, "https://rt.internal/api/rt");
   return Response.json({ trips });

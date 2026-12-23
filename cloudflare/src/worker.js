@@ -2896,14 +2896,24 @@ async function delayMapResponse(env, requestUrl) {
       radar ? null : currentFeed(env),
     ]);
     if (!rt.ok) throw new Error("遅れマップのデータを取得できませんでした");
-    const { trips } = await rt.json();
+    const stale = rt.headers.get("X-RT-Stale") === "1";
+    const { trips, feedAt, generatedAt: snapshotAt } = await rt.json();
     if (!trips || typeof trips !== "object" || Array.isArray(trips)) {
       throw new Error("遅れマップのデータが不正です");
     }
-    const generatedAt = Date.now();
-    memo.body = radar
-      ? { generatedAt, vehicles: radarVehicles(trips, lookup) }
-      : { generatedAt, ...feed, cells: aggregateDelayCells(trips, lookup, generatedAt / 1000) };
+    const now = Date.now();
+    // RT は秒、地図はミリ秒。鮮度と集計窓は更新失敗時も現在時刻で判定する。
+    const observedAt = Number.isFinite(feedAt) && feedAt > 0 ? feedAt : snapshotAt;
+    if (stale && !(Number.isFinite(observedAt) && observedAt > 0)) throw new Error("観測時刻がありません");
+    const generatedAt = stale ? observedAt * 1000 : now;
+    const body = radar
+      ? { generatedAt, vehicles: radarVehicles(trips, lookup, now / 1000) }
+      : { generatedAt, ...feed, cells: aggregateDelayCells(trips, lookup, now / 1000) };
+    if (stale) {
+      return Response.json({ ...body, stale: true },
+        { headers: { "Cache-Control": "no-store", "X-RT-Stale": "1" } });
+    }
+    memo.body = body;
     const response = Response.json(memo.body, { headers });
     if (edgeCache) await edgeCache.put(cacheKey, response.clone());
     return response;
