@@ -50,7 +50,7 @@ assert.ok(css.includes("h2 { font-size: 1.55rem; }"),
 assert.match(html, /id="delay-map-entry" href="\/delay-map" hidden\b/);
 assert.match(css, /body\.simple-mode #delay-map-entry \{ display: none;/);
 const entryCode = home.slice(home.indexOf("let delayMapEntryBusy"), home.indexOf('document.addEventListener("DOMContentLoaded", refreshDelayMapEntry)'));
-const cell = avgMin => ({ avgMin, s: 32.79, n: 32.81, w: 130.7, e: 130.71 });
+const cell = (avgMin, count = 1) => ({ avgMin, count, s: 32.79, n: 32.81, w: 130.7, e: 130.71 });
 const nodes = {
   "home-view": {},
   "delay-map-entry": { hidden: true, setAttribute(key, value) { this[key] = value; } },
@@ -63,7 +63,7 @@ const storage = new Map();
 const key = "kumamoto-bus-delaymap-entry-cache";
 const storageApi = { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) };
 let requests = 0;
-let payload = { cells: [2, 4, 5, 20, 8].map(cell) };
+let payload = { cells: [cell(32), cell(8), cell(5), cell(2, 3)] };
 const refresh = simple => new Function("$", "element", "simpleMode", "localStorage", "getJson", "Date",
   entryCode + "return refreshDelayMapEntry;")(
   id => nodes[id], () => ({ style: { setProperty(k, v) { this[k] = v; } } }), simple, storageApi,
@@ -78,18 +78,30 @@ await firstOpen;
 assert.equal(nodes["delay-map-entry"].hidden, false);
 assert.deepEqual(blobs().map(b => b.style.width), ["58px", "50px", "44px"]);
 assert.deepEqual(blobs().map(b => b.style["--heat"]), ["#d43a2f", "#d43a2f", "#ef8a2a"]);
-assert.equal(summary.textContent, "いま市内で平均約20分の遅れ");
+assert.equal(summary.textContent, "いま市内で平均約8分の遅れ");
 assert.equal(nodes["delay-map-entry"]["aria-label"], "遅れマップ " + summary.textContent);
 assert.deepEqual(JSON.parse(storage.get(key)).payload, payload);
+// Only the count outside the top three changes (51/6 → 53/7).
+payload = { cells: [cell(32), cell(8), cell(5), cell(2, 4)] };
+await run();
+assert.equal(summary.textContent, "いま市内で平均約7分の遅れ");
+assert.equal(nodes["delay-map-entry"].hidden, true);
 payload = { cells: [cell(7)] };
 await run();
 assert.equal(nodes["delay-map-entry"].hidden, true);
-payload = { cells: [cell(4), cell(8)] };
+payload = { cells: [cell(4), cell(12)] };
 await run();
 assert.equal(nodes["delay-map-entry"].hidden, false);
 payload = { cells: [] };
 await run();
 assert.equal(nodes["delay-map-entry"].hidden, true);
+assert.equal(summary.textContent, "今、遅れているエリアを地図で見る");
+for (const cells of [[cell(8), cell(0, 9)], [cell(8, 0)]]) {
+  payload = { cells };
+  await run();
+  assert.equal(nodes["delay-map-entry"].hidden, true);
+  assert.equal(summary.textContent, "今、遅れているエリアを地図で見る");
+}
 payload = { cells: [cell(2)] };
 await run();
 assert.equal(blobs().length, 0);
@@ -106,7 +118,7 @@ assert.equal(blobs().length, 1);
 assert.equal(blobs()[0].style["--heat"], "#f2c230");
 for (const axis of ["left", "top"]) assert.ok(Math.abs(parseFloat(blobs()[0].style[axis]) - 50) < .001);
 await pending;
-assert.match(summary.textContent, /約3分/);
+assert.match(summary.textContent, /約2分/);
 storage.set(key, JSON.stringify({ at: 200000, payload: { cells: [cell(8)] } }));
 const failedRefresh = refresh(false)();
 assert.equal(summary.textContent, "いま市内で平均約8分の遅れ");
