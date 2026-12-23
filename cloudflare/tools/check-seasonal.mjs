@@ -46,9 +46,9 @@ function compare(data, periods) {
       const { slug } = group.calendar;
       for (const [minute, route, head] of rows) {
         if (operators.has(slug)) {
-          // tripIdx は曜日別の同一便でも異なる。発車の重複件数は保持する。
+          // 改正をまたぐと同名路線の索引が変わるため、名称で比較し、発車の重複件数は保持する。
           const departures = group.departures.get(route) ?? new Map();
-          const key = JSON.stringify([stop, minute, route, head]);
+          const key = JSON.stringify([stop, minute, data.routes[route], data.heads?.[head] ?? head]);
           departures.set(key, (departures.get(key) ?? 0) + 1);
           group.departures.set(route, departures);
         }

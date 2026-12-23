@@ -1,19 +1,21 @@
 {
   "references": {
+    "dentetsu": { "土曜": "20261226", "日曜": "20261227" },
     "sankobus": {
       "土曜": "20261226",
       "日曜": "20261227",
-      "月曜": "20261228"
+      "改正後日曜": "20270110",
+      "改正後月曜": "20270118"
     }
   },
   "days": {
-    "20261229": { "sankobus": { "sameAs": "土曜" } },
-    "20261230": { "sankobus": { "sameAs": "日曜" } },
-    "20261231": { "sankobus": { "differentFrom": "日曜", "label": "特別ダイヤ" } },
-    "20270101": { "sankobus": { "differentFrom": "日曜", "label": "特別ダイヤ" } },
-    "20270102": { "sankobus": { "differentFrom": "日曜", "label": "特別ダイヤ" } },
-    "20270103": { "sankobus": { "sameAs": "日曜" } },
-    "20270104": { "sankobus": { "sameAs": "月曜" } }
+    "20261229": { "sankobus": { "sameAs": "土曜" }, "dentetsu": { "sameAs": "土曜" } },
+    "20261230": { "sankobus": { "sameAs": "日曜" }, "dentetsu": { "sameAs": "日曜" } },
+    "20261231": { "sankobus": { "differentFrom": "日曜", "label": "特別ダイヤ" }, "dentetsu": { "differentFrom": "日曜", "label": "特別ダイヤ" } },
+    "20270101": { "sankobus": { "differentFrom": "日曜", "label": "特別ダイヤ" }, "dentetsu": { "differentFrom": "日曜", "label": "特別ダイヤ" } },
+    "20270102": { "sankobus": { "differentFrom": "日曜", "label": "特別ダイヤ" }, "dentetsu": { "differentFrom": "日曜", "label": "特別ダイヤ" } },
+    "20270103": { "sankobus": { "sameAs": "改正後日曜" }, "dentetsu": { "sameAs": "日曜" } },
+    "20270104": { "sankobus": { "sameAs": "改正後月曜" } }
   },
   "closures": [
     {

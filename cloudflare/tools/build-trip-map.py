@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 from gtfs_inputs import FEEDS, check_feeds
 
-from seasonal_closures import apply_closures, load_closures
+from seasonal_closures import apply_closures, apply_day_patterns, load_closures, load_overrides
 
 ROOT = Path(__file__).resolve().parents[1]
 WEEK = "monday tuesday wednesday thursday friday saturday sunday".split()
@@ -50,6 +50,7 @@ def write_radar_trips(data, entries):
 def main(directory):
     check_feeds(directory)
     closures = load_closures()
+    overrides = load_overrides()
     data = json.loads((ROOT / "public/data.json").read_text())
     stop_indices = {stop["id"]: index for index, stop in enumerate(data["stops"])}
     group_indices = {
@@ -85,10 +86,13 @@ def main(directory):
             for row in read(archive, "calendar_dates"):
                 exceptions[row["service_id"]][int(row["exception_type"]) - 1].append(row["date"])
             service_keys = {}
+            patterns = overrides["dayPatterns"].get(slug, {})
             for row in read(archive, "calendar"):
-                key = calendar_key(slug, "".join(row[day] for day in WEEK), row["start_date"],
-                                   row["end_date"], *exceptions[row["service_id"]])
-                service_keys[row["service_id"]] = key
+                service = row["service_id"]
+                mask = "".join(row[day] for day in WEEK)
+                start, end = row["start_date"], row["end_date"]
+                add, rem = apply_day_patterns(mask, start, end, *exceptions[service], patterns)
+                service_keys[service] = calendar_key(slug, mask, start, end, add, rem)
             # calendar.txt に無く calendar_dates の追加日だけに載る
             # service（臨時便）も、export-data.py と同じ形のグループで
             # 引けるようにする（レビュー第4弾・中7）。
@@ -120,7 +124,9 @@ def main(directory):
                 if key is None:
                     continue
                 route = routes[trip["route_id"]]
-                group = group_indices.get(apply_closures(key, route, closures))
+                stop_names = (data["stops"][stop]["name"] for stop, _ in pattern)
+                group = group_indices.get(apply_closures(
+                    key, route, closures, overrides["suspensions"], stop_names))
                 signature = (group, route, trip["trip_headsign"])
                 for index in by_pattern.get(pattern, ()):
                     if signatures[index] == signature:
