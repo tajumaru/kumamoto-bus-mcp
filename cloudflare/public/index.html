@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="546">
+<meta name="busdoko-app-version" content="547">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -430,9 +430,9 @@ function splashIsDay(now) {
     <form id="stop-form">
       <div class="bar">
         <svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-        <input id="stop-query" type="search" aria-label="バス停名" placeholder="例：桜町バスターミナル" disabled required>
+        <input id="stop-query" type="search" aria-label="バス停名" placeholder="例：水道町" disabled required>
         <button type="button" id="voice-button" aria-pressed="false" disabled hidden>音声で検索</button>
-        <button class="bar-go">検索</button>
+        <button class="bar-go">バス停検索</button>
       </div>
     </form>
     <p id="voice-status" class="muted" role="status" hidden></p>
@@ -455,7 +455,7 @@ function splashIsDay(now) {
     <div id="home-place-favs">
       <div class="row place-favs" id="place-favs" hidden></div>
     </div>
-    <p class="route-step"><span class="route-step-num">1</span>行きたい場所を入れる</p>
+    <p class="route-step"><span class="route-step-num">1</span>地名や施設名を入力する</p>
     <!-- ①は「行き先と時間を決める」ひとまとまり：入力→行き先カード→
          時間指定までを1つの枠に収め、間に区切り線は引かない
          （2026-12-06 本人指摘：時間が分離して見える）。 -->
@@ -465,7 +465,7 @@ function splashIsDay(now) {
         <svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
         <input id="place-query" type="search" aria-label="行き先の地名や施設名" placeholder="例：熊本城" disabled required>
         <button type="button" id="place-voice-button" aria-pressed="false" disabled hidden>音声で検索</button>
-        <button class="bar-go">検索</button>
+        <button class="bar-go">行き先検索</button>
       </div>
     </form>
     <button type="button" id="place-map-pick" class="row" style="width: 100%; margin-top: .5rem" aria-haspopup="dialog">
@@ -538,7 +538,7 @@ function splashIsDay(now) {
         <div class="bar">
           <svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
           <input id="route-origin-query" type="search" aria-label="出発するバス停名" placeholder="例：熊本駅前">
-          <button class="bar-go">検索</button>
+          <button class="bar-go">出発地検索</button>
         </div>
       </form>
       <ul class="results" id="route-origin-results"></ul>
@@ -785,7 +785,7 @@ function splashIsDay(now) {
   </div>
   <form id="my-route-form" hidden>
     <div id="my-route-search">
-      <label id="my-route-query-label" for="my-route-query">乗るバス停</label>
+      <label id="my-route-query-label" for="my-route-query">乗るバス停名を入力</label>
       <div class="bar">
         <input id="my-route-query" type="text" enterkeyhint="done" placeholder="例：熊本駅前">
         <button type="button" id="my-route-clear" class="bar-go" hidden>消す</button>
@@ -806,7 +806,7 @@ function splashIsDay(now) {
       <div id="my-route-rides"></div>
       <p id="my-route-selection" role="status"></p>
       <button type="button" id="my-route-no-time">時刻は決めない</button>
-      <button type="button" id="my-route-save">この内容で登録する</button>
+      <button type="button" id="my-route-save">お気に入りに登録する</button>
     </div>
   </form>
   <p id="my-route-status" role="status"></p>

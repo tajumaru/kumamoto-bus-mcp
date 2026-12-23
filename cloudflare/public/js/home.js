@@ -1167,7 +1167,7 @@ function resetMyRouteForm(open = false) {
   $("my-route-query").disabled = false;
   form.hidden = !open;
   $("my-route-query").value = "";
-  $("my-route-query-label").textContent = "乗るバス停";
+  $("my-route-query-label").textContent = "乗るバス停名を入力";
   $("my-route-search-results").replaceChildren();
   $("my-route-clear").hidden = true;
   $("my-route-more").textContent = "";
@@ -1300,7 +1300,7 @@ function showMyRouteStops() {
     const choice = button(base, () => {
       if (!myRouteFrom) {
         myRouteFrom = name;
-        $("my-route-query-label").textContent = `降りるバス停（${name}から）`;
+        $("my-route-query-label").textContent = `降りるバス停名を入力（${name}から）`;
         $("my-route-query").value = "";
         $("my-route-query").focus();
         showMyRouteStops();
