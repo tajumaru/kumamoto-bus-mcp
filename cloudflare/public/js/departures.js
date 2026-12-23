@@ -1392,6 +1392,25 @@ function departureDirectionItems(remaining, visible, schedule) {
   });
 }
 
+// 中島小学校入口（上益城）の発車便は通潤山荘線のみ。
+const stopNotice = {
+  stopId: "kumabus:100054_9",
+  routeIndexes: [160, 161, 162, 163],
+  ranges: [{ from: 20261218, to: 20261218 }, { from: 20261221, to: 20261225 }],
+  startMinute: 540,
+  endMinute: 1020,
+  text: "工事のため、この時間帯は停車しません",
+};
+
+function stopNoticeVisible(notice, stopId, nowMs) {
+  if (stopId !== notice.stopId) return false;
+  const date = new Date(nowMs + jst * 1000);
+  const day = date.getUTCFullYear() * 10000 + (date.getUTCMonth() + 1) * 100 + date.getUTCDate();
+  const minute = date.getUTCHours() * 60 + date.getUTCMinutes();
+  return notice.startMinute <= minute && minute < notice.endMinute &&
+    notice.ranges.some(({ from, to }) => from <= day && day <= to);
+}
+
 function renderDepartures() {
   if (!selection) return;
   kickTripMap();
@@ -1404,6 +1423,9 @@ function renderDepartures() {
   $("stop-title").textContent = stop ? stopLabel(stop) : selection.stopName;
   const titleRomaji = romajiNode(stop ?? stopsById.get(stopsByName.get(selection.stopName)?.[0]));
   if (titleRomaji) $("stop-title").append(titleRomaji);
+  const notice = $("stop-notice");
+  notice.hidden = !stopNoticeVisible(stopNotice, stop?.id, Date.now());
+  notice.textContent = notice.hidden ? "" : stopNotice.text;
   actions.replaceChildren();
   const headIcons = $("stop-head-icons");
   headIcons.replaceChildren();
