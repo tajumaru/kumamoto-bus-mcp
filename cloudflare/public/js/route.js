@@ -2006,7 +2006,7 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
       if (!isCurrent()) return [];
       addTransferCard(transfer, dominatedByDirect);
     }
-    cards.sort((a, b) => b.arr - a.arr);
+    cards.sort((a, b) => b.dep - a.dep);
   } else {
     for (const candidate of directOptions(originName, destinationIds, earliest ?? now, withLive, destWalkSeconds)) {
       if (earliest !== null && candidate.dep < earliest) continue;
@@ -2139,6 +2139,10 @@ async function routeCardsWithTram(cards, originName, destinationIds, now, deadli
   const tramCards = tram && search ? await search.collectTramCards(tram, originName, destinationIds, now,
     deadline, marks, destination, isCurrent, originPoint) : [];
   return [...cards, ...tramCards].sort((a, b) => routeCardArrival(a) - routeCardArrival(b));
+}
+
+function routeCardDeparture(card) {
+  return card.dep - (card.candidate.walkOriginMinutes ?? 0) * 60;
 }
 
 function routeCardArrival(card) {
@@ -2470,12 +2474,9 @@ async function renderRouteResults(refreshBusTimes = true) {
     if (!isCurrent()) return;
     if (directOnly) cards = cards.filter(card => card.kind === "direct");
   }
-  // 到着指定では、市電込みでも並びを「着く時刻が指定時刻に近い順」
-  // （遅く出られる順）にそろえる。routeCardsWithTram は着くのが
-  // 早い順に並べ直すため、ここで目的地への到着（徒歩込み）で
-  // 並べ直す。バスだけの時も同じ物差しでそろえる。
+  // 市電や別の停留所を含め、乗り場までの徒歩を引いた出発時刻でそろえる。
   if (deadline !== null && cards.length) {
-    cards.sort((a, b) => routeCardArrival(b) - routeCardArrival(a));
+    cards.sort((a, b) => routeCardDeparture(b) - routeCardDeparture(a));
   }
   waiting.remove();
   if (fullLoadFailed) {

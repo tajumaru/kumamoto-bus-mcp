@@ -133,7 +133,7 @@ const dataFactory = new Function(
   `${sliceFunction("transferWalkOption")}\n${sliceFunction("destWalkMinutes")}\n` +
   `${sliceFunction("routeCardArrival")}\n` +
   `async ${sliceFunction("collectRouteCards")}\nasync ${sliceFunction("nearestMissCards")}\n` +
-  "const ensureStopDepartures = () => null;\n" +
+  "const ensureStopDepartures = () => null, currentTrip = () => null;\n" +
   "return { arriveByOptions, afterDeadlineOptions, collectRouteCards, nearestMissCards };",
 );
 
@@ -156,6 +156,18 @@ function makeDataEnv(tripList, times) {
     (t, walk) => ({ walkFrom: t.transferName, walkMinutes: walk.walkMinutes, total: walk.total }));
 }
 
+// 10時着指定。到着の早い順・遅い順のどちらで3件に絞っても有力な便が落ちる。
+{
+  const rides = [[530, 550], [540, 599], [545, 560], [550, 580], [570, 595]];
+  const env = makeDataEnv(rides.map(([dep, arr]) => [[0, dep], [1, arr]]),
+    { o: { 0: rides.map(([dep], i) => [dep, 0, 0, i]) }, d: {} });
+  for (const withLive of [false, true]) {
+    const options = env.arriveByOptions("出発地", new Set(["d"]), at(600), at(500),
+      { earliest: at(510), withLive });
+    assert.deepEqual(options.map(c => c.dep), [at(570), at(550), at(545)]);
+  }
+}
+
 // 便：7:30着・7:55着（8:00に間に合う）、8:12着・8:40着（間に合わない）
 const allTrips = [
   [[0, 430], [1, 450]],
@@ -170,7 +182,7 @@ const allTimes = { "o": { 0: [[430, 0, 0, 0], [460, 0, 0, 1], [480, 0, 0, 2], [5
   const deadline = at(480); // 8:00
   const meets = env.arriveByOptions("出発地", new Set(["d"]), deadline, now, {});
   assert.deepEqual(meets.map(c => c.arr), [at(475), at(450)],
-    "間に合う便は着く時刻が締切に近い順（従来どおり）");
+    "間に合う便は遅く出られる順");
   const misses = env.afterDeadlineOptions("出発地", new Set(["d"]), deadline, now, {});
   assert.deepEqual(misses.map(c => c.arr), [at(492), at(520)],
     "間に合わない便は到着が早い順に並ぶ");

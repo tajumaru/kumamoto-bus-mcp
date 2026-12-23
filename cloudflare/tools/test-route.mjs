@@ -21,6 +21,21 @@ function sliceFunction(name) {
   return html.slice(start, html.indexOf("\n}\n", start) + 3);
 }
 
+// 到着指定の最終表示順。乗り場までの徒歩が異なると順序が逆転する。
+{
+  const render = sliceFunction("renderRouteResults");
+  const sort = render.match(/if \(deadline !== null && cards.length\) \{[^}]+\}/)?.[0];
+  assert.ok(sort);
+  const order = new Function("cards", "deadline",
+    sliceFunction("routeCardDeparture") + sort + "\nreturn cards.map(card => card.dep);");
+  const slow = { dep: 540 * 60, arr: 599 * 60, candidate: {} };
+  const fast = { dep: 570 * 60, arr: 595 * 60, candidate: {} };
+  assert.deepEqual(order([slow, fast], 600 * 60), [fast.dep, slow.dep]);
+  fast.candidate.walkOriginMinutes = 35;
+  assert.deepEqual(order([fast, slow], 600 * 60), [slow.dep, fast.dep]);
+  assert.deepEqual(order([fast, slow], null), [fast.dep, slow.dep]);
+}
+
 const reachStart = html.indexOf("function transferWalkMinutes");
 assert.ok(reachStart >= 0, "transferWalkMinutes が無い");
 const transferStart = html.indexOf("function transferOptions");
