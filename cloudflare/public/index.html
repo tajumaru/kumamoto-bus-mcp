@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="549">
+<meta name="busdoko-app-version" content="550">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -517,7 +517,7 @@ function splashIsDay(now) {
         <input type="time" id="arrive-by-time" aria-label="出発時刻">
       </div>
     </div>
-    <div class="route-tram">
+    <div class="route-tram" id="route-tram">
       <button type="button" id="route-tram-toggle" aria-pressed="false" aria-describedby="route-tram-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.4 12 3l3 2.4"/><rect x="5" y="5.4" width="14" height="10.6" rx="2"/><path d="M5 10.6h14"/><circle cx="9" cy="13.4" r=".7" fill="currentColor" stroke="none"/><circle cx="15" cy="13.4" r=".7" fill="currentColor" stroke="none"/><path d="M8.5 16l-1.6 4.2M15.5 16l1.6 4.2"/></svg>市電も含める</button>
       <button type="button" id="route-direct-toggle" aria-pressed="false">乗り換えなし</button>
       <small id="route-tram-note" class="muted">市電は時刻表のみ（遅れは反映されません）</small>
@@ -528,22 +528,24 @@ function splashIsDay(now) {
     <p id="nearby-heading" class="route-heading" hidden>行き先の近くのバス停（近い順）</p>
     <ul class="results" id="nearby"></ul>
     <div id="route-panel" hidden>
-      <p class="route-step"><span class="route-step-num">2</span>出発地を確認する</p>
-      <p id="route-origin-label" class="route-origin-label"></p>
-      <div class="row">
-        <button type="button" id="route-geo-button">現在地を使う</button>
-        <button type="button" id="route-origin-change">バス停名で変更</button>
-        <button type="button" id="route-origin-selected" hidden></button>
-      </div>
-      <form id="route-origin-form" hidden>
-        <div class="bar">
-          <svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-          <input id="route-origin-query" type="search" aria-label="出発するバス停名" placeholder="例：熊本駅前">
-          <button class="bar-go">出発地検索</button>
+      <div id="route-origin-step">
+        <p class="route-step"><span class="route-step-num">2</span>出発地を確認する</p>
+        <p id="route-origin-label" class="route-origin-label"></p>
+        <div class="row">
+          <button type="button" id="route-geo-button">現在地を使う</button>
+          <button type="button" id="route-origin-change">バス停名で変更</button>
+          <button type="button" id="route-origin-selected" hidden></button>
         </div>
-      </form>
-      <ul class="results" id="route-origin-results"></ul>
-      <p id="route-origin-status" class="muted" role="status" hidden></p>
+        <form id="route-origin-form" hidden>
+          <div class="bar">
+            <svg class="bar-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+            <input id="route-origin-query" type="search" aria-label="出発するバス停名" placeholder="例：熊本駅前">
+            <button class="bar-go">出発地検索</button>
+          </div>
+        </form>
+        <ul class="results" id="route-origin-results"></ul>
+        <p id="route-origin-status" class="muted" role="status" hidden></p>
+      </div>
       <p class="route-step"><span class="route-step-num">3</span>行き方を見る</p>
       <div id="route-results"></div>
     </div>

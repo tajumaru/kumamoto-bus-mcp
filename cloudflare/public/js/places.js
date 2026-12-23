@@ -178,8 +178,10 @@ $("place-fav-toggle")?.addEventListener("click", () => {
 });
 
 function updateRouteOptionsVisibility(alreadyHome) {
-  const time = $("route-time");
-  if (time) time.hidden = alreadyHome;
+  for (const id of ["route-time", "route-tram", "route-origin-step"]) {
+    const group = $(id);
+    if (group) group.hidden = alreadyHome;
+  }
   $("nearby").hidden = alreadyHome;
   // 行き先が未選択の時と地図から選んだ時は、元々見出しを出さない。
   $("nearby-heading").hidden = alreadyHome || !routeDestination?.place || !!routeDestination.fromMapPick;
