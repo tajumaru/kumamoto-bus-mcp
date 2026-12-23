@@ -225,11 +225,24 @@
   .bar input::placeholder { color: #a39c88; }
   .bar-go { flex: none; border: 0; border-radius: 999px; background: var(--primary); color: var(--primary-ink);
     font-weight: 700; padding: .62rem 1.05rem; box-shadow: none; }
+  :is(#stop-form, #place-form, #route-origin-form, #my-route-form) .bar input { min-height: 44px; }
+  :is(#stop-form, #place-form, #route-origin-form, #my-route-form) .bar input::placeholder { color: #665f50; opacity: 1; }
+  :is(#stop-form, #place-form, #route-origin-form) .bar-go { padding-inline: .7rem; min-height: 44px; }
+  /* 狭い画面では入力例を残し、収まらない検索ボタンだけを次の行へ。 */
+  @media (max-width: 380px) {
+    :is(#stop-form, #place-form, #route-origin-form) .bar-icon { display: none; }
+    :is(#stop-form, #place-form, #route-origin-form) .bar { flex-wrap: wrap; border-radius: 1.75rem; }
+    :is(#stop-form, #place-form, #route-origin-form) .bar input { flex: 100 1 6em; }
+    :is(#stop-form, #place-form, #route-origin-form) .bar-go { flex: 1 0 auto; }
+  }
+  #stop-results button, #places button, #route-origin-results button,
+  #place-map-pick, #route-reset, #arrive-by-time, #route-tram-toggle, #route-direct-toggle,
+  #route-geo-button, #route-origin-change { min-height: 44px; }
   .bar-go:hover { background: var(--primary-dark); }
   /* 音声ボタンはバー内の丸いマイクボタンにする。JS が textContent で
      「音声で検索／聞き取り中…」を差し替えるので、文字は読み上げ用に
      残したまま font-size: 0 で隠し、アイコンはマスクで currentColor 追随させる。 */
-  #voice-button, #place-voice-button { flex: none; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; border-radius: 50%;
+  #voice-button, #place-voice-button { flex: none; width: max(44px, 2.5rem); height: max(44px, 2.5rem); padding: 0; border: 0; border-radius: 50%;
     background: var(--surface); color: var(--primary); box-shadow: none; font-size: 0;
     display: inline-flex; align-items: center; justify-content: center; }
   #voice-button::before, #place-voice-button::before { content: ""; width: 1.05rem; height: 1.05rem; background: currentColor;
@@ -1689,6 +1702,8 @@
   #my-route-picker button { min-height: 46px; padding: .45rem .65rem; border-radius: 2rem; }
   #my-route-no-time, #my-route-save { width: 100%; margin-bottom: .65rem; }
   #my-route-picker button[aria-pressed="true"], #my-route-save { background: #15181a; color: white; }
+  #my-route-picker #my-route-no-time[aria-pressed="true"] { background: #fff4cf; color: #15181a; border: 2px solid currentColor; }
+  #my-route-picker #my-route-no-time[aria-pressed="true"]::before { content: "✓ "; }
   #my-route-count, #my-route-pair, #my-route-selection, #my-route-save { font-weight: 700; }
   .my-route-timetable { display: flex; align-items: flex-start; gap: .5rem; }
   #my-route-hour:not(:empty) {
