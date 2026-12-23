@@ -171,8 +171,9 @@ async function start() {
 
   function initializeLiteTimetable(liteData) {
     data = liteData;
-    timetableChunks = { times: new Map(), trips: new Map() };
+    timetableChunks = { arrivals: new Map(), times: new Map(), trips: new Map() };
     data.times = {};
+    data.arrivals = {};
     data.trips = [];
     data.routes = [];
     data.heads = [];

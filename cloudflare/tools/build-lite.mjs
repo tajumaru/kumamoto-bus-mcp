@@ -21,7 +21,7 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 
 const source = new URL("../public/data.json", import.meta.url);
 const target = new URL("../public/stops-lite.json", import.meta.url);
@@ -44,9 +44,15 @@ const slimStop = stop => {
 };
 // 降車専用の停留所も含め、運行情報の対象路線を照合できるようにする。
 const tripRoutes = [];
+const pickupMeta = [];
 for (const byGroup of Object.values(data.times)) {
-  for (const rows of Object.values(byGroup)) {
-    for (const [, route, , trip] of rows) tripRoutes[trip] = route;
+  for (const [group, rows] of Object.entries(byGroup)) {
+    for (const [, route, head, trip] of rows) {
+      tripRoutes[trip] = route;
+      // pickupCalls と同じく、最初の路線・行き先と全運行グループを採用する。
+      const meta = pickupMeta[trip] ??= { route, head, groups: new Set() };
+      meta.groups.add(Number(group));
+    }
   }
 }
 const stopRoutes = data.stops.map(() => new Set());
@@ -64,6 +70,26 @@ const lite = {
   tripChunkCount: 256,
   stops: data.stops.map(slimStop),
 };
+// 発車のない終点・降車専用区間も含め、times と同じ停留所範囲で分割する。
+const arrivals = data.stops.map(() => []);
+data.trips.forEach((calls, trip) => {
+  const meta = pickupMeta[trip];
+  if (!meta) return;
+  const groups = [...meta.groups];
+  calls.forEach(([stop, minutes, noDrop], position) => {
+    arrivals[stop].push([trip, position, minutes, meta.route, meta.head, groups, noDrop ?? 0]);
+  });
+});
+const arrivalsDir = new URL("../public/arrivals-chunks/", import.meta.url);
+await mkdir(arrivalsDir, { recursive: true });
+const buckets = Array.from({ length: lite.chunkCount }, () => ({}));
+data.stops.forEach(({ id }, index) => {
+  buckets[Math.floor(index * lite.chunkCount / data.stops.length)][id] = arrivals[index];
+});
+for (const [bucket, entries] of buckets.entries()) {
+  await writeFile(new URL(`arrivals-${bucket}.json`, arrivalsDir), JSON.stringify({ version, arrivals: entries }));
+}
+
 const liteText = JSON.stringify(lite);
 await writeFile(target, liteText);
 console.log(`stops-lite.json を生成しました（${Buffer.byteLength(liteText)} バイト、バス停 ${lite.stops.length} 件）`);

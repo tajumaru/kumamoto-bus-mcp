@@ -14,9 +14,9 @@ const html = pageHtml + "\n" + scriptParts.join("\n");
 const source = html.slice(html.indexOf("function timetableBucket"), html.indexOf("// trip-map.json（便と RT の照合表）"));
 const makeLoader = new Function("getJson", "fetchRecoveryTimetable", `
   const data = { version: "v", stops: [{ id: "a" }, { id: "b" }],
-    tripCount: 65, chunkCount: 32, times: {}, trips: [] };
+    tripCount: 65, chunkCount: 32, arrivals: {}, times: {}, trips: [] };
   const stopIndexById = new Map(data.stops.map((stop, index) => [stop.id, index]));
-  let timetableChunks = { times: new Map(), trips: new Map() };
+  let timetableChunks = { arrivals: new Map(), times: new Map(), trips: new Map() };
   let fullLoadFailed = false;
   let routeInfoReady = true;
   let geoReady = true;
@@ -27,7 +27,7 @@ const makeLoader = new Function("getJson", "fetchRecoveryTimetable", `
   const purgeVersionedDataCache = () => {};
   const dropFullTimetableCache = () => {};
   ${source}
-  return { data, timetableBucket, ensureTimesForStops, ensureTripsFor };
+  return { data, timetableBucket, ensureArrivalsForStops, ensureTimesForStops, ensureTripsFor };
 `);
 const requests = [];
 let finish;
@@ -122,3 +122,14 @@ assert.equal(await loader6.ensureTimesForStops(["b"]), true);
 assert.deepEqual(loader6.data.times.b, {}, "空の項目があるバス停は読み込み済みとして扱う");
 assert.equal(loader6.ensureTimesForStops(["b"]), null);
 console.log("test-chunks: OK");
+
+for (const chunk of [{ version: "old", arrivals: { a: [] } }, { version: "v", arrivals: {} }]) {
+  const urls = [];
+  const arrivalLoader = makeLoader(async url => {
+    urls.push(url);
+    return url.endsWith("data.json") ? full : chunk;
+  });
+  assert.equal(await arrivalLoader.ensureArrivalsForStops(["a"]), true);
+  assert.deepEqual(urls, ["./arrivals-chunks/arrivals-0.json", "./data.json"]);
+  assert.equal(arrivalLoader.data.trips, full.trips);
+}

@@ -3608,12 +3608,13 @@ async function selectPickupStop(name) {
   again.onclick = openPickup;
   panel.replaceChildren(message, again);
   window.scrollTo({ top: 0 });
-  if (!fullLoaded || fullLoadFailed || !await loadFullTimetable().catch(() => false)) {
+  const calls = fullLoaded && !fullLoadFailed && await loadPickupCalls(name).catch(() => null);
+  if (!calls) {
     if (pickup === state) message.textContent = "時刻表を読み込めませんでした";
     return;
   }
   if (pickup !== state) return;
-  state.calls = pickupCalls(name);
+  state.calls = calls;
   renderPickup();
   syncRtPolling();
   await ensureTripMap();

@@ -11,7 +11,7 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v551";
+const CACHE_NAME = "busdoko-v552";
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
@@ -167,7 +167,7 @@ self.addEventListener("fetch", event => {
 
   url.search = "";
   const key = url.href;
-  const cache = caches.open((DATA_PATHS.has(url.pathname) || /^(?:\/times-chunks\/times|\/trips-chunks\/trips)-\d+\.json$/.test(url.pathname))
+  const cache = caches.open((DATA_PATHS.has(url.pathname) || /^(?:\/arrivals-chunks\/arrivals|\/times-chunks\/times|\/trips-chunks\/trips)-\d+\.json$/.test(url.pathname))
     ? DATA_CACHE_NAME : CACHE_NAME);
   const cached = cache.then(store => store.match(key)).catch(() => null);
   const networkFirst = url.pathname === "/events.json";

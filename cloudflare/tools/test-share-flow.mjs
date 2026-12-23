@@ -77,7 +77,7 @@ test("UX-06 読込中も失敗後もバス停を選び直せる", async () => {
   ctx.fullLoaded = true;
   ctx.fullLoadFailed = false;
   const pending = Promise.withResolvers();
-  ctx.loadFullTimetable = () => pending.promise;
+  ctx.loadPickupCalls = () => pending.promise;
   ctx.openPickup = () => {};
   const loading = ctx.selectPickupStop("駅");
   const panel = ctx.$("pickup-result");
