@@ -54,7 +54,7 @@ function sliceFunction(name) {
     "行き先ごとの指定が反映されない");
 
   // 表示と送信に同じ実効値を使う。
-  assert.ok(simpleJs.includes('乗るバス停：${board ? board.name : "まだ"}'));
+  assert.ok(simpleJs.includes('乗るバス停（任意）：${board ? board.name : "未指定"}'));
   assert.ok(simpleJs.includes("familyBoardEditIndex"), "探し直し中の状態を持っていない");
   // リンク作成は実効値で組み立てる（画面表示と中身を揃える）。
   assert.ok(simpleJs.includes("const board = familyBoardFor(dest);"), "リンク作成が実効値を使っていない");
@@ -124,8 +124,8 @@ function sliceFunction(name) {
   assert.ok(!simpleJs.includes('element("button", "やめる", "family-board-clear")'), "「やめる」のテキストボタンが残っている");
   assert.ok(!simpleJs.includes('"やめる", "family-board-clear"'), "「やめる」のテキストボタンが残っている");
   assert.ok(style.includes(".family-remove-icon"), "✕ボタンの CSS が無い");
-  // 「変える」は取り消しではないのでテキストのまま。
-  assert.ok(simpleJs.includes('element("button", "変える", "family-board-clear")'), "「変える」が消えている");
+  // 「選ぶ」は取り消しではないのでテキストのまま。
+  assert.ok(simpleJs.includes('element("button", "選ぶ", "family-board-clear")'), "「選ぶ」が消えている");
 }
 
 // --- 7. LINE 内ブラウザで開いた時の開き直し案内（受け取り側） ---

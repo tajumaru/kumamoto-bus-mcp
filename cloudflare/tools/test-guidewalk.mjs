@@ -27,7 +27,7 @@ function sliceFunction(name) {
 function cautionParts() {
   const decl = /const TRANSFER_CAUTION_MARGIN_MINUTES = \d+;/.exec(html);
   assert.ok(decl, "TRANSFER_CAUTION_MARGIN_MINUTES が無い");
-  return `${decl[0]}\n${sliceFunction("transferMarginMinutes")}\n${sliceFunction("transferCautionText")}\n`;
+  return `${decl[0]}\n${sliceFunction("transferTimeText")}\n${sliceFunction("transferMarginMinutes")}\n${sliceFunction("transferCautionText")}\n`;
 }
 
 // 実データからバス停（id・名前・座標）を組み立てる。
@@ -110,7 +110,7 @@ const transferSteps = itineraryGuideSteps("transfer", {
 assert.deepEqual(transferSteps.filter(step => step.divider).map(step => [step.divider, step.head]), [
   ["break", "乗り換え停留所で乗り換え"], ["walk", "行き先まで歩く"],
 ]);
-assert.match(transferSteps.find(step => step.divider === "break").sub, /待ち約5分.*徒歩 約3分/);
+assert.match(transferSteps.find(step => step.divider === "break").sub, /乗換5分（徒歩3分、余裕2分）/);
 
 // 所要はバス区間（24分）に徒歩（4分）を含めた約28分になる。
 assert.equal(durationText((item.arr - item.dep) / 60 + item.walkDestMinutes), "約28分");

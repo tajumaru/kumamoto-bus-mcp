@@ -26,7 +26,7 @@ assert.deepEqual(headers.map((m) => plain(m[1]).replace(/\s/g, "")), [
   "熊本市電均一運賃（大人200円）",
 ]);
 
-const rows = [...table.matchAll(/<tr>\s*<th scope="row">(.*?)<\/th>([\s\S]*?)<\/tr>/g)];
+const rows = [...table.matchAll(/<tr>\s*<th scope="row"(?: class="kumamon")?>(.*?)<\/th>([\s\S]*?)<\/tr>/g)];
 const both = "乗る時と降りる時、両方タッチ";
 assert.deepEqual(rows.map(([, label, cells]) => [
   plain(label),
@@ -34,7 +34,7 @@ assert.deepEqual(rows.map(([, label, cells]) => [
 ]), [
   ["全国の交通系IC", "使えないSuica・SUGOCA・nimocaなど2024年11月に終了", "使える" + both],
   ["タッチ決済", "使えるクレジットカード等" + both, "使える降りる時だけタッチ"],
-  ["くまモンのIC CARD", "使える2027年9月30日まで", "使える" + both],
+  ["くまモンのICカード", "使える2027年9月30日まで", "使える" + both],
   ["現金", "使える乗る時に整理券を取り、降りる時に払う。おつりは出ません（両替機あり）", "使える"],
 ]);
 assert.match(rows[0][2], /^\s*<td><strong class="unavailable">使えない<\/strong>/);

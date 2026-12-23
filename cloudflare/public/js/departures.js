@@ -483,10 +483,11 @@ function transferMarginMinutes(wait, walkMinutes) {
 // 乗り換え注意の文言。注意が要らない時は null。余裕ゼロは「余裕なし」
 // と強く言い、マイナス（計算上間に合わない）はさらに強く伝える
 // （検索側で除外済みのため通常は現れないが、表示側でも正直に出す）。
-function transferCautionText(wait, walkMinutes) {
+function transferCautionText(wait, walkMinutes, marginShown = false) {
   const margin = transferMarginMinutes(wait, walkMinutes);
   if (margin > TRANSFER_CAUTION_MARGIN_MINUTES) return null;
   if (margin < 0) return "乗り換え注意（余裕なし・間に合わないおそれがあります）";
+  if (marginShown) return "乗り換え注意";
   if (margin === 0) return "乗り換え注意（余裕なし）";
   return `乗り換え注意（余裕 約${Math.max(1, Math.floor(margin))}分）`;
 }
@@ -704,7 +705,7 @@ function arriveBySelected() {
 function setTimeMode(arrive) {
   $("time-mode-depart").setAttribute("aria-pressed", String(!arrive));
   $("time-mode-arrive").setAttribute("aria-pressed", String(arrive));
-  const label = arrive ? "着きたい時間" : "出発する時間";
+  const label = arrive ? "到着時刻" : "出発時刻";
   $("arrive-by-time").setAttribute("aria-label", label);
   renderRouteResults();
 }
@@ -1504,6 +1505,7 @@ function renderDepartures() {
   let nextDayHeadingShown = false;
   let firstBus = true;
   let directionHeading = null;
+  let hasUnconfirmed = false;
   for (const item of displayItems) {
     if (item.heading) {
       directionHeading = item.heading;
@@ -1526,6 +1528,7 @@ function renderDepartures() {
     const row = element("div", undefined, "row");
     const line = { stopId: bus.stopId, route: String(bus.route), head: String(bus.head) };
     const pending = unconfirmedDeparture(bus, now);
+    if (pending) hasUnconfirmed = true;
     row.append(element("time", nextDayPrefix(bus, midnight) + timeText(bus.predicted)),
       // 運行情報が無い便は、長い説明文でなくバッジでひと目で分かる
       // 形にする（2026-12-10 本人指示）。
@@ -1540,7 +1543,6 @@ function renderDepartures() {
       ? `${data.heads[bus.head]}行き`
       : `${routeName} ／ ${data.heads[bus.head]}行き`, "line"));
     if (cardVia) card.append(element("small", `経由：${cardVia}`, "muted"));
-    if (pending) card.append(element("small", "遅れている可能性があります。", "muted"));
     if (fares.flat?.[bus.route]) card.append(element("small", `運賃 ${fares.flat[bus.route]}円（全区間均一）`, "muted"));
     appendDepartureDetails(card, bus);
     if (item.folded) {
@@ -1548,6 +1550,9 @@ function renderDepartures() {
       foldedCards.push(card);
     }
     list.append(card);
+  }
+  if (hasUnconfirmed) {
+    list.prepend(element("p", "運行情報なし：遅れている可能性があります。", "muted"));
   }
   // 畳んだ翌日分がある時は、行き先候補の畳みと同じ流儀のボタンで
   // 開けるようにする（破線のピル＋本数の明示＋aria-expanded）。
@@ -2124,7 +2129,10 @@ const PICKUP_AGENCY_NAMES = { sankobus: "産交バス", toshibus: "都市バス"
 function pickupLabel(bus) {
   const { routeName, chainOnly } = routeParts(bus);
   const agency = stopsById.get(bus.stopId).agency;
-  return [PICKUP_AGENCY_NAMES[agency] || agency, chainOnly ? "" : routeName].filter(Boolean).join(" ");
+  const operator = PICKUP_AGENCY_NAMES[agency] || agency;
+  const name = routeName.trim();
+  const operatorOnly = name === operator || name === operator?.replace(/バス$/, "");
+  return [operator, chainOnly || operatorOnly ? "" : routeName].filter(Boolean).join(" ");
 }
 
 function pickupMessage(bus) {

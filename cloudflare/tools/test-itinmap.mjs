@@ -29,7 +29,7 @@ function sliceAsyncFunction(name) {
 function cautionParts() {
   const decl = /const TRANSFER_CAUTION_MARGIN_MINUTES = \d+;/.exec(html);
   assert.ok(decl, "TRANSFER_CAUTION_MARGIN_MINUTES が無い");
-  return `${decl[0]}\n${sliceFunction("transferMarginMinutes")}\n${sliceFunction("transferCautionText")}\n`;
+  return `${decl[0]}\n${sliceFunction("transferTimeText")}\n${sliceFunction("transferMarginMinutes")}\n${sliceFunction("transferCautionText")}\n`;
 }
 
 const factory = new Function(

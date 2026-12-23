@@ -152,6 +152,12 @@ function directCard(candidate, now) {
     `${candidate.originName} ${timeText(candidate.dep)}発、${candidate.arrStopName} ${timeText(candidate.arr)}着の直通便の行き方`);
 }
 
+function transferTimeText({ wait, transferWalkMinutes }) {
+  const minutes = Math.floor(wait / 60);
+  const walk = transferWalkMinutes ?? 0;
+  return `乗換${minutes}分（徒歩${walk}分、余裕${Math.max(0, minutes - walk)}分）`;
+}
+
 // 旅程カード（乗り換え1回）：1本目 → 乗り換えバス停と待ち時間 →
 // 2本目 → 到着バス停・時刻・所要時間を縦に並べる。
 function transferCard(t, now) {
@@ -161,10 +167,6 @@ function transferCard(t, now) {
     element("time", `${dayPrefixOf(t.dep1, now)}${timeText(t.dep1)}`),
     element("span", `${t.originName} 発`, "itin-stop"),
     element("span", "乗り換え1回", "itin-tag"));
-  // 待ち時間は実態どおりに出す（0分を「約1分」とは言わない）。
-  // 離れたのりばへの乗り換えは、のりば間の徒歩も併記する。
-  const waitText = t.wait < 60 ? "待ちなし" : `待ち約${Math.round(t.wait / 60)}分`;
-  const walkText = t.transferWalkMinutes ? `・のりば間 徒歩 約${t.transferWalkMinutes}分` : "";
   card.append(departureRow,
     t.hasTram ? tramRouteLine(t.ride1) : element("p", routeLineLabel(t.route1, t.head1), "line"));
   if (Number.isFinite(t.arrTransfer)) {
@@ -175,10 +177,10 @@ function transferCard(t, now) {
     card.append(transferArrivalRow);
   }
   const transferLabel = t.transferBoardName && t.transferBoardName !== t.transferName
-    ? `${t.transferName} → ${t.transferBoardName}で乗り換え` : `${t.transferName}で乗り換え`;
-  card.append(element("p", `↓ ${transferLabel}（${waitText}${walkText}）`, "itin-change"));
+    ? `${t.transferName} → ${t.transferBoardName}` : t.transferName;
+  card.append(element("p", `↓ ${transferLabel} ${transferTimeText(t)}`, "itin-change"));
   // 実質の余裕（待ち − のりば間の徒歩）が3分以下なら注意を目立たせる。
-  const caution = transferCautionText(t.wait, t.transferWalkMinutes);
+  const caution = transferCautionText(t.wait, t.transferWalkMinutes, true);
   if (caution) card.append(element("p", caution, "itin-caution"));
   if (t.walkOriginMinutes) {
     card.append(element("p",
@@ -339,12 +341,10 @@ function itineraryGuideSteps(kind, item, walk, now) {
     }
     alight(item.arrTransfer, item.transferName,
       item.transferPfFrom ? `${item.transferPfFrom}のりばに着きます。ここで降ります` : "ここで降ります", "break");
-    const waitText = item.wait < 60 ? "待ちなし" : `待ち約${Math.round(item.wait / 60)}分`;
-    const walkText = item.transferWalkMinutes ? `・のりば間 徒歩 約${item.transferWalkMinutes}分` : "";
     const boardName = item.transferBoardName ?? item.transferName;
     const transferLabel = boardName === item.transferName ? item.transferName : `${item.transferName} → ${boardName}`;
-    steps.push({ time: null, head: `${transferLabel}で乗り換え`, sub: `${waitText}${walkText}`,
-      caution: transferCautionText(item.wait, item.transferWalkMinutes),
+    steps.push({ time: null, head: `${transferLabel}で乗り換え`, sub: transferTimeText(item),
+      caution: transferCautionText(item.wait, item.transferWalkMinutes, true),
       leg: null, stop: false, divider: "break", link: null });
     board(item.dep2, boardName, item.route2, item.head2,
       { ...item.ride2, index: item.index2, boardName, boardTime: item.dep2, route: item.route2, head: item.head2 },
@@ -672,7 +672,7 @@ function buildItineraryShareText(kind, item, walk, now) {
       // 乗る行：路線と行き先を括弧で添える（「に乗ります」は落とす）。
       lines.push(`${prefix}${step.head}（${step.sub.replace(/ に乗ります$/, "")}）`);
     } else if (step.divider === "break") {
-      lines.push(`${step.head}（${step.sub}）`);
+      lines.push(`${step.head} ${step.sub}`);
     } else if (step.divider === "walk") {
       // 徒歩の区切り行は、本文（「○○から徒歩 約○分」）だけで足りる。
       lines.push(step.sub);

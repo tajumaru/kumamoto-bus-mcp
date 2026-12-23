@@ -115,8 +115,8 @@ for (const [index, { slug, name, yomi, lat, lon }] of stops.entries()) {
 const [indexPage, boardScript, sitemap] = original.slice(-3);
 assert.ok(indexPage.includes(`<link rel="canonical" href="${site}/stop/">`));
 assert.ok(indexPage.includes('<a class="cta" href="/">トップページ</a>'));
-const indexLinks = html => [...html.matchAll(/<a href="\/stop\/([^/]+)\/">([^<]+)<\/a>/g)]
-  .map(([, slug, name]) => ({ slug, name }));
+const indexLinks = html => [...html.matchAll(/<a class="row" href="\/stop\/([^/]+)\/"><div>([^<]+)<br><span class="cnt">([^<]+)<\/span><\/div><\/a>/g)]
+  .map(([, slug, name, reading]) => ({ slug, name, reading }));
 const sections = [...indexPage.matchAll(/<section class="card">\s*<h2>([^<]+)<\/h2>\s*<ul>([\s\S]*?)<\/ul>\s*<\/section>/g)];
 const expectedRows = [
   ["あ行", /^[ぁ-お]/], ["か行", /^[か-こゕゖ]/], ["さ行", /^[さ-そ]/],
@@ -131,7 +131,7 @@ const readings = stops.map(({ slug, name, yomi }) => ({
 const expectedLinks = expectedRows.flatMap(([label, initial], index) => {
   const links = readings.filter(({ reading }) => initial.test(reading.normalize("NFD")))
     .sort((a, b) => a.reading.localeCompare(b.reading, "ja"))
-    .map(({ slug, name }) => ({ slug, name }));
+    .map(({ slug, name, reading }) => ({ slug, name, reading }));
   assert.ok(links.length, label);
   assert.deepEqual(indexLinks(sections[index][2]), links, label);
   return links;
