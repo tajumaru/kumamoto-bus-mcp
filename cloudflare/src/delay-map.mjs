@@ -82,11 +82,13 @@ function cellsFromGrid(grid, minimum) {
   }));
 }
 
-export function radarVehicles(trips, lite) {
+export function radarVehicles(trips, lite, nowSec = Date.now() / 1000) {
   const vehicles = [];
   for (const [id, trip] of Object.entries(trips)) {
     const { lat, lon } = trip?.vehicle ?? {};
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    // RT 全体の鮮度判定と同じく、観測から2分を超えた位置は除く。
+    if (Number.isFinite(trip.vehicleAt) && nowSec - trip.vehicleAt > 120) continue;
     const label = lite?.labels?.[lite.trips?.[id]];
     const [headsign, route] = Array.isArray(label) ? label : [];
     vehicles.push({

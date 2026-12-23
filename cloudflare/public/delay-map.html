@@ -241,12 +241,12 @@
     tweens.set(rect, requestAnimationFrame(step));
   }
 
-  function paint({ generatedAt, feedStatus, cells: data, daysRecorded: days }) {
+  function paint({ generatedAt, stale, feedStatus, cells: data, daysRecorded: days }) {
     if (!Number.isFinite(generatedAt)) throw new Error("Invalid timestamp");
     const time = new Date(generatedAt + 9 * 3600000).toISOString().slice(11, 16);
     feedOutage = feedStatus === "outage";
     drawCells(data, days);
-    stamp.textContent = usual ? "過去4週間の記録から" : time + " 時点の情報";
+    stamp.textContent = usual ? "過去4週間の記録から" : time + " 時点の情報" + (stale ? "（更新失敗）" : "");
     refreshFailed = false;
     updateStatus();
   }
@@ -429,7 +429,7 @@
       if (!Array.isArray(data.vehicles)) throw new Error("Invalid vehicles");
       if (current !== generation) return;
       if (Number.isFinite(data.generatedAt)) {
-        radarStamp = new Date(data.generatedAt + 9 * 3600000).toISOString().slice(11, 16) + " 時点の情報";
+        radarStamp = new Date(data.generatedAt + 9 * 3600000).toISOString().slice(11, 16) + " 時点の情報" + (data.stale ? "（更新失敗）" : "");
       }
       stamp.textContent = radarStamp;
       radarFailed = false;
