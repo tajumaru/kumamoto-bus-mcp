@@ -323,6 +323,7 @@
   const markers = L.layerGroup();
   const radarStatus = document.getElementById("radar-status");
   const radarCount = radarStatus.querySelector("span");
+  let radarFocus = null;
   let tracks = new Map();
   let vehicles = null;
   let buses = null;
@@ -332,16 +333,18 @@
     const visible = [];
     for (const bus of vehicles) {
       const prev = tracks.get(bus.id);
-      const since = prev && prev.lat === bus.lat && prev.lon === bus.lon ? prev.since : now;
+      const moved = prev && (prev.lat !== bus.lat || prev.lon !== bus.lon);
+      const since = prev && !moved ? prev.since : now;
+      const previous = moved ? [prev.lat, prev.lon] : null;
       // 非表示になった便も記録に残し、同じ座標のまま復活するのを防ぐ。
       next.set(bus.id, { lat: bus.lat, lon: bus.lon, since });
-      if (now - since < dropMs) visible.push({ ...bus, faded: now - since >= fadeMs });
+      if (now - since < dropMs) visible.push({ ...bus, previous, faded: now - since >= fadeMs });
     }
     tracks = next;
     return visible;
   }
 
-  function drawRadar() {
+  function drawRadar(openBus) {
     if (!radar || !buses) return;
     const groups = [];
     for (const bus of buses) {
@@ -349,18 +352,20 @@
       const group = groups.find(g => Math.abs(g.point.x - point.x) <= clusterPx &&
         Math.abs(g.point.y - point.y) <= clusterPx);
       const band = delayBand(bus.delaySec);
+      const matches = radarFocus && bus.route === radarFocus.route && bus.headsign === radarFocus.headsign;
       if (group) {
         group.band = Math.max(group.band, band);
         group.points.push([bus.lat, bus.lon]);
+        group.matches ||= matches;
         group.faded &&= bus.faded;
       } else {
-        groups.push({ point, bus, band, points: [[bus.lat, bus.lon]], faded: bus.faded });
+        groups.push({ point, bus, band, matches, points: [[bus.lat, bus.lon]], faded: bus.faded });
       }
     }
     markers.clearLayers();
-    for (const { bus, band, points, faded } of groups) {
+    for (const { bus, band, points, faded, matches, point } of groups) {
       const center = [bus.lat, bus.lon];
-      const opacity = faded ? 0.45 : 1;
+      const opacity = radarFocus ? (matches ? 1 : 0.2) : faded ? 0.45 : 1;
       if (points.length > 1) {
         const icon = L.divIcon({
           className: "radar-group" + ringClasses[band], iconSize: [30, 30], html: String(points.length),
@@ -370,6 +375,18 @@
         }).addTo(markers);
         continue;
       }
+      if (bus.previous && !faded && (!radarFocus || matches)) {
+        const meters = map.distance(bus.previous, center);
+        if (meters >= 25 && meters <= 1000) {
+          // 現在地から前回位置へ、アイコンの直径までに収める。
+          const delta = map.project(bus.previous).subtract(point);
+          const length = Math.hypot(delta.x, delta.y);
+          const start = length > 26 ? map.unproject(point.add(delta.multiplyBy(26 / length))) : bus.previous;
+          L.polyline([start, center], {
+            color: "#d6b345", weight: 2, opacity: 0.65, interactive: false,
+          }).addTo(markers);
+        }
+      }
       const seconds = bus.delaySec;
       const delay = !Number.isFinite(seconds) ? "遅れ不明" : Math.abs(seconds) >= 60
         ? Math.floor(Math.abs(seconds) / 60) + (seconds > 0 ? "分遅れ" : "分早着") : "定刻通り";
@@ -377,10 +394,21 @@
       const destination = [bus.route, bus.headsign].filter(Boolean).join(" ");
       if (destination) popup.append(destination, document.createElement("br"));
       popup.append((operators[bus.op] ?? bus.op) + " " + delay);
-      L.marker(center, { icon: busIcons[band], opacity }).bindPopup(popup, { autoPan: false }).addTo(markers);
+      const marker = L.marker(center, { icon: busIcons[band], opacity })
+        .bindPopup(popup, { autoPan: false }).on("click", () => {
+          const clear = radarFocus?.id === bus.id;
+          radarFocus = clear ? null : { id: bus.id, route: bus.route, headsign: bus.headsign };
+          drawRadar(clear ? null : bus);
+        }).addTo(markers);
+      if (bus === openBus) marker.openPopup();
     }
   }
   map.on("zoomend moveend", drawRadar);
+  map.on("click", () => {
+    if (!radarFocus) return;
+    radarFocus = null;
+    drawRadar();
+  });
 
   let radarFailed = false;
   let radarStamp = "";
@@ -566,6 +594,7 @@
       markers.addTo(map);
       showRadar();
     } else {
+      radarFocus = null;
       markers.remove();
       areas.addTo(map);
     }

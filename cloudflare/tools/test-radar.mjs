@@ -79,19 +79,38 @@ assert.deepEqual(track([bus], 300000), []);
 assert.deepEqual(track([bus], 330000), []);
 assert.equal(track([{ ...bus, lon: 131 }], 360000)[0].faded, false);
 assert.ok(page.includes("オレンジの輪は1〜4分、赤い輪は5分以上の遅れを示します"));
-let popupText;
+const first = track([{ ...bus, id: "new" }], 390000)[0];
+assert.equal(first.previous, null);
+const moved = { ...first, lon: first.lon + 0.001 };
+assert.deepEqual(track([moved], 420000)[0].previous, [first.lat, first.lon]);
+assert.equal(track([moved], 450000)[0].previous, null);
+
+let popupText, mapClick;
+const pins = [], lines = [];
+function point(x, y) {
+  return { x, y, add: p => point(x + p.x, y + p.y), subtract: p => point(x - p.x, y - p.y),
+    multiplyBy: k => point(x * k, y * k) };
+}
 const draw = new Function("L", "map", "document", "markers", "radar",
   page.slice(page.indexOf("  const clusterPx"), page.indexOf("  const markers =")) +
-  page.slice(page.indexOf("  function drawRadar"), page.indexOf('  map.on("zoomend moveend", drawRadar)')) +
-  "let buses; return vehicles => { buses = vehicles; drawRadar(); return markers.icon.className; };")({
+  page.slice(page.indexOf("  function drawRadar"), page.indexOf("  let radarFailed")) +
+  "let buses, radarFocus = null; return vehicles => { buses = vehicles; drawRadar(); return markers.icon.className; };")({
   divIcon: options => options,
-  marker: (_, { icon }) => ({
+  polyline: coords => ({ addTo() { lines.push(coords); } }),
+  marker: (_, { icon, opacity }) => ({
+    opacity,
     bindPopup() { return this; },
-    on() { return this; },
-    addTo(markers) { markers.icon = icon; },
+    openPopup() { this.open = true; },
+    on(_, click) { this.click = click; return this; },
+    addTo(markers) { pins.push(this); markers.icon = icon; return this; },
   }),
-}, { project: () => ({ x: 0, y: 0 }) }, { createElement: () => ({ append(text) { popupText = text; } }) },
-{ clearLayers() { this.icon = null; } }, true);
+}, {
+  on(event, fn) { if (event === "click") mapClick = fn; },
+  project: ([lat, lon]) => point(lon, lat),
+  unproject: p => [p.y, p.x],
+  distance: ([, from], [, to]) => Math.abs(from - to),
+}, { createElement: () => ({ append(text) { popupText = text; } }) },
+{ clearLayers() { pins.length = lines.length = 0; this.icon = null; } }, true);
 const ring = (...delays) => draw(delays.map((delaySec, i) => ({ ...vehicles[i], delaySec })));
 assert.equal(ring(null), "radar-bus");
 assert.match(popupText, /遅れ不明$/);
@@ -106,6 +125,33 @@ assert.equal(ring(null, 59), "radar-group");
 assert.equal(ring(null, 60, 0), "radar-group delay-warn");
 assert.equal(ring(299, 300, null), "radar-group delay-late");
 assert.equal(ring(600, 60), "radar-group delay-late");
+
+const single = { id: "a", route: "A", headsign: "桜町", lat: 0, lon: 0, previous: [0, -100] };
+for (const meters of [24, 25, 1000, 1001]) {
+  draw([{ ...single, previous: [0, -meters] }]);
+  assert.equal(lines.length, meters >= 25 && meters <= 1000 ? 1 : 0);
+}
+draw([{ ...single, faded: true }]);
+assert.equal(lines.length, 0);
+assert.equal(pins[0].opacity, 0.45);
+const other = { ...single, id: "b", route: "B", lon: 100 };
+const same = { ...single, id: "c", lon: 200 };
+const reverse = { ...single, id: "d", headsign: "駅", lon: 300 };
+draw([single, other, same, reverse]);
+assert.deepEqual(lines[0], [[0, -26], [0, 0]]);
+pins[0].click();
+assert.ok(pins[0].open);
+assert.deepEqual(pins.map(p => p.opacity), [1, 0.2, 1, 0.2]);
+assert.equal(lines.length, 2);
+pins[0].click();
+assert.equal(lines.length, 4);
+pins[0].click();
+draw([single, other, { ...same, lon: 101 }, reverse, { ...other, id: "e", lon: 301 }]);
+assert.deepEqual(pins.map(p => p.opacity), [1, 1, 0.2]);
+assert.equal(lines.length, 1);
+mapClick();
+assert.deepEqual(pins.map(p => p.opacity), [1, 1, 1]);
+assert.equal(lines.length, 1);
 
 // 更新失敗時、古い座標が表示対象外でも運行ゼロとは言えない。
 {
