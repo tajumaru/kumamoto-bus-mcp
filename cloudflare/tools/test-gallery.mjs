@@ -16,6 +16,7 @@ const works = [
   ["grass", "草の上で", "2026"],
   ["milmake", "ミルメーク どっち？", "2026"],
   ["tsuruya", "通町筋", "2026"],
+  ["jindaiko", "陣太鼓", "2026"],
 ];
 const pieces = html.split('<div class="piece">').slice(1);
 assert.equal(pieces.length, works.length);
