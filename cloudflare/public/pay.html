@@ -22,44 +22,49 @@
     font: 1rem/1.65 "Hiragino Sans", "Noto Sans JP", sans-serif;
     overflow-wrap: anywhere;
   }
-  main { max-width: 32rem; margin: auto; padding: 1rem 1rem 3rem; }
+  main { max-width: 48rem; margin: auto; padding: .5rem .75rem 2rem; }
   header { display: flex; align-items: center; justify-content: space-between; font-size: .875rem; }
-  header small { display: block; color: #c9a227; font-size: .625rem; letter-spacing: .2em; }
+  header small { display: block; color: #c9a227; font-size: .8125rem; letter-spacing: .04em; }
   .back-app { padding: .75rem 0; color: #efe9dc; text-decoration: none; }
   .back-app::before { content: "← "; color: #c9a227; }
-  h1, h2 { font-family: "Hiragino Mincho ProN", "Yu Mincho", serif; font-weight: 600; color: #f3eddd; }
-  h1 { margin: 1.5rem 0 2rem; text-align: center; letter-spacing: .28em; text-indent: .28em; font-size: 2rem; }
+  h1, h2, thead th { font-family: "Hiragino Mincho ProN", "Yu Mincho", serif; font-weight: 600; color: #f3eddd; }
+  h1 { margin: .5rem 0 1rem; text-align: center; letter-spacing: .28em; text-indent: .28em; font-size: 2rem; }
   h1::before { content: ""; display: block; width: 54px; height: 2px; margin: 0 auto .75rem; background: #c9a227; }
-  .panels { display: grid; gap: 1.5rem; }
-  section { background: #1d1b17; border: 1px solid #8a6d1f; border-radius: 14px; padding: 1.25rem 1rem .25rem; }
-  .vehicle { display: flex; align-items: center; gap: .75rem; }
-  .vehicle::after { content: ""; flex: 1; height: 1px; background: #8a6d1f; }
-  svg { width: 2.5rem; height: 2.5rem; color: #c9a227; }
-  h2 { font-size: 1.5rem; letter-spacing: .18em; }
-  p, li small { font-size: .875rem; color: #d8d2bd; font-weight: 400; }
-  section p { margin: .5rem 0 1rem; text-wrap: balance; }
-  section p span { display: inline-block; }
-  ul { list-style: none; }
-  li {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: center;
-    gap: .35rem .5rem;
-    border-top: 1px solid #6e5716;
-    padding: 1rem 0;
-    font-weight: 700;
+  table {
+    width: 100%;
+    table-layout: fixed;
+    border-spacing: 0;
+    border: 1px solid #8a6d1f;
+    border-radius: .875rem;
+    background: #1d1b17;
+    text-align: center;
+    line-height: 1.5;
   }
-  li small { grid-column: 1 / -1; }
+  th, td { padding: .75rem .25rem; vertical-align: top; }
+  tr > * + * { border-left: 1px solid #6e5716; }
+  tbody th, tbody td { border-top: 1px solid #8a6d1f; }
+  thead th { font-size: 1.125rem; }
+  thead td { width: 24%; }
+  tbody th { font-size: .9375rem; padding-top: 1rem; text-wrap: balance; }
+  svg { display: block; width: 2rem; height: 2rem; margin: 0 auto .25rem; color: #c9a227; }
+  table small, main > p {
+    display: block;
+    margin-top: .375rem;
+    font: 400 .8125rem/1.5 "Hiragino Sans", "Noto Sans JP", sans-serif;
+    color: #d8d2bd;
+    text-wrap: pretty;
+  }
+  thead span { display: inline-block; }
+  main > p { margin-top: .75rem; text-align: center; }
   strong {
-    grid-area: 1 / 2;
-    width: 5.5em;
+    display: inline-block;
+    width: min(5.5em, 100%);
     padding: .2em 0;
     border: 1px solid #c9a227;
     border-radius: .4rem;
     background: #c9a227;
     color: #131211;
     font-size: 1.0625rem;
-    text-align: center;
   }
   .unavailable { background: transparent; border-color: currentColor; color: #ff8d7e; }
   footer { margin-top: 2.5rem; font-size: .8125rem; }
@@ -67,11 +72,10 @@
   footer p { display: inline; margin-left: .5rem; font-size: inherit; color: #9d968a; }
   footer a { display: block; margin-top: .75rem; color: #d8d2bd; text-decoration-color: #8a6d1f; text-underline-offset: .25em; }
   a:hover { color: #c9a227; }
-  @media (min-width: 48rem) {
-    main { max-width: 60rem; }
-    .panels { grid-template-columns: 1fr 1fr; }
-    section { padding-inline: 1.5rem; }
-    section p { min-height: 3.3em; }
+  @media (min-width: 36rem) {
+    th, td { padding: 1rem; }
+    tbody th { padding-top: 1.25rem; font-size: 1rem; }
+    table small, main > p { font-size: .9375rem; }
   }
 </style>
 <main>
@@ -80,38 +84,44 @@
     <a class="back-app" href="/">アプリに戻る</a>
   </header>
   <h1>払い方</h1>
-  <div class="panels">
-    <section>
-      <div class="vehicle">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v3m18-3v3"/><rect x="5" y="3" width="14" height="15" rx="2"/><path d="M5 6h14M5 12h14"/><circle cx="9" cy="15" r=".7" fill="currentColor" stroke="none"/><circle cx="15" cy="15" r=".7" fill="currentColor" stroke="none"/><path d="M7 18v2h2v-2m6 0v2h2v-2"/></svg>
-        <h2>路線バス</h2>
-      </div>
-      <p><span>九州産交バス</span>・<span>産交バス</span>・<span>熊本電鉄</span>・<span>熊本バス</span>・<span>熊本都市バス</span></p>
-      <ul>
-        <li><strong class="unavailable">使えない</strong>全国の交通系IC
-          <small>Suica・SUGOCA・nimocaなど<br>2024年11月に終了</small></li>
-        <li><strong>使える</strong>タッチ決済
-          <small>クレジットカード等<br>乗る時と降りる時、両方タッチ</small></li>
-        <li><strong>使える</strong>くまモンのIC CARD
-          <small>2027年9月30日まで</small></li>
-        <li><strong>使える</strong>現金
-          <small>乗る時に整理券を取り、降りる時に払う。<br>おつりは出ません（両替機あり）</small></li>
-      </ul>
-    </section>
-    <section>
-      <div class="vehicle">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.4 12 3l3 2.4"/><rect x="5" y="5.4" width="14" height="10.6" rx="2"/><path d="M5 10.6h14"/><circle cx="9" cy="13.4" r=".7" fill="currentColor" stroke="none"/><circle cx="15" cy="13.4" r=".7" fill="currentColor" stroke="none"/><path d="M8.5 16l-1.6 4.2M15.5 16l1.6 4.2"/></svg>
-        <h2>熊本市電</h2>
-      </div>
-      <p>均一運賃（大人200円）</p>
-      <ul>
-        <li><strong>使える</strong><span>全国の交通系IC<br>くまモンのIC CARD</span>
-          <small>乗る時と降りる時、両方タッチ</small></li>
-        <li><strong>使える</strong>タッチ決済<small>降りる時だけタッチ</small></li>
-        <li><strong>使える</strong>QR決済・現金</li>
-      </ul>
-    </section>
-  </div>
+  <table>
+    <thead>
+      <tr>
+        <td></td>
+        <th scope="col"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v3m18-3v3"/><rect x="5" y="3" width="14" height="15" rx="2"/><path d="M5 6h14M5 12h14"/><circle cx="9" cy="15" r=".7" fill="currentColor" stroke="none"/><circle cx="15" cy="15" r=".7" fill="currentColor" stroke="none"/><path d="M7 18v2h2v-2m6 0v2h2v-2"/></svg>
+          路線バス
+          <small><span>九州産交バス・</span><span>産交バス・</span><span>熊本電鉄・</span><span>熊本バス・</span><span>熊本都市バス</span></small>
+        </th>
+        <th scope="col"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5.4 12 3l3 2.4"/><rect x="5" y="5.4" width="14" height="10.6" rx="2"/><path d="M5 10.6h14"/><circle cx="9" cy="13.4" r=".7" fill="currentColor" stroke="none"/><circle cx="15" cy="13.4" r=".7" fill="currentColor" stroke="none"/><path d="M8.5 16l-1.6 4.2M15.5 16l1.6 4.2"/></svg>
+          熊本市電
+          <small>均一運賃<br>（大人200円）</small>
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th scope="row">全国の<br>交通系IC</th>
+        <td><strong class="unavailable">使えない</strong><small>Suica・SUGOCA・nimocaなど<br>2024年11月に終了</small></td>
+        <td><strong>使える</strong><small>乗る時と降りる時、両方タッチ</small></td>
+      </tr>
+      <tr>
+        <th scope="row">タッチ決済</th>
+        <td><strong>使える</strong><small>クレジットカード等<br>乗る時と降りる時、両方タッチ</small></td>
+        <td><strong>使える</strong><small>降りる時だけタッチ</small></td>
+      </tr>
+      <tr>
+        <th scope="row">くまモンの<br>IC CARD</th>
+        <td><strong>使える</strong><small>2027年9月30日まで</small></td>
+        <td><strong>使える</strong><small>乗る時と降りる時、両方タッチ</small></td>
+      </tr>
+      <tr>
+        <th scope="row">現金</th>
+        <td><strong>使える</strong><small>乗る時に整理券を取り、降りる時に払う。<br>おつりは出ません（両替機あり）</small></td>
+        <td><strong>使える</strong></td>
+      </tr>
+    </tbody>
+  </table>
+  <p>市電はQR決済も使えます</p>
   <footer>
     <h2>根拠</h2>
     <p>2026年12月に確認</p>
