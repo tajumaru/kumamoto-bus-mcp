@@ -19,7 +19,7 @@ function element(tag, label, classes = "") {
   const node = {
     classList: new Set(classes.split(" ")), textContent: label, children: [],
     append(...items) { this.children.push(...items); }, replaceChildren() {},
-    addEventListener() {}, setAttribute() {},
+    addEventListener() {}, setAttribute(key, value) { this[key] = value; },
   };
   if (tag === "time" || classes) nodes.set(classes || tag, node);
   return node;
@@ -42,7 +42,7 @@ vm.runInContext([
   departures.slice(departures.indexOf("const UNCONFIRMED_DEPARTURE_WINDOW_SEC"),
     departures.indexOf("function targetStopIds(")),
   fn(departures, "renderFullday"), fn(home, "appendStopCard"), fn(home, "appendLineCard"),
-  fn(home, "paintNearbyHomeCard"), fn(simple, "renderSimpleDepartures"),
+  fn(home, "paintNearbyHomeCard"), fn(simple, "renderSimpleDepartures"), fn(departures, "delayText"),
   fn(detail, "updateDetails"), fn(detail, "shareInfoFor"),
 ].join("\n"), context);
 
@@ -82,6 +82,20 @@ for (const [minutes, evidence, visible] of [[30, false, true], [61, false, false
   const classes = nodes.get("bus fd-card").classList;
   assert.equal(classes.has("fd-passed"), !visible, scenario);
   assert.equal(classes.has("fd-next"), visible, scenario);
+}
+
+now = scheduled - 300;
+passed = false;
+context.countdownText = () => "あと5分";
+for (const [live, delay, expected] of [
+  [false, null, "時刻表・遅れ不明"], [true, 0, "あと5分・定刻通り"],
+  [true, 59, "あと5分・定刻通り"], [true, 60, "あと5分・1分遅れ"],
+  [true, -60, "あと5分・1分早い"],
+]) {
+  Object.assign(bus, { live, delay });
+  context.renderSimpleDepartures();
+  assert.equal(nodes.get("simple-bus-cd").textContent, expected);
+  assert.ok(nodes.get("simple-bus")["aria-label"].includes(expected));
 }
 
 // 描画・共有の依存関数を用意しなくても、停車順が無ければ手前で戻る。

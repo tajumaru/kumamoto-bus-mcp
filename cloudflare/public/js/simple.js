@@ -470,9 +470,9 @@ function simplePositionText(bus) {
   if (!calls) return null;
   const at = eventPosition(bus, currentTrip(bus));
   if (at < 0 || at > bus.position) return null;
-  const late = bus.delay != null && bus.delay > 0 ? `・${delayText(bus.delay)}` : "";
-  if (at === bus.position) return `今、乗るバス停におるよ${late}`;
-  return `今 ${data.stops[calls[at][0]].name}におるよ（${countdownText(bus.predicted, Date.now() / 1000)}）${late}`;
+  if (at === bus.position) return `今、乗るバス停におるよ`;
+  if (!bus.live) return `今 ${data.stops[calls[at][0]].name}におるよ`;
+  return `今 ${data.stops[calls[at][0]].name}におるよ（${countdownText(bus.predicted, Date.now() / 1000)}）`;
 }
 
 // かんたん詳細の大きな現在位置文。simplePositionText と同じ考え方で、
@@ -551,14 +551,15 @@ function renderSimpleDepartures() {
   for (const bus of upcoming) {
     const card = element("button", undefined, "simple-bus");
     card.type = "button";
+    const timing = bus.live ? `${countdownText(bus.predicted, now)}・${delayText(bus.delay)}` : "時刻表・遅れ不明";
     card.append(
       element("span", nextDayPrefix(bus, midnight) + timeText(bus.predicted), "simple-bus-time"),
-      element("span", countdownText(bus.predicted, now), "simple-bus-cd"),
+      element("span", timing, "simple-bus-cd"),
       element("span", `${data.heads[bus.head]}行き`, "simple-bus-dest"),
     );
     const posText = simplePositionText(bus);
     if (posText) card.append(element("span", posText, "simple-bus-pos"));
-    card.setAttribute("aria-label", `${timeText(bus.predicted)}発 ${data.heads[bus.head]}行きの詳細を見る${posText ? `（${posText}）` : ""}`);
+    card.setAttribute("aria-label", `${timeText(bus.predicted)}発 ${timing} ${data.heads[bus.head]}行きの詳細を見る${posText ? `（${posText}）` : ""}`);
     card.addEventListener("click", () => void simpleOpenBus(bus));
     list.append(card);
   }

@@ -181,6 +181,6 @@ for (const daysRecorded of [0, 2]) {
   render(status, true);
   assert.equal(status.textContent, "遅れ情報が取得できていません");
   render(status, false);
-  assert.equal(status.textContent, "表示できる観測データがありません");
+  assert.equal(status.textContent, "現在の遅れ情報がありません");
 }
 console.log("delay map tests passed");

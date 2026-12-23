@@ -996,7 +996,7 @@ function renderRecordSheet(date, from, to, time, seconds) {
     element("p", `${day}、${from}（バス停）から${to}（バス停）の区間では、定刻${time}ごろの時間帯に、最大で約${recordMinutes(seconds)}分の遅れが観測されました。`),
     element("p", "観測方法　『くまもとバスどこ？』が公開リアルタイム情報を5分ごとに独自に記録"),
     element("p", "発行日時　" + issued + "（日本時間）"),
-    element("small", "この記録は、公開されているバスのリアルタイム情報を『くまもとバスどこ？』が独自に記録したものです。バス事業者が発行する遅延証明書ではありません。提出先によっては受け付けられない場合があります。")
+    element("p", "バス会社の遅延証明書ではありません。提出先によっては受け付けられません。", "record-note")
   );
   sheet.hidden = false;
   lastRecordImage = { date, from, to, time, seconds };
