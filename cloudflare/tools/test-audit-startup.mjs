@@ -51,6 +51,38 @@ await runInNewContext(splashSource + "\nfinishStartupSplash()", {
   document: { querySelector: () => null },
 });
 
+async function checkSplash(start, delay, firedAt, expectFade) {
+  const animation = { ready: Promise.resolve(), currentTime: start };
+  const classes = [];
+  const splash = {
+    getAnimations: () => [animation],
+    classList: { add: name => classes.push(name) },
+  };
+  let timer;
+  await runInNewContext(splashSource + "\nfinishStartupSplash()", {
+    document: { querySelector: () => splash },
+    setTimeout(callback, ms) { timer = { callback, ms }; },
+  });
+  assert.equal(timer.ms, delay);
+  animation.currentTime = firedAt;
+  timer.callback();
+  assert.deepEqual(classes, expectFade ? ["is-ready"] : []);
+}
+await checkSplash(0, 650, 650, true);
+await checkSplash(200, 450, 910, false);
+await checkSplash(750, 0, 909, true);
+await checkSplash(1000, 0, 1000, false);
+
+const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
+for (const motion of ["arrive", "bob", "spin"]) {
+  const rule = css.split("animation: startup-" + motion + " ")[1];
+  assert.match(rule, /^\.6s [^;]+ \.05s both;/);
+}
+assert.match(css, /animation: startup-fill \.65s ease both;/);
+assert.match(css, /animation: startup-fade \.18s ease forwards;/);
+assert.match(css, /animation: startup-timeout 1s ease forwards;/);
+assert.match(css, /@keyframes startup-timeout \{ 0%, 91% /);
+
 const source = startup.slice(startup.indexOf("async function start()"), startup.indexOf("function pageVersionMismatch"));
 const versionCheck = startup.slice(startup.indexOf("function pageVersionMismatch"), startup.indexOf("if (!reloadForVersion) start();") + "if (!reloadForVersion) start();".length);
 const versionKey = "kumamoto-bus-version-reload";
