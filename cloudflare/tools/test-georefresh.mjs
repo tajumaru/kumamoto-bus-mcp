@@ -59,7 +59,7 @@ function makeEnv({ geoImpl, stops, geoReady = true, ensureGeo = () => null }) {
     el, navigator, data, stopsByName,
     selection => { calls.selected = selection; }, geoReady, ensureGeo,
   );
-  return { ...env, calls, status: el("nearby-refresh-status") };
+  return { ...env, calls, status: el("nearby-refresh-status"), geoStatus: el("geo-status") };
 }
 
 const here = { coords: { latitude: 32.8, longitude: 130.7 } };
@@ -158,6 +158,6 @@ for (const success of [true, false]) {
   await pending;
   assert.equal(env.calls.settled, 1);
   if (success) assert.deepEqual(env.calls.selected.ids, ["a"]);
-  else assert.match(env.status.textContent, /バス停の位置情報を利用できません/);
+  else assert.match(env.geoStatus.textContent, /バス停の位置情報を利用できません/);
 }
 console.log("test-georefresh: ok");
