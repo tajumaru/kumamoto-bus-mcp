@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 // 新しい JS が走り、起動処理が途中で止まることがある。そのため
 // startup.js は起動前にこの番号と画面側の印（meta）を照合し、
 // 食い違っていたら一度だけ読み直して版をそろえる。
-const APP_VERSION = 555;
+const APP_VERSION = 556;
 
 // 画面側の印と JS の版が食い違っていたら、他の JS が走る前に一度だけ
 // 読み直す。読み込み時の配線が、古い画面には無い要素を触って止まる
@@ -736,7 +736,7 @@ let fullLoadFailed = false;
 // 遅延読み込みの状態。trip-map / route-map は発車案内が使えるように
 // なってから、fares は運賃を表示する詳細画面を開いてから読む。
 // 初回表示用の lite と帯域を取り合わないための分割で、
-// 読み手は ensureTripMap / ensureRouteMap / ensureFares。
+// 読み手は ensureTripMap / ensureRouteMap / ensureFareIndex。
 let tripMapPromise = null, routeMapPromise = null, faresPromise = null;
 // 路線情報（stops-routes.json）と緯度経度（stops-geo.json）の遅延
 // 読み込み状態。lite 採用時のみ未完了で始まり、時刻表本体（全部

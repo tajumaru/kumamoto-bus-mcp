@@ -215,7 +215,7 @@ for (const name of ["熊本駅前", "原水駅（終点）", "桜町バスター
 assert.ok(hasDropOnly, "終点以外の降車専用停車も比較する");
 
 // --- fares: flat（均一運賃）+ zones/base/over（区間運賃）の形と範囲 ---
-const fares = JSON.parse(await readFile(new URL("../public/fares.json", import.meta.url), "utf8"));
+const fares = JSON.parse(await readFile(new URL("../public/fares-index.json", import.meta.url), "utf8"));
 assert.ok(fares && typeof fares === "object" && !Array.isArray(fares), "fares はオブジェクト");
 // 運賃表は停留所・路線の並び順に index で結びつくため、どの版の時刻表に
 // 合わせて作ったか（dataVersion）が本体の版と一致しなければ、件数や
@@ -241,6 +241,19 @@ const checkZoneTable = (table, allowZero, label) => {
     }
   }
 };
+assert.equal(fares.bucketCount, 32);
+fares.base = {};
+fares.over = {};
+for (let n = 0; n < fares.bucketCount; n++) {
+  const path = new URL(`../public/fares-buckets/fares-${n}.json`, import.meta.url);
+  const bucket = JSON.parse(await readFile(path, "utf8"));
+  assert.equal(bucket.dataVersion, data.version);
+  for (const table of [bucket.base, ...Object.values(bucket.over)]) {
+    for (const origin of Object.keys(table)) assert.equal(Number(origin) % fares.bucketCount, n);
+  }
+  Object.assign(fares.base, bucket.base);
+  for (const [route, rows] of Object.entries(bucket.over)) Object.assign(fares.over[route] ??= {}, rows);
+}
 checkZoneTable(fares.base, false, "fares.base");
 for (const [key, table] of Object.entries(fares.over ?? {})) {
   const index = Number(key);

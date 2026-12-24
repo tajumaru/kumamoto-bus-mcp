@@ -630,7 +630,7 @@ function showItinerary(kind, item, walk = null) {
   if (typeof paintItineraryKansuiNote === "function") paintItineraryKansuiNote();
   // 運賃データは遅延読み込み。届いたら目安を出し直す（詳細画面と
   // 同じく、運賃のためだけに先読みはしない）。
-  void ensureFares().then(() => updateItineraryFare());
+  void ensureFareIndex().then(() => updateItineraryFare());
   $("itinerary-title").focus();
   section.scrollIntoView({ block: "start" });
 }
@@ -1860,7 +1860,7 @@ function showItineraryDetail() {
   }
   renderItinDetailFare();
   // 運賃データは遅延読み込み。届いたら目安を出し直す（案内と同じ）。
-  void ensureFares().then(() => renderItinDetailFare());
+  void ensureFareIndex().then(() => renderItinDetailFare());
   $("itinerary").hidden = true;
   section.hidden = false;
   $("itin-detail-title").focus();

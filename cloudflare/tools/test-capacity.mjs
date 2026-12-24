@@ -71,7 +71,7 @@ const validGroups = [{ start: "20261202", end: "20270306" }];
 const baseData = groups => ({ groups, stops: [], tripCount: 10, trips: [] });
 
 const versionedPaths = [
-  "/fares.json", "/trip-map.json", "/route-map.json",
+  "/fares-index.json", "/fares-buckets/fares-31.json", "/trip-map.json", "/route-map.json",
   "/arrivals-chunks/arrivals-3.json",
   "/times-chunks/times-3.json", "/times-chunks/times-31.json",
   "/trips-chunks/trips-0.json", "/trips-chunks/trips-255.json",

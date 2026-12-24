@@ -482,7 +482,7 @@ function updateDetails() {
   }
 }
 
-// 運賃（全区間均一）は、均一が確認できた路線だけ fares.json の flat に入っている。
+// 運賃（全区間均一）は、均一が確認できた路線だけ fares-index.json の flat に入っている。
 // 区間制の路線は乗降停留所で金額が変わるため、路線単位では出さない。
 function renderDetailFare(bus) {
   const detailFare = $("detail-fare");
@@ -501,20 +501,25 @@ function renderDetailFare(bus) {
   if (fares.flat?.[bus.route]) detailFare.textContent = `運賃 ${fares.flat[bus.route]}円（全区間均一）`;
 }
 
-// 区間運賃：乗車バス停から降車バス停までの金額を fares.json から引く。
+// 区間運賃：乗車バス停から降車バス停までの金額を 乗車ゾーン別の表から引く。
 // 路線固有の上書き（over）があれば優先し、無ければ全路線共通の base を使う。
 // over の 0 は「この路線では金額が確定できない」マスク。確定しない時は
 // undefined を返し、画面には何も出さない（推測で出さない）。
 function fareTo(route, originStop, destStop) {
-  if (!fares.base || !fares.zones) return undefined;
+  if (!fares.zones) return undefined;
   const originZone = fares.zones[originStop];
   const destinationZone = fares.zones[destStop];
   if (originZone === undefined || destinationZone === undefined || originZone < 0 || destinationZone < 0) return undefined;
-  const routeOverrides = fares.over?.[route]?.[originZone];
+  const bucket = fares.buckets.get(originZone % fares.bucketCount);
+  if (!bucket) {
+    void ensureFareBucketForStop(originStop);
+    return undefined;
+  }
+  const routeOverrides = bucket.over?.[route]?.[originZone];
   if (routeOverrides && destinationZone in routeOverrides) {
     return routeOverrides[destinationZone] > 0 ? routeOverrides[destinationZone] : undefined;
   }
-  return fares.base[originZone]?.[destinationZone];
+  return bucket.base[originZone]?.[destinationZone];
 }
 
 // 降車アラーム。降りるバス停を設定すると、バスがその2つ手前に来た
@@ -749,7 +754,7 @@ async function showBus(bus) {
   $("detail-title").textContent = `${detailVia.length ? `${detailRouteName} ／ ` : ""}${data.heads[bus.head]}行きの経由バス停`;
   $("detail-title").focus();
   // 運賃データは詳細画面を開いたこの時点で初めて読み始める。
-  void ensureFares();
+  void ensureFareIndex();
   const recordButton = $("detail-record");
   recordButton.hidden = simpleMode;
   recordButton.onclick = () => openDelayRecord(null, bus);
