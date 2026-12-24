@@ -23,12 +23,12 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-const expectedCache = "busdoko-v553";
+const runtimeScripts = ["/js/qr.js", "/js/simple.js", "/js/route.js"];
+const expectedCache = "busdoko-v554";
 assert.ok(sw.includes(`const CACHE_NAME = "${expectedCache}";`), `キャッシュ名は ${expectedCache}`);
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
 assert.ok(sw.includes('"/stops-lite.json"'), "install 時に stops-lite.json を先読みキャッシュする");
-assert.ok(sw.includes('new Request("/", { cache: "reload" })'), "install 時にトップページ HTML を画面側キャッシュへ先読みする（監査ラウンド7・A1）");
 assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キャッシュへ先読みする");
 
 // クエリ付きのアクセスで既存のトップページを更新し、オフラインで通常の URL に返す。
@@ -71,7 +71,12 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
     assert.equal(await visit(path), "new");
     assert.equal(cacheName, "busdoko-data");
   }
+  for (const path of runtimeScripts) {
+    assert.equal(await visit(path), "new");
+    assert.equal(cacheName, expectedCache);
+  }
   online = false;
+  for (const path of runtimeScripts) assert.equal(await visit(path), "new");
   assert.equal(await visit("/"), "new");
   assert.equal(await visit("/times-chunks/times-0.json"), "new");
   const before = networkRequests;
@@ -124,8 +129,8 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
 // message）で初めて有効化する（閉じて開き直す手間をなくすため）。
 {
   const origin = "https://busdoko.example";
-  class FakeRequest {
-    constructor(url) { this.url = new URL(url, origin).href; }
+  class FakeRequest extends Request {
+    constructor(url, init) { super(new URL(url, origin), init); }
   }
   const makeEnv = failPath => {
     const handlers = new Map();
@@ -139,6 +144,7 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
         const entries = stores.get(name);
         return {
           add: async request => {
+            assert.equal(request.cache, "default", request.url);
             if (failPath && request.url.endsWith(failPath)) throw new Error("network error");
             if (name === expectedCache && request.url.startsWith(`${origin}/js/`)) {
               appScripts.push(request.url.slice(origin.length));
@@ -175,7 +181,10 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
   // PR 用の JS は通常ホームの描画後に動的に読み込む。
   assert.ok(html.includes('script.src = "/js/appbeport-promo.js"'));
   assert.ok(!okEnv.appScripts.includes("/js/appbeport-promo.js"), "広告 SDK は先読みしない");
-  assert.deepEqual(okEnv.appScripts, pageScripts, "index.html と SW の JS 一覧が順序も含めて一致する");
+  for (const path of runtimeScripts) assert.ok(pageScripts.includes(path), path);
+  assert.deepEqual(okEnv.appScripts, pageScripts.filter(path => !runtimeScripts.includes(path)),
+    "QR・かんたんモード・行き方以外の JS を画面と同じ順で先読みする");
+  assert.ok(okEnv.stores.get("busdoko-data").has(origin + "/stops-lite.json"));
   assert.ok(okEnv.stores.get(expectedCache)?.has(`${origin}/style.css`),
     "style.css が画面側キャッシュに先読みされる");
   for (const path of ["/castle-moon-v1.png", "/castle-sun-v1.png"]) {
@@ -188,6 +197,12 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
 
   assert.ok(okEnv.stores.get(expectedCache)?.has(`${origin}/js/walk-direction.js`),
     "徒歩方向判定の JS が画面側キャッシュに先読みされる");
+
+  const liteEnv = makeEnv("/stops-lite.json");
+  let liteDone;
+  liteEnv.handlers.get("install")({ waitUntil: promise => { liteDone = promise; } });
+  await liteDone;
+  assert.deepEqual(liteEnv.appScripts, okEnv.appScripts);
 
   const ngEnv = makeEnv("/js/stops.js");
   let ngDone;

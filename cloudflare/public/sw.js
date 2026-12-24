@@ -11,7 +11,7 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v553";
+const CACHE_NAME = "busdoko-v554";
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
@@ -28,11 +28,10 @@ self.addEventListener("install", event => {
     // SW の有効化を止めない（fetch ハンドラ側でも拾える）。
     try {
       const cache = await caches.open(DATA_CACHE_NAME);
-      await cache.add(new Request("/stops-lite.json", { cache: "reload" }));
+      await cache.add(new Request("/stops-lite.json"));
     } catch { /* オフライン等では諦める（fetch ハンドラ側で拾える） */ }
-    // 画面スタイル（style.css）は段階2で、本体スクリプト（public/js/）は
-    // 段階3で index.html から分離した。オフラインでも従来どおり表示・
-    // 動作できるよう、画面側キャッシュへ install の時点で入れておく。
+    // 通常の HTTP キャッシュを使い、画面で取得済みの JS・CSS は再検証する。
+    // QR・かんたんモード・行き方は SW 制御下のページ読み込み時に保存する。
     // 画面側の先読みは「全部そろって初めて新版を有効にする」
     // （監査ラウンド6・A6）。途中で1本でも失敗したら、半端な新
     // キャッシュを消して install 自体を失敗させる。すると新しい SW
@@ -47,12 +46,12 @@ self.addEventListener("install", event => {
       // HTML が新キャッシュに無いと、更新直後にオフラインで開き直した
       // 端末は旧キャッシュ（activate で削除済み）にも新キャッシュにも
       // 起動画面が無く、保存済みの時刻表があっても起動できない。
-      await appCache.add(new Request("/", { cache: "reload" }));
-      await appCache.add(new Request("/style.css", { cache: "reload" }));
-      await appCache.add(new Request("/castle-moon-v1.png", { cache: "reload" }));
-      await appCache.add(new Request("/castle-sun-v1.png", { cache: "reload" }));
-      for (const path of ["/js/core.js", "/js/qr.js", "/js/simple.js", "/js/home.js", "/js/push.js", "/js/stops.js", "/js/departures.js", "/js/detail.js", "/js/map.js", "/js/places.js", "/js/route.js", "/js/walk-direction.js", "/js/poi.js", "/js/realtime.js", "/js/data.js", "/js/startup.js"]) {
-        await appCache.add(new Request(path, { cache: "reload" }));
+      await appCache.add(new Request("/"));
+      await appCache.add(new Request("/style.css"));
+      await appCache.add(new Request("/castle-moon-v1.png"));
+      await appCache.add(new Request("/castle-sun-v1.png"));
+      for (const path of ["/js/core.js", "/js/home.js", "/js/push.js", "/js/stops.js", "/js/departures.js", "/js/detail.js", "/js/map.js", "/js/places.js", "/js/walk-direction.js", "/js/poi.js", "/js/realtime.js", "/js/data.js", "/js/startup.js"]) {
+        await appCache.add(new Request(path));
       }
     } catch (error) {
       await caches.delete(CACHE_NAME);

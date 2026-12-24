@@ -210,7 +210,7 @@ assert.ok(!qrJs.includes("XMLHttpRequest"), "qr.js が通信している");
   const simpleAt = pageHtml.indexOf('<script src="/js/simple.js"></script>');
   assert.ok(coreAt >= 0 && qrAt > coreAt && simpleAt > qrAt,
     "qr.js が core.js の後・simple.js の前に読み込まれていない");
-  assert.ok(swJs.includes('"/js/qr.js"'), "SW の先読みに qr.js が無い");
+  assert.ok(!swJs.includes('"/js/qr.js"'), "qr.js は install 時に先読みしない");
   assert.ok(pageHtml.includes('id="family-qr-canvas"'), "QR の canvas が無い");
   assert.ok(!pageHtml.includes("family-show-qr"));
   assert.match(simpleJs, /family-prepare-handoff[^]*?await buildDestLinkUrl[^]*?drawFamilyQr\(qr\);/);
