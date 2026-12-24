@@ -34,6 +34,10 @@ for (let day = 17; day <= 26; day++) {
   }
 }
 const now = at("21T09:00");
+assert.equal(active({ stopName: "中島小学校入口（上益城）" }, now), message);
+assert.equal(active({ stopName: "中島小学校入口（熊本）" }, now), "");
+assert.equal(active({ stopName: "中島小学校入口（上益城）" }, at("21T08:59")), "");
+assert.equal(active({ stopName: "中島小学校入口（上益城）" }, at("21T09:00")), message);
 assert.equal(active({ ids: [...others, target] }, now), message);
 for (const stopId of others) assert.equal(active({ stopId }, now), "");
 routes[4] = fixture.routes;
