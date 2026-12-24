@@ -59,8 +59,6 @@ const factory = new Function(
   `${sliceLine("const versionedDataPath")}` +
   `${sliceFunction("deleteDataCacheEntries")}\n` +
   `${sliceFunction("purgeVersionedDataCache")}\n` +
-  `${sliceLine("let fullTimetableCacheDropped")}` +
-  `${sliceFunction("dropFullTimetableCache")}\n` +
   `${sliceFunction("checkDataUpdate")}\n` +
   "return { setData: d => { data = d; }, dataLastDayText, showDataPeriod, checkDataUpdate, els };",
 );

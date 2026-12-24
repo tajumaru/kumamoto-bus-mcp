@@ -49,7 +49,7 @@ from zipfile import ZipFile
 
 from gtfs_inputs import FEEDS, check_feeds, warn_missing_dates
 
-from seasonal_closures import apply_closures, load_closures
+from seasonal_closures import apply_closures, apply_day_patterns, load_closures, load_overrides
 
 WEEK = "monday tuesday wednesday thursday friday saturday sunday".split()
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,6 +77,20 @@ def minutes(value):
     return hour * 60 + minute
 
 
+def read_calendar(archive, patterns):
+    calendar = read(archive, "calendar")
+    exceptions = defaultdict(lambda: ([], []))
+    for row in read(archive, "calendar_dates"):
+        exceptions[row["service_id"]][int(row["exception_type"]) - 1].append(row["date"])
+
+    for row in calendar:
+        service = row["service_id"]
+        mask = "".join(row[day] for day in WEEK)
+        exceptions[service] = apply_day_patterns(
+            mask, row["start_date"], row["end_date"], *exceptions[service], patterns)
+    return calendar, exceptions
+
+
 def export_tram(feed, output):
     # 試作と同じ GTFS の停車順・運行日を、バスの索引とは独立して保存する。
     # 停車行は [電停番号, 到着秒, 別の発車秒または0, 乗降制限]。
@@ -91,13 +105,14 @@ def export_tram(feed, output):
         warn_missing_dates(archive)
         has_dates = "calendar_dates.txt" in archive.namelist()
         info, = read(archive, "feed_info")
+        calendar, exceptions = read_calendar(archive, load_overrides()["dayPatterns"].get("shiden", {}))
         groups = {}
-        for row in read(archive, "calendar"):
+        for row in calendar:
             groups[row["service_id"]] = dict(start=row["start_date"], end=row["end_date"],
                                              mask="".join(row[day] for day in WEEK), add=[], rem=[])
-        for row in read(archive, "calendar_dates"):
-            group = groups.setdefault(row["service_id"], dict(start="", end="", mask="0000000", add=[], rem=[]))
-            group["add" if row["exception_type"] == "1" else "rem"].append(row["date"])
+        for service_id, (add, rem) in exceptions.items():
+            group = groups.setdefault(service_id, dict(start="", end="", mask="0000000"))
+            group.update(add=add, rem=rem)
         group_indices = {key: idx for idx, key in enumerate(groups)}
         stops = [dict(id="shiden:" + row["stop_id"], name=row["stop_name"],
                       lat=float(row["stop_lat"]), lon=float(row["stop_lon"]))
@@ -131,19 +146,18 @@ def export_tram(feed, output):
 def main(directory, output):
     check_feeds(directory)
     closures = load_closures()
+    overrides = load_overrides()
     archives = {slug: ZipFile(directory / (slug + ".zip")) for slug in FEEDS}
     try:
         feeds = {}
         for slug in FEEDS:
             archive = archives[slug]
-            exceptions = defaultdict(lambda: ([], []))
-            for row in read(archive, "calendar_dates"):
-                exceptions[row["service_id"]][int(row["exception_type"]) - 1].append(row["date"])
+            calendar, exceptions = read_calendar(archive, overrides["dayPatterns"].get(slug, {}))
             feeds[slug] = {
                 "stops": read(archive, "stops"),
                 "routes": read(archive, "routes"),
                 "trips": read(archive, "trips"),
-                "calendar": read(archive, "calendar"),
+                "calendar": calendar,
                 "stop_times": read(archive, "stop_times"),
                 "exceptions": exceptions,
             }
@@ -269,7 +283,8 @@ def main(directory, output):
             key = service_group[(slug, trip["service_id"])]
             # 共有グループは保持し、運休対象の便だけ別グループに割り当てる。
             trip_meta[len(trips)] = (
-                register_group(apply_closures(key, routes[route], closures)),
+                register_group(apply_closures(key, routes[route], closures, overrides["suspensions"],
+                                              (stops[call[0]]["name"] for call in pattern))),
                 route,
                 head_indices[trip["trip_headsign"]],
             )

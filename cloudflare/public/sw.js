@@ -2,7 +2,7 @@
 // 画面と時刻表データを stale-while-revalidate でキャッシュし、
 // 2回目以降の起動を速くする。表示は手元のキャッシュを使い、
 // 裏側でネットワークから取り直して次回表示に備える
-// （data.json はダイヤ改正で差し替わるため、この方式が必須）。
+// （分割時刻表はダイヤ改正で差し替わるため、この方式が必須）。
 // キャッシュ対象には、起動時に先読みする検索用の軽量データ
 // （stops-lite.json）も含まれる。fetch ハンドラが同一オリジンの
 // GET を扱うほか、install 時にも lite を先に入れておく。
@@ -11,14 +11,14 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v552";
+const CACHE_NAME = "busdoko-v553";
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
 // 取り直すと、読み込みが遅くなり失敗も増えるため。データの新旧は
 // ファイル自体の版（version）で判定する（アプリ側の照合がある）。
 const DATA_CACHE_NAME = "busdoko-data";
-const DATA_PATHS = new Set(["/data.json", "/stops-lite.json", "/stops-routes.json", "/stops-geo.json", "/poi.json", "/fares.json", "/trip-map.json", "/route-map.json", "/kansui.json", "/events.json"]);
+const DATA_PATHS = new Set(["/stops-lite.json", "/stops-routes.json", "/stops-geo.json", "/poi.json", "/fares.json", "/trip-map.json", "/route-map.json", "/kansui.json", "/events.json"]);
 
 self.addEventListener("install", event => {
   event.waitUntil((async () => {

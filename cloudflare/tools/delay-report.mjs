@@ -12,7 +12,7 @@
 //   中央値は Worker と同じ「ソートして floor(n/2) 番目」（偶数件では上側）。
 // - RT 便ID → 静的便の対応は trip-map.json（アプリが使う正規の対応表）だけを使う。
 //   対応が取れない便は「対応不明」として件数だけ数え、推測で埋めない。
-// - data.json / trip-map.json は毎回本番から取得し、版の一致を確認する。
+// - リポジトリの data.json と本番の trip-map.json で、版の一致を確認する。
 // - 傾向の判定（観測5日以上・平均3分以上）と保持窓（直近14暦日）は
 //   Worker の trends と同じ条件。Actions の実行環境は使い捨てなので、
 //   samples.jsonl は actions/cache で引き継ぐ。毎晩走るため失効しにくく、
@@ -123,10 +123,8 @@ async function fetchJson(url, timeoutMs) {
 // ---------- 静的データ ----------
 
 async function loadStatic() {
-  const [data, tripMap] = await Promise.all([
-    fetchJson(`${BASE_URL}/data.json`, 180_000),
-    fetchJson(`${BASE_URL}/trip-map.json`, 60_000),
-  ]);
+  const data = JSON.parse(readFileSync(new URL("../public/data.json", import.meta.url), "utf8"));
+  const tripMap = await fetchJson(`${BASE_URL}/trip-map.json`, 60_000);
   if (!tripMap.version || data.version !== tripMap.version) {
     throw new Error(
       `data.json と trip-map.json の版が一致しません（data: ${data.version} / map: ${tripMap.version}）`);

@@ -2973,12 +2973,14 @@ export default {
       return stub.fetch(request);
     }
     if (requestUrl.pathname === "/api/timetable-recovery") {
-      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
-      // 時刻表本体の復旧口。/api/ は Service Worker がキャッシュしない
-      // ため、端末に壊れた保存データが残っていても、ここからなら
-      // 新しい本体をそのまま受け取れる（調査 FINDINGS.md の推し）。
-      const asset = await env.ASSETS.fetch(new Request(new URL("/data.json", requestUrl.origin)));
-      if (!asset.ok) return new Response(null, { status: 502 });
+      if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET", "Cache-Control": "no-store" } });
+      // SW を通さず、許可した分割ファイルだけを取り直す。
+      const file = requestUrl.searchParams.get("file");
+      if (!/^(?:stops-(?:lite|routes|geo)|fares|trip-map|route-map|times-chunks\/times-\d+|trips-chunks\/trips-\d+)\.json$/.test(file)) {
+        return new Response(null, { status: 400, headers: { "Cache-Control": "no-store" } });
+      }
+      const asset = await env.ASSETS.fetch(new Request(new URL("/" + file, requestUrl.origin)));
+      if (!asset.ok) return new Response(null, { status: 502, headers: { "Cache-Control": "no-store" } });
       const headers = new Headers(asset.headers);
       headers.set("Cache-Control", "no-store");
       headers.set("Content-Type", "application/json");

@@ -53,22 +53,19 @@ function validLiteData(candidate) {
   return !!candidate && Array.isArray(candidate.stops) && !!candidate.version;
 }
 
-function validFullData(candidate) {
-  return !!candidate && Array.isArray(candidate.stops) && Array.isArray(candidate.trips)
-    && Array.isArray(candidate.routes) && Array.isArray(candidate.heads)
-    && Array.isArray(candidate.groups) && !!candidate.times && !!candidate.version;
+// /api/ は SW がキャッシュしない。壊れたキャッシュを消せなくても復旧できる。
+function recoveryJson(file) {
+  return getJson("./api/timetable-recovery?file=" + encodeURIComponent(file), { cache: "no-store" });
 }
 
-// 保存データを一切通らない復旧口から時刻表本体を取り直す。端末に
-// 壊れた保存データが残り、上書きもできない状態では、通常の読み込み
-// （SW のキャッシュ経由）は何度やっても同じ壊れた分を受け取るため、
-// この経路だけが回復手段になる（調査 FINDINGS.md）。本体には表示に
-// 要るものが全部入っているので、lite と混ぜず本体だけで組み直す。
+async function fetchRecoveryLite() {
+  await purgeVersionedDataCache(true);
+  return recoveryJson("stops-lite.json").catch(() => null);
+}
+
 async function fetchRecoveryTimetable() {
   try {
-    const full = await getJson("./api/timetable-recovery", { timeoutMs: 120000 });
-    if (!validFullData(full)) return null;
-    return full;
+    return await assembleTimetable(await fetchRecoveryLite(), recoveryJson);
   } catch {
     return null;
   }
@@ -96,7 +93,6 @@ function groupTimetableIndices(indices, total, count) {
 }
 
 function missingTimetableEntries(source, kind, bucketIndices) {
-  if (data !== source) return false;
   if (kind === "trips") {
     return bucketIndices.some(index =>
       !Array.isArray(source.trips[index]) || !source.trips[index].length);
@@ -104,25 +100,29 @@ function missingTimetableEntries(source, kind, bucketIndices) {
   if (kind === "arrivals") {
     return bucketIndices.some(index => !Array.isArray(source.arrivals[source.stops[index].id]));
   }
-  // 発車のないバス停にも空の項目があるため、キーの有無で判定する。
-  return bucketIndices.some(index =>
-    !Object.prototype.hasOwnProperty.call(source.times, source.stops[index]?.id));
+  // 発車のないバス停の空オブジェクトも有効。
+  return bucketIndices.some(index => {
+    const id = source.stops[index]?.id;
+    const rows = source.times[id];
+    return !Object.prototype.hasOwnProperty.call(source.times, id) ||
+      !rows || typeof rows !== "object" || Array.isArray(rows);
+  });
 }
 
-function applyTimetableChunk(chunk, source, kind, version, hasMissingEntries) {
+function timetableEntries(chunk, kind, version) {
   const entries = chunk[kind];
   if (chunk.version !== version || !entries || typeof entries !== "object" || Array.isArray(entries)) {
     throw new Error("timetable chunk mismatch");
   }
-  if (data === source && timetableChunks) Object.assign(source[kind], entries);
-  // 版・形が正しくても中身が欠けた分割ファイルがありうる。
-  // times は中身が空なら壊れているとみなす（その範囲のバス停に
-  // 発車が無いことと見分けがつかないため）。さらに、今回必要な
-  // 項目がそろっていることを確かめる。不足なら本体を取り直す
-  // （catch 側の経路）。
   if (kind === "times" && !Object.keys(entries).length) {
     throw new Error("timetable chunk incomplete");
   }
+  return entries;
+}
+
+function applyTimetableChunk(chunk, source, kind, version, hasMissingEntries) {
+  const entries = timetableEntries(chunk, kind, version);
+  if (data === source && timetableChunks) Object.assign(source[kind], entries);
   if (hasMissingEntries()) {
     throw new Error("timetable chunk incomplete");
   }
@@ -145,13 +145,11 @@ function ensureTimetableBuckets(kind, indices, total) {
   const cache = timetableChunks[kind];
   const pending = [];
   for (const [bucket, bucketIndices] of groupTimetableIndices(indices, total, count)) {
-    const hasMissingEntries = () => missingTimetableEntries(source, kind, bucketIndices);
+    const hasMissingEntries = () => data === source && missingTimetableEntries(source, kind, bucketIndices);
     if (!cache.has(bucket)) {
       const request = getJson(`./${kind}-chunks/${kind}-${bucket}.json`).then(chunk => {
         applyTimetableChunk(chunk, source, kind, version, hasMissingEntries);
         cache.set(bucket, null);
-        // 分割ファイルが使えたら、保存済みの時刻表本体は不要になる。
-        dropFullTimetableCache();
         return data === source;
       }).catch(() => loadFullTimetableFor(source));
       cache.set(bucket, request);
@@ -302,6 +300,43 @@ function scheduleRestLoad(run, isCurrent) {
   setTimeout(fire, restLoadMaxDelayMs);
 }
 
+// 通常の部分読み込みは失敗時に loadFullTimetable を呼ぶため、ここでは
+// 同じ検証を使いつつ別の領域に組み立て、全件そろってから反映する。
+async function assembleTimetable(lite, read) {
+  if (!validLiteData(lite)) throw new Error("invalid lite");
+  const { version, stops, tripCount, chunkCount, tripChunkCount = chunkCount } = lite;
+  if (![tripCount, chunkCount, tripChunkCount].every(n => Number.isSafeInteger(n) && n > 0)
+      || chunkCount > stops.length || tripChunkCount > tripCount) throw new Error("invalid counts");
+  const [routes, geo] = await Promise.all([read("stops-routes.json"), read("stops-geo.json")]);
+  if (routes.version !== version || geo.version !== version ||
+      ![routes.routes, routes.heads, routes.groups, routes.stopRoutes, geo.geo].every(Array.isArray)
+      || routes.stopRoutes.length !== stops.length || geo.geo.length !== stops.length) throw new Error("invalid stop data");
+  const full = { ...lite, routes: routes.routes, heads: routes.heads, groups: routes.groups,
+    stopRoutes: routes.stopRoutes, times: {}, trips: [] };
+  full.stops = stops.map((stop, i) => {
+    const [lat, lon] = geo.geo[i];
+    return { ...stop, lat, lon };
+  });
+  for (const [kind, total, count] of [["times", stops.length, chunkCount], ["trips", tripCount, tripChunkCount]]) {
+    const buckets = [...groupTimetableIndices(Array(total).keys(), total, count)];
+    // 一度に数百件の通信を開始しない。
+    const batchSize = 8;
+    for (let start = 0; start < buckets.length; start += batchSize) {
+      const batch = buckets.slice(start, start + batchSize);
+      await Promise.all(batch.map(async ([bucket, indices]) => {
+        const chunk = await read(`${kind}-chunks/${kind}-${bucket}.json`);
+        const entries = timetableEntries(chunk, kind, version);
+        if (Object.keys(entries).length !== indices.length ||
+            missingTimetableEntries({ stops, [kind]: entries }, kind, indices)) {
+          throw new Error("incomplete timetable");
+        }
+        Object.assign(full[kind], entries);
+      }));
+    }
+  }
+  return full;
+}
+
 function loadFullTimetable() {
   if (!timetableChunks) return Promise.resolve(true);
   if (fullTimetableRequest) return fullTimetableRequest;
@@ -309,32 +344,19 @@ function loadFullTimetable() {
     let full;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const candidate = await getJson("./data.json");
-        if (!Array.isArray(candidate.trips) || !candidate.times || !Array.isArray(candidate.stops)) {
-          throw new Error("invalid timetable");
-        }
-        if (candidate.version !== data.version) {
-          const lite = await getJson("./stops-lite.json");
-          if (!candidate.version || lite.version !== candidate.version) throw new Error("timetable version mismatch");
-        }
-        full = candidate;
+        const lite = await getJson("./stops-lite.json");
+        full = await assembleTimetable(lite, file => getJson("./" + file));
         break;
       } catch {
         if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 3000));
       }
     }
-    const fromRecovery = !full;
     if (full == null) full = await fetchRecoveryTimetable();
     if (!full) {
       fullLoadFailed = true;
       return false;
     }
     timetableChunks = null;
-    // 本体を採用したので、手元の時刻表は本体に一本化する。分割ファイル等の
-    // 版に紐づくキャッシュは消し、本体（data.json）だけを残す。復旧口から
-    // 取り直した場合は、手元の本体は壊れている疑いがあるので残さない
-    // （keepPath なし＝版に紐づく分を全部消す）。
-    purgeVersionedDataCache(fromRecovery ? undefined : "/data.json");
     if (full.version === data.version) {
       mergeFullTimetable(full);
     } else {
@@ -348,7 +370,7 @@ function loadFullTimetable() {
 function mergeFullTimetable(full) {
   data.times = full.times;
   data.trips = full.trips;
-  // lite に分けていた路線情報・緯度経度も、本体からは補える。
+  // lite に分けていた路線情報・緯度経度も、全件読み込みで補える。
   if (!routeInfoReady) {
     data.routes = full.routes;
     data.heads = full.heads;
@@ -381,7 +403,7 @@ function replaceTimetableVersion(full) {
   fares = {};
   faresPromise = null;
   faresState = "idle";
-  // 本体は路線情報・緯度経度も全部持っている。
+  // 組み立てた時刻表は路線情報・緯度経度も全部持っている。
   routeInfoReady = true;
   geoReady = true;
   routeInfoPromise = null;
@@ -456,8 +478,8 @@ function ensureTripMap() {
 
 // stops-routes.json（路線情報）は lite と分けた分。版が時刻表と
 // 一致する時だけ採用する（古い版の路線情報は別の便・路線を指し
-// かねないため、trip-map と同じ扱い）。取れなければ時刻表本体
-// （全部入り）から補う。
+// かねないため、trip-map と同じ扱い）。取れなければ分割ファイル一式を
+// 取り直す。
 function adoptRouteInfo(results) {
   if (!results || !data) return false;
   if (results.version !== data.version) return false;
@@ -699,20 +721,9 @@ function dataFingerprint() {
   return `${data.version ?? ""}|${periods}|stops:${data.stops.length}|trips:${data.tripCount ?? data.trips?.length ?? 0}`;
 }
 
-// 時刻表の版に紐づく大きなファイル（分割ファイル・本体・運賃・対応表）は、
-// SW のデータキャッシュ（busdoko-data）に残り続ける。ダイヤ改正で時刻表が
-// 差し替わると、旧版の分割ファイルが stale-while-revalidate で先に読まれて
-// 版不一致になり、本体（data.json 約19MB）の取り直しに化けるうえ、旧版の
-// 分が端末に残り続ける。そこで、版に紐づく分は「どちらか片方だけを手元に
-// 残す」よう掃除する：
-// - 指紋の変化（＝時刻表の差し替え）を検知したら、版に紐づく分を全部消す。
-// - 本体を取り直して採用したら、本体だけを残して分割ファイル等を消す。
-// - 分割ファイルが正常に読めている時は、残っている本体を消す。
-// 検索用の軽量データ（lite・路線情報・緯度経度）と施設データは、版照合つき
-// で読み直される小さなものなので対象にしない。掃除は Cache Storage だけが
-// 対象で、表示中のデータ（メモリ上の data）には触らない。
+// 版変更時は分割時刻表・運賃・対応表を消す。復旧時には検索用データも消す。
 const dataCacheName = "busdoko-data";
-const versionedDataPath = /^\/(?:data\.json|fares\.json|trip-map\.json|route-map\.json|arrivals-chunks\/arrivals-\d+\.json|times-chunks\/times-\d+\.json|trips-chunks\/trips-\d+\.json)$/;
+const versionedDataPath = /^\/(?:fares\.json|trip-map\.json|route-map\.json|arrivals-chunks\/arrivals-\d+\.json|times-chunks\/times-\d+\.json|trips-chunks\/trips-\d+\.json)$/;
 
 async function deleteDataCacheEntries(matches) {
   try {
@@ -724,15 +735,9 @@ async function deleteDataCacheEntries(matches) {
   } catch { /* 掃除できなくても表示は続ける */ }
 }
 
-function purgeVersionedDataCache(keepPath) {
-  void deleteDataCacheEntries(path => path !== keepPath && versionedDataPath.test(path));
-}
-
-let fullTimetableCacheDropped = false;
-function dropFullTimetableCache() {
-  if (fullTimetableCacheDropped) return;
-  fullTimetableCacheDropped = true;
-  void deleteDataCacheEntries(path => path === "/data.json");
+function purgeVersionedDataCache(includeStops = false) {
+  return deleteDataCacheEntries(path => versionedDataPath.test(path) ||
+    (includeStops && /^\/stops-(?:lite|routes|geo)\.json$/.test(path)));
 }
 
 // 初回は指紋を保存するだけで知らせない。2回目以降に指紋が変わっていたら
@@ -754,7 +759,7 @@ function checkDataUpdate() {
   }
   if (saved === null || saved === current) return;
   // 時刻表が差し替わった。旧版に紐づく大きなキャッシュは、版不一致から
-  // 本体取り直しに化ける原因になるうえ端末に残り続けるので、ここで消す
+  // 全件再取得に化ける原因になるうえ端末に残り続けるので、ここで消す
   // （新しい版の分は、必要になった時に取り直される）。
   purgeVersionedDataCache();
   const last = dataLastDayText();
