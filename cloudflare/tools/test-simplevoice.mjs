@@ -118,6 +118,7 @@ function makeHarness(overrides = {}) {
     "\nreturn { renderSimpleVoice, answer: simpleVoiceAnswer, disable() { simpleMode = false; }, startSimpleVoiceUnified, startSimpleVoiceRoute, simpleVoiceChoice, simpleVoiceDestinationIds," +
     " simpleVoiceOriginName, buildSimpleVoiceSpeech, buildSimpleReturnSpeech, simpleVoiceStopDestinationIds," +
     " failLoad: () => { fullLoadFailed = true; }," +
+    " showPlace: (place, goingHome = false) => simpleVoiceShowPlace(place, ++simpleVoiceRequest, null, goingHome)," +
     " showReturn: () => simpleVoiceShowReturn(++simpleVoiceRequest)," +
     " showOutbound: () => simpleVoiceShowOutbound()," +
     " setData(d, sbn) { data = d; stopsByName = sbn; }," +
@@ -302,6 +303,25 @@ assert.match(await askSituation("ぜんぜんバス来ない", null, false, "voi
 assert.match(await askSituation("もう行った？", null, true), /もう出発.*次の便.*8時20分/);
 assert.match(await askSituation("市電遅れてる？", 180), /市電は時刻表だけ.*遅れは分かりません.*次の便の時刻は分かりません/);
 assert.equal(await askSituation("ぜんぜん来ない", null, false, "home"), "どのバス停で待ってる？");
+
+// 自宅にいる時は帰宅の案内を表示して読み上げる。
+{
+  const { api, calls } = makeHarness({
+    currentPosition: async () => ({ lat: 32.8, lon: 130.7 }),
+  });
+  await api.showPlace({ name: "自宅", label: "自宅", lat: 32.8, lon: 130.7 }, true);
+  assert.equal(api.state().phase, "message");
+  assert.equal(api.state().message, "もう自宅に着いています");
+  assert.ok(calls.spoken.includes("もう自宅に着いています"));
+}
+// 自宅から離れている時は到着の案内を出さない。
+{
+  const { api } = makeHarness({
+    currentPosition: async () => ({ lat: 32.9, lon: 130.7 }),
+  });
+  await api.showPlace({ name: "自宅", label: "自宅", lat: 32.8, lon: 130.7 }, true);
+  assert.notEqual(api.state().message, "もう自宅に着いています");
+}
 
 // --- 認識後の流れ（startSimpleVoiceRoute） ---
 const routeData = {

@@ -1035,7 +1035,7 @@ async function simpleVoiceShowPlace(place, request, boardStopName = null, goingH
         { lat: Number(place.lat), lon: Number(place.lon) }) <= 300) {
       simpleVoicePhase = "message";
       simpleVoiceResult = { goingHome };
-      simpleVoiceMessage = "もう自宅の近くです";
+      simpleVoiceMessage = "もう自宅に着いています";
       renderSimpleViews();
       speakSimpleText(simpleVoiceMessage);
       return;
