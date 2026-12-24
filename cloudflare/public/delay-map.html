@@ -17,17 +17,7 @@
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <link rel="preconnect" href="https://tile.openstreetmap.org">
 <script>
-  // 地図の部品（Leaflet）を読み込む間に、遅れデータの取得を先に
-  // 始めておく。最初の refresh() がこの結果を使い回す。
-  const startRadar = new URLSearchParams(location.search).get("mode") === "radar";
-  if (!startRadar) {
-    window.__delayMapEarly = fetch("/api/delay-map").then(response => {
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      return response.json();
-    });
-    // 使われなかった場合の未処理エラーだけ抑える（使う側で改めて受ける）。
-    window.__delayMapEarly.catch(() => {});
-  }
+  const initialMode = new URLSearchParams(location.search).get("mode");
 </script>
 <style>
   html, body { height: 100%; margin: 0; }
@@ -139,9 +129,9 @@
 <script>
 (function () {
   const map = L.map("map").setView([32.80013, 130.70291], 12);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     attribution: "&copy; OpenStreetMap contributors", maxZoom: 19,
-  }).addTo(map);
+  });
   const areas = L.layerGroup().addTo(map);
   const status = document.getElementById("status");
   const stamp = document.getElementById("stamp");
@@ -152,10 +142,10 @@
   let feedOutage = false;
   let refreshFailed = false;
   let daysRecorded;
-  let radar = startRadar;
-  let usual = false;
-  let forecast = false;
-  let band;
+  let radar = initialMode === "radar";
+  let usual = initialMode === "usual";
+  let forecast = initialMode === "forecast";
+  let band = usual ? defaultBand() : undefined;
   let generation = 0;
   const views = document.getElementById("views");
   const bands = document.getElementById("bands");
@@ -297,7 +287,7 @@
   const cacheKey = "kumamoto-bus-delaymap-cache";
   try {
     const cached = JSON.parse(localStorage.getItem(cacheKey));
-    if (!radar && Number.isFinite(cached?.at)) {
+    if (!radar && !usual && !forecast && Number.isFinite(cached?.at)) {
       const age = Date.now() - cached.at;
       if (age >= 0 && age <= 10 * 60000) paint(cached.payload);
     }
@@ -495,6 +485,7 @@
     main.hidden = outlook.hidden = false;
     map.invalidateSize();
     drawCells(cells);
+    syncMap();
   }
 
   async function refreshForecast(current, slot) {
@@ -525,16 +516,9 @@
     loading = true;
     lastAttempt = Date.now();
     try {
-      let payload;
-      if (!usual && window.__delayMapEarly) {
-        const early = window.__delayMapEarly;
-        window.__delayMapEarly = null;
-        payload = await early;
-      } else {
-        const response = await fetch(usual ? "/api/delay-map/usual?band=" + band : "/api/delay-map");
-        if (!response.ok) throw new Error("HTTP " + response.status);
-        payload = await response.json();
-      }
+      const response = await fetch(usual ? "/api/delay-map/usual?band=" + band : "/api/delay-map");
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const payload = await response.json();
       if (current !== generation) return;
       paint(payload);
       if (usual) return;
@@ -586,6 +570,7 @@
     map.getContainer().classList.remove("no-buses");
     document.body.classList.toggle("forecasting", forecast);
     card.hidden = !forecast;
+    if (forecast) tiles.remove();
     main.hidden = forecast;
     outlook.hidden = true;
     document.getElementById("delay-panel").hidden = document.querySelector("aside").hidden = radar || forecast;
@@ -606,6 +591,7 @@
     status.textContent = "読み込み中…";
     stamp.textContent = usual ? "過去4週間の記録から" : radar ? radarStamp : "";
     map.invalidateSize();
+    syncMap();
     lastAttempt = 0;
     if (forecast) {
       card.textContent = "読み込み中…";
@@ -625,35 +611,56 @@
     changeView();
   };
   document.addEventListener("visibilitychange", schedule);
-  if (radar) changeView();
-  else schedule();
-  if (navigator.geolocation) {
-    let watchId = null;
-    let positionMarker = null;
-    function updatePosition(result) {
-      position = L.latLng(result.coords.latitude, result.coords.longitude);
-      if (positionMarker) {
-        positionMarker.setLatLng(position);
-      } else {
-        map.setView(position, 13);
-        positionMarker = L.marker(position, { zIndexOffset: 1000, icon: L.divIcon({ className: "me-icon", html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) })
-          .bindPopup("現在地").addTo(map);
-      }
-      updateStatus();
+  let watchId = null;
+  let positionMarker = null;
+  let tileTimer;
+  let viewportReady = false;
+
+  // 初回の測位を待ってからタイルを付ける。許可待ちでも地図は表示する。
+  function startTiles() {
+    clearTimeout(tileTimer);
+    if (main.hidden || document.hidden) return;
+    viewportReady = true;
+    if (!map.hasLayer(tiles)) tiles.addTo(map);
+  }
+
+  function syncMap() {
+    clearTimeout(tileTimer);
+    if (main.hidden || document.hidden) {
+      stopWatch();
+      return;
     }
-    function stopWatch() {
-      if (watchId === null) return;
-      navigator.geolocation.clearWatch(watchId);
-      watchId = null;
+    if (viewportReady || !navigator.geolocation) startTiles();
+    else tileTimer = setTimeout(startTiles, 1500);
+    if (navigator.geolocation && watchId === null) {
+      watchId = navigator.geolocation.watchPosition(updatePosition, startTiles);
     }
-    function syncWatch() {
-      if (document.hidden) stopWatch();
-      else if (watchId === null) watchId = navigator.geolocation.watchPosition(updatePosition);
+  }
+
+  function updatePosition(result) {
+    position = L.latLng(result.coords.latitude, result.coords.longitude);
+    if (positionMarker) {
+      positionMarker.setLatLng(position);
+    } else {
+      if (!viewportReady) map.setView(position, 13, { animate: false });
+      startTiles();
+      positionMarker = L.marker(position, { zIndexOffset: 1000, icon: L.divIcon({ className: "me-icon", html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) })
+        .bindPopup("現在地").addTo(map);
     }
-    document.addEventListener("visibilitychange", syncWatch);
-    window.addEventListener("pagehide", stopWatch);
-    window.addEventListener("pageshow", syncWatch);
-    syncWatch();
+    updateStatus();
+  }
+  function stopWatch() {
+    if (watchId === null) return;
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+  }
+  document.addEventListener("visibilitychange", syncMap);
+  window.addEventListener("pagehide", stopWatch);
+  window.addEventListener("pageshow", event => { if (event.persisted) syncMap(); });
+  if (radar || usual || forecast) changeView();
+  else {
+    schedule();
+    syncMap();
   }
 })();
 </script>

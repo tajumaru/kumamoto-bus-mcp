@@ -376,6 +376,7 @@ const nightline = eventsJson.events?.[1];
     sliceBetween(homeSource, "const eventPopSignatures", ";"),
     sliceBetween(homeSource, "function prepareEventPop", FEND),
     'const dutyDayKeys = () => ({ today: "2026-12-18" });',
+    "const homeVisible = () => true;",
     sliceBetween(homeSource, "let dutyCardDay", FEND),
     sliceBetween(homeSource, "function renderEventPop", FEND),
     sliceBetween(homeSource, "function applyEventAccent", FEND),

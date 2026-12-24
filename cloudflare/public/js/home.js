@@ -2156,17 +2156,20 @@ function paintCachedBousai() {
   } catch { /* 読めなければ初回表示なしで通常どおり */ }
 }
 
-function loadBousaiAndWeather() {
+function refreshBousai() {
   paintCachedBousai();
   loadBousai();
-  loadWeather();
 }
 
 // 初回は全スクリプトが読み終わってから（getJson は data.js の定義）。
-document.addEventListener("DOMContentLoaded", loadBousaiAndWeather);
+document.addEventListener("DOMContentLoaded", refreshBousai);
 // 表示中は5分ごとに取り直す。隠れている間は通信しない（リアル
 // タイムの電池方針＝PR #248 と同じ）。
-setInterval(() => { if (!document.hidden) loadBousaiAndWeather(); }, 5 * 60 * 1000);
+setInterval(() => {
+  if (document.hidden) return;
+  refreshBousai();
+  if (homeVisible()) void loadWeather();
+}, 5 * 60 * 1000);
 
 
 // ===== 出かける前の確認ゾーン（現在地付近のバス＋雨の印） =====
@@ -2344,11 +2347,46 @@ function paintNearbyHomeCard(name) {
 let nearbyHomeBusy = false;
 let nearbyHomeAgain = false;
 
+let homeReady = false;
+function homeVisible() {
+  return homeReady && !document.hidden && !simpleMode
+    && !$("home-view").hidden && $("departures").hidden;
+}
+
+// 共有リンクの復元後に開始。別画面から戻った時も同じ判定で再開する。
+function watchHomeVisibility() {
+  if (homeReady) return;
+  homeReady = true;
+  let visible = false;
+  let previewStarted = false;
+  function sync() {
+    const active = homeVisible();
+    if (active === visible) return;
+    visible = active;
+    if (!active) return;
+    void renderNearbyHome();
+    void paintEventPop();
+    if (!previewStarted) {
+      previewStarted = true;
+      void loadWeather();
+      void refreshDelayMapEntry();
+    }
+  }
+  const observer = new MutationObserver(sync);
+  for (const id of ["home-view", "departures"]) {
+    observer.observe($(id), { attributeFilter: ["hidden"] });
+  }
+  observer.observe(document.documentElement, { attributeFilter: ["data-simple"] });
+  document.addEventListener("visibilitychange", sync);
+  sync();
+}
+
 // 確認ゾーン本体。位置が取れない・近くにバス停が無い時は
 // セクションごと出さない。renderUsual のたびに呼ばれ、
 // カードの時刻・あと○分もその流れで更新される。
 async function renderNearbyHome() {
   void paintHomeSettings();
+  if (!homeVisible()) return;
   const section = $("nearby-home-section");
   if (!section) return;
   if (nearbyHomeBusy) {
@@ -2362,10 +2400,14 @@ async function renderNearbyHome() {
       return;
     }
     const position = await nearbyHomePosition();
+    if (!homeVisible()) return;
     if (!position) {
       section.hidden = true;
       return;
     }
+    // 測位が先に終わった時は、起動時に開始済みの停留所座標を待つ。
+    if (!geoReady) await geoPromise;
+    if (!homeVisible()) return;
     const nearest = nearestHomeStop(position);
     if (!nearest) {
       section.hidden = true;
@@ -3135,7 +3177,7 @@ async function paintEventPop() {
   const day = dutyDayKeys().today;
   // お知らせの開閉は通信を待たず、確認済みの当番医は日付が変われば外す。
   renderEventPop(label && dutyCardDay === day ? label : "");
-  if (!label) return;
+  if (!label || !homeVisible()) return;
   const duty = await availableDutyData();
   if (refresh !== eventPopRefresh || day !== dutyDayKeys().today) return;
   dutyCardDay = duty ? day : "";
@@ -3460,7 +3502,7 @@ function paintDelayMapEntry(cells) {
 }
 
 async function refreshDelayMapEntry() {
-  if (simpleMode || $("home-view").hidden || delayMapEntryBusy) return;
+  if (!homeVisible() || delayMapEntryBusy) return;
   delayMapEntryBusy = true;
   const key = "kumamoto-bus-delaymap-entry-cache";
   try {
@@ -3476,7 +3518,6 @@ async function refreshDelayMapEntry() {
   finally { delayMapEntryBusy = false; }
 }
 
-document.addEventListener("DOMContentLoaded", refreshDelayMapEntry);
 window.addEventListener("pageshow", event => {
   if (event?.persisted) void refreshDelayMapEntry();
 });
