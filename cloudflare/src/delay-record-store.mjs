@@ -7,6 +7,11 @@ const dailyBandSql = Object.entries(USUAL_BANDS)
   .map(([name, [start, end]]) => `WHEN band >= ${start} AND band < ${end} THEN '${name}'`)
   .join(" ");
 
+function validForecastTarget(date, slot) {
+  return FORECAST_SLOTS.includes(slot) && typeof date === "string" &&
+    /^\d{8}$/.test(date) && jstDate(midnight(date)) === date;
+}
+
 export class DelayRecordStore {
   constructor(state, env) {
     this.env = env;
@@ -23,6 +28,9 @@ export class DelayRecordStore {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS feed_state (
       id INTEGER PRIMARY KEY, slot INTEGER, streak INTEGER, since INTEGER)`);
     this.sql.exec("CREATE TABLE IF NOT EXISTS feed_outages (start INTEGER PRIMARY KEY, end INTEGER)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS forecast_scores (
+      target_date TEXT, slot TEXT, area TEXT, forecast_grade TEXT, actual_grade TEXT,
+      hit INTEGER, PRIMARY KEY (target_date, slot, area))`);
     this.sampling = null;
   }
 
@@ -100,15 +108,40 @@ export class DelayRecordStore {
       await this.sampling;
       return new Response(null, { status: 204 });
     }
-    if (request.method === "GET" && url.pathname === "/forecast") {
+    if (request.method === "POST" && url.pathname === "/forecast-score-record") {
+      const { date, slot, scores } = await request.json().catch(() => null) ?? {};
+      const nonempty = value => typeof value === "string" && value.trim().length > 0;
+      if (!validForecastTarget(date, slot) || !Array.isArray(scores) ||
+          !scores.every(row => nonempty(row?.area) && nonempty(row.forecastGrade) &&
+            nonempty(row.actualGrade) && typeof row.hit === "boolean")) {
+        return new Response(null, { status: 400 });
+      }
+      for (const { area, forecastGrade, actualGrade, hit } of scores) {
+        this.sql.exec(`INSERT OR IGNORE INTO forecast_scores
+          (target_date, slot, area, forecast_grade, actual_grade, hit) VALUES (?, ?, ?, ?, ?, ?)`,
+          date, slot, area, forecastGrade, actualGrade, hit ? 1 : 0);
+      }
+      return new Response(null, { status: 204 });
+    }
+    if (request.method === "GET" && url.pathname === "/forecast-score-summary") {
+      const [summary] = this.sql.exec(`SELECT COUNT(*) AS total, COALESCE(SUM(hit), 0) AS hits
+        FROM forecast_scores`).toArray();
+      const [latest] = this.sql.exec(`SELECT target_date AS date, COUNT(*) AS total, SUM(hit) AS hits
+        FROM forecast_scores GROUP BY target_date ORDER BY target_date DESC LIMIT 1`).toArray();
+      return Response.json({ ...summary, latest: latest ?? null });
+    }
+    const checking = url.pathname === "/forecast-check";
+    if (request.method === "GET" && (url.pathname === "/forecast" || checking)) {
       const slot = url.searchParams.get("slot");
-      if (!FORECAST_SLOTS.includes(slot)) return new Response(null, { status: 400 });
+      const date = url.searchParams.get("date");
+      if (checking ? !validForecastTarget(date, slot) : !FORECAST_SLOTS.includes(slot)) {
+        return new Response(null, { status: 400 });
+      }
       const [start, end] = USUAL_BANDS[slot];
       const now = Date.now() / 1000;
       const today = midnight(jstDate(now));
-      const target = now < today + start * 3600 ? today : today + 86400;
+      const target = checking ? midnight(date) : now < today + start * 3600 ? today : today + 86400;
       const targetDate = jstDate(target);
-      const weekday = new Date((target + 9 * 3600) * 1000).getUTCDay();
       const dates = [];
       for (let days = 7; days <= USUAL_DAYS; days += 7) dates.push(jstDate(target - days * 86400));
       const filter = "date IN (" + dates.map(() => "?").join(",") + ")";
@@ -118,6 +151,13 @@ export class DelayRecordStore {
         AVG(max_delay) AS avgMaxSec, MAX(max_delay) AS peakMaxSec FROM obs
         WHERE ${filter} AND band >= ? AND band < ?
         GROUP BY stop_id HAVING COUNT(DISTINCT date) >= 2`, ...dates, start, end).toArray();
+      if (checking) {
+        const actualStops = this.sql.exec(`SELECT stop_id AS stopId, 1 AS days,
+          AVG(max_delay) AS avgMaxSec, MAX(max_delay) AS peakMaxSec FROM obs
+          WHERE date = ? AND band >= ? AND band < ? GROUP BY stop_id`, targetDate, start, end).toArray();
+        return Response.json({ targetDate, slot, basedOnDays, forecastStops: stops, actualStops });
+      }
+      const weekday = new Date((target + 9 * 3600) * 1000).getUTCDay();
       return Response.json({ targetDate, weekday, slot, stops, basedOnDays });
     }
     if (request.method === "GET" && url.pathname === "/usual") {
