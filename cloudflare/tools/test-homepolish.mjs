@@ -58,6 +58,44 @@ assert.ok(css.includes("section, aside { background: var(--surface); border-radi
 assert.ok(css.includes("h2 { font-size: 1.55rem; }"),
   "見出しの大きさ（h2: 1.55rem）が明示されていない");
 
+// 複数の画面で共有する基本ルールの宣言を固定する。
+assert.ok(css.includes(`.route-group { background: white; border: 1px solid var(--line); border-radius: 1.25rem;
+    padding: .9rem .8rem 1rem; box-shadow: 0 2px 10px rgba(60, 45, 5, .05); }`),
+  ".route-group の基本ルールが変更されている");
+assert.ok(css.includes(`main, footer { max-width: 54rem; margin: auto; padding: 1rem; }`),
+  "main, footer の基本ルールが変更されている");
+assert.ok(css.includes(`input, button { font: inherit; }`),
+  "input, button の基本ルールが変更されている");
+assert.ok(css.includes(`button, [role="button"] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+  }`),
+  "button, [role=\"button\"] の基本ルールが変更されている");
+assert.ok(css.includes(`button, :is(#settings-support, #settings-gallery), #detail-delay-map { background: white; color: var(--primary); border: 1px solid var(--line); border-radius: 999px; padding: .5rem .95rem; cursor: pointer; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }`),
+  "button, :is(#settings-support, #settings-gallery), #detail-delay-map の基本ルールが変更されている");
+assert.ok(css.includes(`input { min-width: 0; flex: 1 1 12rem; background: white; border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; }`),
+  "input の基本ルールが変更されている");
+assert.ok(css.includes(`.bar { display: flex; align-items: center; gap: .35rem; flex: 1 1 100%; min-width: 0; width: 100%; background: white;
+    border: 1px solid var(--line); border-radius: 999px; padding: .32rem .32rem .32rem .8rem;
+    box-shadow: 0 5px 16px rgba(38, 36, 31, .13); }`),
+  ".bar の基本ルールが変更されている");
+assert.ok(css.includes(`.bar-go { flex: none; border: 0; border-radius: 999px; background: var(--primary); color: var(--primary-ink);
+    font-weight: 700; padding: .62rem 1.05rem; box-shadow: none; }`),
+  ".bar-go の基本ルールが変更されている");
+
+// 削除した未使用セレクター（.my-route-help は :is() 内と通常の列挙の両方）。
+assert.doesNotMatch(css, /\.duty-entry-icon(?![\w-])/);
+assert.doesNotMatch(css, /\.skel-title(?![\w-])/);
+assert.doesNotMatch(css, /\.kansui-entry-title(?![\w-])/);
+assert.doesNotMatch(css, /\.event-pop-title(?![\w-])/);
+assert.doesNotMatch(css, /\.event-pop-lead(?![\w-])/);
+assert.doesNotMatch(css, /\.simple-voice-sub(?![\w-])/);
+assert.doesNotMatch(css, /#family-home(?![\w-])/);
+assert.doesNotMatch(css, /#privacy-veil\s*>\s*img\.v-anim(?![\w-])/);
+assert.doesNotMatch(css, /\.my-route-help(?![\w-])/);
+
 // 遅れマップは通常モードだけ。キャッシュ描画後も最新の集計で更新する。
 assert.match(html, /id="delay-map-entry" href="\/delay-map" hidden\b/);
 assert.match(css, /body\.simple-mode #delay-map-entry \{ display: none;/);

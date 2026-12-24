@@ -24,7 +24,7 @@
      見出しと説明文が読めない（本人の指摘 2026-12-14）。カードの
      中の文字は従来どおり。 */
   body.roasso-win:not(.simple-mode) :is(#favorites-title, #my-route-title, #settings-title, #duty-title, #create-title) { color: #f7f2df; }
-  body.roasso-win:not(.simple-mode) :is(.my-route-intro, .my-route-help, #my-route-status, #bottom-favorites-status, #status) { color: #f3e9d2; }
+  body.roasso-win:not(.simple-mode) :is(.my-route-intro, #my-route-status, #bottom-favorites-status, #status) { color: #f3e9d2; }
   body.roasso-win:not(.simple-mode) #delay-map-entry:not([hidden]):hover { background: rgba(255, 255, 255, .14); }
   /* display: flow-root で子要素の上マージンがヘッダーの外へ突き抜ける
      （マージンの相殺）のを防ぐ。帯（.led）をヘッダーの外へ出したため、
@@ -189,7 +189,6 @@
   #delay-map-entry { text-decoration: none; font-weight: 700; }
   #delay-map-entry small { display: block; font-size: .85rem; font-weight: 400; color: var(--muted); }
   body.roasso-win #delay-map-entry small { color: inherit; }
-  .duty-entry-icon { height: 34px; width: auto; flex: none; }
   .duty-entry-arrow { margin-left: auto; }
   aside { background: var(--warn); }
   #data-update { font-weight: 700; }
@@ -574,7 +573,6 @@
      モーション抑制の設定では止める。 */
   .skel { pointer-events: none; }
   .skel-bar { display: block; background: #e9e5db; border-radius: .45rem; height: .95rem; animation: skel-pulse 1.6s ease-in-out infinite; }
-  .skel-title { width: 55%; height: 1.15rem; margin-bottom: .65rem; }
   .skel-line { width: 80%; margin-top: .6rem; }
   .skel-row { display: flex; align-items: center; gap: .6rem; }
   .skel-row + .skel-row { margin-top: .6rem; }
@@ -710,7 +708,6 @@
      凡例・注意書き・出典・一覧を付け足す。 */
   #kansui-entry { background: #fff8e1; border: 2px solid #8a6d00; padding: 0; overflow: hidden; }
   .kansui-entry-card { display: flex; flex-direction: column; gap: .15rem; padding: .8rem 1rem; }
-  .kansui-entry-title { font-weight: 900; font-size: 1.15rem; margin: 0; }
   .kansui-note-text { font-size: .9rem; line-height: 1.6; margin: .15rem 0 0; }
   .kansui-map-btn { width: 100%; min-height: 44px; font-weight: 700; margin-top: .6rem; }
   #simple-kansui { margin-bottom: 1rem; }
@@ -721,9 +718,7 @@
   #event-pop { padding: 0; background: none; border-radius: 0; }
   .event-pop-card { display: flex; flex-direction: column; gap: .15rem; padding: .8rem 1rem; background: #eef2fa; border: 2px solid #33507e; border-radius: 18px; overflow: hidden; box-shadow: inset 6px 0 0 var(--event-accent, transparent); }
   .event-pop-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-  .event-pop-title { font-weight: 900; font-size: 1.15rem; margin: 0; color: var(--event-accent, inherit); }
   .event-pop-close { font-size: .85rem; padding: .35rem .6rem; min-height: 44px; white-space: nowrap; }
-  .event-pop-lead { font-size: .95rem; font-weight: 700; margin: .15rem 0 0; }
   .event-pop-list { display: flex; flex-direction: column; gap: .5rem; margin-top: .6rem; }
   .event-pop-row { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; background: white; border: 1px solid var(--line); border-radius: 12px; padding: .6rem .8rem; color: inherit; font-size: 1rem; font-weight: 800; min-height: 44px; }
   button.event-pop-row { cursor: pointer; }
@@ -1392,7 +1387,6 @@
   #simple-stop-voice-button.listening { color: var(--alert); animation: voice-pulse 1.2s ease-in-out infinite; }
   .simple-stop-voice-status { font-size: 1.3rem; font-weight: 800; line-height: 1.5; }
   .simple-voice-message { overflow-wrap: anywhere; font-size: 1.6rem; font-weight: 800; line-height: 1.5; }
-  .simple-voice-sub { display: block; font-size: 1.1rem; font-weight: 700; color: var(--muted); margin-top: .2rem; }
   /* 行き方結果の下の「帰る」「行きを見る」：結果のカードと同じ
      大きさの、画面幅いっぱいの大きなボタン。行きと帰りで同じ
      場所に出し、押し間違えないようにする。 */
@@ -1642,7 +1636,6 @@
      ページの中のカードとして出す（高さ制限と影は付けない）。 */
   #create-view .family-box { width: auto; max-height: none; overflow: visible; box-shadow: none; }
   #create-view .family-heading { margin: .6rem 0 .25rem; }
-  #family-home { padding: .4rem .65rem; background: var(--warn); border-radius: .7rem; }
   #create-view .family-board { margin-top: .35rem; padding-top: .35rem; }
   #create-view .family-board-picked { min-width: 0; overflow-wrap: anywhere; font-size: .92rem; }
   #create-view .family-board-head .family-board-clear { flex: none; white-space: nowrap; color: inherit; background: white; border: 1px solid var(--muted); border-radius: 2rem; padding: .4rem .7rem; }
@@ -1694,7 +1687,7 @@
   .my-route-heading { position: relative; padding-right: 5rem; }
   #my-route-edit { position: absolute; top: 0; right: 0; min-height: 44px; }
   #favorites-title { margin: 0; }
-  .my-route-intro, .my-route-help { margin: .2rem 0 .75rem; color: #5d554a; font-size: .875rem; }
+  .my-route-intro { margin: .2rem 0 .75rem; color: #5d554a; font-size: .875rem; }
   #my-route-cards { display: grid; gap: .7rem; }
   .my-route-card { background: #fff; border: 1px solid #d7d0c0; border-radius: 1rem; padding: .8rem .875rem; }
   .my-route-card.is-clickable { cursor: pointer; }
@@ -1782,7 +1775,6 @@
   }
   #privacy-veil > img.v-wave { animation: veil-rock 2.6s ease-in-out infinite; }
   #privacy-veil > img.v-bus { border-radius: 22px; filter: none; box-shadow: 0 12px 30px rgba(0, 0, 0, .35); animation: none; }
-  #privacy-veil > img.v-anim { animation: none; }
   @keyframes veil-rock {
     0%, 100% { transform: rotate(-3deg); }
     50% { transform: rotate(3deg) translateY(-3px); }
