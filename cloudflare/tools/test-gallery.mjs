@@ -23,7 +23,14 @@ assert.equal(pieces.length, works.length);
 for (const [index, [name, title, year]] of works.entries()) {
   const path = `gallery/${name}.webp`;
   assert.ok((await stat(new URL(path, root))).size > 0);
-  assert.ok(pieces[index].includes(`data-src="/${path}"`));
+  if (name === "tsuruya") {
+    const preview = "gallery/tsuruya-preview.webp";
+    const size = (await stat(new URL(preview, root))).size;
+    assert.ok(size > 0 && size < (await stat(new URL(path, root))).size);
+    assert.ok(pieces[index].includes(`data-src="/${preview}" data-original="/${path}"`));
+  } else {
+    assert.ok(pieces[index].includes(`data-src="/${path}"`));
+  }
   assert.ok(pieces[index].includes(`class="t">${title}</div><div class="y">${year}</div>`));
 }
 const app = await readFile(new URL("index.html", root), "utf8");

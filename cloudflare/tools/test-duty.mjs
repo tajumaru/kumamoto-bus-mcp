@@ -584,7 +584,7 @@ function sliceBetween(source, startMark, endMark) {
   return source.slice(start, end + endMark.length);
 }
 
-// 当番医の取得が終わらなくても時刻表の読み込みは始まる。
+// 起動時は当番医を先読みしない。
 {
   const startup = await readFile(new URL("../public/js/startup.js", import.meta.url), "utf8");
   const start = new Function("loadDutyData", "getJson",
@@ -593,7 +593,7 @@ function sliceBetween(source, startMark, endMark) {
   const pending = new Promise(() => {});
   const getJson = path => { calls.push(path); return pending; };
   void start(() => getJson("/api/duty"), getJson)();
-  assert.deepEqual(calls, ["/api/duty", "./stops-lite.json"]);
+  assert.deepEqual(calls, ["./stops-lite.json"]);
   calls.length = 0;
   void start(undefined, getJson)();
   assert.deepEqual(calls, ["./stops-lite.json"]);

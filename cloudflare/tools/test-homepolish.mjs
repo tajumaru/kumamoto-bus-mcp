@@ -49,7 +49,7 @@ assert.ok(css.includes("h2 { font-size: 1.55rem; }"),
 // 遅れマップは通常モードだけ。キャッシュ描画後も最新の集計で更新する。
 assert.match(html, /id="delay-map-entry" href="\/delay-map" hidden\b/);
 assert.match(css, /body\.simple-mode #delay-map-entry \{ display: none;/);
-const entryCode = home.slice(home.indexOf("let delayMapEntryBusy"), home.indexOf('document.addEventListener("DOMContentLoaded", refreshDelayMapEntry)'));
+const entryCode = home.slice(home.indexOf("let delayMapEntryBusy"), home.indexOf('window.addEventListener("pageshow", event'));
 const cell = (avgMin, count = 1) => ({ avgMin, count, s: 32.79, n: 32.81, w: 130.7, e: 130.71 });
 const nodes = {
   "home-view": {},
@@ -65,7 +65,7 @@ const storageApi = { getItem: k => storage.get(k), setItem: (k, v) => storage.se
 let requests = 0;
 let payload = { cells: [cell(32), cell(8), cell(5), cell(2, 3)] };
 const refresh = simple => new Function("$", "element", "simpleMode", "localStorage", "getJson", "Date",
-  entryCode + "return refreshDelayMapEntry;")(
+  "const homeVisible = () => !simpleMode;\n" + entryCode + "return refreshDelayMapEntry;")(
   id => nodes[id], () => ({ style: { setProperty(k, v) { this[k] = v; } } }), simple, storageApi,
   async url => { requests++; assert.equal(url, "/api/delay-map"); if (!payload) throw Error(); return payload; },
   { now: () => 200000 });

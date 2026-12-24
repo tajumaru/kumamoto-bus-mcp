@@ -165,11 +165,6 @@ function showStartFailure() {
 }
 
 async function start() {
-  // 時刻表と並行して当番医を先読みし、失敗時は表示側で再取得する。
-  if (typeof loadDutyData === "function") {
-    try { void loadDutyData().catch(() => {}); } catch {}
-  }
-
   let failed = false;
   let realtimeStatusTimer;
   function handleStartupFailure() {
@@ -265,6 +260,7 @@ async function start() {
     enableSearchControls();
     renderStartupViews();
     restoreStartupSelection();
+    watchHomeVisibility();
     if (!selection) void refreshRealtime();
     syncRtPolling();
     // 1秒周期で状態文を描き直しつつ、取得周期（詳細30秒／それ以外60秒）

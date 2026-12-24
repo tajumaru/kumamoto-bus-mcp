@@ -75,7 +75,8 @@ for (const match of page.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function
 assert.match(page, /value="live".*今の遅れ[\s\S]*value="usual".*いつもの遅れ[\s\S]*value="radar".*レーダー/);
 assert.ok(!page.includes("<h1"), "見出しは置かない");
 assert.ok(page.includes("← アプリに戻る"), "戻るは小さい文字リンク");
-assert.ok(page.includes('new URLSearchParams(location.search).get("mode") === "radar"'));
+assert.ok(page.includes('const initialMode = new URLSearchParams(location.search).get("mode")'));
+for (const mode of ["radar", "usual", "forecast"]) assert.ok(page.includes(`let ${mode} = initialMode === "${mode}"`));
 assert.ok(page.includes('fetch("/api/radar")'));
 assert.ok(page.includes('map.on("zoomend moveend", drawRadar)'));
 assert.ok(page.includes("prefers-reduced-motion: reduce"));

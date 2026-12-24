@@ -78,7 +78,7 @@
   </div>
 
   <div class="piece">
-    <button class="frame" aria-label="通町筋を拡大"><canvas width="720" height="1280" data-src="/gallery/tsuruya.webp"></canvas></button>
+    <button class="frame" aria-label="通町筋を拡大"><canvas width="720" height="1280" data-src="/gallery/tsuruya-preview.webp" data-original="/gallery/tsuruya.webp"></canvas></button>
     <div class="plate"><div class="plate-in"><div class="t">通町筋</div><div class="y">2026</div></div></div>
   </div>
 
@@ -148,7 +148,8 @@ function show(index) {
   const piece = pieces[current];
   document.querySelector("#caption").textContent = piece.querySelector(".t").textContent;
   document.querySelector("#year").textContent = piece.querySelector(".y").textContent;
-  draw(large, piece.querySelector("canvas").dataset.src);
+  const { original, src } = piece.querySelector("canvas").dataset;
+  draw(large, original || src);
 }
 
 pieces.forEach((piece, index) => {

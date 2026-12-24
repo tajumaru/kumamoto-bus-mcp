@@ -153,7 +153,7 @@ for (const failure of ["data", "render", "push", "map", "both", "empty", "none"]
     renderRecentStops() { if (failure === "render") throw new Error(failure); },
     showDataPeriod: noop, paintServiceType: noop, renderPlaceFavorites: noop,
     finishStartupSplash: async () => {}, timetableChunks: null, buildTripIndexes: noop,
-    renderRouteResults: noop, checkDataUpdate: noop, renderUsual: noop, renderSimpleViews: noop,
+    renderRouteResults: noop, checkDataUpdate: noop, renderUsual: noop, renderSimpleViews: noop, watchHomeVisibility: noop,
     selection: null, initPush,
     URLSearchParams, location: { search: "" }, selectStop: noop, refreshRealtime: async () => {},
     syncRtPolling: noop, setInterval: () => 1, clearInterval: noop,
@@ -167,4 +167,38 @@ for (const failure of ["data", "render", "push", "map", "both", "empty", "none"]
   if (failure === "empty") assert.equal(status.textContent, "路線の対応データを取得できませんでした。");
   if (failure === "push") assert.equal(status.textContent, undefined);
 }
+
+// 設定・共有停留所・かんたんモードでは通常ホームの初回取得を保留する。
+{
+  const source = await readFile(new URL("../public/js/home.js", import.meta.url), "utf8");
+  const nodes = { "home-view": { hidden: true }, departures: { hidden: true } };
+  const calls = [];
+  let sync;
+  const context = {
+    $: strictElements(nodes), simpleMode: false,
+    document: { documentElement: {}, addEventListener() {} },
+    MutationObserver: class {
+      constructor(callback) { sync = callback; }
+      observe() {}
+    },
+    renderNearbyHome() { calls.push("nearby"); },
+    paintEventPop() { calls.push("events"); },
+    loadWeather() { calls.push("weather"); },
+    refreshDelayMapEntry() { calls.push("map"); },
+  };
+  runInNewContext(source.slice(source.indexOf("let homeReady"), source.indexOf("async function renderNearbyHome")) +
+    "\nwatchHomeVisibility();", context);
+  nodes["home-view"].hidden = false;
+  nodes.departures.hidden = false;
+  sync();
+  nodes.departures.hidden = true;
+  context.simpleMode = true;
+  sync();
+  assert.deepEqual(calls, []);
+  context.simpleMode = false;
+  sync();
+  sync();
+  assert.deepEqual(calls, ["nearby", "events", "weather", "map"]);
+}
+
 console.log("初期化・画面切り替え・起動失敗の回帰テスト通過");
