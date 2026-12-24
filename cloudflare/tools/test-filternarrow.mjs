@@ -25,6 +25,7 @@ function sliceFunction(name) {
 const factory = new Function(
   "data", "stopsById",
   [
+    sliceFunction("viaStopCall"),
     sliceFunction("busMatchesHead"),
     sliceFunction("busPlatform"),
     sliceFunction("platformsServedByHead"),

@@ -1000,6 +1000,7 @@ function speechTimeText(seconds) {
 // 読み上げ専用の残り時間の言い方。画面表示の countdownText は標準語の
 // ままにし、音声だけ熊本弁で柔らかく言う（数字はそのままはっきり読む）。
 function speechCountdownText(predicted, now) {
+  if (predicted < now) return "定刻経過・現在位置不明";
   const minutes = Math.ceil((predicted - now) / 60);
   if (minutes < 1) return "まもなく来よるよ";
   if (minutes < 60) return `あと${minutes}分ばい`;
@@ -1019,14 +1020,15 @@ function buildSpeechText() {
   // 防災の帯が出ている時は、その文を先に読み上げる（home.js の
   // bousaiSpeechText。警報名と見出し文は公式文言そのまま）。
   const bousai = typeof bousaiSpeechText === "function" ? bousaiSpeechText() : "";
-  if (!speechBuses.length) return bousai + "この先のバスはなかよ。";
   const now = Date.now() / 1000;
+  const upcoming = speechBuses.filter(bus => bus.predicted >= now);
+  if (!upcoming.length) return bousai + "この先のバスはなかよ。";
   const sentence = (bus, lead) => {
     const main = `${lead}、${bus.head}行き、${bus.nextDay ? "翌日の" : ""}${speechTimeText(bus.predicted)}発、${speechCountdownText(bus.predicted, now)}。`;
     return bus.delay ? main + speechDelayText(bus.delay) : main;
   };
-  const parts = [sentence(speechBuses[0], "次のバスは")];
-  if (speechBuses[1]) parts.push(sentence(speechBuses[1], "2本目は"));
+  const parts = [sentence(upcoming[0], "次のバスは")];
+  if (upcoming[1]) parts.push(sentence(upcoming[1], "2本目は"));
   return bousai + parts.join("");
 }
 
@@ -1079,15 +1081,25 @@ const departureRenderGuard = makeGenerationGuard();
 // 行き先の絞り込み：終点がその行き先の便だけでなく、途中でその
 // バス停に停まる便も残す。終点は桜町バスターミナルでも、水道町に
 // 停まる便は水道町まで乗れるため（利用者の指摘で追加）。
+function viaStopCall(bus, key) {
+  const calls = data.trips?.[bus.index];
+  const name = data.heads[key];
+  if (!calls || !name || String(bus.head) === key) return;
+  const board = bus.position ?? calls.findIndex(([i]) => data.stops[i]?.id === bus.stopId);
+  if (board < 0) return;
+  return calls.find(([i], position) => position > board && data.stops[i]?.name === name);
+}
+
 function busMatchesHead(bus, key) {
-  if (String(bus.head) === key) return true;
-  const targetName = data.heads[key];
-  if (!targetName || !data.trips) return false;
-  const calls = data.trips[bus.index];
-  if (!calls) return false;
-  const boardIndex = calls.findIndex(([stopIdx]) => data.stops[stopIdx] && data.stops[stopIdx].id === bus.stopId);
-  if (boardIndex < 0) return false;
-  return calls.slice(boardIndex + 1).some(([stopIdx]) => data.stops[stopIdx] && data.stops[stopIdx].name === targetName);
+  return String(bus.head) === key || !!viaStopCall(bus, key);
+}
+
+function appendFilterArrival(card, bus) {
+  if (headFilter === null) return;
+  const call = viaStopCall(bus, headFilter);
+  if (!call) return;
+  const arrival = bus.day.start + call[1] * 60;
+  card.append(element("strong", `${timeText(arrival)} ${data.heads[headFilter]}着`));
 }
 
 function busMatchesHeadFilter(bus) {
@@ -1532,7 +1544,7 @@ function renderDepartures() {
     row.append(element("time", nextDayPrefix(bus, midnight) + timeText(bus.predicted)),
       // 運行情報が無い便は、長い説明文でなくバッジでひと目で分かる
       // 形にする（2026-12-10 本人指示）。
-      element("span", pending ? "運行情報なし" : countdownText(bus.predicted, now),
+      element("span", pending ? "定刻経過・現在位置不明" : countdownText(bus.predicted, now),
         pending ? "cd nolive-badge" : "cd"));
     if (bus.live) row.append(element("small", `予測（定刻 ${timeText(bus.scheduled)}・${delayText(bus.delay)}）`,
       (bus.delay ?? 0) >= 300 ? "delay-late" : undefined));
@@ -1542,6 +1554,7 @@ function renderDepartures() {
     card.append(row, element("p", chainOnly
       ? `${data.heads[bus.head]}行き`
       : `${routeName} ／ ${data.heads[bus.head]}行き`, "line"));
+    appendFilterArrival(card, bus);
     if (cardVia) card.append(element("small", `経由：${cardVia}`, "muted"));
     if (fares.flat?.[bus.route]) card.append(element("small", `運賃 ${fares.flat[bus.route]}円（全区間均一）`, "muted"));
     appendDepartureDetails(card, bus);
@@ -1552,7 +1565,7 @@ function renderDepartures() {
     list.append(card);
   }
   if (hasUnconfirmed) {
-    list.prepend(element("p", "運行情報なし：遅れている可能性があります。", "muted"));
+    list.prepend(element("p", "定刻経過・現在位置不明の便は、遅れている可能性があります。", "muted"));
   }
   // 畳んだ翌日分がある時は、行き先候補の畳みと同じ流儀のボタンで
   // 開けるようにする（破線のピル＋本数の明示＋aria-expanded）。
@@ -1633,9 +1646,9 @@ function renderDepartures() {
     // 下の、見出し付きの行に置く。
     const subActions = element("div", undefined, "row sub-actions");
     const modeToggle = button(fulldayMode ? "これからの便に戻る" : "本日の全便を見る", () => {
+      delete selection.fulldayDirection;
       fulldayMode = !fulldayMode;
       renderDepartures();
-      if (fulldayMode) $("buses").querySelector(".fd-next")?.scrollIntoView({ block: "center" });
     });
     modeToggle.setAttribute("aria-pressed", String(fulldayMode));
     subActions.append(modeToggle);
@@ -1717,9 +1730,9 @@ function renderDepartures() {
     const platformRowShown = platformKeys.length >= 2;
     if (headRowShown) {
       const row = element("div", undefined, "row");
-      row.append(element("span", "行き先で絞る", "filter-label"));
+      row.append(element("span", "停車地で絞る", "filter-label"));
       for (const key of visibleFilterKeys(orderedHeadKeys, headFilter, headChipsExpanded)) {
-        const chip = filterChip(`${data.heads[key]}行き`, headFilter === key, () => {
+        const chip = filterChip(`${data.heads[key]}に停車`, headFilter === key, () => {
           headFilter = headFilter === key ? null : key;
         });
         if (validHeads !== null && !validHeads.has(key)) chip.disabled = true;
@@ -1759,7 +1772,7 @@ function renderDepartures() {
     // 減った等）でも条件の行は出し続ける（監査ラウンド7・A7。行ごと
     // 消えると、絞り込みが効いたまま外せなくなる）。
     const activeFilters = [];
-    if (headFilter !== null) activeFilters.push(`行き先：${data.heads[headFilter]}行き`);
+    if (headFilter !== null) activeFilters.push(`${data.heads[headFilter]}に停車`);
     if (platformFilter !== null) activeFilters.push(`${platformFilter}のりば`);
     if (chipRows.childElementCount || activeFilters.length) {
       const summary = element("div", undefined, "row filter-summary-row");
@@ -1874,22 +1887,40 @@ function renderFullday(fullday, last, first, now, generation, target) {
       busMatchesHeadFilter(bus) &&
       (platformFilter === null || (stopsById.get(bus.stopId)?.pf ?? "") === platformFilter))
     .sort((a, b) => a.scheduled - b.scheduled || a.predicted - b.predicted);
-  // 遅れで発車順が変わるため、予測時刻が最も早い便を選ぶ。同時刻なら定刻順の先頭を残す。
-  let nextBus;
-  const remaining = new Set();
-  for (const bus of rows) {
-    if (!keepDeparture(bus, now)) continue;
-    remaining.add(bus);
-    if (!nextBus || bus.predicted < nextBus.predicted) {
-      nextBus = bus;
+  // 表示を猶予する便も次便の候補からは外す。予測が同じなら定刻順。
+  function nextDeparture(buses) {
+    let next;
+    for (const bus of buses) {
+      if (bus.predicted >= now && (!next || bus.predicted < next.predicted)) next = bus;
     }
+    return next;
   }
-  const dirGroups = selection.distances ? [] : groupBusesByDirection(rows);
-  const grouped = dirGroups.length >= 2;
-  const displayRows = grouped ? dirGroups.flatMap(group => group.buses) : rows;
+  const dirGroups = groupBusesByDirection(rows);
+  const headings = directionHeadingsForGroups(dirGroups);
+  const selected = dirGroups.find(group => group.key === selection.fulldayDirection);
+  function openDirection(key) {
+    selection.fulldayDirection = key;
+    renderDepartures();
+    $("buses").querySelector(".fd-next")?.scrollIntoView({ block: "center" });
+  }
+  if (rows.length && !selected && selection.fulldayDirection !== "all") {
+    list.append(element("p", `本日の全便（${rows.length}本）`, "muted"));
+    for (const group of dirGroups) {
+      const next = nextDeparture(group.buses);
+      const label = next ? `次便 ${timeText(next.predicted)}` : "本日の次便なし";
+      const toggle = button(`${headings.get(group.key)}　${label}`, () => openDirection(group.key));
+      toggle.classList.add("fd-direction");
+      list.append(toggle);
+    }
+    list.append(button("全件表示", () => openDirection("all")));
+    return;
+  }
+  if (rows.length) list.append(button("方面一覧に戻る", () => openDirection(null)));
+  const grouped = !selected && !selection.distances && dirGroups.length >= 2;
+  const displayRows = selected ? selected.buses : grouped ? dirGroups.flatMap(group => group.buses) : rows;
+  const nextBus = nextDeparture(displayRows);
   const directionHeadings = new Map();
   if (grouped) {
-    const headings = directionHeadingsForGroups(dirGroups);
     let start = 0;
     for (const group of dirGroups) {
       directionHeadings.set(start, headings.get(group.key));
@@ -1910,8 +1941,9 @@ function renderFullday(fullday, last, first, now, generation, target) {
       card.classList.add("fd-next");
     }
     card.append(row);
+    appendFilterArrival(card, bus);
     if (cardVia) card.append(element("small", `経由：${cardVia}`, "muted"));
-    if (!remaining.has(bus)) card.classList.add("fd-passed");
+    if (bus.predicted < now) card.classList.add("fd-passed");
     if (cardStopDiffers(bus)) {
       const cardStop = stopsById.get(bus.stopId);
       if (cardStop) card.append(element("p", stopLabel(cardStop), "muted"));
@@ -1920,9 +1952,13 @@ function renderFullday(fullday, last, first, now, generation, target) {
       `${timeText(bus.scheduled)}発 ${data.heads[bus.head]}行きの経由を見る`);
     return card;
   };
+  const unknown = bus => bus && !bus.live && bus.scheduled < now && !vehiclePassedStop(bus);
   const appendBus = (fragment, index) => {
     const directionHeading = directionHeadings.get(index);
     if (directionHeading) fragment.append(element("h3", directionHeading, "dir-heading"));
+    if (unknown(displayRows[index]) && (directionHeading || !unknown(displayRows[index - 1]))) {
+      fragment.append(element("h4", "定刻経過・現在位置不明", "muted"));
+    }
     const card = buildCard(displayRows[index]);
     fragment.append(card);
     return card;
@@ -1934,7 +1970,7 @@ function renderFullday(fullday, last, first, now, generation, target) {
     else if (expressOnly) emptyMessage = "高速・特急・空港の便は、本日の時刻表にありません。";
   }
   const header = element("p", rows.length
-    ? `本日の全便（${rows.length}本・${grouped ? "方面別・定刻順" : "定刻順"}）`
+    ? `${selected ? headings.get(selected.key) : "本日の全便"}（${displayRows.length}本・${grouped ? "方面別・定刻順" : "定刻順"}）`
     : emptyMessage, "muted");
   // カードは断片に組み立ててから一括で差し込む（1枚ずつ実リストへ
   // append すると、その都度レイアウトが走って重くなる）。さらに
@@ -1944,7 +1980,7 @@ function renderFullday(fullday, last, first, now, generation, target) {
   // カードには content-visibility も付けて画面外の描画を省く
   // （fd-card の CSS）。
   const SYNC_LIMIT = 240;
-  if (rows.length <= SYNC_LIMIT) {
+  if (displayRows.length <= SYNC_LIMIT) {
     const fragment = document.createDocumentFragment();
     fragment.append(header);
     for (let i = 0; i < displayRows.length; i++) appendBus(fragment, i);

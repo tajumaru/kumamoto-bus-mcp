@@ -28,7 +28,7 @@ const context = vm.createContext({
   Date: { now: () => now * 1000 }, vehiclePassedStop: () => passed,
   matchingBuses: () => ({ matches: [bus], midnight: 0 }),
   data: { trips: [], routes: ["A"], heads: ["駅"] }, activeBus: bus,
-  daySeconds: 86400, selection: {}, stopsById: new Map(), stopsByName: new Map(),
+  daySeconds: 86400, selection: { fulldayDirection: "all" }, button: element, directionHeadingsForGroups: () => new Map(), appendFilterArrival() {}, stopsById: new Map(), stopsByName: new Map(),
   fullLoaded: true, fullLoadFailed: false, expressOnly: false, platformFilter: null,
   element, $: () => element(), document: { createDocumentFragment: element },
   stopNameButton: () => element(), stopLabel: String, targetStopIds: () => [],
@@ -41,9 +41,9 @@ const context = vm.createContext({
 vm.runInContext([
   departures.slice(departures.indexOf("const UNCONFIRMED_DEPARTURE_WINDOW_SEC"),
     departures.indexOf("function targetStopIds(")),
-  fn(departures, "renderFullday"), fn(home, "appendStopCard"), fn(home, "appendLineCard"),
+  fn(home, "countdownText"), fn(departures, "renderFullday"), fn(home, "appendStopCard"), fn(home, "appendLineCard"),
   fn(home, "paintNearbyHomeCard"), fn(simple, "renderSimpleDepartures"), fn(departures, "delayText"),
-  fn(detail, "updateDetails"), fn(detail, "shareInfoFor"),
+  fn(detail, "boardingStatus"), fn(detail, "updateDetails"), fn(detail, "shareInfoFor"),
 ].join("\n"), context);
 
 now = scheduled;
@@ -71,19 +71,48 @@ for (const [minutes, evidence, visible] of [[30, false, true], [61, false, false
   ]) {
     nodes.clear();
     render();
+    if (visible) {
+      assert.equal(nodes.has("cd") && nodes.get("cd").textContent === "まもなく", false);
+      assert.ok([...nodes.values()].some(node => node.textContent === "定刻経過・現在位置不明"));
+    }
     assert.equal(nodes.has("time"), visible, `${scenario} ${render}`);
   }
   nodes.clear();
   context.renderSimpleDepartures();
+  if (visible) assert.equal(nodes.get("simple-bus-cd").textContent, "定刻経過・現在位置不明");
   assert.equal(nodes.has("simple-bus"), visible, scenario);
   assert.equal(nodes.has("simple-none"), !visible, scenario);
   nodes.clear();
   context.renderFullday({ buses: [bus] }, null, null, now);
+  if (!passed) {
+    assert.equal(nodes.get("muted").textContent, "定刻経過・現在位置不明");
+    assert.equal(context.boardingStatus(bus, now, false), "定刻経過・現在位置不明");
+  }
   const classes = nodes.get("bus fd-card").classList;
-  assert.equal(classes.has("fd-passed"), !visible, scenario);
-  assert.equal(classes.has("fd-next"), visible, scenario);
+  assert.equal(classes.has("fd-passed"), true, scenario);
+  assert.equal(classes.has("fd-next"), false, scenario);
 }
 
+passed = false;
+for (const live of [false, true]) {
+  now = scheduled + (live ? 60 : -60);
+  Object.assign(bus, { live, predicted: now + 60 });
+  for (const render of [
+    () => context.appendStopCard(element(), "駅", now, true),
+    () => context.appendLineCard(element(), bus, now),
+    () => context.paintNearbyHomeCard("駅"),
+  ]) {
+    nodes.clear();
+    render();
+    assert.equal(nodes.get("cd").textContent, "あと1分");
+  }
+  context.renderFullday({ buses: [bus] }, null, null, now);
+  assert.ok(nodes.get("bus fd-card").classList.has("fd-next"));
+  assert.equal(context.boardingStatus(bus, now, false), "あと1分");
+  context.renderSimpleDepartures();
+  if (live) assert.match(nodes.get("simple-bus-cd").textContent, /^あと1分/);
+}
+bus.predicted = scheduled;
 now = scheduled - 300;
 passed = false;
 context.countdownText = () => "あと5分";

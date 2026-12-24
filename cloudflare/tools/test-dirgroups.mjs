@@ -88,9 +88,10 @@ const fulldaySource = sliceFunction("renderFullday(");
 assert.ok(fulldaySource.includes("groupBusesByDirection(rows)"));
 assert.ok(fulldaySource.includes('element("h3", directionHeading, "dir-heading")'));
 
-function renderDay(buses, now, { allowedHead, nearby = false } = {}) {
+function renderDay(buses, now, { allowedHead, nearby = false, direction = "all" } = {}) {
   const frames = [];
   const selection = nearby ? { distances: {} } : {};
+  selection.fulldayDirection = direction;
   const list = makeNode();
   const $ = strictElements({ buses: list });
   assert.throws(() => $("unknown"), /未知のID: unknown/);
@@ -117,6 +118,9 @@ function renderDay(buses, now, { allowedHead, nearby = false } = {}) {
       busMatchesHeadFilter, groupBusesByDirection, directionHeadingsForGroups, element,
       timeText, routeParts, appendServiceBadges, countdownText, cardStopDiffers,
       clickableCard, document, requestAnimationFrame, departureRenderGuard } = deps;
+    const appendFilterArrival = () => {};
+    const vehiclePassedStop = () => false;
+    const button = label => element("button", label);
     const unconfirmedDeparture = () => false;
     ${sliceFunction("keepDeparture(")}
     ${fulldaySource}
@@ -133,7 +137,8 @@ function renderDay(buses, now, { allowedHead, nearby = false } = {}) {
   });
   render({ buses }, null, null, now, 1, selection);
   return {
-    order: () => list.children.slice(1).map(node =>
+    labels: list.children.filter(node => node.tag === "button").map(node => node.label),
+    order: () => list.children.filter(node => ["article", "h3"].includes(node.tag)).map(node =>
       node.tag === "h3" ? node.label : Number(node.firstChild.firstChild.label)),
     next: () => list.children.filter(node => node.classList.has("fd-next"))
       .map(node => Number(node.firstChild.firstChild.label)),
@@ -146,6 +151,12 @@ const scheduledBus = (template, scheduled, predicted = scheduled) =>
   ({ ...template, scheduled, predicted });
 const day = [scheduledBus(sakuramachi, 4), scheduledBus(nagamine, 2, 3),
   scheduledBus(suidocho, 3), scheduledBus(omine, 1)];
+const overview = renderDay(day, 3, { direction: null });
+assert.deepEqual(overview.order(), []);
+assert.deepEqual(overview.labels, ["小峯・長嶺団地方面　次便 3", "水道町・桜町方面　次便 3", "全件表示"]);
+const expanded = renderDay(day, 3, { direction: groupBusesByDirection([nagamine])[0].key });
+assert.deepEqual(expanded.order(), [1, 2]);
+assert.deepEqual(expanded.next(), [2]);
 const synced = renderDay(day, 3);
 assert.deepEqual(synced.order(), ["小峯・長嶺団地方面", 1, 2, "水道町・桜町方面", 3, 4]);
 assert.deepEqual(synced.next(), [2]);

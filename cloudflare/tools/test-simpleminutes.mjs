@@ -44,11 +44,11 @@ const assertNoStopCount = text => {
   assertNoStopCount(text);
 }
 
-// まもなく（予測時刻を過ぎた直後）：分数でなく「もうすぐ」
+// 予測時刻を過ぎたら現在位置だけを伝える
 {
   env.setEstimate({ predicted: now - 10, scheduled: now - 10 });
   const text = env.simpleNowText(bus, {}, 1, now);
-  assert.equal(text, "バスは今「乙」におるよ。乗るバス停「丙」にもうすぐ来るよ");
+  assert.equal(text, "バスは今「乙」におるよ。");
   assertNoStopCount(text);
 }
 

@@ -251,10 +251,10 @@ const flush = async () => {
 // 時刻の変換に異なる値を渡し、先頭以外の便が混ざらないことも確かめる。
 {
   const read = new Function("data", "speechTimeText", "speechCountdownText", "dayPrefixOf",
-    sliceFunction("buildSimpleVoiceSpeech") + "return buildSimpleVoiceSpeech;")(
+    "const Date = { now: () => 100000 };" + sliceFunction("buildSimpleVoiceSpeech") + "return buildSimpleVoiceSpeech;")(
     { heads: ["駅", "港"] }, value => String(value), () => "あと5分", () => "");
   const text = read("病院", "市役所", [
-    { dep: 101, arr: 203, head: 0 }, { dep: 304, arr: 405, head: 1 },
+    { dep: 99, arr: 200, head: 1 }, { dep: 101, arr: 203, head: 0 }, { dep: 304, arr: 405, head: 1 },
   ], []);
   assert.match(text, /病院.*市役所.*101発.*駅行き.*あと5分.*203に着く/);
   assert.doesNotMatch(text, /304|405|港/);
