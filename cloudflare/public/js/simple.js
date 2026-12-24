@@ -504,24 +504,10 @@ function renderSimpleDepartures() {
   const list = $("simple-buses");
   list.replaceChildren();
   const target = selection;
-  const pending = fullLoaded && !fullLoadFailed && ensureStopDeparturesFirst(targetStopIds(target) ?? [], true);
-  if (fullLoaded && !fullLoadFailed) {
-    // 通常モードと同じく、後追いは画面が落ち着いてから始める
-    // （scheduleRestLoad。開いた直後の転送を絞るため）。
-    const beginRest = () => {
-      const rest = ensureStopDepartures(targetStopIds(target) ?? [], true);
-      if (rest) rest.then(() => {
-        if (selection === target && simpleMode) {
-          renderSimpleDepartures();
-          void refreshRealtime();
-        }
-      });
-    };
-    const armRest = () => scheduleRestLoad(beginRest,
-      () => selection === target && simpleMode);
-    if (pending) pending.then(armRest, armRest);
-    else armRest();
-  }
+  const pending = fullLoaded && !fullLoadFailed && ensureStopDeparturesFirst(
+    targetStopIds(target) ?? [], true, {
+      target, limit: 3, isCurrent: () => selection === target && simpleMode,
+    });
   if (!fullLoaded || fullLoadFailed || pending) {
     status.textContent = fullLoadFailed
       ? "発車時刻のデータを読み込めませんでした。ページを再読み込みしてください。"

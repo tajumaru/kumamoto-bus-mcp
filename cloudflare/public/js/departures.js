@@ -1577,27 +1577,17 @@ function renderDepartures() {
   }
 
   function loadDepartures() {
-    // 全便モードは全便の停車順がそろってから描く。それ以外は次の
-    // 数便分を先に読み（ensureStopDeparturesFirst）、残りは後追いで
-    // 読み終えたら描き直す。
-    const pending = fullLoaded && !fullLoadFailed && (fulldayMode
-      ? ensureStopDepartures(targetIds, true)
-      : ensureStopDeparturesFirst(targetIds, true));
-    if (fullLoaded && !fullLoadFailed && !fulldayMode) {
-      // 後追いは先行分が終わってから、さらに画面が落ち着くまで
-      // 遅らせて始める（帯域を先行分に譲り、開いた直後の転送を
-      // 絞るため。scheduleRestLoad が下限・上限とスクロール起点を
-      // 見る）。開始時点で別のバス停に移っていたら読み始めない。
-      const beginRest = () => {
-        const rest = ensureStopDepartures(targetIds, true);
-        if (rest) rest.then(refreshLoadedDepartures);
-      };
-      const armRest = () => scheduleRestLoad(beginRest,
-        () => selection === target && departureRenderGuard.isCurrent(generation));
-      if (pending) pending.then(armRest, armRest);
-      else armRest();
-    }
-    return pending;
+    if (!fullLoaded || fullLoadFailed) return null;
+    if (fulldayMode) return ensureStopDepartures(targetIds, true);
+    return ensureStopDeparturesFirst(targetIds, true, {
+      target, limit: 16,
+      filter: expressOnly || platformFilter !== null || headFilter !== null
+        ? bus => (!expressOnly || routeBadge(bus)) &&
+          (platformFilter === null || busPlatform(bus) === platformFilter) &&
+          (headFilter === null || String(bus.head) === headFilter)
+        : null,
+      isCurrent: () => selection === target && departureRenderGuard.isCurrent(generation),
+    });
   }
 
   function appendStopActions() {

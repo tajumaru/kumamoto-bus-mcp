@@ -200,104 +200,59 @@ function loadStopDepartures(stopIds, includeSameName, selectTripIndices) {
     ? [...new Set(stopIds.flatMap(id => stopsByName.get(stopsById.get(id)?.name) ?? [id]))]
     : stopIds;
   const timesRequest = ensureTimesForStops(timeStopIds);
+  // 運行日を照合してから停車順を選ぶ。時刻と路線情報は並行で取得する。
+  const routes = routeInfoReady ? null : ensureRouteInfo();
   const ensureTrips = () => ensureTripsFor(selectTripIndices(stopIds));
-  const timetableRequest = timesRequest ? timesRequest.then(ok => ok && (ensureTrips() ?? true)) : ensureTrips();
-  // 発車表示は路線情報（路線名・行き先・運行日）も要る。まだ届いて
-  // いなければ、その到着も「読み込み中」に含めて表示を待たせる。
-  if (routeInfoReady) return timetableRequest;
-  const routeRequest = ensureRouteInfo();
-  if (!routeRequest) return timetableRequest;
-  return timetableRequest ? timetableRequest.then(ok => routeRequest.then(() => ok)) : routeRequest.then(() => true);
+  if (!timesRequest && !routes) return ensureTrips();
+  return Promise.all([timesRequest, routes]).then(([ok]) =>
+    ok !== false && routeInfoReady && (ensureTrips() ?? true));
 }
 
-// 発車表示の先行読み込みの対象（速度改善5）。バス停の全便分の
-// 停車順を取り終えるまで待つと初回表示までの転送が大きくなるため、
-// まずは「走行中かもしれない直近の発車（2時間前まで）と、これから
-// の10本と、その日の最後の2本」だけを先に読む。停車順がまだ無い
-// 便は busesAtStop が対象から外すので、先行分だけでも一覧は正しい
-// （残りは後追いが終わった時点で描き直す）。
-function soonTripIndices(stopIds) {
+// 再描画（運行情報更新・休止中のローカル更新）ごとに窓を動かす。
+// 運行日をまたぐ24時台以降も実際の発車時刻で比較する。終バスの
+// 判定は同名の全のりばの times だけででき、末尾の停車順は不要。
+function soonTripIndices(stopIds, { target = {}, limit = 10, filter }) {
   const now = Date.now() / 1000;
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
-  const nowMinutes = (now - midnight) / 60;
-  const departures = [];
+  const days = [-1, 0, 1].map(offset => serviceDay(midnight + offset * daySeconds));
+  const selected = new Set();
+  const upcoming = [];
+  let lastToday;
+  const matches = (value, index, labels) => value == null || value === "" ||
+    String(value) === String(index) || String(value) === labels[index];
   for (const id of stopIds) {
-    for (const groupDepartures of Object.values(data.times[id] ?? {})) {
-      for (const [minutes, , , tripIndex] of groupDepartures) departures.push([minutes, tripIndex]);
-    }
-  }
-  if (!departures.length) return [];
-  departures.sort((a, b) => a[0] - b[0]);
-  const selectedTrips = new Set();
-  let start = departures.findIndex(([minutes]) => minutes >= nowMinutes - 120);
-  if (start < 0) start = 0;
-  let upcomingCount = 0;
-  for (let i = start; i < departures.length && selectedTrips.size < 48; i++) {
-    const [minutes, tripIndex] = departures[i];
-    if (!selectedTrips.has(tripIndex)) {
-      selectedTrips.add(tripIndex);
-      if (minutes >= nowMinutes) upcomingCount++;
-    }
-    if (upcomingCount >= 10) break;
-  }
-  // その日の最後の便（終バスの印に使う）も先に含める。
-  for (let i = Math.max(0, departures.length - 2); i < departures.length; i++) selectedTrips.add(departures[i][1]);
-  // その日の残りが少ない時は、先頭（翌日の最初の便）も拾う。
-  if (upcomingCount < 10) {
-    for (let i = 0; i < departures.length && upcomingCount < 10; i++) {
-      if (!selectedTrips.has(departures[i][1])) {
-        selectedTrips.add(departures[i][1]);
-        upcomingCount++;
+    for (const [group, rows] of Object.entries(data.times[id] ?? {})) {
+      for (const day of days) {
+        if (!runsOn(data.groups[group], day)) continue;
+        for (const [minutes, route, head, index] of rows) {
+          if (!matches(target.route, route, data.routes) || !matches(target.head, head, data.heads)) continue;
+          const scheduled = day.start + minutes * 60;
+          if (scheduled >= midnight && scheduled < midnight + daySeconds &&
+              (!lastToday || scheduled > lastToday.scheduled)) lastToday = { scheduled, index };
+          if (scheduled >= now) upcoming.push({ scheduled, index, route, head, stopId: id });
+          // 遅延中の候補は未来の表示枠を消費しない。
+          else if (scheduled >= now - 120 * 60) selected.add(index);
+        }
       }
     }
   }
-  return [...selectedTrips];
-}
-
-// 先行分（発車時刻＋次の数便の停車順＋路線情報）の読み込み。
-// ensureStopDepartures（全便分）と同じ「null = 済み、Promise =
-// 読み込み中」の約束で返す。
-function ensureStopDeparturesFirst(stopIds, includeSameName = false) {
-  return loadStopDepartures(stopIds, includeSameName, soonTripIndices);
-}
-
-// 後追い読み込み（そのバス停の全便分の停車順）の開始を遅らせる
-// （軽量化その2）。バス停を開いた直後は、先行分（直近の発車＋終バス）
-// だけで表示が成り立つため、残りを即座に読み始めると、大きな
-// バスターミナルでは分割ファイルが百数十本・約1MB（圧縮時）一斉に
-// 流れて、スマホの通信量と電池を食う。そこで後追いは「画面が落ち
-// 着いてから」に寄せる：
-// - 下限 2.5 秒までは始めない（アイドル通知が早く来ても待つ）。
-// - 上限 4 秒までには始める（requestIdleCallback があれば、その
-//   間のアイドルでも始める）。
-// - 開始時点で表示中のバス停が変わっていたら、その分は読み始め
-//   ない（今のバス停の後追いは、その表示側が別に予約している）。
-// スクロールは合図にしない：バス停を開く操作自体が表示位置まで
-// 自動でスクロールするため、利用者の意思と見分けがつかない。
-// 読み終えた後の描き直しは呼び出し側の従来どおりの約束に乗る。
-const restLoadMinDelayMs = 2500;
-const restLoadMaxDelayMs = 4000;
-function scheduleRestLoad(run, isCurrent) {
-  let fired = false;
-  const startedAt = Date.now();
-  const start = () => {
-    if (fired) return;
-    fired = true;
-    if (isCurrent()) run();
-  };
-  const fire = () => {
-    if (fired) return;
-    const elapsed = Date.now() - startedAt;
-    if (elapsed < restLoadMinDelayMs) {
-      setTimeout(fire, restLoadMinDelayMs - elapsed);
-      return;
-    }
-    start();
-  };
-  if (typeof window.requestIdleCallback === "function") {
-    window.requestIdleCallback(fire, { timeout: restLoadMaxDelayMs });
+  // 終了後も「本日の終バスは出発済み」の判定に当日の実績が1件必要。
+  if (lastToday && lastToday.scheduled < now) selected.add(lastToday.index);
+  upcoming.sort((a, b) => a.scheduled - b.scheduled);
+  // 絞り込んでも候補チップ用の通常枠を残し、該当便の表示枠を補う。
+  const future = new Set();
+  const filtered = new Set();
+  for (const bus of upcoming) {
+    if (future.size < limit) future.add(bus.index);
+    if (filter && filtered.size < limit && filter(bus)) filtered.add(bus.index);
+    if (future.size >= limit && (!filter || filtered.size >= limit)) break;
   }
-  setTimeout(fire, restLoadMaxDelayMs);
+  return [...selected, ...future, ...filtered];
+}
+
+function ensureStopDeparturesFirst(stopIds, includeSameName = false, options = {}) {
+  return loadStopDepartures(stopIds, includeSameName,
+    ids => options.isCurrent && !options.isCurrent() ? [] : soonTripIndices(ids, options));
 }
 
 // 通常の部分読み込みは失敗時に loadFullTimetable を呼ぶため、ここでは
