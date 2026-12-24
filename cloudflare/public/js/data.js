@@ -220,24 +220,36 @@ function ensureStopDepartures(stopIds, includeSameName = false) {
   return loadStopDepartures(stopIds, includeSameName, tripIndicesAtStops);
 }
 
+function forEachRouteDeparture(stopIds, now, visit) {
+  const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+  const days = [-1, 0, 1].map(offset => serviceDay(midnight + offset * daySeconds));
+  for (const id of stopIds) {
+    for (const [group, rows] of Object.entries(data.times[id] ?? {})) {
+      const runningDays = days.filter(day => runsOn(data.groups[group], day));
+      for (const [minutes, , , index] of rows) {
+        for (const day of runningDays) {
+          visit(day.start + minutes * 60, index);
+        }
+      }
+    }
+  }
+}
+
+// directOptions と同じ運行日で、24時を超える発車分もそのまま数える。
+function routeTripsHorizon(stopIds, now) {
+  let latest = -Infinity;
+  forEachRouteDeparture(stopIds, now, dep => { latest = Math.max(latest, dep); });
+  return latest;
+}
+
 // 帰り検索は遅れを見込んで2時間前から上限を含める。始発は指定区間 [start, until) のみ。
 function ensureRouteTripsWindow(stopIds, now, until, { start = now - 2 * 3600, exclusive = false } = {}) {
   if (until === Infinity) return ensureStopDepartures(stopIds);
   return loadStopDepartures(stopIds, false, ids => {
-    const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
-    const days = [-1, 0, 1].map(offset => serviceDay(midnight + offset * daySeconds));
     const indices = new Set();
-    for (const id of ids) {
-      for (const [group, rows] of Object.entries(data.times[id] ?? {})) {
-        const runningDays = days.filter(day => runsOn(data.groups[group], day));
-        for (const [minutes, , , index] of rows) {
-          for (const day of runningDays) {
-            const dep = day.start + minutes * 60;
-            if (dep >= start && (exclusive ? dep < until : dep <= until)) indices.add(index);
-          }
-        }
-      }
-    }
+    forEachRouteDeparture(ids, now, (dep, index) => {
+      if (dep >= start && (exclusive ? dep < until : dep <= until)) indices.add(index);
+    });
     return indices;
   });
 }

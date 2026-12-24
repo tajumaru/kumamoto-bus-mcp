@@ -16,20 +16,21 @@ const requests = [];
 const rows = {
   previous: [[1439, 0, 0, 7], [1440, 0, 0, 0]],
   today: [[0, 0, 0, 1], [1, 0, 0, 2], [301, 0, 0, 3]],
-  tomorrow: [[120, 0, 0, 4], [121, 0, 0, 5]],
-  off: [[180, 0, 0, 6]],
+  tomorrow: [[120, 0, 0, 4], [1500, 0, 0, 5]],
+  off: [[2000, 0, 0, 6]],
+  later: [[60, 0, 0, 8]],
 };
-const load = new Function("getJson", `
+const { load, routeTripsHorizon } = new Function("getJson", `
   const jst = 0, daySeconds = 86400, serviceDay = start => ({ start });
   const runsOn = (group, day) => group === day.start;
   const data = { version: "v", stops: [{ id: "a" }], times: {}, trips: {},
-    groups: { previous: -86400, today: 0, tomorrow: 86400, off: null },
-    tripCount: 8, tripChunkCount: 8, chunkCount: 1 };
+    groups: { previous: -86400, today: 0, tomorrow: 86400, off: null, later: 172800 },
+    tripCount: 9, tripChunkCount: 9, chunkCount: 1 };
   const stopIndexById = new Map([["a", 0]]);
   const timetableChunks = { times: new Map(), trips: new Map() };
   const routeInfoReady = true, fullLoadFailed = false, fullTimetableRequest = null;
   ${dataSource.slice(dataSource.indexOf("function timetableBucket("), dataSource.indexOf("function soonTripIndices"))}
-  return ensureRouteTripsWindow;
+  return { load: ensureRouteTripsWindow, routeTripsHorizon };
 `)(async path => {
   if (path.includes("times-chunks")) {
     requests.push("times");
@@ -45,8 +46,8 @@ await load(["a"], 2 * hour, 5 * hour);
 assert.deepEqual(requests, ["times", 2, 0, 1]);
 await load(["a"], 2 * hour, 26 * hour);
 assert.deepEqual(requests, ["times", 2, 0, 1, 3, 4]);
-await load(["a"], 2 * hour, Infinity);
-assert.deepEqual(requests, ["times", 2, 0, 1, 3, 4, 7, 5, 6]);
+// 翌日25:00が最終発車。運休日と翌々日の便は対象外。
+assert.equal(routeTripsHorizon(["a"], 2 * hour), 49 * hour);
 
 // 分割取得に失敗した場合は全体取得の成否をそのまま返す。
 for (const ok of [true, false]) {
@@ -60,25 +61,37 @@ for (const ok of [true, false]) {
   assert.equal(await fallback(async () => { throw new Error("offline"); }, async () => ok), ok);
 }
 
-async function search(count, arrival, staged = true) {
+const eight = arrival => () => Array.from({ length: 8 }, (_, i) => ({ arr: arrival + i - 7 }));
+async function search(directOptions, staged = true, horizon = routeTripsHorizon) {
   const events = [];
-  const collect = new Function("events", "count", "arrival", `
-    const stopsByName = new Map(), directCard = () => null, destWalkMinutes = () => 0;
-    const ensureStopDepartures = () => { events.push(Infinity); };
-    const ensureRouteTripsWindow = (_, now, end) => { events.push((end - now) / 3600); };
-    const directOptions = () => Array.from({ length: count }, (_, i) => ({ arr: arrival + i - 7 }));
+  const collect = new Function("events", "directOptions", "load", "routeTripsHorizon", `
+    const stopsByName = new Map([["a", ["a"]]]), directCard = () => null, destWalkMinutes = () => 0;
+    const ensureStopDepartures = ids => { events.push(Infinity); return load(ids, 0, Infinity); };
+    const ensureRouteTripsWindow = (ids, now, end) => {
+      events.push((end - now) / 3600);
+      return load(ids, now, end);
+    };
     const transferOptions = async () => { events.push("transfer"); return []; };
     ${routeFunction("collectRouteCards")}
     return collectRouteCards;
-  `)(events, count, arrival);
-  const cards = await collect("a", new Set(), 60, null, { stageTrips: staged }, {}, () => true);
+  `)(events, directOptions, load, horizon);
+  const cards = await collect("a", new Set(), 2 * hour, null, { stageTrips: staged }, {}, () => true);
   return { events, cards };
 }
-assert.deepEqual((await search(8, 60 + 3 * hour)).events, [3, "transfer"]);
-assert.deepEqual((await search(8, 61 + 3 * hour)).events, [3, 6, "transfer"]);
-const sparse = await search(7, 100);
-assert.deepEqual(sparse.events, [3, 6, 12, 24, Infinity, "transfer"]);
-assert.deepEqual(sparse.cards, (await search(7, 100, false)).cards);
+assert.deepEqual((await search(eight(5 * hour))).events, [3, "transfer"]);
+assert.deepEqual((await search(eight(5 * hour + 1))).events, [3, 6, "transfer"]);
+// 最終発車の便は H の段階で初めて候補に入る。
+const twoDirects = () => [4, 5].filter(index => requests.includes(index))
+  .map(index => ({ index, dep: (index === 4 ? 26 : 49) * hour, arr: (index === 4 ? 27 : 50) * hour }));
+const sparse = await search(twoDirects);
+assert.deepEqual(sparse.cards.map(card => card.candidate.index), [4, 5]);
+assert.deepEqual(sparse.events, [3, 6, 12, 24, 47, "transfer"]);
+assert.deepEqual(requests, ["times", 2, 0, 1, 3, 4, 5]);
+assert.deepEqual((await search(() => [], true, () => 4 * hour)).events, [3, "transfer"]);
+// 上限を限定できない場合だけ全便取得に戻る。
+assert.deepEqual((await search(twoDirects, true, () => Infinity)).events, [3, 6, 12, 24, Infinity, "transfer"]);
+assert.deepEqual(requests, ["times", 2, 0, 1, 3, 4, 5, 7, 6, 8]);
+assert.deepEqual(sparse.cards, (await search(twoDirects, false)).cards);
 
 // 読み込み済みの区間外の便（境界ちょうど）では打ち切らない。
 const slices = [];

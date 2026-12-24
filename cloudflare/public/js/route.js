@@ -2004,8 +2004,9 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
     cards.sort((a, b) => b.dep - a.dep);
   } else {
     let candidates;
-    for (const hours of staged ? [3, 6, 12, 24, Infinity] : [Infinity]) {
-      const end = now + hours * 3600;
+    let horizon;
+    for (const hours of staged ? [3, 6, 12, 24, "horizon", Infinity] : [Infinity]) {
+      const end = hours === "horizon" ? horizon : now + hours * 3600;
       if (staged) {
         const pending = ensureRouteTripsWindow(originIds, now, end);
         if ((pending && !await pending) || !isCurrent()) return [];
@@ -2014,6 +2015,9 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
       // now より前の便は候補外。未取得の候補は end より後に出発するので、
       // 8件目が end までに到着するなら上位8件は変わらない。
       if (end === Infinity || (candidates.length >= 8 && candidates[7].arr <= end)) break;
+      // 初回の時刻表取得後に算出。最終発車まで取得すれば8件未満でも全候補が揃う。
+      if (horizon === undefined) horizon = routeTripsHorizon(originIds, now);
+      if (end >= horizon) break;
     }
     for (const candidate of candidates) {
       if (earliest !== null && candidate.dep < earliest) continue;
