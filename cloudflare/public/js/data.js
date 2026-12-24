@@ -220,6 +220,28 @@ function ensureStopDepartures(stopIds, includeSameName = false) {
   return loadStopDepartures(stopIds, includeSameName, tripIndicesAtStops);
 }
 
+// 帰り検索は遅れを見込んで2時間前から上限を含める。始発は指定区間 [start, until) のみ。
+function ensureRouteTripsWindow(stopIds, now, until, { start = now - 2 * 3600, exclusive = false } = {}) {
+  if (until === Infinity) return ensureStopDepartures(stopIds);
+  return loadStopDepartures(stopIds, false, ids => {
+    const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
+    const days = [-1, 0, 1].map(offset => serviceDay(midnight + offset * daySeconds));
+    const indices = new Set();
+    for (const id of ids) {
+      for (const [group, rows] of Object.entries(data.times[id] ?? {})) {
+        const runningDays = days.filter(day => runsOn(data.groups[group], day));
+        for (const [minutes, , , index] of rows) {
+          for (const day of runningDays) {
+            const dep = day.start + minutes * 60;
+            if (dep >= start && (exclusive ? dep < until : dep <= until)) indices.add(index);
+          }
+        }
+      }
+    }
+    return indices;
+  });
+}
+
 function loadStopDepartures(stopIds, includeSameName, selectTripIndices) {
   const timeStopIds = includeSameName
     ? [...new Set(stopIds.flatMap(id => stopsByName.get(stopsById.get(id)?.name) ?? [id]))]
