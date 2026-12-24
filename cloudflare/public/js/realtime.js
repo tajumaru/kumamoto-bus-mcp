@@ -351,6 +351,11 @@ function shortenAlertDescription(text) {
   return departure + "発の" + (via ? via + " " : "") + destination + "行きは、" + minutes + "分遅れます。";
 }
 
+function normalizeAlertText(text) {
+  if (typeof text !== "string") return text;
+  return text.replace(/\s{2,}|[\r\n\u2028\u2029]/g, " ").trim();
+}
+
 let stopNotices = [];
 
 function detectStopNotice(alert, nowMs = Date.now()) {
@@ -491,7 +496,7 @@ function renderAlertsBanner(banner, alerts) {
     if (group.some(alert => related.has(alert))) summary.append(element("span", "このバス停に関係", "rel-badge"));
     box.append(summary);
     for (const alert of group) {
-      if (alert.description) box.append(element("p", shortenAlertDescription(alert.description)));
+      if (alert.description) box.append(element("p", normalizeAlertText(shortenAlertDescription(alert.description))));
     }
     // まとめる前の単独項目のキーでも開閉状態を引き継ぐ。
     if (openKeys.has(key) || group.some(alert =>
