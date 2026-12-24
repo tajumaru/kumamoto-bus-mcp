@@ -557,33 +557,59 @@ function ensureRouteMap() {
   return routeMapPromise;
 }
 
-// fares.json（約3.4MB）は運賃を表示する詳細画面を開くまで読まない。
+// 均一運賃とゾーン索引は運賃を表示する詳細画面を開くまで読まない。
 // 届いたら発車カードと詳細の運賃表示を作り直す。失敗しても運賃が
 // 出ないだけで他の表示は止めず、次の詳細表示で再試行する。
-function ensureFares() {
+function ensureFareIndex() {
   if (faresState === "failed") faresPromise = null;
   if (!faresPromise) {
     faresState = "loading";
-    faresPromise = getJson("./fares.json").then(results => {
+    const request = getJson("./fares-index.json").then(results => {
+      if (request !== faresPromise) return null; // 時刻表の差し替え前の応答
       // 運賃表が別の版の時刻表に合わせて作られていたら、停留所・路線の
       // 並び順がずれて別の運賃を出すおそれがあるので使わない（運賃が
       // 出ないだけにする）。版の記録が無い古い運賃表は従来どおり使う。
       if (results.dataVersion && data?.version && results.dataVersion !== data.version) {
         throw new Error("fares version mismatch");
       }
-      fares = results;
+      fares = { ...results, buckets: new Map(), pending: new Map() };
       faresState = "ready";
       renderDepartures();
       if (activeBus) renderDetailFare(activeBus);
       updateDetails();
       return results;
     }).catch(() => {
+      if (request !== faresPromise) return null;
       faresState = "failed";
       if (activeBus) renderDetailFare(activeBus);
       return null;
     });
+    faresPromise = request;
   }
   return faresPromise;
+}
+
+// fareTo は索引の取得後だけここに来る。同じ乗車ゾーンの通信は共有する。
+function ensureFareBucketForStop(stopIndex) {
+  const index = fares;
+  const zone = index.zones?.[stopIndex];
+  if (!(zone >= 0)) return;
+  const number = zone % index.bucketCount;
+  if (index.buckets.has(number)) return;
+  if (!index.pending.has(number)) {
+    const request = getJson(`./fares-buckets/fares-${number}.json`).then(bucket => {
+      if (index !== fares || bucket.dataVersion !== index.dataVersion ||
+          (data?.version && bucket.dataVersion !== data.version)) return;
+      index.buckets.set(number, bucket);
+      updateDetails();
+      updateItineraryFare();
+      renderItinDetailFare();
+    }).catch(() => {
+      // 通信失敗時は金額を出さず、次の表示で再試行する。
+    }).finally(() => index.pending.delete(number));
+    index.pending.set(number, request);
+  }
+  return index.pending.get(number);
 }
 
 // バス停まわりの索引（検索・お気に入り・いつものバス停で使う）。
@@ -678,7 +704,7 @@ function dataFingerprint() {
 
 // 版変更時は分割時刻表・運賃・対応表を消す。復旧時には検索用データも消す。
 const dataCacheName = "busdoko-data";
-const versionedDataPath = /^\/(?:fares\.json|trip-map\.json|route-map\.json|arrivals-chunks\/arrivals-\d+\.json|times-chunks\/times-\d+\.json|trips-chunks\/trips-\d+\.json)$/;
+const versionedDataPath = /^\/(?:fares-index\.json|fares-buckets\/fares-\d+\.json|trip-map\.json|route-map\.json|arrivals-chunks\/arrivals-\d+\.json|times-chunks\/times-\d+\.json|trips-chunks\/trips-\d+\.json)$/;
 
 async function deleteDataCacheEntries(matches) {
   try {

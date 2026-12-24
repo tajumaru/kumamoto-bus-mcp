@@ -13,7 +13,7 @@ const makeLoader = new Function("getJson", "setTimeout", `
   const loadFullTimetable = async () => false;
   ${data.slice(data.indexOf("function adoptTripMap"), data.indexOf("function onRouteInfoReady"))}
   const onRouteInfoReady = () => {};
-  ${data.slice(data.indexOf("function ensureRouteInfo"), data.indexOf("function ensureFares"))}
+  ${data.slice(data.indexOf("function ensureRouteInfo"), data.indexOf("function ensureFareIndex"))}
   return { ensureTripMap, ensureRouteMap, ensureRouteInfo };
 `);
 
@@ -71,4 +71,50 @@ stops.forEach((stop, i) => {
   assert.equal(indexes.stopsById.get(stop.id), stop);
 });
 assert.equal(indexes.stopSearch[0].search, "駅\nえき");
+
+// 実際の案内・詳細の引き方を使い、索引と乗車ゾーンごとの通信を確認する。
+const detail = await readScript("detail");
+const route = await readScript("route");
+const makeFares = new Function("getJson", "updateItineraryFare", `
+  let fares = {}, faresPromise, faresState;
+  const data = { version: "v", trips: [[[0], [1]], [[1], [0]]] };
+  const activeBus = null, renderDepartures = () => {}, updateDetails = () => {};
+  const renderItinDetailFare = () => {};
+  ${data.slice(data.indexOf("function ensureFareIndex"), data.indexOf("function buildStopIndexes"))}
+  ${detail.slice(detail.indexOf("function fareTo("), detail.indexOf("\n}", detail.indexOf("function fareTo(")) + 2)}
+  ${route.slice(route.indexOf("function itineraryLegFare("), route.indexOf("\n}", route.indexOf("function itineraryLegFare(")) + 2)}
+  return { ensureFareIndex, ensureFareBucketForStop, fareTo,
+    leg: route => itineraryLegFare({ index: 0, position: 0, route }, "", 1) };
+`);
+for (const mismatch of ["index", "bucket", null]) {
+  const paths = [];
+  let paints = 0;
+  const env = makeFares(async path => {
+    paths.push(path);
+    if (path === "./fares-index.json") return {
+      dataVersion: mismatch === "index" ? "old" : "v", flat: { 1: 200 }, zones: [32, 1, -1], bucketCount: 32,
+    };
+    return {
+      dataVersion: mismatch === "bucket" ? "old" : "v",
+      base: { 32: { 1: 300 } }, over: { 3: { 32: { 1: 350 } }, 4: { 32: { 1: 0 } } },
+    };
+  }, () => paints++);
+  await env.ensureFareIndex();
+  assert.equal(env.leg(1), mismatch === "index" ? undefined : 200);
+  assert.equal(env.fareTo(2, 2, 1), undefined);
+  assert.equal(paths.length, 1);
+  assert.equal(env.leg(2), undefined);
+  if (mismatch === "index") {
+    assert.equal(paths.length, 1);
+    continue;
+  }
+  assert.equal(env.fareTo(2, 1, 0), undefined);
+  await Promise.all([0, 1].map(env.ensureFareBucketForStop));
+  assert.deepEqual(paths, ["./fares-index.json", "./fares-buckets/fares-0.json", "./fares-buckets/fares-1.json"]);
+  assert.equal(paints, mismatch ? 0 : 2);
+  assert.equal(env.leg(2), mismatch ? undefined : 300);
+  assert.equal(env.leg(3), mismatch ? undefined : 350);
+  assert.equal(env.leg(4), undefined);
+  if (!mismatch) assert.equal(paths.length, 3);
+}
 console.log("test-data-loading: OK");

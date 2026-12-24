@@ -117,7 +117,7 @@ const generationGuard = fn(core, "makeGenerationGuard");
     const clearAlightAlarm = () => calls.push(["clear", activeBus.index]);
     const renderDepartures = () => calls.push(["render", activeBus.index]);
     const takeItineraryReturn = () => null;
-    const ensureFares = () => {};
+    const ensureFareIndex = () => {};
     const renderDetailFare = () => {};
     const renderDetailTrend = () => {};
     const clearDetailRainRadar = () => {};

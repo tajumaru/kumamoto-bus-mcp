@@ -126,6 +126,33 @@ try {
   run("python3", [join(tools, "build-trip-map.py"), gtfs]);
   run("python3", [join(tools, "build-fares.py"), gtfs]);
 
+  // 同一路線が複数バケットにまたがり、base にない行や 0 マスクもある表を往復する。
+  run("python3", ["-c", `
+import json, runpy, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+write = runpy.run_path(str(Path(sys.argv[1]) / "build-fares.py"))["write_fares"]
+original = {"dataVersion": "v", "flat": {1: 200}, "zones": [0, 1, 32],
+            "base": {0: {1: 200}, 32: {1: 300}},
+            "over": {2: {0: {1: 0}, 1: {32: 400}}, 3: {32: {1: 350}}}}
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    write(root, original)
+    assert not (root / "fares.json").exists()
+    result = json.loads((root / "fares-index.json").read_text())
+    count = result.pop("bucketCount")
+    result.update(base={}, over={})
+    for n in range(count):
+        bucket = json.loads((root / f"fares-buckets/fares-{n}.json").read_text())
+        assert bucket["dataVersion"] == result["dataVersion"]
+        for table in [bucket["base"], *bucket["over"].values()]:
+            assert all(int(origin) % count == n for origin in table)
+        result["base"].update(bucket["base"])
+        for route, rows in bucket["over"].items():
+            result["over"].setdefault(route, {}).update(rows)
+    assert result == json.loads(json.dumps(original))
+`, tools]);
+
   const readJson = async name => JSON.parse(await readFile(join(pub, name), "utf8"));
   const data = await readJson("data.json");
   assert.match(data.version ?? "", /^[a-f0-9]{64}$/, "data.json に版番号が付く");
@@ -230,8 +257,8 @@ try {
   const routeMap = await readJson("route-map.json");
   assert.equal(routeMap.version, data.version, "route-map.json の版が一致する");
 
-  const fares = await readJson("fares.json");
-  assert.equal(fares.dataVersion, data.version, "fares.json の版が一致する");
+  const fares = await readJson("fares-index.json");
+  assert.equal(fares.dataVersion, data.version, "fares-index.json の版が一致する");
   assert.equal(Object.keys(fares.flat).length, slugs.length,
     "均一運賃が証明できた路線に flat が付く");
 

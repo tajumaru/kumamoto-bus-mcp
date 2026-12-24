@@ -139,7 +139,7 @@ async function renderDiagram({
     timelineDot: () => element("span"),
     simplePositionText: () => null,
     updateItineraryFare() {},
-    ensureFares: async () => {},
+    ensureFareIndex: async () => {},
     closeWalkDirection() {},
     openWalkDirection(latlngs, names) { directionCalls.push({ latlngs, names }); },
     nearestHomeStop(position) {

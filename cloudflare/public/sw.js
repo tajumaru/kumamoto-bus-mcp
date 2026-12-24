@@ -11,14 +11,14 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v555";
+const CACHE_NAME = "busdoko-v556";
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
 // 取り直すと、読み込みが遅くなり失敗も増えるため。データの新旧は
 // ファイル自体の版（version）で判定する（アプリ側の照合がある）。
 const DATA_CACHE_NAME = "busdoko-data";
-const DATA_PATHS = new Set(["/stops-lite.json", "/stops-routes.json", "/stops-geo.json", "/poi.json", "/fares.json", "/trip-map.json", "/route-map.json", "/kansui.json", "/events.json"]);
+const DATA_PATHS = new Set(["/stops-lite.json", "/stops-routes.json", "/stops-geo.json", "/poi.json", "/fares-index.json", "/trip-map.json", "/route-map.json", "/kansui.json", "/events.json"]);
 
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
@@ -166,7 +166,7 @@ self.addEventListener("fetch", event => {
 
   url.search = "";
   const key = url.href;
-  const cache = caches.open((DATA_PATHS.has(url.pathname) || /^(?:\/arrivals-chunks\/arrivals|\/times-chunks\/times|\/trips-chunks\/trips)-\d+\.json$/.test(url.pathname))
+  const cache = caches.open((DATA_PATHS.has(url.pathname) || /^(?:\/fares-buckets\/fares|\/arrivals-chunks\/arrivals|\/times-chunks\/times|\/trips-chunks\/trips)-\d+\.json$/.test(url.pathname))
     ? DATA_CACHE_NAME : CACHE_NAME);
   const cached = cache.then(store => store.match(key)).catch(() => null);
   const networkFirst = url.pathname === "/events.json";

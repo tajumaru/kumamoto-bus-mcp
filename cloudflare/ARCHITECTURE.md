@@ -244,7 +244,7 @@ GTFS-RT の復号は手書きの protobuf リーダー（`Reader` / `decodeFeed`
 | trips-chunks/trips-N.json（256本） | `trips` の分割。`{version, trips{idx: calls}}`。段階読み込み（次の2時間＋次の10本＋終バスを先、残りは後） | 同上 |
 | trip-map.json | 時刻表の便 index → RT 便ID の対応。`{version, entries[17025]}`、各要素は `[rtTripId]` の配列（照合は便IDのみ） | `tools/build-trip-map.py`（**版番号が必須なので build-lite の後**） |
 | route-map.json | 時刻表の路線 index → RT 路線ID。`{version, entries[1073]}` | 同上 |
-| fares.json（約3.4MB） | 運賃。`{dataVersion, flat{路線index: 金額}, base/over（ゾーン間の区間運賃）, zones[6621]}`。金額が1つに確定する乗降ペアだけを収録 | `tools/build-fares.py`（GTFS の fare 情報から） |
+| fares-index.json / fares-buckets（乗車ゾーン番号 % 32） | 運賃。`{dataVersion, flat{路線index: 金額}, base/over（ゾーン間の区間運賃）, zones[], bucketCount}`。金額が1つに確定する乗降ペアだけを収録 | `tools/build-fares.py`（GTFS の fare 情報から） |
 | poi.json | 施設データ。カテゴリ別（チップ対象の hospital / supermarket / convenience / pharmacy / station / school / mall / salon と、名前検索専用の hotel / onsen / sightseeing / airport / public / cinema / museum / park / sports / worship / cemetery / community / postoffice / market）の `[name, lat, lon, branch?, yomi?]` 配列（yomi は漢字名の読み。branch が無く yomi だけ付く時は branch 位置を空文字で埋める）。端末内で検索が完結する。名前検索（`searchPoiPlaces`）は全キーを対象にするため、チップに無いカテゴリも名前で引ける（チップの対象は poi.js の `poiCategories` と index.html の `data-poi` が決め、poi.json のキーとは独立） | `tools/build-poi.py`（OSM / Overpass から。生成時に同名・近接の重複を統合し、読みを付ける。公園は大きなものだけ、空港名の置き換えと OSM 未収録施設の補完あり） |
 
 年末年始ダイヤは `cloudflare/` で `node tools/check-seasonal.mjs public/data.json` を実行して確認できる。チェッカーは `tools/seasonal-periods.json` をもとに、産交バスの停留所別の発車と比較日との差分を照合する。特別ダイヤの日は日曜ダイヤとの差を確認する。熊本城周遊バス（城めぐりバス）の12月30日〜1月2日の運休は同じ定義を使って時刻表と便IDの対応表の生成に反映し、チェッカーで運休期間と前後の運行を確認する。

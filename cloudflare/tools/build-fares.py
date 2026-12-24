@@ -1,8 +1,8 @@
-"""Build fares.json: 均一運賃（flat）と区間運賃（ゾーン間）の2部構成。
+"""Build fares-index.json and fares-buckets: 均一運賃（flat）と区間運賃（ゾーン間）の2部構成。
 
 熊本のバス運賃は原則として対キロ区間制で、運賃は乗車・降車の停留所の
 組み合わせで決まる（fare_rules は route × origin zone × destination zone）。
-そこで fares.json は次の形にする:
+そこで分割前の運賃表は次の形にする:
 
 {
   "dataVersion": data.json の version（内容の SHA-256）,
@@ -144,6 +144,31 @@ def verified_flat_fares(feeds):
     return verified
 
 
+BUCKET_COUNT = 32
+
+
+def write_fares(public, fares):
+    """乗車ゾーン番号の剰余で base と路線別の差分を同じファイルに置く。"""
+    def write(path, value):
+        path.write_text(json.dumps(value, separators=(",", ":"), sort_keys=True) + "\n")
+
+    version = fares["dataVersion"]
+    buckets = [{"dataVersion": version, "base": {}, "over": {}} for _ in range(BUCKET_COUNT)]
+    for origin, row in fares["base"].items():
+        buckets[origin % BUCKET_COUNT]["base"][origin] = row
+    for route, rows in fares["over"].items():
+        for origin, row in rows.items():
+            bucket = buckets[origin % BUCKET_COUNT]
+            bucket["over"].setdefault(route, {})[origin] = row
+
+    directory = public / "fares-buckets"
+    directory.mkdir(exist_ok=True)
+    for number, bucket in enumerate(buckets):
+        write(directory / f"fares-{number}.json", bucket)
+    write(public / "fares-index.json", {"dataVersion": version, "flat": fares["flat"],
+                                        "zones": fares["zones"], "bucketCount": BUCKET_COUNT})
+
+
 def main(directory):
     check_feeds(directory)
     data = json.loads((ROOT / "public/data.json").read_text())
@@ -239,8 +264,7 @@ def main(directory):
 
     result = {"dataVersion": data.get("version", ""), "flat": flat,
               "zones": zones, "base": base, "over": over}
-    (ROOT / "public/fares.json").write_text(
-        json.dumps(result, separators=(",", ":"), sort_keys=True) + "\n")
+    write_fares(ROOT / "public", result)
     print(f"flat: {len(flat)}/{len(data['routes'])} routes")
     if total:
         priced_routes = sum(1 for p in route_pairs.values()
