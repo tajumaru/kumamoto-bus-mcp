@@ -11,14 +11,14 @@
 // あわせて、サーバーからの Web Push を受けて通知を表示する
 // （push / notificationclick ハンドラ）。
 
-const CACHE_NAME = "busdoko-v569";
+const CACHE_NAME = "busdoko-v570";
 
 // 時刻表などのデータファイルは、画面側の版（CACHE_NAME）とは別の
 // キャッシュに分ける。画面の更新のたびに大きな時刻表まで捨てて
 // 取り直すと、読み込みが遅くなり失敗も増えるため。データの新旧は
 // ファイル自体の版（version）で判定する（アプリ側の照合がある）。
 const DATA_CACHE_NAME = "busdoko-data";
-const DATA_PATHS = new Set(["/stops-lite.json", "/stops-routes.json", "/stops-geo.json", "/poi.json", "/fares-index.json", "/trip-map.json", "/route-map.json", "/kansui.json", "/events.json"]);
+const DATA_PATHS = new Set(["/stops-lite.json", "/stops-routes.json", "/stops-geo.json", "/poi.json", "/tram-times.json", "/fares-index.json", "/trip-map.json", "/route-map.json", "/kansui.json", "/events.json"]);
 
 self.addEventListener("install", event => {
   event.waitUntil((async () => {

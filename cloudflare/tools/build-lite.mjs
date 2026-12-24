@@ -70,6 +70,18 @@ const lite = {
   tripChunkCount: 256,
   stops: data.stops.map(slimStop),
 };
+// 市電乗換用。熊本の緯度で半径350mを含む矩形を使い、正確な距離判定は
+// tramTransferLinks に任せる。同名の停留所は距離にかかわらず含める。
+const tram = JSON.parse(await readFile(new URL("../public/tram.json", import.meta.url), "utf8"));
+const times = {};
+for (const stop of data.stops) {
+  if (tram.stops.some(t => t.name === stop.name ||
+      (Math.abs(t.lat - stop.lat) <= 0.0032 && Math.abs(t.lon - stop.lon) <= 0.0038))) {
+    times[stop.id] = data.times[stop.id] ?? {};
+  }
+}
+await writeFile(new URL("../public/tram-times.json", import.meta.url), JSON.stringify({ version, times }));
+
 // 発車のない終点・降車専用区間も含め、times と同じ停留所範囲で分割する。
 const arrivals = data.stops.map(() => []);
 data.trips.forEach((calls, trip) => {

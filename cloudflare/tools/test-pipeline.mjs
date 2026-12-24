@@ -121,6 +121,9 @@ try {
   // ワークフローと同じ順序: 書き出し → 読み付与 → 版番号の確定
   // （build-lite）→ 対応表 → 運賃表。
   run("python3", [join(tools, "export-data.py"), gtfs, join(pub, "data.json")]);
+  await writeFile(join(pub, "tram.json"), JSON.stringify({
+    stops: [{ name: "電停", lat: 32.80, lon: 130.70 }],
+  }));
   run("python3", [join(tools, "add-yomi.py"), join(pub, "data.json")]);
   run("node", [join(tools, "build-lite.mjs")]);
   run("python3", [join(tools, "build-trip-map.py"), gtfs]);
@@ -245,6 +248,13 @@ with tempfile.TemporaryDirectory() as tmp:
   const routesInfo = await readJson("stops-routes.json");
   assert.equal(routesInfo.version, data.version, "stops-routes.json の版が一致する");
   assert.deepEqual(routesInfo.routes, data.routes, "stops-routes.json の routes が一致する");
+
+  const tramTimes = await readJson("tram-times.json");
+  assert.equal(tramTimes.version, data.version, "tram-times.json の版が一致する");
+  const linked = data.stops.filter(stop => stop.lat === 32.80 && stop.lon === 130.70);
+  assert.ok(linked.length > 0);
+  assert.deepEqual(tramTimes.times, Object.fromEntries(linked.map(({ id }) => [id, data.times[id] ?? {}])),
+    "tram-times.json は電停に近い始発停留所の発車だけを含む");
 
   const geoInfo = await readJson("stops-geo.json");
   assert.equal(geoInfo.version, data.version, "stops-geo.json の版が一致する");

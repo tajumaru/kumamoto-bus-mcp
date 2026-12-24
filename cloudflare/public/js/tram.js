@@ -64,7 +64,7 @@ function collectBusDepartures(rows, id, departures, day, from, until, routes) {
 }
 
 async function tramSearchBusBoards(ids, days, from, until, routes) {
-  const pending = ensureTimesForStops(ids);
+  const pending = ensureTimesForStops(ids, Boolean(routes));
   if (pending && !await pending) return [];
   const rows = [];
   for (const id of ids) {

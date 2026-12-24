@@ -168,7 +168,32 @@ function ensureTimetableBuckets(kind, indices, total) {
   return pending.length ? Promise.all(pending).then(results => results.every(Boolean)) : null;
 }
 
-function ensureTimesForStops(stopIds) {
+// 市電からの乗換だけに使う。出発地側の通常のバケット取得とは独立させる。
+async function ensureTramTimes(source, stopIds) {
+  const chunks = timetableChunks;
+  if (!chunks.tramTimes) {
+    chunks.tramTimes = getJson("./tram-times.json")
+      .then(chunk => timetableEntries(chunk, "times", source.version))
+      .catch(() => null);
+  }
+  const times = await chunks.tramTimes;
+  if (source !== data || fullLoadFailed) return false;
+  if (!timetableChunks) return true;
+  // 版違い・取得失敗・電停の変更で対象外になった分は従来のバケットで補う。
+  const missing = [];
+  for (const id of stopIds) {
+    const rows = times?.[id];
+    if (rows && typeof rows === "object" && !Array.isArray(rows)) source.times[id] = rows;
+    else missing.push(id);
+  }
+  return ensureTimesForStops(missing) ?? true;
+}
+
+function ensureTimesForStops(stopIds, tramTransfer = false) {
+  if (tramTransfer && timetableChunks && !fullTimetableRequest && !fullLoadFailed &&
+      stopIds.some(id => !Object.prototype.hasOwnProperty.call(data.times, id))) {
+    return ensureTramTimes(data, stopIds);
+  }
   return ensureTimetableBuckets("times", stopIds.map(id => stopIndexById.get(id)), data.stops.length);
 }
 
@@ -704,7 +729,7 @@ function dataFingerprint() {
 
 // 版変更時は分割時刻表・運賃・対応表を消す。復旧時には検索用データも消す。
 const dataCacheName = "busdoko-data";
-const versionedDataPath = /^\/(?:fares-index\.json|fares-buckets\/fares-\d+\.json|trip-map\.json|route-map\.json|arrivals-chunks\/arrivals-\d+\.json|times-chunks\/times-\d+\.json|trips-chunks\/trips-\d+\.json)$/;
+const versionedDataPath = /^\/(?:tram-times\.json|fares-index\.json|fares-buckets\/fares-\d+\.json|trip-map\.json|route-map\.json|arrivals-chunks\/arrivals-\d+\.json|times-chunks\/times-\d+\.json|trips-chunks\/trips-\d+\.json)$/;
 
 async function deleteDataCacheEntries(matches) {
   try {

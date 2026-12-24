@@ -22,6 +22,33 @@ function fn(source, name) {
   return source.slice(match.index, source.indexOf("\n}\n", match.index) + 3);
 }
 
+// 市電用の抽出データを、実際に配信する分割時刻表から再構成する。
+{
+  const { version, chunkCount } = JSON.parse(await read("public/stops-lite.json"));
+  const extracted = JSON.parse(await read("public/tram-times.json"));
+  const expected = {};
+  const distance = new Function(fn(places, "distanceMeters") + "return distanceMeters;")();
+  const stops = new Map(data.stops.map(stop => [stop.id, stop]));
+  for (let i = 0; i < chunkCount; i++) {
+    const chunk = JSON.parse(await read(`public/times-chunks/times-${i}.json`));
+    assert.equal(chunk.version, version);
+    for (const [id, rows] of Object.entries(chunk.times)) {
+      const stop = stops.get(id);
+      if (tram.stops.some(t => t.name === stop.name ||
+          (Math.abs(t.lat - stop.lat) <= 0.0032 && Math.abs(t.lon - stop.lon) <= 0.0038))) {
+        expected[id] = rows;
+      }
+    }
+  }
+  assert.deepEqual(extracted, { version, times: expected });
+  for (const stop of data.stops) {
+    if (tram.stops.some(t => t.name === stop.name || distance(t.lat, t.lon, stop) <= 350)) {
+      assert.ok(Object.prototype.hasOwnProperty.call(expected, stop.id), stop.id);
+    }
+  }
+  console.log(`市電乗換の時刻表 ${Object.keys(expected).length} 件が分割データと一致`);
+}
+
 function node(tag, value, className) {
   return {
     tag, value, className, children: [], style: {},
