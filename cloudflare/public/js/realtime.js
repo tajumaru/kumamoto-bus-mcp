@@ -421,8 +421,9 @@ function activeStopNotice(selection, nowMs) {
   const date = new Date(nowMs + jst * 1000);
   const day = date.getUTCFullYear() * 10000 + (date.getUTCMonth() + 1) * 100 + date.getUTCDate();
   const minute = date.getUTCHours() * 60 + date.getUTCMinutes();
+  const nameIds = selection.stopName ? stopsByName.get(selection.stopName) : undefined;
   const notice = stopNotices.find(n =>
-    (selection.stopId === n.stopId || selection.ids?.includes(n.stopId)) &&
+    (selection.stopId === n.stopId || selection.ids?.includes(n.stopId) || nameIds?.includes(n.stopId)) &&
     n.startMinute <= minute && minute < n.endMinute &&
     n.ranges.some(({ from, to }) => from <= day && day <= to));
   if (!notice) return "";
