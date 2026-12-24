@@ -289,15 +289,19 @@
      時間が①と分離して見える）。 */
   .route-group { background: white; border: 1px solid var(--line); border-radius: 1.25rem;
     padding: .9rem .8rem 1rem; box-shadow: 0 2px 10px rgba(60, 45, 5, .05); }
+  /* 行き先の①だけは section のパネル内に重なるため、左右の余白を減らして
+     バス停検索バーの幅に近づける。設定・自宅編集・迎えの追跡・送り一覧に
+     影響しないよう、共通の .route-group は変更しない。 */
+  .route-group:has(#place-form) { padding-inline: .3rem; }
   /* 時間まわり（2択チップ＋時刻入力）。行き先カードの直下に置き、
      詰まった並びにならないよう段間に余白を取る。 */
   .route-time { margin-top: 1.1rem; }
   .route-time-heading { font-weight: 700; margin: 0 0 .9rem; }
   .route-time .row + .row { margin-top: .75rem; }
   /* 時間ブロックの中は、見出し→切替→時刻行がくっついて詰まって
-     見えないよう段間を広げる。切替は横幅いっぱいにせず、左右にも
-     少し余白を持たせてカードの縁から離す。 */
-  .route-time .seg { margin: 0 .35rem; }
+     見えないよう段間を広げる。切替の両端は検索バーに揃え、カードの縁との
+     間隔は①の左右の余白（.3rem）で確保する。 */
+  .route-time .seg { margin: 0; }
   .route-time .seg + .seg { margin-top: .9rem; }
   .route-time .seg + .row { margin-top: .9rem; }
   /* 出発／到着の切り替えは、1本のバーに収めたセグメント型にする。 */
@@ -1677,7 +1681,7 @@
   #my-route-form:has(#my-route-search:not([hidden])) { padding: .9rem; }
   #my-route-clear { flex: none; background: transparent; border: 0; box-shadow: none; padding: .3rem; min-height: 44px; }
   @media (max-width: 380px) {
-    .route-group:has(#place-form), #my-route-form:has(#my-route-search:not([hidden])) { padding-inline: .3rem; }
+    #my-route-form:has(#my-route-search:not([hidden])) { padding-inline: .3rem; }
   }
   #my-route-query-label { display: block; margin-bottom: .4rem; }
   #my-route-search-results:empty { margin: 0; }

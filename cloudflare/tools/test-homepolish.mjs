@@ -40,6 +40,18 @@ const routeTimeRule = css.match(/\.route-time\s*\{[^}]*\}/)?.[0] ?? "";
 assert.ok(routeTimeRule !== "" && !routeTimeRule.includes("border-top"),
   ".route-time に区切り線（border-top）が戻っている");
 
+// ①の左右の余白だけを全画面幅で縮め、時間切替を検索バーに揃える。
+const cleanCss = css.replace(/\/\*[\s\S]*?\*\//g, "");
+const mediaRule = /@media[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g;
+const allWidths = cleanCss.replace(mediaRule, "");
+assert.match(allWidths, /^\s*\.route-group:has\(#place-form\)\s*\{\s*padding-inline:\s*\.3rem;/m);
+assert.match(allWidths, /^\s*\.route-group\s*\{[^}]*padding:\s*\.9rem \.8rem 1rem;/m);
+const narrowCss = (cleanCss.match(mediaRule) ?? [])
+  .filter(rule => /^@media\s*\(max-width:\s*380px\)/.test(rule)).join("\n");
+assert.doesNotMatch(narrowCss, /\.route-group:has\(#place-form\)/);
+assert.match(narrowCss, /#my-route-form:has\(#my-route-search:not\(\[hidden\]\)\)\s*\{\s*padding-inline:\s*\.3rem;/);
+assert.match(allWidths, /\.route-time \.seg\s*\{\s*margin:\s*0;\s*\}/);
+
 // --- 4. 余白と見出しの統一 ---
 assert.ok(css.includes("section, aside { background: var(--surface); border-radius: 1rem; margin-bottom: 1rem; padding: 1rem; }"),
   "カードの余白（section の padding: 1rem）が統一ルールから外れている");
