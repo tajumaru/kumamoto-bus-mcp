@@ -2380,6 +2380,7 @@ function watchHomeVisibility() {
     if (!active) return;
     void renderNearbyHome();
     void paintEventPop();
+    void paintTempLine();
     if (!previewStarted) {
       previewStarted = true;
       void loadWeather();
@@ -2932,6 +2933,7 @@ async function paintTempLine() {
     box.hidden = true;
     return;
   }
+  if (!homeVisible()) return;
   if (!tempLineRequest) {
     tempLineRequest = loadTempLine(typeof lastPosition !== "undefined" ? lastPosition : null);
   }

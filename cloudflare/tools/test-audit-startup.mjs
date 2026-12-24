@@ -183,6 +183,7 @@ for (const failure of ["data", "render", "push", "map", "both", "empty", "none"]
     },
     renderNearbyHome() { calls.push("nearby"); },
     paintEventPop() { calls.push("events"); },
+    paintTempLine() { calls.push("temperature"); },
     loadWeather() { calls.push("weather"); },
     refreshDelayMapEntry() { calls.push("map"); },
   };
@@ -198,7 +199,7 @@ for (const failure of ["data", "render", "push", "map", "both", "empty", "none"]
   context.simpleMode = false;
   sync();
   sync();
-  assert.deepEqual(calls, ["nearby", "events", "weather", "map"]);
+  assert.deepEqual(calls, ["nearby", "events", "temperature", "weather", "map"]);
 }
 
 console.log("初期化・画面切り替え・起動失敗の回帰テスト通過");
