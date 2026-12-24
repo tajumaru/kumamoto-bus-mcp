@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="558">
+<meta name="busdoko-app-version" content="559">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -469,6 +469,8 @@ function splashIsDay(now) {
         <button class="bar-go">行き先検索</button>
       </div>
     </form>
+    <p id="place-status" class="muted" role="status" hidden></p>
+    <ul class="results" id="places"></ul>
     <button type="button" id="place-map-pick" class="row" style="width: 100%; margin-top: .5rem" aria-haspopup="dialog">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="var(--accent)" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>
       <span>地図から選ぶ</span>
@@ -523,8 +525,6 @@ function splashIsDay(now) {
       <small id="route-tram-note" class="muted">市電は時刻表のみ（遅れは反映されません）</small>
     </div>
     </div>
-    <p id="place-status" class="muted" role="status" hidden></p>
-    <ul class="results" id="places"></ul>
     <p id="nearby-heading" class="route-heading" hidden>行き先の近くのバス停（近い順）</p>
     <ul class="results" id="nearby"></ul>
     <div id="route-panel" hidden>
@@ -790,8 +790,9 @@ function splashIsDay(now) {
     <div id="my-route-search">
       <label id="my-route-query-label" for="my-route-query">乗るバス停名を入力</label>
       <div class="bar">
-        <input id="my-route-query" type="text" enterkeyhint="done" placeholder="例：熊本駅前">
-        <button type="button" id="my-route-clear" class="bar-go" hidden>消す</button>
+        <input id="my-route-query" type="text" enterkeyhint="search" placeholder="例：熊本駅前">
+        <button type="button" id="my-route-clear" hidden>消す</button>
+        <button type="submit" class="bar-go">検索</button>
       </div>
       <ul id="my-route-search-results" class="results"></ul>
       <div id="my-route-more" role="status"></div>

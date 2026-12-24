@@ -56,8 +56,9 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
   const stopIndex = new Map(dataset.stops.map((stop, idx) => [stop.id, idx]));
   const routesAtStops = ids => indexedRoutes
     ? new Set([...ids].flatMap(id => indexedRoutes[stopIndex.get(id)] ?? [])) : null;
-  const requestLog = [];
+  const requestLog = [], previews = [], boards = [];
   const fetch = async url => {
+    previews.push(contents(controls["route-results"]));
     requestLog.push(url);
     return { ok: true, json: () => feed };
   };
@@ -80,9 +81,9 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     "tomorrowSelected", "dayNameOf", "weekdayCharOf", "updateDayChips", "afterDeadlineOptions",
   ];
   const factory = new Function("data", "stopsById", "stopsByName", "element", "routesAtStops", "$", "document", "fetch",
-    "liveTrips", "stopRoutes", "stopIndexById", `
+    "liveTrips", "stopRoutes", "stopIndexById", "boards", `
     const jst = 32400, daySeconds = 86400, fullLoaded = true, fullLoadFailed = false;
-    const ensureTimesForStops = () => null, ensureTripsFor = () => null, ensureStopDepartures = () => { searches++; };
+    const ensureTimesForStops = ids => { boards.push(ids); }, ensureTripsFor = () => null, ensureStopDepartures = () => { searches++; };
     let searches = 0;
     const fares = { flat: { 0: 200 } };
     const fareTo = () => undefined;
@@ -117,8 +118,8 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
       itineraryFareText, itineraryGuideSteps, itineraryDetailPlan, itineraryMapModel, buildItineraryShareText
     };
   `);
-  const env = factory(dataset, stopsById, stopsByName, node, routesAtStops, id => controls[id], document, fetch, liveTrips, indexedRoutes, stopIndex);
-  return { ...env, actions, stopsByName, requestLog, toggle, document, controls, results: controls["route-results"] };
+  const env = factory(dataset, stopsById, stopsByName, node, routesAtStops, id => controls[id], document, fetch, liveTrips, indexedRoutes, stopIndex, boards);
+  return { ...env, previews, boards, actions, stopsByName, requestLog, toggle, document, controls, results: controls["route-results"] };
 }
 
 const day = Date.parse("2026-12-07T00:00:00+09:00") / 1000;
@@ -221,6 +222,8 @@ assert.doesNotMatch(contents(fixture.results), /時刻表のみ|最速|市電 A�
 fixture.toggle.on = true;
 await fixture.render("バス出発", target(["t"]), now);
 assert.deepEqual(fixture.requestLog, ["/tram.json"]);
+assert.match(fixture.previews[0], /市電を含む経路を検索中.*09:02/);
+assert.doesNotMatch(contents(fixture.results), /市電を含む経路を検索中/);
 assert.match(contents(fixture.results), /最速 市電 時刻表のみ/);
 assert.match(contents(fixture.results), /市電の時刻は時刻表どおりです。/);
 assert.match(contents(fixture.results), /市電データ：熊本市交通局（CC BY 2.1 JP）/);
@@ -267,6 +270,18 @@ assert.deepEqual(map.tramLines[0], {
 assert.equal(map.busLines.length, 1);
 assert.equal(map.walks.length, 1);
 
+// 両方向の乗換を同時に調べるとき、乗換先の時刻表を先に要求する。
+const priority = harness(route, departures, fixtureData, fixtureTram);
+// 直通の市電が両方の乗換案を上回らないよう、辛島町で運行を分ける。
+const splitFeed = { ...fixtureTram, trips: [
+  [0, 0, "辛島町", fixtureTram.trips[0][3].slice(0, 3)],
+  [0, 0, "市電目的地", fixtureTram.trips[0][3].slice(2)],
+] };
+const mixed = await collect(priority, splitFeed, "バス出発", ["d", "t"], fixtureTram.stops[0]);
+assert.ok(priority.boards[0].includes("x"));
+assert.deepEqual(priority.boards[1], ["o"]);
+assert.ok(mixed.some(card => card.candidate.ride1.tram && card.candidate.ride2?.bus));
+assert.ok(mixed.some(card => card.candidate.ride1.bus && card.candidate.ride2?.tram));
 const tramToBus = await collect(fixture, fixtureTram, "市電出発", ["d"], fixtureTram.stops[0]);
 assert.ok(tramToBus.some(card => card.candidate.ride1.tram && card.candidate.ride2?.bus));
 assert.ok((await collect(fixture, fixtureTram, "市電出発", ["t"], fixtureTram.stops[0]))

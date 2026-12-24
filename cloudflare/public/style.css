@@ -232,13 +232,13 @@
     font-weight: 700; padding: .62rem 1.05rem; box-shadow: none; }
   :is(#stop-form, #place-form, #route-origin-form, #my-route-form) .bar input { min-height: 44px; }
   :is(#stop-form, #place-form, #route-origin-form, #my-route-form) .bar input::placeholder { color: #665f50; opacity: 1; }
-  :is(#stop-form, #place-form, #route-origin-form) .bar-go { padding-inline: .7rem; min-height: 44px; }
+  :is(#stop-form, #place-form, #route-origin-form, #my-route-form) .bar-go { padding-inline: .7rem; min-height: 44px; }
   /* 狭い画面では入力例を残し、収まらない検索ボタンだけを次の行へ。 */
   @media (max-width: 380px) {
-    :is(#stop-form, #place-form, #route-origin-form) .bar-icon { display: none; }
-    :is(#stop-form, #place-form, #route-origin-form) .bar { flex-wrap: wrap; border-radius: 1.75rem; }
-    :is(#stop-form, #place-form, #route-origin-form) .bar input { flex: 100 1 6em; }
-    :is(#stop-form, #place-form, #route-origin-form) .bar-go { flex: 1 0 auto; }
+    :is(#stop-form, #place-form, #route-origin-form, #my-route-form) .bar-icon { display: none; }
+    :is(#stop-form, #place-form, #route-origin-form, #my-route-form) .bar { flex-wrap: wrap; border-radius: 1.75rem; }
+    :is(#stop-form, #place-form, #route-origin-form, #my-route-form) .bar input { flex: 100 1 6em; }
+    :is(#stop-form, #place-form, #route-origin-form, #my-route-form) .bar-go { flex: 1 0 auto; }
   }
   #stop-results button, #places button, #route-origin-results button,
   #place-map-pick, #route-reset, #arrive-by-time, #route-tram-toggle, #route-direct-toggle,
@@ -1674,6 +1674,10 @@
   #my-route-title { flex: 1; margin: 0; font-size: 1.3rem; }
   #my-route-cancel { flex: none; min-height: 44px; padding: 0 .2rem; border: 0; background: transparent; box-shadow: none; color: inherit; font-size: .9rem; }
   #my-route-form:has(#my-route-search:not([hidden])) { padding: .9rem; }
+  #my-route-clear { flex: none; background: transparent; border: 0; box-shadow: none; padding: .3rem; min-height: 44px; }
+  @media (max-width: 380px) {
+    .route-group:has(#place-form), #my-route-form:has(#my-route-search:not([hidden])) { padding-inline: .3rem; }
+  }
   #my-route-query-label { display: block; margin-bottom: .4rem; }
   #my-route-search-results:empty { margin: 0; }
   #my-route-search { width: 100%; min-width: 0; }

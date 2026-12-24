@@ -861,9 +861,12 @@ async function searchItineraryReturn(startAt) {
     if (cards.length) break;
   }
   if (includeTram && !fullLoadFailed) {
+    status.textContent = "市電を含む経路を検索中";
+    for (const card of cards.slice(0, 5)) box.append(card.node);
     cards = await routeCardsWithTram(cards, fromName, destination.wideIds, startAt, null,
       {}, destination, isCurrent, fromTram);
     if (!isCurrent()) return;
+    box.replaceChildren();
   }
   if (fullLoadFailed) {
     box.append(element("p", "発車時刻のデータを読み込めませんでした。", "muted"));
@@ -2400,11 +2403,11 @@ function appendRouteCards(box, visible, hasTram, tailText, fold) {
   box.append(toggle, group);
 }
 
-async function renderRouteResults(refreshBusTimes = true) {
+async function renderRouteResults(refreshBusTimes = true, keepBusResults = false) {
   const generation = ++routeRenderGeneration;
   const isCurrent = () => generation === routeRenderGeneration;
   const box = $("route-results");
-  box.replaceChildren();
+  if (!keepBusResults || !routeOrigin || !routeDestination || !fullLoaded || fullLoadFailed) box.replaceChildren();
   // 探し直したら、前に開いた旅程の案内は古くなるので閉じる。
   $("itinerary").hidden = true;
   const staleDetail = $("itin-detail");
@@ -2417,6 +2420,7 @@ async function renderRouteResults(refreshBusTimes = true) {
     return;
   }
   if (alreadyHome) {
+    box.replaceChildren();
     box.append(element("p", "もう自宅の近くです"));
     return;
   }
@@ -2436,6 +2440,7 @@ async function renderRouteResults(refreshBusTimes = true) {
   const directOnly = typeof routeDirectOnly === "function" && routeDirectOnly();
   const plan = routeSearchPlan(now, originName, ids, wideIds);
   if (plan === null) {
+    box.replaceChildren();
     box.append(element("p", "着きたい時刻を入力してください。", "muted"));
     return;
   }
@@ -2443,7 +2448,10 @@ async function renderRouteResults(refreshBusTimes = true) {
   const waiting = element("div");
   waiting.append(element("p", "発車時刻のデータを読み込んでいます…", "muted"),
     skeletonCard(), skeletonCard());
-  box.append(waiting);
+  const progress = element("p", "市電を含む経路を検索中", "muted");
+  if (includeTram) progress.setAttribute("role", "status");
+  if (keepBusResults) box.prepend(progress);
+  else box.append(waiting);
   let cards = [];
   let usedNote = null;
   for (const attempt of attempts) {
@@ -2456,6 +2464,10 @@ async function renderRouteResults(refreshBusTimes = true) {
     if (cards.length) { usedNote = attempt.note; break; }
   }
   if (includeTram && !fullLoadFailed) {
+    box.replaceChildren();
+    box.append(progress);
+    if (deadline !== null) cards.sort((a, b) => routeCardDeparture(b) - routeCardDeparture(a));
+    for (const card of cards.slice(0, 5)) box.append(card.node);
     const tramDestIds = new Set([...ids, ...wideIds]);
     cards = await routeCardsWithTram(cards, originName, tramDestIds, searchFrom,
       deadline, primaryMarks, destination, isCurrent, routeOrigin.geo ? routeOrigin : null);
@@ -2466,7 +2478,7 @@ async function renderRouteResults(refreshBusTimes = true) {
   if (deadline !== null && cards.length) {
     cards.sort((a, b) => routeCardDeparture(b) - routeCardDeparture(a));
   }
-  waiting.remove();
+  box.replaceChildren();
   if (fullLoadFailed) {
     box.append(element("p", "発車時刻のデータを読み込めませんでした。", "muted"));
     return;
@@ -2608,10 +2620,16 @@ async function renderRouteResults(refreshBusTimes = true) {
       if (found.length) { miss = found[0]; missNote = attempt.note; break; }
     }
     if (includeTram) {
+      box.append(progress);
+      if (miss) {
+        const arrival = routeCardArrival(miss);
+        box.append(element("p", `バスは ${dayNameOf(arrival, now)}${timeText(arrival)} 着です。`), miss.node);
+      }
       const tramMiss = await routeCardsWithTram([], originName, new Set([...ids, ...wideIds]),
         Math.max(now, deadline - 5 * 3600), null, primaryMarks, destination, isCurrent,
         routeOrigin.geo ? routeOrigin : null);
       if (!isCurrent()) return false;
+      box.replaceChildren();
       if (tramMiss.length && (!miss || routeCardArrival(tramMiss[0]) < routeCardArrival(miss))) {
         miss = tramMiss[0];
         missNote = null;
@@ -2673,7 +2691,7 @@ if (tramToggle) {
       localStorage.setItem(tramPreference, on ? "1" : "0");
       if (seen) localStorage.setItem(`${tramPreference}-seen`, "1");
     } catch { /* 保存できない環境でも切り替えられる */ }
-    renderRouteResults();
+    renderRouteResults(true, on);
   });
 }
 

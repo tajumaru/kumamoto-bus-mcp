@@ -33,7 +33,7 @@ assert.ok(html.includes('id="geo-button"'), "#geo-button が index.html にな�
 // --- 3. 時間指定は①の枠の中で、区切り線なし ---
 const groupAt = html.indexOf('class="route-group"');
 const timeAt = html.indexOf('class="route-time"');
-const groupEndAt = html.indexOf('id="place-status"');
+const groupEndAt = html.indexOf('id="nearby-heading"');
 assert.ok(groupAt >= 0 && timeAt > groupAt && timeAt < groupEndAt,
   "時間指定が①の枠（.route-group）の中に入っていない");
 const routeTimeRule = css.match(/\.route-time\s*\{[^}]*\}/)?.[0] ?? "";

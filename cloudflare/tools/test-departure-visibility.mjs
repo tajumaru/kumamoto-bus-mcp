@@ -26,7 +26,7 @@ function element(tag, label, classes = "") {
 }
 const context = vm.createContext({
   Date: { now: () => now * 1000 }, vehiclePassedStop: () => passed,
-  matchingBuses: () => ({ matches: [bus], midnight: 0 }),
+  matchingBuses: () => ({ matches: [bus], all: [bus], midnight: 0 }),
   data: { trips: [], routes: ["A"], heads: ["駅"] }, activeBus: bus,
   daySeconds: 86400, selection: { fulldayDirection: "all" }, button: element, directionHeadingsForGroups: () => new Map(), appendFilterArrival() {}, stopsById: new Map(), stopsByName: new Map(),
   fullLoaded: true, fullLoadFailed: false, expressOnly: false, platformFilter: null,
@@ -42,7 +42,7 @@ vm.runInContext([
   departures.slice(departures.indexOf("const UNCONFIRMED_DEPARTURE_WINDOW_SEC"),
     departures.indexOf("function targetStopIds(")),
   fn(home, "countdownText"), fn(departures, "renderFullday"), fn(home, "appendStopCard"), fn(home, "appendLineCard"),
-  fn(home, "paintNearbyHomeCard"), fn(simple, "renderSimpleDepartures"), fn(departures, "delayText"),
+  fn(home, "paintNearbyHomeCard"), fn(simple, "simpleDepartureBoard"), fn(simple, "renderSimpleDepartures"), fn(departures, "delayText"),
   fn(detail, "boardingStatus"), fn(detail, "updateDetails"), fn(detail, "shareInfoFor"),
 ].join("\n"), context);
 
@@ -130,4 +130,33 @@ for (const [live, delay, expected] of [
 // 描画・共有の依存関数を用意しなくても、停車順が無ければ手前で戻る。
 assert.doesNotThrow(() => context.updateDetails());
 assert.equal(context.shareInfoFor(bus), undefined);
+
+// 定刻経過3件。実況更新で先頭が入れ替わっても読み上げと画面が一致する。
+{
+  now = scheduled;
+  passed = false;
+  const rows = [-900, -600, -300, 120, 240].map((offset, index) => ({
+    ...bus, index, scheduled: now + offset, predicted: now + offset, live: false, head: index,
+  }));
+  const list = element();
+  list.replaceChildren = () => { list.children = []; };
+  let spoken;
+  Object.assign(context, {
+    simpleView: "departures", simpleMode: true, simpleVoiceRequest: 0, simpleVoiceFailures: 0,
+    data: { heads: ["A", "B", "港", "駅", "城"] }, realtime: { alerts: [] },
+    $: id => id === "simple-buses" ? list : element(),
+    matchingBuses: () => ({ matches: rows, all: rows, midnight: 0 }),
+    ensureStopDepartures() {}, ensureTripMap() {}, tripMap: { 3: [["a"]] },
+    refreshRealtime() { Object.assign(rows[2], { live: true, predicted: now + 60, delay: 360 }); },
+    speakSimpleText(text) { spoken = text; }, speechDelayText: String, speechTimeText: String,
+    dayPrefixOf: () => "", speechCountdownText: String,
+  });
+  vm.runInContext(fn(simple, "simpleNextSpeech") + "\nasync " + fn(simple, "simpleVoiceSituation"), context);
+  assert.equal(context.renderSimpleDepartures(), rows[3]);
+  assert.equal(list.children.at(-1).children.length, 4);
+  await context.simpleVoiceSituation(false);
+  assert.equal(list.children[0].children[2].textContent, "港行き");
+  assert.match(spoken, /次の便は港行き、36060発/);
+  assert.equal(context.simpleDepartureBoard({ matches: rows.slice(0, 2), all: rows }, now).upcoming[0], rows[2]);
+}
 console.log("test-departure-visibility: OK");

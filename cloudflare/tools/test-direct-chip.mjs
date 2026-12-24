@@ -25,7 +25,7 @@ const toggle = {
 const noop = () => {};
 const box = {
   replaceChildren() { visible = []; },
-  append(node) { if (node.text) visible.push(node.text); },
+  append(node) { if (node?.text) visible.push(node.text); },
 };
 const controls = { "route-results": box, itinerary: {}, "arrive-by-time": {} };
 const context = {
@@ -36,7 +36,7 @@ const context = {
   routeOrigin: { name: "出発" }, routeDestination: { ids: new Set(), wideIds: new Set() },
   isAlreadyHome: noop, updateRouteOptionsVisibility: noop, updateDayChips: noop,
   arriveBySelected: noop, tomorrowSelected: noop, departStartAt: () => null,
-  element: (_, text) => ({ text, append: noop, remove: noop }), skeletonCard: noop,
+  element: (_, text) => ({ text, setAttribute: noop, append: noop, remove: noop }), skeletonCard: noop,
   collectRouteCards: () => candidates, cardsStartTomorrow: noop, walkCard: noop,
   appendRouteCards: (_, cards) => { visible = cards; },
 };

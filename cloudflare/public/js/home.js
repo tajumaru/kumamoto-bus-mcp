@@ -1190,7 +1190,10 @@ $("my-route-edit")?.addEventListener("click", () => {
 });
 $("my-route-form")?.addEventListener("submit", event => {
   event.preventDefault();
-  $("my-route-query").blur();
+  const first = $("my-route-search-results").querySelector("button");
+  if (!first) return;
+  first.focus({ preventScroll: true });
+  first.scrollIntoView({ block: "nearest" });
 });
 $("my-route-clear")?.addEventListener("click", () => {
   $("my-route-query").value = "";
