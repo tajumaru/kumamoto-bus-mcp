@@ -2421,7 +2421,7 @@ async function renderRouteResults(refreshBusTimes = true, keepBusResults = false
   }
   if (alreadyHome) {
     box.replaceChildren();
-    box.append(element("p", "もう自宅の近くです"));
+    box.append(element("p", "もう自宅に着いています"));
     return;
   }
   if (!fullLoaded || fullLoadFailed) {
