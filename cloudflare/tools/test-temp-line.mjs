@@ -8,10 +8,13 @@ assert.ok(start >= 0 && stop > start);
 
 const setup = new Function("$", "fetch", "lastPosition", `
   let simpleMode = false;
+  let visible = true;
+  function homeVisible() { return visible && !simpleMode; }
   ${home.slice(start, stop)}
   return {
     tempLineText, paintTempLine,
     setSimpleMode(value) { simpleMode = value; },
+    setVisible(value) { visible = value; },
   };
 `);
 
@@ -49,7 +52,7 @@ for (const [position, latitude, longitude, label] of [
   [{ lat: 33.156789, lon: 131.234567, at: 123 }, "33.2", "131.2", "現在地付近"],
 ]) {
   let calls = 0;
-  const { box, paintTempLine, setSimpleMode } = fixture(position, async (url, options) => {
+  const { box, paintTempLine, setSimpleMode, setVisible } = fixture(position, async (url, options) => {
     calls++;
     assert.equal(options.referrerPolicy, "no-referrer");
     const request = new URL(url);
@@ -68,6 +71,10 @@ for (const [position, latitude, longitude, label] of [
   assert.equal(calls, 0);
   assert.equal(box.hidden, true);
   setSimpleMode(false);
+  setVisible(false);
+  await paintTempLine();
+  assert.equal(calls, 0);
+  setVisible(true);
   const pending = paintTempLine();
   setSimpleMode(true);
   await pending;
