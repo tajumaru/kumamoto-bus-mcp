@@ -477,7 +477,8 @@ function renderAlertsBanner(banner, alerts) {
   // 2026-12-16 本人指示「バスの遅れにつきましては、まとめれるなら」）。
   const byHeader = new Map();
   for (const alert of ordered) {
-    const header = alert.header || "お知らせ";
+    const rawHeader = alert.header || "お知らせ";
+    const header = /遅れ|遅延/.test(rawHeader) ? "遅れのご案内" : rawHeader;
     if (!byHeader.has(header)) byHeader.set(header, []);
     byHeader.get(header).push(alert);
   }

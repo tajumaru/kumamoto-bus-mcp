@@ -97,6 +97,23 @@ const touch = {
   description: "【タッチ決済対応】熊本のバスでは、クレジットカード等のタッチ決済で運賃がお支払いいただけます。小銭不要でスムーズに移動が可能です。ぜひご利用ください。",
 };
 const delay = { header: "バスの遅れ", description: "10分遅れています。" };
+// 遅延と遅れは最初に出た位置にまとめ、運休は別に表示する。
+renderAlertsBanner(banner, [
+  { header: "遅延のご案内", description: "A社の説明" },
+  { header: "運休のお知らせ", description: "一部運休しています" },
+  { header: "バスの遅れにつきまして", description: "B社の説明" },
+  delay,
+]);
+const boxes = banner.querySelectorAll("details.alert");
+assert.equal(boxes.length, 2);
+assert.deepEqual(boxes[0].children.map(node => [node.tag, node.text]), [
+  ["summary", "遅れのご案内"],
+  ["p", "A社の説明"],
+  ["p", "B社の説明"],
+  ["p", delay.description],
+]);
+assert.deepEqual(boxes[1].children.map(node => node.text), ["運休のお知らせ", "一部運休しています"]);
+
 renderAlertsBanner(banner, [touch]);
 assert.equal(banner.hidden, true);
 assert.equal(banner.querySelectorAll().length, 0);
@@ -104,12 +121,12 @@ assert.equal(banner.querySelectorAll().length, 0);
 renderAlertsBanner(banner, [touch, delay]);
 assert.equal(banner.hidden, false);
 assert.equal(banner.querySelectorAll().length, 1);
-assert.deepEqual(banner.children[1].children.map(node => node.text), [delay.header, delay.description]);
+assert.deepEqual(banner.children[1].children.map(node => node.text), ["遅れのご案内", delay.description]);
 const rebuilds = banner.rebuilds;
 renderAlertsBanner(banner, [delay]);
 assert.equal(banner.hidden, false);
 assert.equal(banner.rebuilds, rebuilds);
-assert.equal(banner.children[1].children[0].text, delay.header);
+assert.equal(banner.children[1].children[0].text, "遅れのご案内");
 
 renderAlertsBanner(banner, [{ ...touch, description: touch.description.slice(0, -1) }]);
 assert.equal(banner.hidden, true);
