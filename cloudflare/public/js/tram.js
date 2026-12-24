@@ -75,7 +75,10 @@ async function tramSearchBusBoards(ids, days, from, until, routes) {
       }
     }
   }
-  const trips = ensureTripsFor(rows.map(row => row.index));
+  // バケットは初出順に取得される。乗換先は発車の早い便から要求し、
+  // 同着時の候補選択に使う rows 自体の順番は変えない。
+  const loadOrder = routes ? [...rows].sort((a, b) => a.scheduled - b.scheduled) : rows;
+  const trips = ensureTripsFor(loadOrder.map(row => row.index));
   if (trips && !await trips) return [];
   return rows.flatMap(({ id, minutes, route, head, index, day, live, scheduled }) => {
     const calls = data.trips[index];
@@ -296,17 +299,16 @@ export async function collectTramCards(tram, originName, destinationIds, now, de
       }
     });
   }
-  const firstBusRides = tramFinishesByStop.size
-    ? await tramSearchBusBoards(originIds, days, now + busStartWalk * 60, firstDepartureLimit, null) : [];
+  // 乗換候補の時刻表を先に要求し、出発地側の読み込みと並行する。
+  const routes = transferTramStops.size ? routesAtStops(destinationIds) : null;
+  const boardIds = tramTransferBusIds(transferTramStops, links, routes);
+  const [transferRides, firstBusRides] = await Promise.all([
+    boardIds.length ? tramSearchBusBoards(boardIds, days, now, lastDepartureLimit, routes) : [],
+    tramFinishesByStop.size
+      ? tramSearchBusBoards(originIds, days, now + busStartWalk * 60, firstDepartureLimit, null) : [],
+  ]);
   if (!isCurrent()) return [];
-  if (transferTramStops.size) {
-    const routes = routesAtStops(destinationIds);
-    const boardIds = tramTransferBusIds(transferTramStops, links, routes);
-    for (const ride of await tramSearchBusBoards(boardIds, days, now, lastDepartureLimit, routes)) {
-      indexFinish(busFinishesByStop, ride, busDestinationWalks);
-    }
-    if (!isCurrent()) return [];
-  }
+  for (const ride of transferRides) indexFinish(busFinishesByStop, ride, busDestinationWalks);
   for (const map of [tramFinishesByStop, busFinishesByStop]) {
     for (const options of map.values()) options.sort((a, b) => a.ride.dep - b.ride.dep);
   }

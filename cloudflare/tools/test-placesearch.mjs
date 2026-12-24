@@ -11,6 +11,8 @@ import { readFile } from "node:fs/promises";
 // 本体スクリプトは public/js/ へ分割済み。検査対象は index.html と、
 // <script src> の読み込み順に連結した JS 全文とする（他のテストと同方式）。
 const pageHtml = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+// 検索中・0件の案内と候補は地図や音声操作より前、入力欄の直下。
+assert.match(pageHtml, /<form id="place-form">[\s\S]*?<\/form>\s*<p id="place-status"[^>]*><\/p>\s*<ul class="results" id="places"><\/ul>\s*<button type="button" id="place-map-pick"/);
 const scriptParts = [];
 for (const match of pageHtml.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/script>/g)) {
   scriptParts.push(await readFile(new URL(`../public/js/${match[1]}.js`, import.meta.url), "utf8"));

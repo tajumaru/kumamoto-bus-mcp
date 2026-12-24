@@ -497,6 +497,17 @@ function simpleNowText(bus, live, at, now) {
 }
 
 // かんたん発車表示：次の3本だけを大きく出す。バッジや絞り込みは出さない。
+function simpleDepartureBoard({ matches, all }, now) {
+  const order = (a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled;
+  // 今日の未確認便だけが残る場合にも、翌日の始発を出す。
+  const pool = matches.some(bus => bus.predicted >= now) ? matches : all;
+  const ordered = pool.filter(bus => keepDeparture(bus, now)).sort(order);
+  return {
+    upcoming: ordered.filter(bus => bus.predicted >= now).slice(0, 3),
+    past: ordered.filter(bus => bus.predicted < now).reverse(),
+  };
+}
+
 function renderSimpleDepartures() {
   if (!selection) return;
   kickTripMap();
@@ -504,6 +515,7 @@ function renderSimpleDepartures() {
   $("simple-stop-title").textContent = stop ? stopLabel(stop) : selection.stopName;
   const status = $("simple-bus-status");
   const list = $("simple-buses");
+  const pastOpen = list.lastElementChild?.open;
   list.replaceChildren();
   const target = selection;
   const pending = fullLoaded && !fullLoadFailed && ensureStopDeparturesFirst(
@@ -524,19 +536,13 @@ function renderSimpleDepartures() {
   }
   status.textContent = "";
   const now = Date.now() / 1000;
-  const { matches, midnight } = matchingBuses(selection, now);
-  const upcoming = matches.filter(bus => keepDeparture(bus, now))
-    .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
-  if (!upcoming.length) {
-    // 行った証拠がまだ無い便があれば、終わったとは言わない。
-    const pending = matches.find(bus => bus.scheduled >= midnight
-      && bus.scheduled < midnight + daySeconds && unconfirmedDeparture(bus, now));
-    list.append(element("p", pending
-      ? `定刻${timeText(pending.scheduled)}のバスは、まだ情報が来ていないよ。遅れているかもしれないから、もうちょっと待ってみて。`
-      : "今日の残りのバスはなかよ。", "simple-none"));
+  const { all, matches, midnight } = matchingBuses(selection, now);
+  const { upcoming, past } = simpleDepartureBoard({ matches, all }, now);
+  if (!upcoming.length && !past.length) {
+    list.append(element("p", "今日の残りのバスはなかよ。", "simple-none"));
     return;
   }
-  for (const bus of upcoming) {
+  function departureCard(bus) {
     const card = element("button", undefined, "simple-bus");
     card.type = "button";
     const timing = bus.predicted < now ? "定刻経過・現在位置不明"
@@ -550,8 +556,17 @@ function renderSimpleDepartures() {
     if (posText) card.append(element("span", posText, "simple-bus-pos"));
     card.setAttribute("aria-label", `${timeText(bus.predicted)}発 ${timing} ${data.heads[bus.head]}行きの詳細を見る${posText ? `（${posText}）` : ""}`);
     card.addEventListener("click", () => void simpleOpenBus(bus));
-    list.append(card);
+    return card;
   }
+  for (const bus of upcoming) list.append(departureCard(bus));
+  if (past.length) {
+    const details = element("details");
+    details.open = pastOpen ?? !upcoming.length;
+    details.append(element("summary", "定刻を過ぎたバス（現在位置不明）"));
+    for (const bus of past) details.append(departureCard(bus));
+    list.append(details);
+  }
+  return upcoming[0];
 }
 
 async function simpleOpenBus(bus) {
@@ -755,9 +770,14 @@ function simpleSituationSpeech(bus, next, now, passed, alert, tram) {
     }
   } else answer = "遅れは分かりません。";
   if (alert) answer += "運休に関するお知らせが出ているよ。";
-  if (!next) return answer + "次の便の時刻は分かりません。画面を見てね。";
+  return answer + simpleNextSpeech(next, now, tram);
+}
+
+function simpleNextSpeech(next, now, tram) {
+  const time = seconds => dayPrefixOf(seconds, now) + speechTimeText(seconds);
+  if (!next) return "次の便の時刻は分かりません。画面を見てね。";
   const head = tram ? "" : data.heads[next.head] + "行き、";
-  return answer + "次の便は" + head + (next.live ? "" : "時刻表では") +
+  return "次の便は" + head + (next.live ? "" : "時刻表では") +
     time(next.predicted) + "発、" + speechCountdownText(next.predicted, now) + "。";
 }
 
@@ -828,7 +848,7 @@ async function simpleVoiceSituation(tram) {
   const order = (a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled;
   const first = card ? all.find(bus => bus.index === (card.index ?? card.index1) &&
     bus.scheduled === (card.dep ?? card.dep1))
-    : detail || matches.filter(bus => keepDeparture(bus, now)).sort(order)[0];
+    : detail || simpleDepartureBoard({ matches, all }, now).upcoming[0];
   if (!first) return unknown();
   const others = all.filter(bus => bus.predicted >= now &&
     (bus.index !== first.index || bus.day.start !== first.day.start)).sort(order);
@@ -839,14 +859,21 @@ async function simpleVoiceSituation(tram) {
   if (!current()) return;
   const at = Date.now() / 1000;
   const update = bus => ({ ...bus, ...estimate(bus, bus.position, true) });
-  const bus = update(first);
-  const passed = vehiclePassedStop(bus) || eventPosition(bus, currentTrip(bus)) > bus.position;
-  const next = others.map(update).filter(item => item.predicted >= at &&
-    (passed || item.predicted >= bus.predicted)).sort(order).find(item => !vehiclePassedStop(item));
+  // 運行情報の更新で順序が変わるため、描き直した一覧の先頭を読む。
+  const bus = view === "departures" ? renderSimpleDepartures() : update(first);
+  if (!bus) return unknown();
   const alert = realtime.alerts.some(item =>
     /運休/.test(item.header + " " + item.description) &&
     ((item.stops ?? []).includes(bus.stopId) ||
       (item.routes ?? []).some(id => (routeMap[bus.route] ?? []).includes(id))));
+  if (view === "departures") {
+    const delay = Number.isFinite(bus.delay) ? speechDelayText(bus.delay) : "遅れは分かりません。";
+    const notice = alert ? "運休に関するお知らせが出ているよ。" : "";
+    return say(notice + simpleNextSpeech(bus, at, false) + delay);
+  }
+  const passed = vehiclePassedStop(bus) || eventPosition(bus, currentTrip(bus)) > bus.position;
+  const next = others.map(update).filter(item => item.predicted >= at &&
+    (passed || item.predicted >= bus.predicted)).sort(order).find(item => !vehiclePassedStop(item));
   say(simpleSituationSpeech(bus, next, at, passed, alert));
 }
 

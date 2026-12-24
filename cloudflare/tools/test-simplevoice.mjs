@@ -290,7 +290,7 @@ async function askSituation(text, delay, passed = false, view = "voice", alert =
     timeText: value => ({ 1300: "8:05", 2200: "8:20" })[value], dayPrefixOf: () => "",
   };
   const ask = new Function(...Object.keys(env),
-    ["speechTimeText", "speechCountdownText", "speechDelayText", "simpleSituationSpeech",
+    ["speechTimeText", "speechCountdownText", "speechDelayText", "simpleNextSpeech", "simpleSituationSpeech",
       "simpleVoiceSituation", "startSimpleVoiceUnified"].map(sliceFunction).join("\n") +
       "return startSimpleVoiceUnified;")(...Object.values(env));
   await ask(text);
