@@ -178,7 +178,27 @@ for (const daysRecorded of [0, 2]) {
 
 {
   const page = (await import("node:fs")).readFileSync(new URL("../public/delay-map.html", import.meta.url), "utf8");
+  const recovery = { hidden: true }, legend = { hidden: false }, card = {};
   const status = {};
+  const { refresh, refreshForecast } = new Function("status", "recovery", "legend", "card", `
+    const generation = 1, usual = true, band = "morning", stamp = {}, map = { invalidateSize() {} };
+    const main = {}, outlook = {}, fetch = async () => ({ ok: false, status: 503 });
+    let loading = false, lastAttempt = 0, refreshFailed = false;
+    ${page.match(/  async function refresh\(\) \{[\s\S]*?\n  \}/)[0]}
+    ${page.match(/  async function refreshForecast\(current, slot\) \{[\s\S]*?\n  \}/)[0]}
+    return { refresh, refreshForecast };
+  `)(status, recovery, legend, card);
+  await refresh();
+  assert.equal(legend.hidden, true);
+  assert.equal(recovery.hidden, false);
+  assert.match(status.textContent, /取れませんでした/);
+  recovery.hidden = true;
+  await refreshForecast(0, "morning");
+  assert.equal(recovery.hidden, true);
+  await refreshForecast(1, "morning");
+  assert.equal(recovery.hidden, false);
+  assert.match(card.textContent, /取得できませんでした/);
+  assert.match(page, /id="retry">再読み込み[\s\S]*id="show-live">今の遅れを見る/);
   const render = new Function("status", "feedOutage", `
     const refreshFailed = false, cells = [], forecast = false, radar = false, usual = false;
     const map = { getContainer: () => ({ classList: { add() {}, toggle() {} } }), invalidateSize() {} };

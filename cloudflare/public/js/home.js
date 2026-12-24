@@ -3822,28 +3822,47 @@ async function selectSendStop(name) {
   if (!buses.length) panel.append(element("p", "発車する便が見つかりません。"));
   const past = buses.filter(bus => bus.predicted < now).reverse();
   const future = buses.filter(bus => bus.predicted >= now);
+  function sendVia(items, index, fallback) {
+    const bus = items[index];
+    const neighbors = [items[index - 1], items[index + 1]]
+      .filter(other => other && data.heads[other.head] === data.heads[bus.head]);
+    if (!neighbors.length) return fallback;
+    // 路線名の略記ではなく、乗車後の実際の途中停留所を比較する。
+    const stops = item => data.trips[item.index].slice(item.position + 1, -1)
+      .map(([id]) => data.stops[id].name);
+    const others = neighbors.map(item => new Set(stops(item)));
+    const via = stops(bus);
+    return via.find(stop => others.every(set => !set.has(stop)))
+      || via.find(stop => others.some(set => !set.has(stop)))
+      || fallback;
+  }
+
   function appendBuses(items, label) {
     if (!items.length) return;
     const section = element("section");
     section.append(element("h3", label));
     const more = button("もっと見る", appendPage);
+    let offset = 0;
     function appendPage() {
       more.remove();
-      for (const bus of items.splice(0, 16)) {
-        const card = button("", () => selectSendBus(bus, name));
+      const end = Math.min(offset + 16, items.length);
+      for (; offset < end; offset++) {
+        const bus = items[offset];
+        const { routeName, chainOnly, cardVia } = routeParts(bus);
+        const via = sendVia(items, offset, cardVia);
+        const card = button("", () => selectSendBus(bus, name, via));
         card.className = "bus fd-card";
         const row = element("div", undefined, "row");
-        const { routeName, chainOnly, cardVia } = routeParts(bus);
         const dest = (chainOnly ? "" : routeName + " ／ ") + data.heads[bus.head] + "行き";
         const prefix = bus.predicted >= midnight + daySeconds ? "翌日 " : "";
         row.append(element("time", (bus.live ? "" : "定刻 ") + prefix + timeText(bus.predicted)));
         if (bus.live) row.append(element("small", "予測（定刻 " + timeText(bus.scheduled) + "）"));
         row.append(element("span", dest, "dest"));
         card.append(row);
-        if (cardVia) card.append(element("small", "経由：" + cardVia));
+        if (via) card.append(element("small", "経由：" + via));
         section.append(card);
       }
-      if (items.length) section.append(more);
+      if (offset < items.length) section.append(more);
     }
     appendPage();
     panel.append(section);
@@ -3862,7 +3881,7 @@ function pickupPaperButton(label, accessibleName, path, action) {
   return node;
 }
 
-function selectSendBus(bus, name) {
+function selectSendBus(bus, name, via) {
   const state = { buses: [bus] };
   pickup = state;
   const panel = $("pickup-result");
@@ -3873,7 +3892,7 @@ function selectSendBus(bus, name) {
   const live = currentTrip(bus);
   const at = eventPosition(bus, live);
   panel.replaceChildren(element("h2", "降りるバス停を選ぶ"),
-    element("p", timeText(bus.scheduled) + "発　" + data.heads[bus.head] + "行き"),
+    element("p", timeText(bus.scheduled) + "発　" + (via ? "経由：" + via + "　" : "") + data.heads[bus.head] + "行き"),
     button("便を選び直す", () => selectSendStop(name)), list);
   data.trips[bus.index].forEach((call, position) => {
     if (!alightSettable(bus, position, at) || !callAllowsDrop(call)) return;

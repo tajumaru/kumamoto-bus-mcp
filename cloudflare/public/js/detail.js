@@ -1035,30 +1035,72 @@ async function openDelayRecord(ids, bus) {
     return recordGuard.next();
   }
 
+  const hour = $("record-hour");
+  const query = $("record-query");
+  const results = $("record-results");
+  const readings = new Map();
+  const hours = new Map();
+
+  function updateMinutes(initial) {
+    time.replaceChildren();
+    for (const minute of hours.get(hour.value) || []) {
+      time.add(new Option(String(minute % 60).padStart(2, "0") + "分", String(minute)));
+    }
+    if (initial != null) time.value = String(initial);
+    time.disabled = !time.value;
+    reset();
+  }
+
   function updateTimes(initial) {
     const minutes = new Set();
     for (const departure of departures) {
       if (recordDestinationIndex(departure, to.value) >= 0) minutes.add(departure.minutes);
     }
-    time.replaceChildren();
+    hours.clear();
+    hour.replaceChildren();
     for (const minute of [...minutes].sort((a, b) => a - b)) {
-      time.add(new Option(Math.floor(minute / 60) + ":" + String(minute % 60).padStart(2, "0"), String(minute)));
+      const key = String(Math.floor(minute / 60));
+      if (!hours.has(key)) {
+        hours.set(key, []);
+        hour.add(new Option(key + "時", key));
+      }
+      hours.get(key).push(minute);
     }
-    if (minutes.has(initial)) time.value = String(initial);
-    reset();
-    if (!time.value && !departures.length) status.textContent = "この日に運行する直通便がありません。";
+    hour.disabled = !hours.size;
+    if (minutes.has(initial)) hour.value = String(Math.floor(initial / 60));
+    updateMinutes(minutes.has(initial) ? initial : undefined);
+    if (!departures.length) status.textContent = "この日に運行する直通便がありません。";
+  }
+
+  function chooseStop(name, minutes) {
+    results.replaceChildren();
+    query.value = to.value = name;
+    updateTimes(minutes);
+  }
+
+  function search() {
+    to.value = "";
+    updateTimes();
+    results.replaceChildren();
+    if (!query.value.trim()) return;
+    const { matches, more } = searchMyRouteStops(query.value, readings);
+    for (const { name } of matches) {
+      const yomi = readings.get(name);
+      listItem(results, button(yomi ? name + "（" + yomi + "）" : name, () => chooseStop(name)));
+    }
+    if (!matches.length) status.textContent = "バス停が見つかりません。";
+    if (more) status.textContent = "さらに文字を入れて絞り込めます。";
   }
 
   function updateDay(destination, minutes) {
     departures = recordDepartures(data, ids, serviceDayFromKey(date.value), runsOn);
-    const names = new Set();
+    readings.clear();
     for (const departure of departures) {
-      for (const stop of departure.stops.slice(1)) names.add(stop.name);
+      for (const stop of departure.stops.slice(1)) {
+        if (!readings.get(stop.name)) readings.set(stop.name, stop.yomi);
+      }
     }
-    to.replaceChildren(new Option("選んでください", ""));
-    for (const name of [...names].sort(new Intl.Collator("ja").compare)) to.add(new Option(name, name));
-    if (names.has(destination)) to.value = destination;
-    updateTimes(minutes);
+    chooseStop(readings.has(destination) ? destination : "", minutes);
   }
 
   openBottomView("delay-record-view", "bottom-home", "delay-record-title");
@@ -1084,7 +1126,10 @@ async function openDelayRecord(ids, bus) {
   };
   date.replaceChildren();
   date.disabled = true;
-  to.replaceChildren();
+  query.value = to.value = "";
+  results.replaceChildren();
+  query.disabled = $("record-search").disabled = hour.disabled = time.disabled = true;
+  hour.replaceChildren();
   time.replaceChildren();
   const token = reset();
   status.textContent = "時刻表を読み込んでいます…";
@@ -1116,7 +1161,9 @@ async function openDelayRecord(ids, bus) {
   }
   date.disabled = false;
   date.onchange = () => updateDay(to.value);
-  to.onchange = () => updateTimes();
+  query.disabled = $("record-search").disabled = false;
+  query.oninput = $("record-search").onclick = search;
+  hour.onchange = () => updateMinutes();
   time.onchange = reset;
   run.onclick = async () => {
     const request = reset();
@@ -1129,7 +1176,7 @@ async function openDelayRecord(ids, bus) {
       const seconds = await fetchRecordMaximum(date.value, segments);
       if (!recordGuard.isCurrent(request)) return;
       status.textContent = seconds === null ? "記録がありません" : "";
-      if (seconds !== null) renderRecordSheet(date.value, from, to.value, time.selectedOptions[0].text, seconds);
+      if (seconds !== null) renderRecordSheet(date.value, from, to.value, hour.value + ":" + String(Number(time.value) % 60).padStart(2, "0"), seconds);
     } catch {
       if (recordGuard.isCurrent(request)) status.textContent = "記録を取得できませんでした。再度お試しください。";
     } finally {

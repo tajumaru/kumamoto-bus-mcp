@@ -31,6 +31,7 @@
   .choices button[aria-pressed="true"] { background: white; color: #111; }
   #views:not([hidden]) { flex-wrap: nowrap; margin-inline: -.5rem; gap: .25rem; }
   #views button { min-height: 44px; min-width: 44px; padding-inline: .15rem; white-space: nowrap; font-size: min(.875rem, 4vw); }
+  #recovery button { min-height: 44px; }
   #bands button { min-height: 44px; font-size: 1rem; }
   time { font-size: .85rem; color: #ddd; }
   .radar-bus, .radar-group { display: grid; place-items: center; box-sizing: border-box;
@@ -105,6 +106,10 @@
     <small>位置が古いバスは薄く、5分以上前のものは出していません</small><br>
     <small>オレンジの輪は1〜4分、赤い輪は5分以上の遅れを示します</small>
   </p>
+  <div class="choices" id="recovery" hidden>
+    <button id="retry">再読み込み</button>
+    <button id="show-live">今の遅れを見る</button>
+  </div>
 </header>
 <section id="forecast" role="status" hidden></section>
 <main>
@@ -148,6 +153,11 @@
   let band = usual ? defaultBand() : undefined;
   let generation = 0;
   const views = document.getElementById("views");
+  const legend = document.querySelector("aside");
+  const recovery = document.getElementById("recovery");
+  document.getElementById("retry").onclick = changeView;
+  document.getElementById("show-live").onclick = () => views.querySelector('[value="live"]').click();
+
   const bands = document.getElementById("bands");
 
   // 切替は1段にまとめた4つのボタン。押されているのは常に1つだけ。
@@ -203,7 +213,8 @@
     if (usual) {
       status.textContent = nearest ? "この時間帯、あなたのエリアはいつも平均約" + nearest.minutes + "分の遅れが出ます"
         : worst ? "この時間帯、熊本市内で一番遅れるエリアはいつも平均約" + worst + "分です"
-        : !cells.length && Number.isInteger(daysRecorded) && daysRecorded < 3
+        : cells.length ? "この時間帯に目立つ遅れはありません"
+        : Number.isInteger(daysRecorded) && daysRecorded < 3
           ? "この時間帯の記録は" + daysRecorded + "日分あります。3日分たまると色が出ます"
           : "この時間帯の記録はまだ貯まっていません";
     } else if (position) {
@@ -238,6 +249,7 @@
     const time = new Date(generatedAt + 9 * 3600000).toISOString().slice(11, 16);
     feedOutage = feedStatus === "outage";
     drawCells(data, days);
+    legend.hidden = usual && !cells.length;
     stamp.textContent = usual ? "過去4週間の記録から" : time + " 時点の情報" + (stale ? "（更新失敗）" : "");
     refreshFailed = false;
     updateStatus();
@@ -495,7 +507,10 @@
       const data = await response.json();
       if (current === generation) showForecast(data);
     } catch {
-      if (current === generation) card.textContent = "予報を取得できませんでした";
+      if (current !== generation) return;
+      main.hidden = outlook.hidden = true;
+      card.textContent = "予報を取得できませんでした";
+      recovery.hidden = false;
     }
   }
 
@@ -526,8 +541,13 @@
         localStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), payload }));
       } catch { /* 保存できなくても表示は維持する */ }
     } catch {
-      if (current === generation && (!usual || !cells)) {
+      if (current === generation) {
         refreshFailed = true;
+        if (usual) {
+          legend.hidden = true;
+          recovery.hidden = false;
+          stamp.textContent = "";
+        }
         status.textContent = usual ? "いつもの遅れの情報が取れませんでした" : "今の遅れの情報が取れませんでした";
         map.invalidateSize();
       }
@@ -573,7 +593,9 @@
     if (forecast) tiles.remove();
     main.hidden = forecast;
     outlook.hidden = true;
-    document.getElementById("delay-panel").hidden = document.querySelector("aside").hidden = radar || forecast;
+    document.getElementById("delay-panel").hidden = radar || forecast;
+    recovery.hidden = true;
+    legend.hidden = radar || forecast || usual;
     radarStatus.hidden = !radar;
     map.getContainer().setAttribute("aria-label", radar ? "運行中のバス" : forecast ? "遅れ予報" : "バスの遅れが出ているエリア");
     if (radar) {

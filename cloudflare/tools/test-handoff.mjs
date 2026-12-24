@@ -402,7 +402,9 @@ assert.ok(pageHtml.includes('id="family-code-text"'), "家族画面に番号の�
 assert.ok(pageHtml.includes("10分だけ有効"), "家族画面に期限（10分）の明記が無い");
 assert.doesNotMatch(pageHtml, /id="simple-code(-open)?"/, "ホームに番号入力の枠かボタンが残っている");
 const qrView = pageHtml.match(/<section [^>]*id="simple-qr"[^>]*>([\s\S]*?)<\/section>/)?.[1] || "";
-assert.match(qrView, /<button type="button" id="simple-qr-code">番号で受け取る<\/button>/, "QR読み込みに番号で受け取るボタンが無い");
+assert.match(qrView, /id="simple-bus-code">バスの番号/);
+assert.match(pageHtml, /for="pickup-code">バスの番号[\s\S]*id="pickup-destination-code">行き先の番号/);
+assert.match(qrView, /<button type="button" id="simple-qr-code">行き先の番号<\/button>/, "QR読み込みに番号で受け取るボタンが無い");
 assert.ok(qrView.includes('id="simple-code-pad"'), "QR画面の中に番号入力がない");
 assert.ok(!pageHtml.includes('id="simple-code-modal"'));
 assert.ok(!pageHtml.includes('id="simple-code-title"'), "番号入力に見出しが残っている（入口ボタンと重複するので置かない）");

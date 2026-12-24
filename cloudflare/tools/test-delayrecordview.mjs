@@ -57,6 +57,7 @@ for (const label of ["2026年12月18日（金）", "競輪場前 → 東水前�
 
 // 詳細のボタンから実際の画面切り替えを通して記録を調べる。
 {
+  const home = readFileSync(new URL("../public/js/home.js", import.meta.url), "utf8");
   const core = readFileSync(new URL("../public/js/core.js", import.meta.url), "utf8");
   const departures = readFileSync(new URL("../public/js/departures.js", import.meta.url), "utf8");
   function extract(js, name) {
@@ -67,13 +68,14 @@ for (const label of ["2026年12月18日（金）", "競輪場前 → 東水前�
   const ids = [
     "home-view", "settings-view", "my-route-view", "favorites-view", "duty-view", "create-view",
     "pickup-view", "bottom-bar", "bottom-home", "delay-record-view", "delay-record-title", "detail-record",
-    ...["day", "to", "time", "run", "status", "sheet", "print", "image", "from", "back"].map(id => "record-" + id),
+    ...["day", "query", "results", "search", "hour", "to", "time", "run", "status", "sheet", "print", "image", "from", "back"].map(id => "record-" + id),
   ];
   const $ = strictElements(Object.fromEntries(ids.map(id => [id, {
     hidden: id !== "home-view", focus() {},
     replaceChildren(first) { this.value = first?.value; },
     add(option) { this.value ??= option.value; },
   }])));
+  stops[3].yomi = "しー";
   const bus = { stopId: "bus:a", index: 2, position: 1, day: { key: "20261217" } };
   const wire = source.slice(source.indexOf('const recordButton = $("detail-record")'), source.indexOf("renderDetailFare(bus);", source.indexOf("const recordButton =")));
   new Function("$", "bus", "data", "tripMap", `
@@ -88,6 +90,11 @@ for (const label of ["2026年12月18日（金）", "競輪場前 → 東水前�
     const ensureStopDepartures = () => true, ensureTripMap = () => true;
     const fetch = async () => Response.json({ date: bus.day.key, rows: [] });
     ${functions}
+    const normalize = String;
+    const stopSearch = data.stops.map(stop => ({ stop, nameKey: stop.name, yomiKey: stop.yomi || "" }));
+    const button = (label, click) => ({ label, click });
+    const listItem = (parent, item) => parent.item = item;
+    ${extract(home, "searchMyRouteStops")}
     ${extract(core, "openBottomView")}
     ${extract(departures, "targetStopIds")}
     ${extract(departures, "alightTargetOf")}
@@ -99,8 +106,22 @@ for (const label of ["2026年12月18日（金）", "競輪場前 → 東水前�
   assert.equal($("home-view").hidden, true);
   assert.equal($("record-to").value, "d");
   assert.equal($("record-time").value, "480");
+  assert.equal($("record-hour").value, "8");
+  $("record-hour").value = "7";
+  $("record-hour").onchange();
+  assert.equal($("record-time").value, "449");
   await $("record-run").onclick();
   assert.equal($("record-status").textContent, "記録がありません");
+
+  $("record-query").value = "しー";
+  $("record-query").oninput();
+  assert.equal($("record-to").value, "");
+  assert.equal($("record-run").disabled, true);
+  assert.equal($("record-results").item.label, "c（しー）");
+  $("record-results").item.click();
+  assert.equal($("record-to").value, "c");
+  assert.equal($("record-time").value, "449");
+  assert.equal($("record-run").disabled, false);
 
   $("delay-record-view").hidden = true;
   $("home-view").hidden = false;
