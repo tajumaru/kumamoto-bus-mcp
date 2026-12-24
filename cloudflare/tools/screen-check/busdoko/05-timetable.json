@@ -36,12 +36,22 @@
   {
    "action": "assert_eval",
    "expect": true,
-   "js": "(async()=>{const t=Date.now()+20000;while(Date.now()<t){if(document.querySelectorAll('#buses .fd-card').length>=15)return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
+   "js": "(async()=>{const t=Date.now()+20000;while(Date.now()<t){if(document.querySelector('#buses .fd-direction')&&!document.querySelector('#buses .fd-card'))return true;await new Promise(r=>setTimeout(r,500));}return false;})()"
   },
   {
    "action": "assert_text",
    "contains": "本日の全便",
    "selector": "#buses"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{document.querySelector('#buses .fd-direction').click();const t=Date.now()+15000;while(Date.now()<t){if(document.querySelector('#buses .fd-card'))return true;await new Promise(r=>setTimeout(r,300));}return false;})()"
+  },
+  {
+   "action": "assert_eval",
+   "expect": true,
+   "js": "(async()=>{const click=label=>[...document.querySelectorAll('#buses button')].find(b=>b.textContent===label)?.click();click('方面一覧に戻る');click('全件表示');const t=Date.now()+15000;while(Date.now()<t){if(document.querySelectorAll('#buses .fd-card').length>=15)return true;await new Promise(r=>setTimeout(r,300));}return false;})()"
   },
   {
    "action": "assert_eval",

@@ -20,16 +20,19 @@ const fulldaySource = sliceSource("  const buildCard = bus => {", "\n  const app
 
 const data = { routes: [], heads: [] };
 function element(tag, label, className) {
-  return { tag, label, className, children: [], append(...nodes) { this.children.push(...nodes); } };
+  return { tag, label, className, classList: new Set(), children: [], append(...nodes) { this.children.push(...nodes); } };
 }
 const { routeParts, upcomingCard, fulldayCard } = new Function("data", "element", `
-  const timeText = String;
-  const unconfirmedDeparture = () => false;
-  const remaining = { has: bus => bus.predicted >= now };
-  const countdownText = () => "";
+  const timeText = seconds => new Date(seconds * 1000).toISOString().slice(11, 16);
+  const headFilter = "1";
+  let hasUnconfirmed = false;
+  const unconfirmedDeparture = bus => !bus.live && bus.scheduled < now;
+  const delayText = String;
+  const countdownText = () => "あと1分";
   const nextDayPrefix = () => "";
   const favoriteIconButton = () => element("button");
   const appendServiceBadges = () => {};
+  ${sliceSource("function viaStopCall(", "function busMatchesHeadFilter(")}
   const cardStopDiffers = () => false;
   const clickableCard = () => {};
   const last = null, first = null, nextBus = null, midnight = 0, now = 0;
@@ -89,5 +92,16 @@ for (const { rawRoute, head, cardVia, routeName = rawRoute, via = "", chainOnly 
   assert.deepEqual(nodeInfo(dest), ["span", destination, "dest"]);
   assert.deepEqual(fulldayVia.map(nodeInfo), viaRows, rawRoute);
 }
+
+data.stops = [{ name: "桜町" }, { name: "熊本駅前" }];
+data.heads = ["天草産交", "熊本駅前"];
+data.trips = [[[1, 340], [0, 360], [1, 393]]];
+const through = { day: { start: 0 }, route: 0, head: 0, index: 0, position: 1, scheduled: -60, predicted: -60 };
+for (const render of [upcomingCard, fulldayCard]) {
+  assert.ok(render(through).children.some(node => node.label === "06:33 熊本駅前着"));
+  assert.ok(!render({ ...through, head: 1 }).children.some(node => node.tag === "strong"));
+}
+assert.equal(upcomingCard(through).children[0].children[1].label, "定刻経過・現在位置不明");
+assert.equal(upcomingCard({ ...through, predicted: 60, live: true, delay: 120 }).children[0].children[1].label, "あと1分");
 
 console.log(`test-chainvia: OK (${cases.length} cases)`);

@@ -336,6 +336,7 @@ function stopNameButton(stop, label, action) {
 }
 
 function countdownText(predicted, now) {
+  if (predicted < now) return "定刻経過・現在位置不明";
   const minutes = Math.ceil((predicted - now) / 60);
   return minutes < 1 ? "まもなく" : minutes < 60 ? `あと${minutes}分`
     : `あと${Math.floor(minutes / 60)}時間${minutes % 60 ? `${minutes % 60}分` : ""}`;
@@ -1091,7 +1092,8 @@ function appendMyRouteCard(box, cards, index) {
     const departure = usual ? `${timeText(usual.bus.scheduled)} 発` : next ? format(next) : "";
     const delay = next?.bus.live && next.bus.delay !== null && next.bus.delay >= 0 ? `（${delayText(next.bus.delay)}）` : "";
     const later = following ? `${usual ? "次のバス" : "その次"} ${format(following)}` : "";
-    const label = departed ? "今日のいつもの便は出ました" : usual ? "いつもの便"
+    const label = departed && unconfirmedDeparture(usual.bus, now) ? "定刻経過・現在位置不明"
+      : departed ? "今日のいつもの便は出ました" : usual ? "いつもの便"
       : status === "ready" && hasMyRouteTime(card) ? "今日はいつもの便はありません" : "";
     const number = next ? myRouteNumber(next.bus.route) : "";
     const laterNumber = following ? myRouteNumber(following.bus.route) : "";
@@ -1473,7 +1475,7 @@ function appendStopCard(box, name, now, editing = false, move = null, onOpen = (
   const upcoming = remaining
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
   // 終バス警告：今日の残り便が終バスだけ、または最後の便まで30分以内なら出す。
-  const todayRemaining = remaining.filter(bus => bus.day.start <= midnight);
+  const todayRemaining = remaining.filter(bus => bus.day.start <= midnight && bus.predicted >= now);
   if (todayRemaining.length) {
     const last = lastDepartures(todayRemaining);
     const onlyLastLeft = todayRemaining.every(bus => isLastDeparture(bus, last));
@@ -1483,13 +1485,17 @@ function appendStopCard(box, name, now, editing = false, move = null, onOpen = (
     }
   }
   if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
+  let pendingGroup = false;
   for (const bus of upcoming) {
+    const pending = bus.predicted < now;
+    if (pending && !pendingGroup) card.append(element("p", "定刻経過・現在位置不明", "muted"));
+    pendingGroup = pending;
     const row = element("div", undefined, "row");
     // あと○分は時刻のそばに置き、行き先はその後ろに1回だけ出す
     // （承認済みプレビュー 2026-12-06）。
     row.append(
       element("time", nextDayPrefix(bus, midnight) + timeText(bus.predicted)),
-      element("span", countdownText(bus.predicted, now), "cd"),
+      ...(pending ? [] : [element("span", countdownText(bus.predicted, now), "cd")]),
       element("span", `${data.heads[bus.head]}行き`, "dest"),
     );
     // 「予測」ラベルは出さない（本人決定 2026-12-09：このカードは次の
@@ -1540,13 +1546,17 @@ function appendLineCard(box, favorite, now, editing = false, move = null) {
   const upcoming = matches.filter(bus => keepDeparture(bus, now))
     .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled).slice(0, 3);
   if (!upcoming.length) card.append(element("p", "本日の残りの便はありません。", "muted"));
+  let pendingGroup = false;
   for (const bus of upcoming) {
+    const pending = bus.predicted < now;
+    if (pending && !pendingGroup) card.append(element("p", "定刻経過・現在位置不明", "muted"));
+    pendingGroup = pending;
     const row = element("div", undefined, "row");
     // 行き先は上の系統行（.line）に1回だけ出す。時刻行では繰り返さず、
     // あと○分を時刻のそばに置く（承認済みプレビュー 2026-12-06）。
     row.append(
       element("time", nextDayPrefix(bus, midnight) + timeText(bus.predicted)),
-      element("span", countdownText(bus.predicted, now), "cd"),
+      ...(pending ? [] : [element("span", countdownText(bus.predicted, now), "cd")]),
     );
     // 「予測」ラベルは出さない（appendStopCard と同じ。本人決定 2026-12-09）。
     card.append(row);
@@ -2321,8 +2331,9 @@ function paintNearbyHomeCard(name) {
     return;
   }
   const { matches, midnight } = matchingBuses({ stopName: name }, now);
-  const next = matches.filter(bus => keepDeparture(bus, now))
-    .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled)[0];
+  const candidates = matches.filter(bus => keepDeparture(bus, now))
+    .sort((a, b) => a.predicted - b.predicted || a.scheduled - b.scheduled);
+  const next = candidates.find(bus => bus.predicted >= now) ?? candidates[0];
   if (!next) {
     card.append(element("p", "本日の残りの便はありません。", "muted"));
     body.append(card);

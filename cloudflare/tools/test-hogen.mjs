@@ -74,11 +74,11 @@ const env = speechFactory(() => "7:30");
   assertClean(text);
 }
 
-// まもなく（発車時刻を過ぎた直後）：「まもなく来よるよ」
+// 発車時刻を過ぎた便は読み上げない
 {
   env.set([{ head: "桜町バスターミナル", predicted: nowSec() - 10, delay: 0, nextDay: false }]);
   const text = env.buildSpeechText();
-  assert.equal(text, "次のバスは、桜町バスターミナル行き、7時30分発、まもなく来よるよ。");
+  assert.equal(text, "この先のバスはなかよ。");
   assertClean(text);
 }
 

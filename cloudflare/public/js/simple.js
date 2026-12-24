@@ -483,8 +483,10 @@ function simpleNowText(bus, live, at, now) {
   const calls = data.trips[bus.index];
   const boardName = data.stops[calls[bus.position][0]].name;
   if (at >= 0 && at < bus.position) {
-    const countdown = countdownText(estimate(bus, bus.position, false, live).predicted, now);
+    const { predicted } = estimate(bus, bus.position, true, live);
     const nowName = data.stops[calls[at][0]].name;
+    if (predicted < now) return `バスは今「${nowName}」におるよ。`;
+    const countdown = countdownText(predicted, now);
     return countdown === "まもなく"
       ? `バスは今「${nowName}」におるよ。乗るバス停「${boardName}」にもうすぐ来るよ`
       : `バスは今「${nowName}」におるよ。乗るバス停「${boardName}」には${countdown}で来るよ`;
@@ -537,7 +539,8 @@ function renderSimpleDepartures() {
   for (const bus of upcoming) {
     const card = element("button", undefined, "simple-bus");
     card.type = "button";
-    const timing = bus.live ? `${countdownText(bus.predicted, now)}・${delayText(bus.delay)}` : "時刻表・遅れ不明";
+    const timing = bus.predicted < now ? "定刻経過・現在位置不明"
+      : bus.live ? `${countdownText(bus.predicted, now)}・${delayText(bus.delay)}` : "時刻表・遅れ不明";
     card.append(
       element("span", nextDayPrefix(bus, midnight) + timeText(bus.predicted), "simple-bus-time"),
       element("span", timing, "simple-bus-cd"),
@@ -699,13 +702,13 @@ function simpleVoiceOriginName(position) {
 function buildSimpleVoiceSpeech(placeLabel, originName, directs, transfers) {
   const now = Date.now() / 1000;
   const time = seconds => dayPrefixOf(seconds, now) + speechTimeText(seconds);
-  if (directs.length) {
-    const bus = directs[0];
+  const bus = directs.find(item => item.dep >= now);
+  if (bus) {
     const arrival = Number.isFinite(bus.arr) ? time(bus.arr) + "に着くよ。" : "到着時刻は分かりません。";
     return `${placeLabel}への次のバスは、${originName}から、${time(bus.dep)}発、${data.heads[bus.head]}行きばい。${speechCountdownText(bus.dep, now)}。${arrival}`;
   }
-  if (transfers.length) {
-    const transfer = transfers[0];
+  const transfer = transfers.find(item => item.dep1 >= now);
+  if (transfer) {
     const arrival = Number.isFinite(transfer.destArrival) ? time(transfer.destArrival) + "に着くよ。" : "到着時刻は分かりません。";
     return `${placeLabel}へは乗り換えがあるよ。${originName}から、${time(transfer.dep1)}発、${data.heads[transfer.head1]}行きに乗って、${transfer.transferName}で乗り換えると、${arrival}${speechCountdownText(transfer.dep1, now)}。`;
   }

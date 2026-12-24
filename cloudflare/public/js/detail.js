@@ -324,6 +324,11 @@ function updateDetailDelayMap(delay) {
   $("detail-delay-map").hidden = simpleMode || !Number.isFinite(delay) || delay < 180;
 }
 
+function boardingStatus(departure, now, passed) {
+  if (departure.predicted >= now) return countdownText(departure.predicted, now);
+  return departure.live || passed ? "発車済み" : "定刻経過・現在位置不明";
+}
+
 function updateDetails() {
   if (!activeBus) return;
   const calls = data.trips[activeBus.index];
@@ -440,8 +445,9 @@ function updateDetails() {
     if (position === at) main.append(element("span", "今ここ", "tl-chip now"));
     if (boarding) {
       main.append(element("span", "ここから乗車", "tl-chip"));
-      const waitMinutes = Math.round((call.predicted - Date.now() / 1000) / 60);
-      main.append(element("span", waitMinutes < 0 ? "発車済み" : waitMinutes === 0 ? "まもなく" : `あと${waitMinutes}分`, "tl-chip"));
+      const departure = estimate(activeBus, position, true, live);
+      const status = boardingStatus(departure, Date.now() / 1000, at > position);
+      main.append(element("span", status, "tl-chip"));
       if ((call.delay ?? 0) >= 300) main.append(element("span", delayText(call.delay), "tl-chip delay-late"));
     }
     if (terminus) main.append(element("span", "終点", "tl-chip end"));

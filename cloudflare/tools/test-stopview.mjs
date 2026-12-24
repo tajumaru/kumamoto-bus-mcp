@@ -48,6 +48,7 @@ const factory = new Function(
     limitLine,
     sliceFunction("visibleFilterKeys"),
     "let headFilter = null;",
+    sliceFunction("viaStopCall"),
     sliceFunction("busMatchesHead"),
     sliceFunction("busMatchesHeadFilter"),
   ].join("\n") +

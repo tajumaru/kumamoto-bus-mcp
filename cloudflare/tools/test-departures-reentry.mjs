@@ -160,6 +160,7 @@ const factory = new Function(
     "const headsServedByPlatform = () => new Set();",
     "const platformsServedByHead = () => new Set();",
     "const busMatchesHeadFilter = () => true;",
+    "const appendFilterArrival = () => {};",
     "const countdownText = () => \"あと10分\";",
     "const timeText = () => \"07:05\";",
     "const nextDayPrefix = () => \"\";",
