@@ -2828,6 +2828,33 @@ async function delayMapStops(env, requestUrl) {
   return stops;
 }
 
+export async function scoreForecastDate(env, targetDate) {
+  const store = env.DELAY_RECORD_STORE.get(env.DELAY_RECORD_STORE.idFromName("global"));
+  for (const slot of FORECAST_SLOTS) {
+    const query = new URLSearchParams({ date: targetDate, slot });
+    const response = await store.fetch(new Request(`https://records.internal/forecast-check?${query}`));
+    if (!response.ok) throw new Error(`forecast-check: HTTP ${response.status}`);
+    const { basedOnDays, forecastStops, actualStops } = await response.json();
+    if (basedOnDays < 2) continue;
+    const stops = await delayMapStops(env, new URL("https://norukuma.com/delay-map"));
+    const forecast = aggregateForecast(forecastStops, stops).areas;
+    const actual = aggregateForecast(actualStops, stops, { minDays: 1, minCount: 5 }).areas;
+    const scores = [];
+    for (const { name, grade: forecastGrade } of forecast) {
+      const actualGrade = actual.find(area => area.name === name)?.grade;
+      if (forecastGrade && actualGrade) {
+        scores.push({ area: name, forecastGrade, actualGrade, hit: forecastGrade === actualGrade });
+      }
+    }
+    if (!scores.length) continue;
+    const result = await store.fetch(new Request("https://records.internal/forecast-score-record", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ date: targetDate, slot, scores }),
+    }));
+    if (!result.ok) throw new Error(`forecast-score-record: HTTP ${result.status}`);
+  }
+}
+
 async function currentFeed(env) {
   if (!env.DELAY_RECORD_STORE) return { feedStatus: "ok" };
   try {
@@ -2843,6 +2870,16 @@ async function currentFeed(env) {
 
 async function delayMapResponse(env, requestUrl) {
   try {
+    if (requestUrl.pathname === "/api/delay-map/forecast-score") {
+      const store = env.DELAY_RECORD_STORE.get(env.DELAY_RECORD_STORE.idFromName("global"));
+      const response = await store.fetch(new Request("https://records.internal/forecast-score-summary"));
+      if (!response.ok) throw new Error("採点結果を取得できませんでした");
+      const summary = await response.json();
+      if (!Number.isInteger(summary.total) || !Number.isInteger(summary.hits)) {
+        throw new Error("採点結果が不正です");
+      }
+      return Response.json(summary);
+    }
     if (requestUrl.pathname === "/api/delay-map/forecast") {
       const slot = requestUrl.searchParams.get("slot");
       if (!FORECAST_SLOTS.includes(slot)) {
@@ -2999,7 +3036,8 @@ export default {
       return stub.fetch(request);
     }
     if (requestUrl.pathname === "/api/radar" || requestUrl.pathname === "/api/delay-map" ||
-        requestUrl.pathname === "/api/delay-map/usual" || requestUrl.pathname === "/api/delay-map/forecast") {
+        requestUrl.pathname === "/api/delay-map/usual" || requestUrl.pathname === "/api/delay-map/forecast" ||
+        requestUrl.pathname === "/api/delay-map/forecast-score") {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       return delayMapResponse(env, requestUrl);
     }
@@ -3029,7 +3067,8 @@ export default {
   // 毎分の Cron: PushStore に未送信の購読を走査させ、購読ごとの通知時刻
   // （発車の5・10・15分前、未指定時は10分前）に達した対象へ通知を送る。
   async scheduled(event, env, ctx) {
-    if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 0) {
+    const scheduled = new Date(event.scheduledTime);
+    if (scheduled.getUTCMinutes() % 5 === 0) {
       const store = env.PREDCHECK_STORE.get(env.PREDCHECK_STORE.idFromName("global"));
       ctx.waitUntil(store.fetch(new Request("https://predcheck.internal/sample", { method: "POST" })).then(response => {
         if (!response.ok) throw new Error(`predcheck: HTTP ${response.status}`);
@@ -3039,6 +3078,11 @@ export default {
         ctx.waitUntil(records.fetch(new Request("https://delay-record.internal/sample", { method: "POST" })).then(response => {
           if (!response.ok) throw new Error(`delay-record: HTTP ${response.status}`);
         }));
+        // JST 0:00・0:05・0:10 に前日分だけを採点する。
+        if (scheduled.getUTCHours() === 15 && scheduled.getUTCMinutes() <= 10) {
+          const yesterday = jstDateKey(event.scheduledTime - 86400000);
+          ctx.waitUntil(scoreForecastDate(env, yesterday).catch(error => console.error("forecast-score", error)));
+        }
       }
     }
     const stub = env.PUSH_STORE.get(env.PUSH_STORE.idFromName("global"));

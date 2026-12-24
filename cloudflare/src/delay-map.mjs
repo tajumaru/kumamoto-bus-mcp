@@ -31,8 +31,8 @@ const forecastAreas = [
   ["植木・北方面", 32.865, 130.675, 32.910, 130.710],
 ];
 
-export function aggregateForecast(stopAggs, stops) {
-  const cells = historicalCells(stopAggs, stops, 2, 5);
+export function aggregateForecast(stopAggs, stops, { minDays = 2, minCount = 5 } = {}) {
+  const cells = historicalCells(stopAggs, stops, minDays, minCount);
   const areas = forecastAreas.map(([name, south, west, north, east]) => {
     const inside = cells.filter(({ s, w, n, e }) => {
       const lat = (s + n) / 2;

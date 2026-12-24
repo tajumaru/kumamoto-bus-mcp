@@ -62,7 +62,7 @@
   .scale span::before { content: ""; display: inline-block; width: 1em; height: 1em;
     margin-right: .3em; vertical-align: -.12em; background: var(--color); border-radius: 2px; }
   body.forecasting { background: #f4f2ec; color: #1c1a16; }
-  .forecasting main, #forecast, #outlook { width: min(46rem, 100% - 28px); margin: 14px auto 0; }
+  .forecasting main, #forecast, #forecast-score, #outlook { width: min(46rem, 100% - 28px); margin: 14px auto 0; }
   .forecasting main { flex: none; height: clamp(240px, 75vw, 48vh); }
   .forecasting #map { border-radius: 14px; outline: 1px solid #ddd6c6; }
   #forecast { padding: 18px; box-sizing: border-box; background: #17150f; color: #f3eddd;
@@ -112,6 +112,7 @@
   </div>
 </header>
 <section id="forecast" role="status" hidden></section>
+<p id="forecast-score" hidden></p>
 <main>
   <div id="map" aria-label="バスの遅れが出ているエリア"></div>
   <aside>
@@ -450,6 +451,7 @@
   }
 
   const card = document.getElementById("forecast");
+  const score = document.getElementById("forecast-score");
   const outlook = document.getElementById("outlook");
   const main = document.querySelector("main");
   const slots = { morning: "あさ 6〜9時", daytime: "昼 9〜16時", evening: "夕方 16〜19時" };
@@ -498,6 +500,29 @@
     map.invalidateSize();
     drawCells(cells);
     syncMap();
+  }
+
+  async function refreshForecastScore(current) {
+    try {
+      const response = await fetch("/api/delay-map/forecast-score");
+      if (!response.ok) return;
+      const { total, hits, latest } = await response.json();
+      if (current !== generation) return;
+      let text = "的中率の採点は、記録を貯めています";
+      if (total >= 10) {
+        text = `予報の的中率 これまで ${Math.round(hits / total * 100)}%（${total}件中${hits}件）`;
+        if (latest) {
+          const yesterday = new Date(Date.now() + 9 * 3600000 - 86400000).toISOString().slice(0, 10).replaceAll("-", "");
+          const label = latest.date === yesterday ? "昨日は"
+            : `${Number(latest.date.slice(4, 6))}月${Number(latest.date.slice(6))}日の予報は`;
+          text += ` ・ ${label} ${latest.total}件中 ${latest.hits}件 的中`;
+        }
+      }
+      score.textContent = text;
+      score.hidden = false;
+    } catch {
+      // 採点結果が取得できないときも予報は表示する。
+    }
   }
 
   async function refreshForecast(current, slot) {
@@ -590,6 +615,7 @@
     map.getContainer().classList.remove("no-buses");
     document.body.classList.toggle("forecasting", forecast);
     card.hidden = !forecast;
+    score.hidden = true;
     if (forecast) tiles.remove();
     main.hidden = forecast;
     outlook.hidden = true;
@@ -621,6 +647,7 @@
       const now = Date.now();
       const slot = nextSlot(now);
       refreshForecast(generation, slot);
+      refreshForecastScore(generation);
       const start = { morning: 6, daytime: 9, evening: 16 }[slot];
       const elapsed = (now + 9 * 3600000) % 86400000;
       timer = setTimeout(changeView, (start * 3600000 - elapsed + 86400000) % 86400000);
