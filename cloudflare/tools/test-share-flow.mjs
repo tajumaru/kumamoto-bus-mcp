@@ -133,3 +133,21 @@ test("UX-11 送る・待つココで検索欄の表示を切り替える", () =>
   assert.match(nearby, /近くのバス停から選ぶ/);
   assert.doesNotMatch(nearby, /現在地から近い順/);
 });
+
+test("同じ行き先の隣り合う便は異なる途中停留所を降車地選択にも渡す", async () => {
+  const ctx = screen("selectSendStop");
+  ctx.data.stops = ["出発", "共通", "東口", "西口", "駅"].map(name => ({ name }));
+  ctx.data.trips = [[[0], [1], [2], [4]], [[0], [1], [3], [4]]];
+  const schedule = ctx.matchingBuses();
+  schedule.matches[1].index = 1;
+  ctx.matchingBuses = () => schedule;
+  let selected;
+  ctx.selectSendBus = (_, __, via) => { selected = via; };
+  await ctx.selectSendStop("出発");
+  const [, first, second] = ctx.$("pickup-result").children.find(node => node.tag === "section").children;
+  assert.equal(first.children[1].textContent, "経由：東口");
+  assert.equal(second.children[1].textContent, "経由：西口");
+  second.onclick();
+  assert.equal(selected, "西口");
+  assert.match(fn("selectSendBus"), /timeText\(bus.scheduled\).*"経由：" \+ via/);
+});

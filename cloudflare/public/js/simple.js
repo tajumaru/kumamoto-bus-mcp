@@ -2527,6 +2527,15 @@ $("bottom-qr").addEventListener("click", () => {
   applySimpleMode(true, false, "qr");
   void startSimpleCamera();
 });
+$("simple-bus-code").addEventListener("click", () => {
+  applySimpleMode(false, false);
+  openPickup();
+  $("pickup-code").focus();
+});
+$("pickup-destination-code").addEventListener("click", () => {
+  applySimpleMode(true, false, "qr");
+  openSimpleCodePanel();
+});
 $("simple-qr-code").addEventListener("click", () => {
   stopSimpleCamera();
   openSimpleCodePanel();

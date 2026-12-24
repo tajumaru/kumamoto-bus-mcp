@@ -1460,7 +1460,7 @@
      中は「やめる・数字の表示・キーパッド・案内」だけ（見出し・
      入力欄・入れるボタンは置かない）。打った数字は4つの枠に
      大きく出し、空きの桁が一目で分かる形にする。 */
-  #simple-qr #simple-qr-code { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; }
+  #simple-qr #simple-qr-code, #simple-qr #simple-bus-code { display: block; width: 100%; font-size: 1.4rem; font-weight: 800; padding: 1.1rem 1.2rem; border-radius: 1rem; margin: .5rem 0; }
   .simple-code-box { width: min(100%, 30rem); margin: 0 auto; }
   .simple-code-head { display: flex; justify-content: flex-end; margin-bottom: .4rem; }
   .simple-code-display { display: flex; gap: .5rem; justify-content: center; margin: .2rem 0 .4rem; }
@@ -1857,6 +1857,10 @@
   #pickup-entry .pickup-entry-arrow { margin-left: auto; }
   #pickup-entry small, #pickup-view small { display: block; color: var(--muted); font-weight: normal; }
   body.simple-mode :is(#pickup-entry, #pickup-view) { display: none; }
+  .record-clock { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+  #pickup-destination-code, #simple-qr #simple-bus-code, #simple-qr #simple-qr-code {
+    width: 100%; margin-top: .75rem; min-height: 44px; background: #111; color: white;
+  }
   #pickup-code-form { margin-top: .75rem; }
   @font-face {
     font-family: Yomogi;

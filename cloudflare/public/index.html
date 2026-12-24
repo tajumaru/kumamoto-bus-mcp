@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="busdoko-app-version" content="559">
+<meta name="busdoko-app-version" content="560">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>熊本のバス時刻表・現在位置・遅延情報｜くまもとバスどこ？</title>
 <link rel="canonical" href="https://norukuma.com/">
@@ -297,11 +297,13 @@ function splashIsDay(now) {
   </section>
   <section class="simple-view" id="simple-qr" hidden>
     <h2>QR読み込み</h2>
-    <button type="button" id="simple-qr-code">番号で受け取る</button>
+    <button type="button" id="simple-qr-code">行き先の番号</button>
+    <button type="button" id="simple-bus-code">バスの番号</button>
     <p id="simple-qr-status" role="status"></p>
     <video id="simple-camera" muted playsinline hidden></video>
     <div id="simple-code-panel" role="group" aria-label="番号を入れる" class="simple-code-box" hidden>
       <div class="simple-code-head">
+        <strong>行き先の番号</strong>
         <button type="button" id="simple-code-close">やめる</button>
       </div>
       <div id="simple-code-display" class="simple-code-display" role="status" aria-label="まだ番号が入っていません">
@@ -662,8 +664,17 @@ function splashIsDay(now) {
   <section>
     <label>日付<select id="record-day"></select></label>
     <p>乗るバス停　<strong id="record-from"></strong></p>
-    <label>降りるバス停<select id="record-to"></select></label>
-    <label>定刻<select id="record-time"></select></label>
+    <label for="record-query">降りるバス停</label>
+    <div class="bar">
+      <input type="search" id="record-query" autocomplete="off" placeholder="バス停名・よみがな">
+      <button type="button" class="bar-go" id="record-search">検索</button>
+    </div>
+    <input type="hidden" id="record-to">
+    <ul class="results" id="record-results"></ul>
+    <div class="record-clock">
+      <label>定刻（時）<select id="record-hour"></select></label>
+      <label>分<select id="record-time"></select></label>
+    </div>
     <p class="muted">選んだ定刻の前後30分以内に出発予定の便を調べます。</p>
     <div class="row">
       <button type="button" id="record-run">記録を出す</button>
@@ -694,10 +705,12 @@ function splashIsDay(now) {
       <span>近くのバス停から選ぶ</span>
     </button>
     <form id="pickup-code-form" hidden autocomplete="off">
+      <label for="pickup-code">バスの番号</label>
       <div class="bar">
-        <input id="pickup-code" inputmode="numeric" maxlength="4" aria-label="番号で見る" placeholder="番号で見る（4桁）">
+        <input id="pickup-code" inputmode="numeric" maxlength="4" placeholder="4桁">
         <button class="bar-go">見る</button>
       </div>
+      <button type="button" id="pickup-destination-code">行き先の番号</button>
     </form>
     <div id="pickup-stops"></div>
   </section>
@@ -853,7 +866,7 @@ function splashIsDay(now) {
         <div id="family-code-box" hidden>
           <p class="family-code-label">この番号を伝えてください（10分だけ有効です）</p>
           <p class="family-code-text" id="family-code-text"></p>
-          <p>かんたんモード → QR読み込み → 番号で受け取る</p>
+          <p>かんたんモード → QR読み込み → 行き先の番号</p>
         </div>
         <p id="family-code-status" class="muted" role="status" hidden></p>
       </div>
