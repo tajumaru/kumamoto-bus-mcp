@@ -11,6 +11,7 @@ const [route, departures, places, html, sw, dataSource, startup, tramText, dataT
     read("public/js/startup.js"), read("public/tram.json"), read("public/data.json"), read("public/stops-routes.json"), read("public/js/tram.js"),
     read("public/style.css"),
   ]));
+const core = await read("public/js/core.js");
 const tram = JSON.parse(tramText);
 const data = JSON.parse(dataText);
 const routeIndex = JSON.parse(routesText);
@@ -65,7 +66,7 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     .slice(featureStart, routeSource.indexOf("// 出発地の座標。", featureStart))
     .replace('import("/js/tram.js")', 'Promise.resolve({ collectTramCards })');
   const methods = [
-    "routeLineLabel", "clickableCard", "durationText", "directCard", "transferTimeText", "transferCard", "transferWalkOption",
+    "routeLineLabel", "durationText", "directCard", "transferTimeText", "transferCard", "transferWalkOption",
     "walkTransferCard", "itineraryLegBus", "itineraryDestinationOf", "itineraryGuideSteps",
     "itineraryLegFare", "itineraryFareText", "buildItineraryShareText", "itineraryStopPoint",
     "itineraryMapModel", "itineraryDetailPlan", "destWalkMinutes", "collectRouteCards", "routeOriginPoint",
@@ -99,6 +100,7 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     ${fn(places, "distanceMeters")}
     ${fn(places, "updateRouteOptionsVisibility")}
     ${departuresMethods.map(name => fn(depSource, name)).join("\n")}
+    ${fn(core, "clickableCard")}
     ${methods.map(name => fn(routeSource, name)).join("\n")}
     ${feature}
     ${feature ? tramJs.replace("export async function", "async function") : ""}

@@ -101,18 +101,6 @@ function routeLineLabel(route, head) {
   return chainOnly ? `${data.heads[head]}行き` : `${routeName} ／ ${data.heads[head]}行き`;
 }
 
-function clickableCard(card, action, label) {
-  card.classList.add("clickable");
-  card.setAttribute("role", "button");
-  card.setAttribute("tabindex", "0");
-  card.setAttribute("aria-label", label);
-  card.addEventListener("click", action);
-  card.addEventListener("keydown", event => {
-    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); action(); }
-  });
-  return card;
-}
-
 // 所要時間の文言：60分未満は「約○分」、60分以上は時間に繰り上げる
 // （60分ちょうどは「約1時間」、152分は「約2時間32分」）。
 function durationText(minutes) {

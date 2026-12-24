@@ -1,4 +1,14 @@
 "use strict";
+// install 直後にオフラインで開き、任意の JS がまだ無くても通常検索を起動する。
+if (typeof simpleMode === "undefined") {
+  globalThis.simpleMode = false;
+  document.documentElement.dataset.simple = "off";
+}
+if (typeof renderSimpleViews === "undefined") globalThis.renderSimpleViews = () => {};
+if (typeof itineraryLiveTripIndex === "undefined") globalThis.itineraryLiveTripIndex = null;
+if (typeof renderRouteResults === "undefined") globalThis.renderRouteResults = () => {};
+if (typeof refreshItineraryLive === "undefined") globalThis.refreshItineraryLive = () => {};
+
 // ホーム画面への追加の案内。プッシュ通知は standalone（ホーム画面に
 // 追加したアプリ）でないと使えないため、ブラウザで開いている人にだけ
 // 追加の手順をカードで出す。「閉じる」で localStorage に記録して
