@@ -1,4 +1,4 @@
-// 本番の時刻表データ（data.json）の鮮度と健全性を点検する。
+// 本番の時刻表データ（stops-lite.json）の鮮度と健全性を点検する。
 //
 // 2026-12-08 の障害：産交バスの旧フィード由来の本番データで、火・水・
 // 木の運行が 613 バス停ぶん抜けていた。週次の再生成（bus-data-refresh）
@@ -11,8 +11,8 @@
 // 戻れば自動で閉じる（bus-health と同じ流儀）。
 //
 // 点検は3層：
-//  1. 本番データそのもの：平日の運行抜けが3回以上連続するバス停が
-//     無いか（test-weekday-service と同じ判定を本番データに対して）。
+//  1. main の時刻表：平日の運行抜けが3回以上連続するバス停が
+//     無いか（test-weekday-service と同じ判定）。
 //     古いフィードでも、悪い再生成がマージされても、利用者に届く
 //     形の異常として検知できる。
 //  2. 鮮度：main の data.json が12日以上変わっていない／本番と main
@@ -30,8 +30,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
 
 const PROD_URLS = [
-  "https://norukuma.com/data.json",
-  "https://kumamoto-bus.tajumaru.workers.dev/data.json",
+  "https://norukuma.com/stops-lite.json",
+  "https://kumamoto-bus.tajumaru.workers.dev/stops-lite.json",
 ];
 const STALE_DAYS = 12;       // main の data.json がこの日数変わらなければ異常
 const REFRESH_RUN_GAP_DAYS = 9; // 再生成ランがこの日数無ければ異常
@@ -183,29 +183,31 @@ async function main() {
   try {
     prod = await fetchProdData();
   } catch (e) {
-    problems.push(`本番の時刻表データ（data.json）を取得できませんでした: ${e.message}`);
+    problems.push(`本番の時刻表データ（stops-lite.json）を取得できませんでした: ${e.message}`);
   }
   if (prod) {
     notes.push(`本番データの取得元: ${prod.url}`);
     notes.push(`本番データ版: ${String(prod.data.version).slice(0, 12)}`);
-    const violations = analyzeWeekdayGaps(prod.data);
+  }
+  try {
+    const local = JSON.parse(readFileSync(new URL("../public/data.json", import.meta.url), "utf8"));
+    const violations = analyzeWeekdayGaps(local);
     if (violations.length > 0) {
       const stops = new Set(violations.map(v => v.stopId));
       const examples = violations.slice(0, 5)
         .map(v => `${v.stopId}（${WEEKDAY_JA[v.weekday]}曜が${v.count}回連続で無し）`).join("、");
       problems.push(
-        `本番データで、平日の運行が3回以上連続で抜けているバス停が ${stops.size} 件あります（例：${examples}）。` +
+        `main のデータで、平日の運行が3回以上連続で抜けているバス停が ${stops.size} 件あります（例：${examples}）。` +
         "2026-12-08 の産交バス障害と同じ形です。");
     }
-    try {
-      const local = JSON.parse(readFileSync(new URL("../public/data.json", import.meta.url), "utf8"));
+    if (prod) {
       notes.push(`main のデータ版: ${String(local.version).slice(0, 12)}`);
       if (local.version !== prod.data.version) {
         problems.push("本番の時刻表データが main と違う版です（デプロイ未反映か、本番だけ古い／新しい状態）。");
       }
-    } catch {
-      notes.push("main の data.json を読めなかったため版の照合は省略しました。");
     }
+  } catch (error) {
+    problems.push(`main の時刻表を検査できませんでした: ${error.message}`);
   }
 
   // 第2層：鮮度（main の data.json の最終変更）

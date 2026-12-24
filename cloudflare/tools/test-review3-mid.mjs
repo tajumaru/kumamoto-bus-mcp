@@ -52,20 +52,14 @@ function sliceFunction(name) {
 {
   const factory = new Function(`
     ${sliceFunction("validLiteData")}
-    ${sliceFunction("validFullData")}
-    return { validLiteData, validFullData };`);
-  const { validLiteData, validFullData } = factory();
+    return { validLiteData };`);
+  const { validLiteData } = factory();
   const lite = { stops: [], routes: [], heads: [], groups: [], version: "v" };
-  const full = { ...lite, trips: [], times: {} };
   assert.equal(validLiteData(lite), true);
   assert.equal(validLiteData({}), false, "空データは lite として採用しない");
   assert.equal(validLiteData(null), false);
   assert.equal(validLiteData({ ...lite, version: "" }), false);
   assert.equal(validLiteData({ ...lite, stops: {} }), false);
-  assert.equal(validFullData(full), true);
-  assert.equal(validFullData(lite), false, "本体には trips / times も要る");
-  assert.equal(validFullData({}), false, "空データは復旧口の応答でも採用しない");
-  assert.equal(validFullData({ ...full, groups: null }), false);
 }
 
 // --- #8：「今日の便」は実際の発車日で分ける ---

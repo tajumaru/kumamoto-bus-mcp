@@ -147,8 +147,8 @@ for (const failure of ["data", "render", "push", "map", "both", "empty", "none"]
     return pending;
   }
   await runInNewContext(source + "\nstart()", {
-    getJson: async () => ({}), validLiteData: () => false, validFullData: () => failure !== "data",
-    fetchRecoveryTimetable: async () => null, showStartFailure() { failures++; },
+    getJson: async () => ({}), validLiteData: candidate => !!candidate?.version,
+    fetchRecoveryLite: async () => failure === "data" ? {} : { version: "v" }, ensureRouteInfo: noop, ensureGeo: noop, showStartFailure() { failures++; },
     buildStopIndexes: noop, buildRouteCodeIndex: noop, $,
     renderRecentStops() { if (failure === "render") throw new Error(failure); },
     showDataPeriod: noop, paintServiceType: noop, renderPlaceFavorites: noop,

@@ -1,12 +1,3 @@
-// public/index.html の「時刻表キャッシュの掃除」（容量改善）のテスト。
-// 時刻表の版に紐づく大きなファイル（分割ファイル・本体 data.json・運賃・
-// 対応表）は SW のデータキャッシュに残り続ける。ダイヤ改正で時刻表が
-// 差し替わると、旧版の分割ファイルが版不一致→本体（約19MB）取り直しに
-// 化けるうえ、旧版の分が端末に残り続けた。あわせて、本体と分割ファイルの
-// 二重保持（合計で最大約37MB）を片方に寄せる掃除が入ったので、その対象
-// 範囲と保持ルールを固定する：
-// - 指紋の変化を検知したら、版に紐づく分を全部消す（軽量データは残す）。
-// - 本体採用時は本体だけ残す。分割ファイルが正常な時は本体を消す。
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
@@ -72,17 +63,15 @@ const factory = new Function(
   `${sliceLine("const versionedDataPath")}` +
   `${sliceFunction("deleteDataCacheEntries")}\n` +
   `${sliceFunction("purgeVersionedDataCache")}\n` +
-  `${sliceLine("let fullTimetableCacheDropped")}` +
-  `${sliceFunction("dropFullTimetableCache")}\n` +
   `${sliceFunction("checkDataUpdate")}\n` +
-  "return { setData: d => { data = d; }, checkDataUpdate, purgeVersionedDataCache, dropFullTimetableCache };",
+  "return { setData: d => { data = d; }, checkDataUpdate, purgeVersionedDataCache };",
 );
 
 const validGroups = [{ start: "20261202", end: "20270306" }];
 const baseData = groups => ({ groups, stops: [], tripCount: 10, trips: [] });
 
 const versionedPaths = [
-  "/data.json", "/fares.json", "/trip-map.json", "/route-map.json",
+  "/fares.json", "/trip-map.json", "/route-map.json",
   "/arrivals-chunks/arrivals-3.json",
   "/times-chunks/times-3.json", "/times-chunks/times-31.json",
   "/trips-chunks/trips-0.json", "/trips-chunks/trips-255.json",
@@ -124,30 +113,12 @@ async function flush() {
     "指紋が同じなら消さない");
 }
 
-// --- 本体採用時：本体だけ残して他を消す ---
+// 復旧時は軽量データも消し、施設データだけ残す。
 {
   const caches = makeCaches();
   caches.seed([...versionedPaths, ...keptPaths]);
-  const env = factory(makeStorage(), caches);
-  env.purgeVersionedDataCache("/data.json");
-  await flush();
-  assert.deepEqual(caches.paths(), ["/data.json", ...keptPaths].sort(),
-    "本体採用時は本体だけを残す");
-}
-
-// --- 分割ファイルが正常な時：本体だけを消す ---
-{
-  const caches = makeCaches();
-  caches.seed([...versionedPaths, ...keptPaths]);
-  const env = factory(makeStorage(), caches);
-  env.dropFullTimetableCache();
-  await flush();
-  assert.deepEqual(caches.paths(), versionedPaths.filter(p => p !== "/data.json").concat(keptPaths).sort(),
-    "分割ファイル側に一本化する時は本体だけを消す");
-  // 2回目以降は走らない（セッション中1回だけ）。消した分が戻ることもない。
-  env.dropFullTimetableCache();
-  await flush();
-  assert.ok(!caches.paths().includes("/data.json"));
+  await factory(makeStorage(), caches).purgeVersionedDataCache(true);
+  assert.deepEqual(caches.paths(), ["/poi.json"]);
 }
 
 console.log("test-capacity: ok");

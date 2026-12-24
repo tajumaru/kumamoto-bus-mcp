@@ -51,7 +51,8 @@ async function main(mode, date) {
   }
   if (mode !== "sample") throw new Error("使い方: node cloudflare/tools/predcheck.mjs sample|report|nightly [YYYYMMDD]");
 
-  const [data, tripMap] = await Promise.all([fetchJson("/data.json", 180_000), fetchJson("/trip-map.json", 60_000)]);
+  const data = JSON.parse(readFileSync(new URL("../public/data.json", import.meta.url), "utf8"));
+  const tripMap = await fetchJson("/trip-map.json", 60_000);
   if (!tripMap.version || data.version !== tripMap.version) {
     throw new Error("data.json と trip-map.json の版が一致しません");
   }

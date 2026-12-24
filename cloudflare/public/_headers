@@ -17,9 +17,6 @@
 /js/*
   Cache-Control: no-cache
 
-/data.json
-  Cache-Control: public, max-age=86400
-
 /trip-map.json
   Cache-Control: public, max-age=86400
 

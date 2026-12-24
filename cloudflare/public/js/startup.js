@@ -212,7 +212,6 @@ async function start() {
     paintServiceType();
     renderPlaceFavorites();
     void finishStartupSplash();
-    if (!timetableChunks) buildTripIndexes();
     fullLoaded = true;
     renderRouteResults();
     checkDataUpdate();
@@ -246,22 +245,12 @@ async function start() {
     try {
       liteData = await getJson("./stops-lite.json");
     } catch { liteData = null; }
-    if (validLiteData(liteData)) {
-      initializeLiteTimetable(liteData);
-    } else {
-      let fullData = null;
-      try {
-        fullData = await getJson("./data.json");
-      } catch { fullData = null; }
-      if (!validFullData(fullData)) fullData = await fetchRecoveryTimetable();
-      if (!fullData) {
-        handleStartupFailure();
-        return;
-      }
-      data = fullData;
-      routeInfoReady = true;
-      geoReady = true;
+    if (!validLiteData(liteData)) liteData = await fetchRecoveryLite();
+    if (!validLiteData(liteData)) {
+      handleStartupFailure();
+      return;
     }
+    initializeLiteTimetable(liteData);
     prepareTimetableIndexes();
     enableSearchControls();
     renderStartupViews();

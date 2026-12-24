@@ -11,125 +11,80 @@ for (const match of pageHtml.matchAll(/<script src="\/js\/([a-z0-9-]+)\.js"><\/s
 }
 assert.ok(scriptParts.length > 0, "分割した JS が index.html から参照されていない");
 const html = pageHtml + "\n" + scriptParts.join("\n");
-const source = html.slice(html.indexOf("function timetableBucket"), html.indexOf("// trip-map.json（便と RT の照合表）"));
-const makeLoader = new Function("getJson", "fetchRecoveryTimetable", `
+const source = html.slice(html.indexOf("function validLiteData"), html.indexOf("// trip-map.json（便と RT の照合表）"));
+const makeLoader = new Function("getJson", "purgeVersionedDataCache", `
   const data = { version: "v", stops: [{ id: "a" }, { id: "b" }],
-    tripCount: 65, chunkCount: 32, arrivals: {}, times: {}, trips: [] };
+    tripCount: 3, chunkCount: 2, arrivals: {}, times: {}, trips: [] };
   const stopIndexById = new Map(data.stops.map((stop, index) => [stop.id, index]));
-  let timetableChunks = { arrivals: new Map(), times: new Map(), trips: new Map() };
-  let fullLoadFailed = false;
-  let routeInfoReady = true;
-  let geoReady = true;
-  let stopRoutes = [];
-  let fullTimetableRequest = null;
+  let fullLoadFailed = false, routeInfoReady = false, geoReady = false, stopRoutes = [];
   const buildTripIndexes = () => {};
-  // キャッシュ掃除（容量改善）は test-capacity.mjs の担当。ここでは無力化する。
-  const purgeVersionedDataCache = () => {};
-  const dropFullTimetableCache = () => {};
+  const setTimeout = resolve => resolve();
   ${source}
-  return { data, timetableBucket, ensureArrivalsForStops, ensureTimesForStops, ensureTripsFor };
+  timetableChunks = { arrivals: new Map(), times: new Map(), trips: new Map() };
+  return { data, timetableBucket, ensureArrivalsForStops, ensureTimesForStops, ensureTripsFor,
+    loadFullTimetable, failed: () => fullLoadFailed };
 `);
-const requests = [];
-let finish;
-let recoveries = 0;
-const full = { version: "v", stops: [{ id: "a" }, { id: "b" }], times: {}, trips: [[[0, 600]]] };
-const loader = makeLoader(url => {
-  requests.push(url);
-  if (url.endsWith("times-0.json")) return new Promise(resolve => { finish = resolve; });
-  if (url.endsWith("data.json")) return Promise.resolve(full);
-  if (url.endsWith("trips-31.json")) return Promise.resolve({ version: "old", trips: { 64: [[0, 500]] } });
-  return Promise.reject(new Error("offline"));
-}, async () => { recoveries++; return null; });
 
+const files = {
+  "stops-lite.json": { stops: [{ id: "a" }, { id: "b" }], chunkCount: 2, tripCount: 3, tripChunkCount: 3 },
+  "stops-routes.json": { routes: ["R"], heads: ["H"], groups: [{}], stopRoutes: [[], []] },
+  "stops-geo.json": { geo: [[1, 2], [3, 4]] },
+  "times-chunks/times-0.json": { times: { a: {} } },
+  "times-chunks/times-1.json": { times: { b: { 0: [[500, 0, 0, 2]] } } },
+  "trips-chunks/trips-0.json": { trips: { 0: [[0, 500]] } },
+  "trips-chunks/trips-1.json": { trips: { 1: [[0, 501]] } },
+  "trips-chunks/trips-2.json": { trips: { 2: [[1, 502]] } },
+};
+const requests = [];
+const loader = makeLoader(async url => {
+  requests.push(url);
+  return { version: "v", ...files[url.slice(2)] };
+});
 assert.deepEqual([0, 1, 2, 3, 64, 65, -1].map(i => loader.timetableBucket(i, 65, 32)),
   [0, 0, 0, 1, 31, undefined, undefined]);
 assert.equal(loader.ensureTimesForStops(["unknown"]), null);
-const first = loader.ensureTimesForStops(["a", "a"]);
-const second = loader.ensureTimesForStops(["a"]);
-assert.deepEqual(requests, ["./times-chunks/times-0.json"]);
-finish({ version: "v", times: { a: { 0: [[500, 1, 2, 64]] } } });
-assert.deepEqual(await Promise.all([first, second]), [true, true]);
-assert.deepEqual(loader.data.times.a, { 0: [[500, 1, 2, 64]] });
+assert.deepEqual(await Promise.all([loader.ensureTimesForStops(["a", "a"]), loader.ensureTimesForStops(["a"])]), [true, true]);
+assert.deepEqual(requests.splice(0), ["./times-chunks/times-0.json"]);
 assert.equal(loader.ensureTimesForStops(["a"]), null);
-assert.deepEqual(await Promise.all([loader.ensureTripsFor([64]), loader.ensureTimesForStops(["b"])]),
-  [true, true]);
-assert.deepEqual(requests.slice(1), [
-  "./trips-chunks/trips-31.json", "./times-chunks/times-16.json", "./data.json",
-]);
-assert.equal(recoveries, 0);
-assert.equal(loader.data.trips, full.trips, "分割取得の失敗時は本体を共有する");
-assert.equal(loader.data.trips[64], undefined, "版が違うデータは混ぜない");
+assert.deepEqual(await Promise.all([loader.loadFullTimetable(), loader.loadFullTimetable()]), [true, true]);
+assert.deepEqual(requests, Object.keys(files).map(file => "./" + file));
+assert.deepEqual(loader.data.trips, [[[0, 500]], [[0, 501]], [[1, 502]]]);
+assert.deepEqual(loader.data.times.b, files["times-chunks/times-1.json"].times.b);
+assert.equal(loader.data.stops[1].lon, 4);
+assert.deepEqual(loader.data.routes, ["R"]);
+assert.deepEqual(loader.data.heads, ["H"]);
+assert.deepEqual(loader.data.groups, [{}]);
 assert.equal(loader.ensureTripsFor([0]), null);
 
-// --- 欠けた分割ファイルは「読み込み済み」にせず本体へ切り替える ---
-// 版・形は正しくても、必要な便が入っていない trips 分割ファイルや
-// 中身が空の times 分割ファイルは、そのまま使うと発車一覧が止まる。
-const full2 = { version: "v", stops: [{ id: "a" }, { id: "b" }], times: {}, trips: [[[0, 600]]] };
-const loader2 = makeLoader(url => {
-  if (url.endsWith("trips-31.json")) return Promise.resolve({ version: "v", trips: { 63: [[0, 500]] } });
-  if (url.endsWith("data.json")) return Promise.resolve(full2);
-  return Promise.reject(new Error("offline"));
-}, async () => null);
-assert.equal(await loader2.ensureTripsFor([64]), true);
-assert.equal(loader2.data.trips, full2.trips, "便が欠けた trips 分割ファイルは本体に切り替える");
-const loader3 = makeLoader(url => {
-  if (url.endsWith("times-0.json")) return Promise.resolve({ version: "v", times: {} });
-  if (url.endsWith("data.json")) return Promise.resolve(full2);
-  return Promise.reject(new Error("offline"));
-}, async () => null);
-assert.equal(await loader3.ensureTimesForStops(["a"]), true);
-assert.equal(loader3.data.trips, full2.trips, "中身が空の times 分割ファイルは本体に切り替える");
-
-// --- 後から必要になった便だけが欠けても本体へ切り替える（中5） ---
-// 同じ分割ファイル（便63・64は同じ塊）で、先に便63だけを確認して
-// 読み込み済みになった後、便64を求めた時に欠けへ気づけること。
-// 最初の確認はその時に必要だった便しか見ていないため、素通りすると
-// 便64が停車順なしとして一覧から落ちてしまう。
-const full4 = { version: "v", stops: [{ id: "a" }, { id: "b" }], times: {}, trips: [[[0, 600]]] };
-const loader4 = makeLoader(url => {
-  if (url.endsWith("trips-31.json")) return Promise.resolve({ version: "v", trips: { 63: [[0, 500]] } });
-  if (url.endsWith("data.json")) return Promise.resolve(full4);
-  return Promise.reject(new Error("offline"));
-}, async () => null);
-assert.equal(await loader4.ensureTripsFor([63]), true);
-assert.deepEqual(loader4.data.trips[63], [[0, 500]], "先に必要だった便は分割ファイルから読める");
-assert.equal(await loader4.ensureTripsFor([64]), true);
-assert.equal(loader4.data.trips, full4.trips,
-  "後から必要になった便が欠けていれば本体へ切り替える");
-
-// --- 必要なバス停の項目だけが欠けた times 分割ファイル（第5弾・中2） ---
-// 中身が空でなくても（別のバス停の項目はある）、求めたバス停の項目が
-// 無ければ欠けとして本体へ切り替える。項目が無いまま「読み込み済み」
-// になると、発車があるバス停でも一覧が空になっていた。
-const full5 = { version: "v", stops: [{ id: "a" }, { id: "b" }],
-  times: { b: { 0: [[700, 1, 2, 64]] } }, trips: [[[0, 600]]] };
-const loader5 = makeLoader(url => {
-  if (url.endsWith("times-16.json")) return Promise.resolve({ version: "v", times: { a: { 0: [[500, 1, 2, 64]] } } });
-  if (url.endsWith("data.json")) return Promise.resolve(full5);
-  return Promise.reject(new Error("offline"));
-}, async () => null);
-assert.equal(await loader5.ensureTimesForStops(["b"]), true);
-assert.equal(loader5.data.times, full5.times,
-  "求めたバス停の項目が欠けた times 分割ファイルは本体に切り替える");
-// 発車のないバス停は空の項目として収録されるので、項目があれば
-// （中身が空でも）欠けではない。
-const loader6 = makeLoader(url => {
-  if (url.endsWith("times-16.json")) return Promise.resolve({ version: "v", times: { b: {} } });
-  if (url.endsWith("data.json")) return Promise.reject(new Error("本体は取りに行かない"));
-  return Promise.reject(new Error("offline"));
-}, async () => null);
-assert.equal(await loader6.ensureTimesForStops(["b"]), true);
-assert.deepEqual(loader6.data.times.b, {}, "空の項目があるバス停は読み込み済みとして扱う");
-assert.equal(loader6.ensureTimesForStops(["b"]), null);
-console.log("test-chunks: OK");
-
-for (const chunk of [{ version: "old", arrivals: { a: [] } }, { version: "v", arrivals: {} }]) {
-  const urls = [];
-  const arrivalLoader = makeLoader(async url => {
-    urls.push(url);
-    return url.endsWith("data.json") ? full : chunk;
-  });
-  assert.equal(await arrivalLoader.ensureArrivalsForStops(["a"]), true);
-  assert.deepEqual(urls, ["./arrivals-chunks/arrivals-0.json", "./data.json"]);
-  assert.equal(arrivalLoader.data.trips, full.trips);
+// 部分取得の欠落・版違いから全件取得へ。通常経路が3回失敗したら復旧口だけを使う。
+for (const broken of ["times", "trips", "arrivals", "offline"]) {
+  let attempts = 0;
+  let purged = false;
+  const recovered = [];
+  const client = makeLoader(async (url, opts) => {
+    if (url.startsWith("./api/timetable-recovery?")) {
+      assert.ok(purged);
+      assert.equal(opts.cache, "no-store");
+      const file = new URL(url, "https://example.test").searchParams.get("file");
+      recovered.push(file);
+      return { version: broken === "offline" && file === "stops-geo.json" ? "old" : "v", ...files[file] };
+    }
+    const file = url.slice(2);
+    if (file === "stops-lite.json") attempts++;
+    if (file.includes("arrivals-")) return { version: "old", arrivals: { a: [] } };
+    if (file.includes("times-0")) return { version: "v", times: { b: {} } };
+    if (file.includes("trips-0")) return { version: "v", trips: { 0: [[0, 500]] } };
+    return { version: "v", ...files[file] };
+  }, async includeStops => { await Promise.resolve(); purged = includeStops; });
+  if (broken === "trips") assert.equal(await client.ensureTripsFor([0]), true);
+  const ok = await (broken === "trips" ? client.ensureTripsFor([1]) :
+    broken === "arrivals" ? client.ensureArrivalsForStops(["a"]) : client.ensureTimesForStops(["a"]));
+  assert.equal(attempts, 3);
+  assert.equal(ok, broken !== "offline");
+  assert.equal(client.failed(), !ok);
+  if (ok) {
+    assert.deepEqual(recovered, Object.keys(files));
+    assert.deepEqual(client.data.trips, loader.data.trips);
+  }
 }
+console.log("test-chunks: OK");
