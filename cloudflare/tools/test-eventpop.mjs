@@ -586,7 +586,7 @@ const nightline = eventsJson.events?.[1];
   assert.ok(homeSource.includes("今日は出さない"), "閉じる操作の文言が無い");
   assert.ok(homeSource.includes("kumamoto-bus-event-dismissed"), "閉じた日の記録先が無い");
   assert.doesNotMatch(simpleSource, /paintSimpleEventPop|simple-event/);
-  assert.ok(styleSource.includes(".event-pop-title"), "ポップのCSSが無い");
+  assert.ok(styleSource.includes(".event-pop-row {"), "ポップのCSSが無い");
   assert.ok(swSource.includes('"/events.json"'), "SW のデータ一覧に events.json が無い");
 }
 

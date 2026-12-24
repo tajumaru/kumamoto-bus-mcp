@@ -157,7 +157,7 @@ const { kansuiActive, kansuiNoteLevel } = clientFactory();
   // 読み上げには足さない（警報そのものの読み上げを邪魔しない）。
   assert.ok(!homeSource.includes("bousaiSpeechSentence(kansui"), "読み上げに冠水を足してはいけない");
   // CSS と SW の配線。
-  assert.ok(styleSource.includes(".kansui-entry-title"), "入口のCSSが無い");
+  assert.ok(styleSource.includes(".kansui-entry-card {"), "入口のCSSが無い");
   assert.ok(styleSource.includes(".kansui-note-strong"), "強い方の一言のCSSが無い");
   assert.ok(styleSource.includes(".kansui-legend-swatch"), "凡例のCSSが無い");
   assert.ok(swSource.includes('"/kansui.json"'), "SW のデータ一覧に kansui.json が無い");
