@@ -855,7 +855,7 @@ async function searchItineraryReturn(startAt) {
   let cards = [];
   for (const attempt of attempts) {
     cards = await collectRouteCards(fromName, attempt.destinationIds,
-      startAt, null, {}, destination, isCurrent, includeTram);
+      startAt, null, { stageTrips: true }, destination, isCurrent, includeTram);
     if (!isCurrent()) return;
     if (fullLoadFailed) break;
     if (cards.length) break;
@@ -1923,8 +1923,12 @@ function destWalkMinutes(stopName, destination) {
 // から目的地までの徒歩は、行き先が場所なら destWalkMinutes で常時
 // 埋める（marks には依存しない）。
 async function collectRouteCards(originName, destinationIds, now, deadline, marks, destination, isCurrent, withLive = false) {
-  const pending = ensureStopDepartures(stopsByName.get(originName) ?? []);
-  if ((pending && !await pending) || !isCurrent()) return [];
+  const originIds = stopsByName.get(originName) ?? [];
+  const staged = marks.stageTrips && deadline === null && withLive === false;
+  if (!staged) {
+    const pending = ensureStopDepartures(originIds);
+    if ((pending && !await pending) || !isCurrent()) return [];
+  }
 
   const cards = [];
   const mark = candidate => {
@@ -1999,7 +2003,23 @@ async function collectRouteCards(originName, destinationIds, now, deadline, mark
     }
     cards.sort((a, b) => b.dep - a.dep);
   } else {
-    for (const candidate of directOptions(originName, destinationIds, earliest ?? now, withLive, destWalkSeconds)) {
+    let candidates;
+    let horizon;
+    for (const hours of staged ? [3, 6, 12, 24, "horizon", Infinity] : [Infinity]) {
+      const end = hours === "horizon" ? horizon : now + hours * 3600;
+      if (staged) {
+        const pending = ensureRouteTripsWindow(originIds, now, end);
+        if ((pending && !await pending) || !isCurrent()) return [];
+      }
+      candidates = directOptions(originName, destinationIds, earliest ?? now, withLive, destWalkSeconds);
+      // now より前の便は候補外。未取得の候補は end より後に出発するので、
+      // 8件目が end までに到着するなら上位8件は変わらない。
+      if (end === Infinity || (candidates.length >= 8 && candidates[7].arr <= end)) break;
+      // 初回の時刻表取得後に算出。最終発車まで取得すれば8件未満でも全候補が揃う。
+      if (horizon === undefined) horizon = routeTripsHorizon(originIds, now);
+      if (end >= horizon) break;
+    }
+    for (const candidate of candidates) {
       if (earliest !== null && candidate.dep < earliest) continue;
       addDirectCard(candidate);
     }
@@ -2282,9 +2302,16 @@ async function firstBusTomorrow(originName, destinationIds, isCurrent, now) {
   const midnight = Math.floor((now + jst) / daySeconds) * daySeconds - jst;
   const from = midnight + daySeconds;
   const until = from + daySeconds;
-  const pending = ensureStopDepartures(stopsByName.get(originName) ?? []);
-  if (pending && !await pending) return null;
-  let best = firstDirectDeparture(originName, destinationIds, from, until);
+  const originIds = stopsByName.get(originName) ?? [];
+  let best = null;
+  for (let start = from; start < until; start += 3 * 3600) {
+    const end = start + 3 * 3600;
+    const pending = ensureRouteTripsWindow(originIds, from, end, { start, exclusive: true });
+    if ((pending && !await pending) || !isCurrent()) return null;
+    best = firstDirectDeparture(originName, destinationIds, from, until);
+    // 取得済みの別の便が先に見つかっても、その発車時刻まで調べる。
+    if (best && best.dep < end) break;
+  }
   for (let start = from; start < until && (!best || start < best.dep); start += 3 * 3600) {
     const options = await transferOptions(originName, destinationIds, start, null, undefined, isCurrent);
     if (!isCurrent()) return null;

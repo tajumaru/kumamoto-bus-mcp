@@ -167,7 +167,7 @@ for (const mode of ["bus", "tram", "unknown"]) {
     let clock = start + daySeconds - 1;
     const Date = { now: () => clock * 1000 };
     const collectRouteCards = async () => { clock += 2; return []; };
-    const ensureStopDepartures = () => null;
+    const ensureRouteTripsWindow = () => null;
     const firstDirectDeparture = (name, ids, from) => {
       assert.equal(from, start + daySeconds);
       return { dep: from };
