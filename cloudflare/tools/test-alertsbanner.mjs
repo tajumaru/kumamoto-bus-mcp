@@ -132,4 +132,28 @@ renderAlertsBanner(banner, [{ ...touch, description: touch.description.slice(0, 
 assert.equal(banner.hidden, true);
 renderAlertsBanner(banner, [{ ...touch, description: touch.description + "一部の路線は対象外です。" }]);
 assert.equal(banner.hidden, false);
+
+// 本文の空白は表示時だけ整え、配信された文言は残す。
+function renderedBody(description) {
+  const alert = { ...delay, description };
+  renderAlertsBanner(banner, [alert]);
+  assert.equal(alert.description, description);
+  return banner.children[1].children.find(node => node.tag === "p").text;
+}
+
+const live = "桜町バスターミナル　15時55分発　城西校北行きは、車両手配の為約、約30分程の遅れが発生します。"
+  + "　".repeat(17) + "お忙しい中大変ご迷惑をお掛け致します。" + "　".repeat(4);
+const displayed = renderedBody(live);
+assert.doesNotMatch(displayed, /^\s|\s{2,}|\s$/);
+assert.equal(displayed.replace(/\s/g, ""), live.replace(/\s/g, ""));
+assert.ok(displayed.includes("します。 お忙しい"));
+
+for (const separator of ["\n", "\r", "\r\n", "\u2028", "\u2029", "　\t\u00a0"]) {
+  const raw = "一部運休です。" + separator + "再開は未定です。";
+  const body = renderedBody(raw);
+  assert.equal(body, "一部運休です。 再開は未定です。");
+  assert.equal(body.replace(/\s/g, ""), raw.replace(/\s/g, ""));
+}
+const plain = "桜町　15時55分発 A線は通常運行です。";
+assert.equal(renderedBody(plain), plain);
 console.log("test-alertsbanner OK");
