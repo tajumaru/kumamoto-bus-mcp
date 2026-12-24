@@ -177,10 +177,18 @@ $("place-fav-toggle")?.addEventListener("click", () => {
   if (place && !routeDestination.privateHome) togglePlaceFavorite(place);
 });
 
+let distanceNoteHiddenForHome = false;
+
 function updateRouteOptionsVisibility(alreadyHome) {
-  for (const id of ["route-time", "route-tram", "route-origin-step"]) {
+  for (const id of ["route-time", "route-tram", "route-origin-step", "route-results-step"]) {
     const group = $(id);
     if (group) group.hidden = alreadyHome;
+  }
+  const status = $("place-status");
+  if (status && status.textContent === "距離と徒歩時間は直線距離からの目安です。" &&
+      (alreadyHome || distanceNoteHiddenForHome)) {
+    status.hidden = alreadyHome;
+    distanceNoteHiddenForHome = alreadyHome;
   }
   $("nearby").hidden = alreadyHome;
   // 行き先が未選択の時と地図から選んだ時は、元々見出しを出さない。

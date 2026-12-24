@@ -43,6 +43,7 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     "bottom-home": { click: () => actions.push("home") },
     "place-query": { focus: () => actions.push("focus") },
     "route-tram-toggle": toggle, "route-results": node("div"), itinerary: node("section"),
+    "route-results-step": node("p"), "place-status": node("p"),
     "route-origin-step": node("div"), "route-tram": node("div"),
     "route-time": node("div"), "nearby-heading": node("p"), nearby: node("ul"),
     "place-actions": { hidden: false },
@@ -99,6 +100,7 @@ function harness(routeSource, depSource, dataset, feed, indexedRoutes = null, li
     const TRANSFER_CAUTION_MARGIN_MINUTES = 3;
     let routeDestination, routeOrigin, routeRenderGeneration = 0;
     ${fn(places, "distanceMeters")}
+    let distanceNoteHiddenForHome = false;
     ${fn(places, "updateRouteOptionsVisibility")}
     ${departuresMethods.map(name => fn(depSource, name)).join("\n")}
     ${fn(core, "clickableCard")}
@@ -166,13 +168,20 @@ assert.ok(data.stops.every(entry => !entry.id.startsWith("shiden:")));
 
 // 自宅付近では、便の検索そのものを省き、知らせるだけにする。
 {
-  assert.match(html, /<div id="route-origin-step">\s*<p class="route-step">.*出発地を確認する[\s\S]*?id="route-origin-status"[^>]*><\/p>\s*<\/div>\s*<p class="route-step">.*行き方を見る/);
+  assert.match(html, /<div id="route-origin-step">\s*<p class="route-step">.*出発地を確認する[\s\S]*?id="route-origin-status"[^>]*><\/p>\s*<\/div>\s*<p class="route-step" id="route-results-step">.*行き方を見る/);
   assert.match(html, /<div class="route-tram" id="route-tram">[^]*?id="route-tram-toggle"[^]*?id="route-direct-toggle"[^]*?id="route-tram-note"[^>]*>.*<\/small>\s*<\/div>/);
   assert.match(html, /<div class="route-time" id="route-time">/);
   const env = harness(route, departures, fixtureData, fixtureTram);
   const home = { ...target(["t"], { name: "自宅", lat: 32.82, lon: 130.7 }), privateHome: true };
   const near = { geo: true, lat: 32.8201, lon: 130.7, accuracy: 20, distance: 0 };
+  const note = "距離と徒歩時間は直線距離からの目安です。";
+  const status = env.controls["place-status"];
+  status.textContent = note;
+  status.hidden = false;
   const checkVisibility = (hidden, headingHidden = hidden) => {
+    assert.equal(env.controls["route-results-step"].hidden, hidden, "行き方を見る");
+    assert.equal(status.textContent, note);
+    assert.equal(status.hidden, hidden, "距離と徒歩時間の注記");
     assert.equal(env.controls["route-origin-step"].hidden, hidden, "出発地の確認");
     assert.equal(env.controls["route-tram"].hidden, hidden, "市電・乗り換え切替");
     assert.equal(env.controls["route-time"].hidden, hidden, "時間指定");
@@ -182,7 +191,7 @@ assert.ok(data.stops.every(entry => !entry.id.startsWith("shiden:")));
   env.controls.nearby.append(node("li", "市電目的地"));
   await env.render("バス出発", home, now, near);
   assert.equal(env.searches(), 0);
-  assert.equal(contents(env.results), "もう自宅の近くです");
+  assert.equal(contents(env.results), "もう自宅に着いています");
   assert.equal(env.controls["place-actions"].hidden, false, "行き先カードは残す");
   checkVisibility(true);
 
