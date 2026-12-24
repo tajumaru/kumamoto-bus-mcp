@@ -50,4 +50,9 @@ assert.ok(rule, "#places button.is-selected のスタイルが無い");
 assert.ok(rule[1].includes("background: var(--hover)"), "選択中の背景がベージュ（--hover）でない");
 assert.ok(rule[1].includes("border-color: var(--accent)"), "選択中に金の枠が無い");
 
+// 行き先・施設、近くのバス停、出発地は短い名前でも行いっぱいに広げる。
+const candidates = css.match(/#places button, #nearby button, #route-origin-results button \{([^}]*)\}/);
+assert.ok(candidates, "行き方検索の候補ボタンの共通スタイルが無い");
+assert.match(candidates[1], /(?:^|;)\s*width:\s*100%;/, "候補ボタンが全幅でない");
+
 console.log("test-placesel: OK（選択中マークの保持・付け替え・見た目）");

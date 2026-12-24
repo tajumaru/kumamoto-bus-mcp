@@ -587,11 +587,11 @@ const homeStop = { name: "帯山中学前", lat: 32.81, lon: 130.74 };
   assert.equal(stopToggle.hidden, true, "最後のバス停を消すと削除ボタンを隠す");
 }
 
-for (const [toggleId, listId] of [
-  ["simple-dest-delete", "simple-dest-list"], ["simple-usual-delete", "simple-usual"],
+for (const [toggleId, listId, label] of [
+  ["simple-dest-delete", "simple-dest-list", "行き先を編集"], ["simple-usual-delete", "simple-usual", "バス停を編集"],
 ]) {
   assert.match(pageHtml, new RegExp(
-    `<button[^>]*id="${toggleId}"[^>]*hidden>ボタンを消す</button>\\s*<div id="${listId}">`,
+    `<button[^>]*id="${toggleId}"[^>]*hidden>${label}</button>\\s*<div id="${listId}">`,
   ));
 }
 
@@ -653,7 +653,7 @@ assert.ok(simpleJs.includes("SIMPLE_DESTS_MAX"), "家族画面の上限が共通
 // 乗るバス停（任意）：家族側で探して決め、リンクに同梱し、本人側は
 // 決めてあればそこから乗る。
 assert.ok(simpleJs.includes("familySearchBoardStops"), "家族画面の乗るバス停検索がない");
-assert.ok(simpleJs.includes("乗るバス停："), "乗るバス停の欄がない");
+assert.ok(simpleJs.includes("乗るバス停（任意）："), "乗るバス停の欄がない");
 assert.ok(simpleJs.includes("boardName: board.name"), "リンクに乗るバス停が入っていない");
 assert.ok(simpleJs.includes("familyBoardFor(dest)"), "リンクの乗るバス停が行き先ごとの指定で組み立てられていない");
 assert.ok(simpleJs.includes("dest.boardName ?? null"), "ボタン押下で乗るバス停が渡っていない");

@@ -23,7 +23,7 @@ try {
 }
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
-const expectedCache = "busdoko-v547";
+const expectedCache = "busdoko-v552";
 assert.ok(sw.includes(`const CACHE_NAME = "${expectedCache}";`), `キャッシュ名は ${expectedCache}`);
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
@@ -67,7 +67,7 @@ assert.ok(sw.includes('"/style.css"'), "install 時に style.css を画面側キ
   assert.equal(cacheName, expectedCache);
   assert.equal(await visit("/style.css"), "new");
   assert.equal(cacheName, expectedCache, "style.css は画面側キャッシュに入る");
-  for (const path of ["/times-chunks/times-0.json", "/trips-chunks/trips-31.json"]) {
+  for (const path of ["/arrivals-chunks/arrivals-0.json", "/times-chunks/times-0.json", "/trips-chunks/trips-31.json"]) {
     assert.equal(await visit(path), "new");
     assert.equal(cacheName, "busdoko-data");
   }

@@ -39,6 +39,8 @@
   .choices button { flex: auto; padding: .4rem .3rem; border: 1px solid #aaa; border-radius: 2rem;
     background: #111; color: white; font-weight: bold; cursor: pointer; }
   .choices button[aria-pressed="true"] { background: white; color: #111; }
+  #views:not([hidden]) { flex-wrap: nowrap; margin-inline: -.5rem; gap: .25rem; }
+  #views button { min-height: 44px; min-width: 44px; padding-inline: .15rem; white-space: nowrap; font-size: min(.875rem, 4vw); }
   #bands button { min-height: 44px; font-size: 1rem; }
   time { font-size: .85rem; color: #ddd; }
   .radar-bus, .radar-group { display: grid; place-items: center; box-sizing: border-box;

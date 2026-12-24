@@ -83,6 +83,7 @@ const baseData = groups => ({ groups, stops: [], tripCount: 10, trips: [] });
 
 const versionedPaths = [
   "/data.json", "/fares.json", "/trip-map.json", "/route-map.json",
+  "/arrivals-chunks/arrivals-3.json",
   "/times-chunks/times-3.json", "/times-chunks/times-31.json",
   "/trips-chunks/trips-0.json", "/trips-chunks/trips-255.json",
 ];

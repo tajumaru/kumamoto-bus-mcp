@@ -32,16 +32,15 @@ function showInstallGuide() {
   if (isStandalone() || installGuideDismissed()) return;
   const guide = $("install-guide");
   if (!guide) return;
-  const userAgent = navigator.userAgent ?? "";
-  const isIos = isIosInstallDevice(userAgent);
-  const isAndroid = /Android/.test(userAgent);
-  // 判定できた OS の手順だけを出す。どちらでもなければ両方出す。
-  const iosSteps = $("install-ios");
-  const androidSteps = $("install-android");
-  if (iosSteps) iosSteps.hidden = isAndroid && !isIos;
-  if (androidSteps) androidSteps.hidden = isIos && !isAndroid;
   guide.hidden = false;
 }
+
+$("home-install")?.addEventListener("click", () => {
+  const note = $("home-install-note");
+  note.querySelector("p").textContent = installInstructions(navigator.userAgent ?? "");
+  note.hidden = !note.hidden;
+  $("home-install").setAttribute("aria-expanded", String(!note.hidden));
+});
 
 $("install-guide-close")?.addEventListener("click", () => {
   dismissGuide("install-guide", installGuideKey);
@@ -172,8 +171,9 @@ async function start() {
 
   function initializeLiteTimetable(liteData) {
     data = liteData;
-    timetableChunks = { times: new Map(), trips: new Map() };
+    timetableChunks = { arrivals: new Map(), times: new Map(), trips: new Map() };
     data.times = {};
+    data.arrivals = {};
     data.trips = [];
     data.routes = [];
     data.heads = [];

@@ -26,7 +26,7 @@ function sliceFunction(name) {
 function cautionParts() {
   const decl = /const TRANSFER_CAUTION_MARGIN_MINUTES = \d+;/.exec(html);
   assert.ok(decl, "TRANSFER_CAUTION_MARGIN_MINUTES が無い");
-  return `${decl[0]}\n${sliceFunction("transferMarginMinutes")}\n${sliceFunction("transferCautionText")}\n`;
+  return `${decl[0]}\n${sliceFunction("transferTimeText")}\n${sliceFunction("transferMarginMinutes")}\n${sliceFunction("transferCautionText")}\n`;
 }
 
 const factory = new Function(
@@ -115,7 +115,7 @@ function assertClean(steps) {
   assert.equal(steps[1].alightName, "日赤病院前");
   assert.equal(steps[4].alightName, "鶴田病院・鶴翔苑");
   assert.equal(steps[2].head, "日赤病院前で乗り換え");
-  assert.equal(steps[2].sub, "待ち約1分");
+  assert.equal(steps[2].sub, "乗換1分（徒歩0分、余裕1分）");
   // 乗り換え先で乗るのりば番号も発車行に出す（一覧のカードと同じ情報。
   // 監査第6弾・B1）。
   assert.equal(steps[3].head, "日赤病院前 発（2のりば）");
@@ -283,8 +283,7 @@ function assertClean(steps) {
   assert.equal(plan.rows[2].time, start + 424 * 60);
   assert.equal(plan.rows[2].link, "break", "降車行から乗り換えへの区間は線を切る");
   assert.equal(plan.rows[3].divider, "break");
-  assert.match(plan.rows[3].sub, /待ち約13分/);
-  assert.match(plan.rows[3].sub, /徒歩 約1分/);
+  assert.match(plan.rows[3].sub, /乗換13分（徒歩1分、余裕12分）/);
   assert.equal(plan.rows[4].title, "味噌天神（電車通り） 発");
   assert.equal(plan.rows[4].time, start + 437 * 60);
   assert.equal(plan.rows[5].title, "高速中間");

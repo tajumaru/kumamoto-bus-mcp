@@ -44,7 +44,9 @@
   tr > * + * { border-left: 1px solid #6e5716; }
   tbody th, tbody td { border-top: 1px solid #8a6d1f; }
   thead th { font-size: 1.125rem; }
-  thead td { width: 24%; }
+  thead th, thead td { position: sticky; top: 0; background: #131211; }
+  thead td { width: max(28%, 5.6rem); }
+  .kumamon { white-space: nowrap; }
   tbody th { font-size: .9375rem; padding-top: 1rem; text-wrap: balance; }
   svg { display: block; width: 2rem; height: 2rem; margin: 0 auto .25rem; color: #c9a227; }
   table small, main > p {
@@ -110,7 +112,7 @@
         <td><strong>使える</strong><small>降りる時だけタッチ</small></td>
       </tr>
       <tr>
-        <th scope="row">くまモンの<br>IC CARD</th>
+        <th scope="row" class="kumamon">くまモンの<br>ICカード</th>
         <td><strong>使える</strong><small>2027年9月30日まで</small></td>
         <td><strong>使える</strong><small>乗る時と降りる時、両方タッチ</small></td>
       </tr>
