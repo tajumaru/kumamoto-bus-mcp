@@ -44,7 +44,7 @@ assert.ok(routeTimeRule !== "" && !routeTimeRule.includes("border-top"),
 const cleanCss = css.replace(/\/\*[\s\S]*?\*\//g, "");
 const mediaRule = /@media[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g;
 const allWidths = cleanCss.replace(mediaRule, "");
-assert.match(allWidths, /^\s*\.route-group:has\(#place-form\)\s*\{\s*padding-inline:\s*\.3rem;/m);
+assert.match(allWidths, /^\s*\.route-group:has\(#place-form\)\s*\{\s*padding-inline:\s*0;\s*border-inline-width:\s*0;/m);
 assert.match(allWidths, /^\s*\.route-group\s*\{[^}]*padding:\s*\.9rem \.8rem 1rem;/m);
 const narrowCss = (cleanCss.match(mediaRule) ?? [])
   .filter(rule => /^@media\s*\(max-width:\s*380px\)/.test(rule)).join("\n");
