@@ -62,6 +62,16 @@ for (const [selector, pair] of [
   const rule = cleanCss.split(selector + " {")[1]?.split("}")[0];
   assert.ok(rule?.includes(pair), selector + " の max-height は vh → dvh の順に両方残す");
 }
+assert.ok(cleanCss.includes(`.map-radar-btn { pointer-events: auto; min-height: 44px; padding: .35rem 1rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: 0 2px 8px rgba(38, 36, 31, .35); cursor: pointer; }`),
+  "雨雲レーダーのボタンの指定が変更されている");
+assert.ok(cleanCss.includes(`.map-radar-btn[aria-pressed="true"] { background: var(--primary-dark); color: var(--primary-ink); border-color: var(--primary-dark); }`),
+  "雨雲レーダー表示中のボタンの指定が変更されている");
+assert.ok(cleanCss.includes(`.map-pin-stop { width: 15px; height: 15px; background: #26251f; border: 2.5px solid var(--accent); }`),
+  "通常のバス停ピンの指定が変更されている");
+assert.ok(cleanCss.includes(`.map-pin-stop.boarding { width: 23px; height: 23px; background: radial-gradient(circle, #26251f 0 30%, var(--accent) 38% 100%); border: 3px solid #26251f; }`),
+  "乗車停留所のピンの指定が変更されている");
+assert.ok(cleanCss.split(".map-pin-me::after {")[1]?.split("}")[0].includes("animation: me-radar 2s ease-out infinite;"),
+  "現在地の波紋のアニメーションが変更されている");
 const radarAt = cleanCss.indexOf("@keyframes me-radar");
 const reduceAt = cleanCss.indexOf("@media (prefers-reduced-motion: reduce) { .map-pin-me::after");
 assert.ok(radarAt >= 0 && reduceAt > radarAt, "現在地の波紋を止める指定は me-radar の後に置く");

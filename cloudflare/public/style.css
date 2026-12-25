@@ -1070,6 +1070,8 @@
   #alerts details.alert summary { min-height: 44px; padding-block: .25rem; }
   /* 経路検索結果の路線名・行き先の行。 */
   .bus .line { font-size: 1.08rem; font-weight: 650; margin: .2rem 0; }
+  /* 地図：index.html の土台に JS でピンや凡例を重ねる。共有するクラスは
+     Leaflet が付けるクラスとの組み合わせも含め、地図ごとに確認する。 */
   /* 「地図を見る」は詳細見出しのアイコン列（☆・共有・旗と同じ .icon-btn）に
      ピンのアイコンで同格に置く。地図を開いている間は、星やベルと同じく
      aria-expanded で金色にして開いていることが分かるようにする。 */
@@ -1078,8 +1080,12 @@
   /* 詳細の地図の土台：雨雲レーダーの操作部品を地図に重ねるため、
      地図と重ね表示をひとまとめにする（上の余白は土台側で取る）。 */
   .map-stage { position: relative; margin-top: .75rem; }
+  /* detail.js・map.js・places.js・route.js が Leaflet のツールチップに指定。
+     バス停だけでなく車両・現在地・行き先のラベルにも効く。 */
   .stop-label { font-weight: 700; padding: .05rem .4rem; }
-  /* 地図のピン（divIcon・外部画像なし）。熊本城ブラック＋金で統一する。
+  /* 地図のピン（map.js の pinIcon が divIcon 内に生成・外部画像なし）。
+     バス停（通常・通過済み・終点・乗車）と現在地は各地図共通。寸法は JS の iconSize に合わせる。
+     熊本城ブラック＋金で統一する。
      車両マーカー（オレンジの丸＋「バス」ラベル）は対象外で従来どおり。 */
   .map-pin { border-radius: 50%; box-sizing: border-box; box-shadow: 0 1px 4px rgba(38, 36, 31, .45); }
   /* バス停：黒地に金の縁。小さいので縁を太めにして視認性を優先する。 */
@@ -1100,13 +1106,15 @@
   @keyframes me-radar { 0% { transform: scale(1); opacity: .85; } 100% { transform: scale(3.2); opacity: 0; } }
   /* 動きの軽減は、打ち消す波紋のアニメーションより後に置く。 */
   @media (prefers-reduced-motion: reduce) { .map-pin-me::after { animation: none; opacity: 0; } }
+  /* 当番医・避難所は places.js から共通の pinIcon を呼ぶ。寸法は呼び出し側に合わせる。 */
   .map-pin-duty { width: 23px; height: 23px; background: linear-gradient(#c0392b, #c0392b) center / 5px 13px no-repeat, linear-gradient(#c0392b, #c0392b) center / 13px 5px no-repeat, white; border: 2.5px solid #c0392b; }
   .map-pin-shelter { width: 26px; height: 26px; background: #1d7a3a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3 L22 12 H19 V21 H14 V15 H10 V21 H5 V12 H2 Z' fill='%23ffffff'/%3E%3C/svg%3E") center / 15px 15px no-repeat; border: 2px solid white; }
+  /* places.js が作る Leaflet のポップアップの中身。当番医と避難所の両方で確認する。 */
   .duty-popup { min-width: 11rem; }
   .duty-popup-name { font-weight: 800; font-size: 1rem; margin: 0 0 .2rem; }
   .duty-popup-sub { font-size: .88rem; color: var(--muted); margin: 0 0 .55rem; }
   .duty-popup-go { width: 100%; min-height: 44px; font-weight: 700; }
-  /* 行き先の地図ポップアップ：画面全体に重ねるモーダル。地図本体は
+  /* 行き先の地図ポップアップ（index.html）：画面全体に重ねるモーダル。地図本体は
      #map と同じ地理院タイルで、行き先と最寄りバス停を重ねる。 */
   .place-map-modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: .75rem; padding-bottom: calc(.75rem + env(safe-area-inset-bottom, 0px)); }
   .place-map-modal.home-place-map { z-index: 1201; }
@@ -1118,7 +1126,9 @@
      下に押し出されないようにする。 */
   .place-map-title { font-weight: 800; font-size: 1.05rem; margin: 0; flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   #place-map { height: 100%; border-radius: .65rem; }
-  /* 雨雲レーダーの重ね表示（各地図共通）。地図の上に重なる操作部品は
+  /* 雨雲レーダーの操作部品と凡例は index.html に置き、route.js の createRainRadar で制御する。
+     変更時は詳細（map.js）・場所（places.js）・行程／経路（route.js）の三つで確認する。
+     地図の上に重なる操作部品は
      土台（.place-map-stage／.map-stage）を基準に絶対配置し、地図の
      操作を邪魔しないよう土台はクリックを通す。 */
   .place-map-stage { position: relative; flex: 1 1 auto; height: 34rem; min-height: min(12rem, 28vh); }
@@ -1135,7 +1145,7 @@
   .radar-legend-title { margin: 0 0 .3rem; font-size: .8rem; font-weight: 700; }
   .radar-legend-bar { width: 8.5rem; height: .55rem; border-radius: 999px; background: linear-gradient(90deg, #8fd0f5, #2e9bff, #37d67a, #f7e733, #f79c33, #e93a2e); }
   .radar-legend-scale { display: flex; justify-content: space-between; margin: .2rem 0 0; font-size: .72rem; color: var(--muted); }
-  /* 詳細の地図の凡例（右下の小さいカード、Leaflet コントロール）。
+  /* 詳細の地図の凡例（右下の小さいカード、map.js が作る Leaflet コントロール）。
      印は実際のピンと同じ .map-pin-stop を使い、色・形を一致させる。
      カードの上でも地図を掴めるようクリックは通す。 */
   .map-stop-legend { padding: .45rem .6rem; border-radius: .5rem; background: rgba(251, 249, 243, .94); box-shadow: 0 2px 8px rgba(38, 36, 31, .3); pointer-events: none; }
@@ -1277,14 +1287,15 @@
   #home-place-modal .home-place-save:hover { background: var(--primary-dark); }
   #home-place-modal .home-place-save:disabled { background: #54524b; border-color: #54524b; }
   #home-place-modal .family-board-result-btn { border-radius: .7rem; min-height: max(44px, 2.75rem); }
-  /* 行き先：黒地＋金の縁のしずくピン（先端が場所の座標）の上に、
+  /* 行き先（places.js・route.js の divIcon 共通）：黒地＋金の縁のしずくピン（先端が場所の座標）の上に、
      同じ配色の「行き先」バッジを重ねる。バッジの文字は長い施設名でも
      1行で省略する（名前折り返しの統一ルール）。 */
   .place-pin-wrap { position: relative; width: 40px; height: 54px; }
   .place-pin { position: absolute; top: 0; left: 50%; transform: translateX(-50%); display: inline-block; background: #26251f; color: var(--primary-ink); font-weight: 800; font-size: .8rem; border: 1.5px solid var(--accent); border-radius: 999px; padding: .18rem .6rem; box-shadow: 0 1px 6px rgba(38, 36, 31, .45); white-space: nowrap; max-width: 70vw; overflow: hidden; text-overflow: ellipsis; }
   .place-pin-mark { position: absolute; bottom: 0; left: 50%; width: 26px; height: 26px; transform: translateX(-50%) rotate(-45deg); background: #26251f; border: 2.5px solid var(--accent); border-radius: 50% 50% 50% 0; box-shadow: 0 1px 5px rgba(38, 36, 31, .45); box-sizing: border-box; }
   .place-pin-mark::after { content: ""; position: absolute; top: 6px; right: 6px; bottom: 6px; left: 6px; inset: 6px; border-radius: 50%; background: var(--accent); }
-  /* 地図ピッカーの施設ピン。バス停ピン（黒丸＋金の縁）より目立たない
+  /* places.js が作る地図ピッカーの施設ピン。銅像の印は行き先のピンと共通。
+     バス停ピン（黒丸＋金の縁）より目立たない
      よう、一回り小さい白丸＋黒の縁＋金の芯にする。名前ラベルも小さめの
      チップにして、地図がごちゃごちゃしないようにする。 */
   .map-pin-pirate {
@@ -1295,6 +1306,8 @@
   .place-pin-pirate { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); }
   .map-poi-pin { width: 13px; height: 13px; border-radius: 50%; background: var(--surface); border: 2px solid #26251f; box-shadow: 0 1px 3px rgba(38, 36, 31, .4); position: relative; box-sizing: border-box; }
   .map-poi-pin::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--accent); }
+  /* Leaflet が付ける .leaflet-tooltip と places.js が指定する .map-poi-label は改名しない。
+     上書きはこの組み合わせに限り、ほかのツールチップに広げない。 */
   .leaflet-tooltip.map-poi-label { background: rgba(251, 249, 243, .94); border: 1px solid var(--line); color: var(--ink); font-weight: 700; font-size: 11px; line-height: 1.3; padding: 1px 7px; border-radius: 999px; box-shadow: 0 1px 4px rgba(38, 36, 31, .25); }
   .leaflet-tooltip.map-poi-label::before { display: none; }
   /* 便の詳細・行程・かんたんモードでリストの初期化を共通化。 */
