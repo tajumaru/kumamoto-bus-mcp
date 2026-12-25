@@ -1693,11 +1693,9 @@
   .my-route-head { display: flex; align-items: center; gap: .4rem; margin-bottom: .7rem; }
   #my-route-title { flex: 1; margin: 0; font-size: 1.3rem; }
   #my-route-cancel { flex: none; min-height: 44px; padding: 0 .2rem; border: 0; background: transparent; box-shadow: none; color: inherit; font-size: .9rem; }
-  #my-route-form:has(#my-route-search:not([hidden])) { padding: .9rem; }
+  /* 外側の .8rem と枠線 1px を含めて片側 2rem。Chromium の端数切り捨てを .01px 補う。 */
+  #my-route-form:has(#my-route-search:not([hidden])) { padding: .9rem; padding-inline: calc(1.2rem - .99px); }
   #my-route-clear { flex: none; background: transparent; border: 0; box-shadow: none; padding: .3rem; min-height: 44px; }
-  @media (max-width: 380px) {
-    #my-route-form:has(#my-route-search:not([hidden])) { padding-inline: .3rem; }
-  }
   #my-route-query-label { display: block; margin-bottom: .4rem; }
   #my-route-search-results:empty { margin: 0; }
   #my-route-search { width: 100%; min-width: 0; }

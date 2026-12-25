@@ -49,7 +49,8 @@ assert.match(allWidths, /^\s*\.route-group\s*\{[^}]*padding:\s*\.9rem \.8rem 1re
 const narrowCss = (cleanCss.match(mediaRule) ?? [])
   .filter(rule => /^@media\s*\(max-width:\s*380px\)/.test(rule)).join("\n");
 assert.doesNotMatch(narrowCss, /\.route-group:has\(#place-form\)/);
-assert.match(narrowCss, /#my-route-form:has\(#my-route-search:not\(\[hidden\]\)\)\s*\{\s*padding-inline:\s*\.3rem;/);
+assert.match(allWidths, /^\s*#my-route-form:has\(#my-route-search:not\(\[hidden\]\)\)\s*\{\s*padding:\s*\.9rem;\s*padding-inline:\s*calc\(1\.2rem - \.99px\);\s*\}/m);
+assert.doesNotMatch(narrowCss, /#my-route-form:has\(#my-route-search:not\(\[hidden\]\)\)/);
 assert.match(allWidths, /\.route-time \.seg\s*\{\s*margin:\s*0;\s*\}/);
 
 // --- 4. 余白と見出しの統一 ---
