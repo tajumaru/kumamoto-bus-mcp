@@ -76,13 +76,13 @@ assert.equal(banner.children[1].open, true, "開いていたまとまりが閉�
 
 console.log("test-alertsbanner: ok");
 
-// 同じ見出しは1つにまとまる（2026-12-16 本人指示）。
+// 2026-12-25 本人指示：遅れだけの案内は除き、迂回を含む同じ見出しは引き続きまとめる。
 {
   const b2 = makeNode("aside");
   renderAlertsBanner(b2, [
-    { header: "バスの遅れにつきまして", description: "A社の説明" },
+    { header: "バスの遅れにつきまして", description: "A社は迂回" },
     { header: "運休のお知らせ", description: "一部運休しています" },
-    { header: "バスの遅れにつきまして", description: "B社の説明" },
+    { header: "バスの遅れにつきまして", description: "B社は迂回" },
   ]);
   const boxes = b2.children.filter(c => c.tag === "details");
   assert.equal(boxes.length, 2, "同じ見出しが1つにまとまっていない");
@@ -96,21 +96,37 @@ const touch = {
   header: "タッチ決済がご利用いただけます",
   description: "【タッチ決済対応】熊本のバスでは、クレジットカード等のタッチ決済で運賃がお支払いいただけます。小銭不要でスムーズに移動が可能です。ぜひご利用ください。",
 };
-const delay = { header: "バスの遅れ", description: "10分遅れています。" };
-// 遅延と遅れは最初に出た位置にまとめ、運休は別に表示する。
+// 2026-12-25 本人指示：遅れだけなら枠ごと隠し、運休が届いたら運休だけを表示する。
+const delay = {
+  header: "渋滞による遅れ",
+  description: "多くの便が、渋滞の影響で遅れて運行しております。また、始発地時点で大きく遅れて出発する便もございます。お急ぎのところ申し訳ございません。",
+};
+renderAlertsBanner(banner, [delay]);
+assert.equal(banner.hidden, true);
+assert.deepEqual(banner.children.map(node => node.tag), ["h2"]);
+
+renderAlertsBanner(banner, [delay, alertsA()[0]]);
+assert.equal(banner.hidden, false);
+assert.equal(banner.children.length, 2);
+assert.deepEqual(banner.children[1].children.map(node => node.text), ["運休のお知らせ", "一部運休しています"]);
+
+// 他の情報を含む遅延と遅れは最初に出た位置にまとめ、運休は別に表示する。
+const mixed = { header: "工事による遅れ", description: "10分遅れています。" };
 renderAlertsBanner(banner, [
-  { header: "遅延のご案内", description: "A社の説明" },
+  { header: "遅延のご案内", description: "A社は迂回" },
   { header: "運休のお知らせ", description: "一部運休しています" },
-  { header: "バスの遅れにつきまして", description: "B社の説明" },
+  { header: "バスの遅れにつきまして", description: "B社は迂回" },
   delay,
+  { header: "遅延", description: "10分遅れています。" },
+  mixed,
 ]);
 const boxes = banner.querySelectorAll("details.alert");
 assert.equal(boxes.length, 2);
 assert.deepEqual(boxes[0].children.map(node => [node.tag, node.text]), [
   ["summary", "遅れのご案内"],
-  ["p", "A社の説明"],
-  ["p", "B社の説明"],
-  ["p", delay.description],
+  ["p", "A社は迂回"],
+  ["p", "B社は迂回"],
+  ["p", mixed.description],
 ]);
 assert.deepEqual(boxes[1].children.map(node => node.text), ["運休のお知らせ", "一部運休しています"]);
 
@@ -118,12 +134,12 @@ renderAlertsBanner(banner, [touch]);
 assert.equal(banner.hidden, true);
 assert.equal(banner.querySelectorAll().length, 0);
 
-renderAlertsBanner(banner, [touch, delay]);
+renderAlertsBanner(banner, [touch, mixed]);
 assert.equal(banner.hidden, false);
 assert.equal(banner.querySelectorAll().length, 1);
-assert.deepEqual(banner.children[1].children.map(node => node.text), ["遅れのご案内", delay.description]);
+assert.deepEqual(banner.children[1].children.map(node => node.text), ["遅れのご案内", mixed.description]);
 const rebuilds = banner.rebuilds;
-renderAlertsBanner(banner, [delay]);
+renderAlertsBanner(banner, [mixed]);
 assert.equal(banner.hidden, false);
 assert.equal(banner.rebuilds, rebuilds);
 assert.equal(banner.children[1].children[0].text, "遅れのご案内");
@@ -135,7 +151,7 @@ assert.equal(banner.hidden, false);
 
 // 本文の空白は表示時だけ整え、配信された文言は残す。
 function renderedBody(description) {
-  const alert = { ...delay, description };
+  const alert = { header: "運行のお知らせ", description };
   renderAlertsBanner(banner, [alert]);
   assert.equal(alert.description, description);
   return banner.children[1].children.find(node => node.tag === "p").text;

@@ -465,9 +465,16 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
   document.addEventListener("DOMContentLoaded", paintCachedAlerts);
 }
 
+// 2026-12-25 本人指示：ホームでは遅れだけの案内を隠し、運休・迂回などを含む案内は残す。
+function isDelayOnlyNotice({ header, description }) {
+  const other = /運休|迂回|停車|工事|中止|取りやめ|見合わせ|再開|通常運行|平常運行|予定変更|取消|取り消|解除|ダイヤ改正|臨時/;
+  return /遅れ|遅延/.test(header) && !other.test(header) && !other.test(description);
+}
+
 function renderAlertsBanner(banner, alerts) {
   updateStopNotices(alerts);
-  const visible = alerts.filter(alert => !isTouchPaymentNotice(alert.description));
+  const visible = alerts.filter(alert =>
+    !isTouchPaymentNotice(alert.description) && !isDelayOnlyNotice(alert));
   const related = relatedAlerts(visible);
   const ordered = visible.sort((a, b) => Number(related.has(b)) - Number(related.has(a)));
   const signature = JSON.stringify(ordered.map(alert =>
