@@ -60,6 +60,10 @@ assert.ok(css.includes("h2 { font-size: 1.55rem; }"),
   "見出しの大きさ（h2: 1.55rem）が明示されていない");
 
 // 複数の画面で共有する基本ルールの宣言を固定する。
+assert.ok(css.includes(`.tl-dot { flex: none; width: .8rem; height: .8rem; border-radius: 50%; border: 3px solid var(--primary); background: var(--surface); margin-top: .28rem; position: relative; z-index: 1; }`),
+  ".tl-dot の基本ルールが変更されている");
+assert.ok(css.includes(`.tl-dot.tl-walk, .tl-dot.tl-tram { border: none; background: none; border-radius: 0; margin-top: .1rem; color: var(--muted); }`),
+  "徒歩・市電のドットの共通ルールが変更されている");
 assert.ok(css.includes(`.bus { background: white; border: 1px solid var(--line); border-radius: 1rem; padding: .8rem .9rem; margin-top: .6rem; box-shadow: 0 3px 10px rgba(38, 36, 31, .09); }`),
   ".bus の基本ルールが変更されている");
 assert.ok(css.includes(`.bus .row .dest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }`),
