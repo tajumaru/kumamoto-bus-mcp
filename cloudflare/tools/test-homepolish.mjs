@@ -80,6 +80,18 @@ assert.ok(css.includes(`.bus time, .bus .cd, .fd-next-tag, #bus-status, .tl-chip
 assert.ok(css.includes(`.route-group { background: white; border: 1px solid var(--line); border-radius: 1.25rem;
     padding: .9rem .8rem 1rem; box-shadow: 0 2px 10px rgba(60, 45, 5, .05); }`),
   ".route-group の基本ルールが変更されている");
+assert.ok(css.includes(`#bousai-banner.bousai-advisory, #simple-bousai.bousai-advisory { background: #f7d54d; color: var(--ink); }`),
+  "通常・かんたん共通の注意報の色が変更されている");
+assert.ok(css.includes(`#bousai-banner.bousai-warning, #simple-bousai.bousai-warning { background: var(--alert); color: #fff; }`),
+  "通常・かんたん共通の警報の色が変更されている");
+assert.ok(css.includes(`#bousai-banner.bousai-special, #simple-bousai.bousai-special { background: #4a148c; color: #fff; }`),
+  "通常・かんたん共通の特別警報の色が変更されている");
+assert.ok(css.includes(`#bousai-banner.bousai-advisory { padding: .55rem 1rem; }`),
+  "通常モードの注意報の余白が変更されている");
+assert.ok(css.includes(`.route-cards-toggle .fold-chev, .route-fold .fold-chev { margin-left: auto; font-size: 1rem; }`),
+  "バス候補と経路の開閉記号の共通ルールが変更されている");
+assert.ok(css.includes(`.route-list, .simple-route-list { list-style: none; padding: 0; margin: 0; }`),
+  "通常・かんたん共通のリストの初期化が変更されている");
 assert.ok(css.includes(`main, footer { max-width: 54rem; margin: auto; padding: 1rem; }`),
   "main, footer の基本ルールが変更されている");
 assert.ok(css.includes(`input, button { font: inherit; }`),
