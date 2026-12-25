@@ -223,6 +223,7 @@
   #delay-map-entry small { display: block; font-size: .85rem; font-weight: 400; color: var(--muted); }
   body.roasso-win #delay-map-entry small { color: inherit; }
   .duty-entry-arrow { margin-left: auto; }
+  /* aside は防災情報や運行情報などの案内に共通のため現状維持。 */
   aside { background: var(--warn); }
   #data-update { font-weight: 700; }
   #data-update button { margin-left: .5rem; padding: .3rem .6rem; }
@@ -343,6 +344,7 @@
   .route-time .seg + .seg { margin-top: .9rem; }
   .route-time .seg + .row { margin-top: .9rem; }
   /* 出発／到着の切り替えは、1本のバーに収めたセグメント型にする。 */
+  /* .seg は行き方検索フォームの時刻と日付の切り替え専用（index.html）のため現状維持。 */
   .seg { display: flex; border: 1.5px solid var(--primary); border-radius: 999px; overflow: hidden; }
   .seg button { flex: 1; border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: .45rem .4rem; font-weight: 600; min-height: 44px; }
   .seg button + button { border-left: 1.5px solid var(--primary); }
@@ -656,6 +658,7 @@
   @keyframes geo-refresh-spin { to { transform: rotate(360deg); } }
   .sub-actions button { border: 0; background: transparent; color: var(--muted); }
   .sub-actions button[aria-pressed="true"] { background: transparent; color: var(--ink); }
+  /* .filters は発車一覧の絞り込み専用（departures.js）のため現状維持。 */
   .filters { flex-basis: 100%; }
   .filters .row { gap: .35rem; }
   .filters .row + .row { margin-top: .45rem; }
@@ -1037,6 +1040,7 @@
   /* 全便一覧のカードと送信リストのボタンは画面外の描画を省く。 */
   .bus.fd-card { content-visibility: auto; contain-intrinsic-size: auto 100px; }
   .fd-next-tag { flex: none; margin-left: auto; white-space: nowrap; font-weight: 800; color: #b7481d; }
+  /* .go は発車一覧の「経由を見る」専用（departures.js）のため現状維持。 */
   .go { color: var(--accent); font-weight: 700; margin-left: auto; white-space: nowrap; }
   /* 各画面に共通の時刻。ホームでは上の大きな文字指定が優先される。 */
   .bus time { font-size: 1.3rem; font-weight: 750; }
@@ -1378,6 +1382,7 @@
      点いたかどうか判別しにくいため（色覚点検 2026-12-07）。 */
   .tomarimasu.lit { background: #2a0a12; border-color: #2a0a12; }
   .tomarimasu.lit .tomarimasu-window { background: #d8113f; color: #fff; outline: 3px solid #fff; outline-offset: 2px; }
+  /* .badge は発車一覧の通常カードと fd-card で共用（departures.js）するため現状維持。 */
   .badge { background: var(--primary); color: var(--primary-ink); border-radius: .35rem; padding: .05rem .5rem; font-size: .78rem; font-weight: 800; letter-spacing: .06em; }
   .clickable { cursor: pointer; }
   /* 「トップへ戻る」は本文の右下に重なってリンクやボタンを隠さないよう、
