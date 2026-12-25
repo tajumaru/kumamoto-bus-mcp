@@ -21,7 +21,7 @@ async function loadChunks(read, kind, indices, total, count) {
 const normalize = s => s.trim().normalize("NFKC").toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96));
 const label = s => s.name + (s.pf ? ' ' + s.pf + '番' : '') + ' (' + s.id + ')';
 const agencyNames = { dentetsu: '熊本電鉄', kumabus: '熊本バス', sankobus: '産交バス', toshibus: '熊本都市バス' };
-const missing = 'バス停・施設が見つかりません。熊本市とその周辺を含む収録地域のバスが対象です。';
+const missing = 'バス停・施設が見つかりません。熊本市とその周辺を含む収録地域のバスが対象です。バス停名の一部や読み、近くの施設の正式名で探し直してください。';
 const meters = ([x, y], [u, v]) => Math.hypot((x - u) * 111000, (y - v) * 93400);
 const placeId = p => 'poi:' + p[1] + ',' + p[2] + ':' + normalize(p[0]);
 const placeLabel = p => p[0] + (p[3] ? ' ' + p[3] : '') + ' (' + placeId(p) + ')';
@@ -211,11 +211,11 @@ function prediction(rt, bus, now) {
       (byStop?.seq == null || byStop.seq === seq ? byStop : null);
     // 到着情報だけの停留所では停車時間を判断できない。
     const delay = event ? event.depDelay : live.delay;
-    const at = event?.dep ?? (bus.scheduled + (delay ?? NaN));
+    const at = event?.dep ?? (Number.isFinite(delay) ? bus.scheduled + delay : NaN);
     if (Number.isFinite(at)) {
       const seconds = at - bus.scheduled;
       const length = Math.abs(seconds);
-      let status = '定刻';
+      let status = '定刻通り';
       if (length >= 60) status = Math.round(length / 60) + '分' + (seconds > 0 ? '遅れ' : '早い');
       else if (length > 0) status = length + '秒' + (seconds > 0 ? '遅れ' : '早着');
       return { at, status: status + '（運行情報 ' + timestamp(live.delayAt) + '）' };
@@ -242,6 +242,9 @@ function alight(calls, position, targets, origins, times, group, trip) {
 }
 
 export async function lookup(env, url, name, args, now) {
+  if ([args.query, args.stop, args.destination].some(value => value && /市電|路面電車/.test(value))) {
+    return '熊本のバス専用です。市電（路面電車）は案内できません。バスを調べる場合はバス停名や施設名を指定してください。';
+  }
   let version;
   const shared = new Map();
   function read(path) {

@@ -32,6 +32,9 @@ assert.equal(await challenge.text(), env.OPENAI_APPS_CHALLENGE);
 for (const page of ['privacy', 'terms', 'support']) {
   const html = (await asset('/' + page + '.html')).toString();
   assert.match(html, /くまもとバスどこ？/);
+  assert.match(html, /<title>.+くまもとバスどこ？/);
+  assert.match(html, /width=device-width/);
+  if (page === 'privacy') assert.match(html, /OpenAI.*保存しません.*利用回数の制限.*IPアドレス/);
   if (page === 'support') {
     assert.match(html, /yuake\.doa@gmail\.com/);
     assert.match(html, /instagram\.com\/noru\.kuma/);
@@ -57,6 +60,7 @@ assert.equal((await rpc('tools/call', { name: 'unknown', arguments: {} })).error
 assert.equal((await rpc('initialize')).error.code, -32602);
 const init = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } };
 const initialized = (await rpc('initialize', init)).result;
+assert.match(initialized.instructions, /市電.*ツールを使わず.*バスのみ/);
 assert.equal(initialized.protocolVersion, init.protocolVersion);
 assert.match(initialized.instructions, /熊本市とその周辺のバス専用/);
 assert.match(initialized.instructions, /熊本以外.*ツールで探したりウェブの情報で回答したりせず.*対象は熊本のバスだけです/);
@@ -114,10 +118,10 @@ assert.equal(notification.status, 202);
 assert.equal(await notification.text(), '');
 const { tools } = (await rpc('tools/list')).result;
 const purposes = {
-  search_stops: [/バス停.*候補/, /施設.*最寄り/],
-  next_buses: [/今から.*発車見込み/, /遅れ/, /バス停の名前だけ.*行き先の指定は不要/, /○○から次のバスはいつ？.*行き先を聞き返さず.*呼び出して/],
-  timetable: [/曜日別時刻表/, /時間帯/, /前回の応答に書かれた offset をそのまま/, /offset を飛ばさない/],
-  direct_routes: [/バス停.*直通便/, /時刻.*系統/, /乗り換えは扱いません/],
+  search_stops: [/バス停.*候補/, /施設.*最寄り/, /同じquery.*offset/],
+  next_buses: [/direct_routes/, /今から.*発車見込み/, /遅れ/, /バス停の名前だけ.*行き先の指定は不要/, /○○から次のバスはいつ？.*行き先を聞き返さず.*呼び出して/],
+  timetable: [/今日から21日後まで/, /曜日別時刻表/, /時間帯/, /前回の応答に書かれた offset をそのまま/, /offset を飛ばさない/],
+  direct_routes: [/next_buses/, /バス停.*直通便/, /時刻.*系統/, /乗り換えは扱いません/],
 };
 assert.deepEqual(tools.map(t => t.name).sort(), Object.keys(purposes).sort());
 for (const tool of tools) {
@@ -126,6 +130,12 @@ for (const tool of tools) {
 }
 assert.equal((await rpc('tools/call', { name: 'timetable', arguments: { stop: '通町筋', day: '平日', hour: -1 } })).error.code, -32602);
 assert.equal((await rpc('tools/call', { name: 'next_buses', arguments: { stop: '通町筋', cookie: 'x' } })).error.code, -32602);
+
+for (const args of [{ day: '日曜' }, { day: '土曜', hour: 30 }]) {
+  const { error } = await rpc('tools/call', { name: 'timetable', arguments: { stop: '通町筋', ...args } });
+  assert.equal(error.code, -32602);
+  assert.match(error.message, /平日・土曜・日祝.*0〜29/);
+}
 
 // 最新の収録データで提出例が成立するか。日本の水曜朝に固定し、曜日指定は時刻表だけに使う。
 const data = JSON.parse(await asset('/data.json'));
@@ -136,6 +146,22 @@ Date.now = () => at;
 const stop = '保田窪一丁目';
 const destination = '通町筋';
 const weekday = { stop, day: '平日' };
+for (const [name, args] of [
+  ['search_stops', { query: '市電' }], ['next_buses', { stop: '市電 通町筋' }],
+  ['next_buses', { stop, destination: '路面電車' }], ['timetable', { ...weekday, stop: '市電' }],
+  ['direct_routes', { stop, destination: '市電 通町筋' }],
+]) {
+  const response = await call(name, args);
+  assert.match(response, /バス専用.*市電.*案内できません/);
+  assert.doesNotMatch(response, /予定|見込み|方面例|期間内の便/);
+}
+assert.match(await call('search_stops', { query: '健軍電停前' }), /健軍電停前 .*方面例/);
+const failed = await worker.fetch(new Request(base + '/mcp', { method: 'POST',
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+    params: { name: 'next_buses', arguments: { stop } } }) }), { ASSETS: { fetch: () => Response.error() } });
+const failure = (await failed.json()).result;
+assert.equal(failure.isError, true);
+assert.match(failure.content[0].text, /^2027-01-06 07:00:00（日本時間）時点\n.*取得できません.*再度/);
 const shops = await call('search_stops', { query: 'ローソン' });
 assert.match(shops, /複数.*選んでください.*offset=20/);
 const ids = [...shops.matchAll(/\((poi:[^)]+)\) 最寄り/g)].map(m => m[1]);
@@ -153,7 +179,11 @@ assert.match(first, /残り[1-9]\d*件.*offset=20/);
 assert.match(first, /熊本電鉄 方面例/);
 const second = await call('search_stops', { query: terminal, offset: 20 });
 assert.ok(!second.includes(first.split('\n')[1]));
-assert.match(await call('next_buses', { stop: '今泉三差路' }), /離れて.*選んで/);
+const apart = await call('next_buses', { stop: '今泉三差路' });
+assert.match(apart, /離れて.*選んで/);
+const stopIds = [...apart.matchAll(/\(([^)]+)\) .*方面例/g)].map(m => m[1]);
+assert.ok(new Set(stopIds).size > 1);
+assert.doesNotMatch(await call('next_buses', { stop: stopIds[0] }), /選んで|見つかりません/);
 assert.match(await call('search_stops', { query: '阿蘇医療センター' }), /バス停を優先/);
 const jasm = await call('search_stops', { query: 'JASMまえ' });
 assert.match(jasm, /JASM前/);
@@ -202,7 +232,7 @@ assert.match(hour, /07:\d\d/);
 assert.ok(hour.split('\n').slice(1).every(line => line.startsWith('07:')));
 
 // 審査材料の不成立例 1〜3
-const missing = 'バス停・施設が見つかりません。熊本市とその周辺を含む収録地域のバスが対象です。';
+const missing = 'バス停・施設が見つかりません。熊本市とその周辺を含む収録地域のバスが対象です。バス停名の一部や読み、近くの施設の正式名で探し直してください。';
 assert.equal(await call('next_buses', { stop: '東京駅' }), missing);
 const from = '水前寺駅通り';
 const to = 'すずかけ台';
@@ -345,9 +375,13 @@ delete update.stops;
 const filtered = async () => (await query('next_buses', { destination: 'a:2' })).split('\n')[0];
 const unknown = expectedNext[0].replace(' 見込み', ' → 終点 (a:2) 見込み');
 assert.match(await filtered(), /→ 終点 .*見込み 2027-01-06 08:02:00 あと62分 2分遅れ/);
-for (const [delay, status] of [[-90, '2分早い'], [-59, '59秒早着'], [0, '定刻'], [59, '59秒遅れ'], [60, '1分遅れ']]) {
+for (const [delay, status] of [[-90, '2分早い'], [-59, '59秒早着'], [0, '定刻通り'], [59, '59秒遅れ'], [60, '1分遅れ']]) {
   update.delay = delay;
   assert.ok((await filtered()).includes(status + '（運行情報'), status);
+}
+for (const delay of [null, false, undefined]) {
+  update.delay = delay;
+  assert.equal(await filtered(), unknown);
 }
 update.delay = 120;
 stale = true;
@@ -388,4 +422,7 @@ assert.match(weekdays, /b 収録なし/);
 assert.match(weekdays, /08:00 .*20270107.*を除く/);
 assert.doesNotMatch(weekdays, /20270111|09:15/);
 assert.match(await query('timetable', { day: '日祝' }), /09:15 .*20270111.*祝/);
+assert.match(weekdays, /20270106〜20270127/);
+departures[0].push([1799, 0, 0, 3]);
+assert.match(await query('timetable', { day: '土曜', hour: 29 }), /20270109〜20270123.*\n29:59 /);
 console.log('test-mcp OK（4ツール、審査8件、運行情報、日付別の便、ドメイン確認）');

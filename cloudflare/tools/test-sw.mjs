@@ -24,7 +24,7 @@ try {
 
 // --- キャッシュまわり（既存の fetch ハンドラを壊していないこと） ---
 const runtimeScripts = ["/js/qr.js", "/js/simple.js", "/js/route.js"];
-const expectedCache = "busdoko-v588";
+const expectedCache = "busdoko-v589";
 assert.ok(sw.includes(`const CACHE_NAME = "${expectedCache}";`), `キャッシュ名は ${expectedCache}`);
 assert.ok(sw.includes('addEventListener("fetch"'), "fetch ハンドラがある");
 assert.ok(sw.includes('url.pathname.startsWith("/api/")'), "/api/ をキャッシュしない分岐が残っている");
