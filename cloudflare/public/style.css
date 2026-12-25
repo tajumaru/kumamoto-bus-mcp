@@ -159,7 +159,16 @@
   /* セクション見出しの大きさは全画面で1つに固定する（2026-12-06 洗練）。
      ブラウザ既定（1.5em）任せだと置かれた文脈で微妙にずれうるため、
      ホームのモックと同じ 1.55rem を明示する。カードの余白は
-     section, aside の padding: 1rem で既に統一されている。 */
+     section, aside の padding: 1rem で既に統一されている。
+
+     section, aside と .route-group の値は多くの画面で共有する土台。個別画面のために変えない。
+     .route-group は設定では section、経路検索とホーム編集では div に付く。
+     お迎え追跡と送信リストでは実行時に section のクラスを切り替える。
+     padding はどちらもクラス指定が優先し、要素指定の margin-bottom は section にだけ効く。
+     変更が届く画面が異なるため、個別調整は親や状態を示すセレクタで絞る。
+     例：.route-group:has(#place-form)、#my-route-form:has(#my-route-search:not([hidden]))
+     土台の宣言は tools/test-homepolish.mjs で文字列ごと固定している。
+     土台自体を変えるときは同じ PR でテストも更新し、影響する全画面を PR 本文に列挙する。 */
   h2 { font-size: 1.55rem; }
   .search-heading { display: flex; align-items: center; gap: .2em; }
   .led h1 { margin: 0; }
@@ -285,7 +294,8 @@
   /* ①のまとまり：入力→行き先カード→時間指定を1つの枠に収め、
      「行き先と時間を決める」段として見せる。枠の中では要素どうしを
      区切り線で割らず、余白だけで続ける（2026-12-06 本人指摘：
-     時間が①と分離して見える）。 */
+     時間が①と分離して見える）。
+     .route-group は他画面でも共有する。個別調整は上の section, aside の前の方針に従う。 */
   .route-group { background: white; border: 1px solid var(--line); border-radius: 1.25rem;
     padding: .9rem .8rem 1rem; box-shadow: 0 2px 10px rgba(60, 45, 5, .05); }
   /* 行き先パネルだけ左右の余白と枠幅をなくし、バス停検索と同じ幅にする。 */
