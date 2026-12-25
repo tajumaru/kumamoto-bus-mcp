@@ -435,16 +435,13 @@
   #itinerary-steps .tl-name, #itin-detail-list .tl-name { font-weight: 700; font-size: 1.05rem; }
   #itinerary-steps .guide-sub, #itinerary-steps .guide-live, #itinerary-steps .guide-caution, #itin-detail-list .guide-sub, #itin-detail-list .guide-caution { flex: 1 1 100%; }
   #itinerary-steps li.itin-divider .tl-dot, #itin-detail-list li.itin-divider .tl-dot { visibility: hidden; }
-  /* 徒歩区間の行は、点の代わりに歩く人のマーク（インラインSVG）を出す。
-     区切り行では通常の点は隠れるが、マークは見せる。色は副文と同じ
-     muted に寄せ、線の中心に重なるよう少し左へ寄せる。 */
-  .tl-dot.tl-walk { border: none; background: none; border-radius: 0; margin-top: .1rem; color: var(--muted); }
+  /* 時系列表示のドット：徒歩・市電は後述の .tl-dot の丸い枠と背景を消し、
+     副文と同じ色のマーク（インラインSVG）を線の中心に重ねる。 */
+  .tl-dot.tl-walk, .tl-dot.tl-tram { border: none; background: none; border-radius: 0; margin-top: .1rem; color: var(--muted); }
+  /* 徒歩のマークは区切り行でも表示する。 */
   #itinerary-steps li.itin-divider .tl-dot.tl-walk, #itin-detail-list li.itin-divider .tl-dot.tl-walk { visibility: visible; }
   .tl-dot.tl-walk svg { display: block; width: 1.15rem; height: 1.15rem; margin-left: -.18rem; }
-  /* 市電に乗る行は、点の代わりに市電のマーク（インラインSVG）を出す。
-     歩くマークと同じ大きさ・色（muted）にそろえる。乗車行の塗り点の
-     規則（li.boarding .tl-dot）より優先させるため、そちらも打ち消す。 */
-  .tl-dot.tl-tram { border: none; background: none; border-radius: 0; margin-top: .1rem; color: var(--muted); }
+  /* 市電のマークは乗車行でも背景を消すため、後述の li.boarding .tl-dot より詳細度を高くする。 */
   li.boarding .tl-dot.tl-tram { background: none; }
   .tl-dot.tl-tram svg { display: block; width: 1.15rem; height: 1.15rem; margin-left: -.18rem; }
   #itinerary-steps li.itin-break::before, #itin-detail-list li.itin-break::before { display: none; }
@@ -1303,7 +1300,9 @@
   .route-list li:first-child::before { top: 55%; }
   .route-list li:last-child::before { bottom: 55%; }
   .route-list time { font-variant-numeric: tabular-nums; width: 3.4rem; flex: none; font-weight: 650; }
+  /* 時系列表示のドット：経路と便詳細に共通の形と配置。徒歩・市電のマークは上の .tl-walk・.tl-tram で指定する。 */
   .tl-dot { flex: none; width: .8rem; height: .8rem; border-radius: 50%; border: 3px solid var(--primary); background: var(--surface); margin-top: .28rem; position: relative; z-index: 1; }
+  /* 乗車地点はドットを主色で塗る。 */
   li.boarding .tl-dot { background: var(--primary); }
   li.boarding .tl-name { font-weight: 800; }
   li.passed { opacity: .5; }
@@ -1323,6 +1322,7 @@
   .tl-chip.nodrop { background: transparent; color: var(--muted); border: 1.5px solid var(--muted); }
   /* 「乗ってから約○分」：停名の下の行に回り込む、小さく薄い添え書き。 */
   .tl-ride { flex: 0 0 100%; font-size: .78rem; color: var(--muted); }
+  /* 現在位置はドットの背景と枠を強調する。 */
   li.now .tl-dot { background: #b7481d; border-color: #b7481d; }
   li.now .tl-name { font-weight: 800; }
   .tl-chip.now { background: #b7481d; }
@@ -1330,6 +1330,7 @@
   .now-summary.no-live { color: #6b675f; font-weight: 600; }
   .tl-chip.alight { background: #b7481d; }
   .tl-alight { flex: none; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: .15rem .55rem; margin-top: .1rem; }
+  /* 降車予定地はドットの枠だけを強調する。 */
   li.alight-target .tl-dot { border-color: #b7481d; }
   li.alight-target .tl-name { font-weight: 800; }
   .alight-banner { background: var(--alert); color: #fff; font-weight: 800; border-radius: .6rem; padding: .6rem .8rem; margin: .5rem 0 .1rem; }
