@@ -17,7 +17,7 @@
   },
   {
    "action": "click",
-   "selector": ".event-pop-card button:has-text(\"週末の当番医\")",
+   "selector": "#header-duty",
    "timeout": 15000
   },
   {

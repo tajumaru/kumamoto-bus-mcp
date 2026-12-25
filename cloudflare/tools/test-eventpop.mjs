@@ -339,13 +339,14 @@ const nightline = eventsJson.events?.[1];
       children: [],
       style: { props: {}, setProperty(k, v) { this.props[k] = v; } },
       classList: { add() {} },
-      setAttribute() {},
+      setAttribute(key, value) { this[key] = value; },
       addEventListener(_type, handler) { this.click = handler; },
       append(child) { this.children.push(child); },
       replaceChildren() { this.children.length = 0; },
     };
   }
-  const boxes = { "event-pop": element("div"),
+  const duty = element("button");
+  const boxes = { "event-pop": element("div"), "header-duty": duty,
     "nightbus-modal": element("div"), "nightbus-content": element("div"),
     "nightbus-title": element("p"), "nightbus-close": element("button") };
   boxes["nightbus-modal"].hidden = true;
@@ -517,15 +518,22 @@ const nightline = eventsJson.events?.[1];
   localTime = new Date("2026-12-18T17:00");
   await paint();
   assert.equal(normal.children.length, definition.length + 1);
+  assert.equal(duty.hidden, true);
+  const firstEvent = normal.children[1];
   available = true;
   await paint();
-  assert.equal(normal.children.at(-1).children[0].text, "🏥 週末の当番医");
+  assert.equal(normal.children.length, definition.length + 1);
+  assert.equal(normal.children[1], firstEvent, "当番医の表示でイベントを作り直さない");
+  assert.equal(duty.hidden, false);
+  assert.equal(duty.textContent, "＋ 週末の\n当番医");
+  assert.equal(duty["aria-label"], "週末の当番医");
   normal.children[0].click();
-  assert.equal(normal.children.length, 2);
-  normal.children[1].children[0].click();
+  assert.equal(normal.children.length, 1);
+  duty.onclick();
   assert.ok(dutyOpened);
   available = false;
   await paint();
+  assert.equal(duty.hidden, true);
   assert.equal(normal.children.length, 1, "受付終了後はお知らせだけ残す");
   available = true;
 
@@ -544,14 +552,20 @@ const nightline = eventsJson.events?.[1];
   ]) {
     localTime = new Date(time);
     await paint();
-    assert.equal(normal.hidden, !expected, time);
-    assert.equal(normal.children.length, expected ? 1 : 0, time);
-    if (expected) assert.equal(normal.children[0].children[0].text, "🏥 " + expected, time);
+    assert.equal(normal.hidden, true, time);
+    assert.equal(normal.children.length, 0, time);
+    assert.equal(duty.hidden, !expected, time);
+    if (expected) {
+      assert.equal(duty["aria-label"], expected, time);
+      assert.equal(duty.textContent, expected === "当番医" ? "＋ 当番医" : `＋ ${expected.slice(0, -3)}\n当番医`, time);
+    }
   }
 }
 
 // --- 配線と文言 ---
 {
+  const header = indexSource.match(/<header>([^]*?)<\/header>/)[1];
+  assert.match(header, /<div class="temp-row">[^]*?<button type="button" id="header-duty" hidden><\/button>\s*<\/div>/);
   assert.ok(indexSource.includes('id="event-pop"'), "通常モードの置き場が無い");
   assert.doesNotMatch(indexSource, /id="simple-event"/);
   assert.ok(indexSource.includes('id="nightbus-modal"'), "深夜バスのポップアップが無い");

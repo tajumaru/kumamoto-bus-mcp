@@ -27,7 +27,9 @@ const header = html.match(/<header>([\s\S]*?)<\/header>/)?.[1];
 const settings = html.match(/<main id="settings-view"[^>]*>([\s\S]*?)<\/main>/)?.[1];
 assert.ok(header && settings);
 assert.doesNotMatch(header, /class="themes"/);
-assert.equal(header.match(/<button/g)?.length, 2);
+const headerButtons = header.match(/<button[^>]*>/g);
+assert.equal(headerButtons?.length, 3);
+assert.equal(headerButtons[2], '<button type="button" id="header-duty" hidden>');
 assert.match(header, /id="service-type"[\s\S]*id="mode-simple" aria-label="かんたんモードにする" aria-pressed="false">あ<\/button>[\s\S]*id="mode-normal" aria-label="通常モードにする" aria-pressed="true">あ<\/button>/);
 assert.doesNotMatch(html, /id="family-dest-open"/);
 for (const toggle of ["data-font-toggle", "data-romaji-toggle"]) {
