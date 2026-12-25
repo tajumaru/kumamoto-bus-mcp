@@ -1,0 +1,308 @@
+{
+  "Home / main > section#stop-search-section": {
+    "padding-top": "16px",
+    "padding-right": "16px",
+    "padding-bottom": "16px",
+    "padding-left": "16px",
+    "margin-bottom": "16px",
+    "background-color": "rgb(251, 249, 243)",
+    "border-radius": "16px"
+  },
+  "Home / #stop-search-section h2.search-heading": {
+    "font-size": "24.8px",
+    "font-weight": "700",
+    "color": "rgb(38, 36, 31)",
+    "margin-bottom": "11.2px"
+  },
+  "Home / #stop-form .bar": {
+    "padding-top": "5.12px",
+    "padding-right": "5.12px",
+    "padding-bottom": "5.12px",
+    "padding-left": "12.8px",
+    "background-color": "rgb(255, 255, 255)",
+    "border-top-width": "1px",
+    "border-top-color": "rgb(216, 210, 189)",
+    "border-radius": "999px"
+  },
+  "Home / #stop-query": {
+    "min-height": "44px",
+    "font-size": "16px",
+    "color": "rgb(0, 0, 0)"
+  },
+  "Home / #stop-form .bar-go": {
+    "min-height": "44px",
+    "padding-top": "9.92px",
+    "padding-left": "11.2px",
+    "border-radius": "999px",
+    "background-color": "rgb(51, 50, 46)",
+    "color": "rgb(243, 239, 228)",
+    "font-size": "16px",
+    "font-weight": "700"
+  },
+  "Home / button#geo-button": {
+    "min-height": "auto"
+  },
+  "Home / .route-group:has(#place-form)": {
+    "padding-top": "14.4px",
+    "padding-right": "12.8px",
+    "padding-bottom": "16px",
+    "padding-left": "12.8px"
+  },
+  "Home / #bottom-bar": {
+    "padding-top": "6px",
+    "padding-right": "6px",
+    "padding-bottom": "6px",
+    "padding-left": "6px",
+    "background-color": "rgb(13, 11, 8)",
+    "border-top-width": "1px",
+    "border-top-color": "rgb(138, 109, 31)",
+    "border-radius": "16px",
+    "display": "grid",
+    "gap": "2px"
+  },
+  "Home / #bottom-home": {
+    "min-height": "58px",
+    "padding-top": "2px",
+    "padding-left": "0px",
+    "border-radius": "11px",
+    "background-color": "rgb(212, 175, 55)",
+    "color": "rgb(13, 11, 8)",
+    "font-size": "12.48px",
+    "font-weight": "700"
+  },
+  "Home / #bottom-favorites": {
+    "min-height": "58px",
+    "color": "rgb(248, 239, 215)",
+    "font-size": "12.48px"
+  },
+  "Route / .route-head h2.search-heading": {
+    "font-size": "24.8px",
+    "font-weight": "700",
+    "color": "rgb(38, 36, 31)",
+    "margin-bottom": "0px"
+  },
+  "Route / .route-group:has(#route-time)": {
+    "margin-bottom": "0px",
+    "background-color": "rgb(255, 255, 255)",
+    "border-radius": "20px"
+  },
+  "Route / #place-form .bar": {
+    "padding-top": "5.12px",
+    "padding-right": "5.12px",
+    "padding-bottom": "5.12px",
+    "padding-left": "12.8px",
+    "background-color": "rgb(255, 255, 255)",
+    "border-top-width": "1px",
+    "border-top-color": "rgb(216, 210, 189)",
+    "border-radius": "999px"
+  },
+  "Route / #place-form .bar-go": {
+    "min-height": "44px",
+    "padding-top": "9.92px",
+    "padding-left": "11.2px",
+    "border-radius": "999px",
+    "background-color": "rgb(51, 50, 46)",
+    "color": "rgb(243, 239, 228)",
+    "font-size": "16px",
+    "font-weight": "700"
+  },
+  "Route / #place-map-pick": {
+    "display": "flex",
+    "gap": "8px",
+    "min-height": "44px"
+  },
+  "Route / #route-time": {
+    "padding-top": "0px",
+    "padding-right": "0px",
+    "padding-bottom": "0px",
+    "padding-left": "0px",
+    "background-color": "rgba(0, 0, 0, 0)"
+  },
+  "Route / #route-time .seg": {
+    "display": "flex",
+    "gap": "normal",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "border-radius": "999px"
+  },
+  "Route / #route-time .seg button#time-day-tomorrow[aria-pressed=\"true\"]": {
+    "min-height": "44px",
+    "padding-top": "7.2px",
+    "padding-left": "6.4px",
+    "border-radius": "0px",
+    "background-color": "rgb(51, 50, 46)",
+    "color": "rgb(243, 239, 228)",
+    "font-size": "16px",
+    "font-weight": "700"
+  },
+  "Route / #time-day-today": {
+    "min-height": "44px",
+    "padding-top": "7.2px",
+    "padding-left": "6.4px",
+    "border-radius": "0px",
+    "background-color": "rgba(0, 0, 0, 0)",
+    "color": "rgb(51, 50, 46)",
+    "font-size": "16px",
+    "font-weight": "600"
+  },
+  "Route / #arrive-by-time": {
+    "min-height": "44px",
+    "font-size": "16px",
+    "border-radius": "999px"
+  },
+  "Favorites / #favorites-view": {
+    "padding-top": "12.8px",
+    "padding-right": "12.8px",
+    "padding-bottom": "12.8px",
+    "padding-left": "12.8px",
+    "background-color": "rgba(0, 0, 0, 0)"
+  },
+  "Favorites / .my-route-heading": {
+    "display": "block",
+    "gap": "normal"
+  },
+  "Favorites / #favorites-title": {
+    "font-size": "24.8px",
+    "font-weight": "700",
+    "color": "rgb(38, 36, 31)",
+    "margin-bottom": "0px"
+  },
+  "Favorites / .my-route-intro": {
+    "font-size": "14px",
+    "color": "rgb(93, 85, 74)",
+    "margin-bottom": "12px"
+  },
+  "Favorites / #my-route-add": {
+    "min-height": "50px",
+    "padding-top": "8px",
+    "padding-left": "15.2px",
+    "border-radius": "12px",
+    "background-color": "rgb(21, 24, 26)",
+    "color": "rgb(255, 255, 255)",
+    "font-size": "16px",
+    "font-weight": "750"
+  },
+  "Detail / #buses article.bus.clickable .go": {
+    "color": "rgb(201, 162, 39)",
+    "font-weight": "700"
+  },
+  "Detail / #details": {
+    "padding-top": "16px",
+    "padding-right": "18.4px",
+    "padding-bottom": "16px",
+    "padding-left": "18.4px",
+    "margin-bottom": "16px",
+    "background-color": "rgb(251, 249, 243)",
+    "border-radius": "16px"
+  },
+  "Detail / #details .stop-head": {
+    "display": "flex",
+    "gap": "6.4px"
+  },
+  "Detail / #detail-title": {
+    "font-size": "24.8px",
+    "font-weight": "700",
+    "color": "rgb(38, 36, 31)",
+    "margin-bottom": "0px"
+  },
+  "Detail / #detail-icons": {
+    "display": "flex",
+    "gap": "1.6px"
+  },
+  "Detail / #route-list": {
+    "padding-left": "0px",
+    "margin-top": "0px"
+  },
+  "Detail / #details .route-list li:not(.now,.boarding,.alight-target) .tl-dot": {
+    "background-color": "rgb(251, 249, 243)",
+    "border-top-width": "3px",
+    "border-top-style": "solid",
+    "border-top-color": "rgb(51, 50, 46)",
+    "border-radius": "50%"
+  },
+  "Settings / #settings-title": {
+    "font-size": "24.8px",
+    "font-weight": "700",
+    "color": "rgb(38, 36, 31)",
+    "margin-bottom": "11.2px"
+  },
+  "Settings / #settings-view section:has(#settings-display-title)": {
+    "padding-top": "14.4px",
+    "padding-right": "12.8px",
+    "padding-bottom": "16px",
+    "padding-left": "12.8px",
+    "margin-bottom": "16px",
+    "background-color": "rgb(255, 255, 255)",
+    "border-radius": "20px"
+  },
+  "Settings / #settings-display-title": {
+    "font-size": "18.72px",
+    "font-weight": "700",
+    "color": "rgb(38, 36, 31)",
+    "margin-bottom": "11.2px"
+  },
+  "Settings / #settings-view .display-tiles": {
+    "display": "grid",
+    "gap": "14px"
+  },
+  "Settings / .display-tiles button#settings-simple": {
+    "min-height": "112px",
+    "padding-top": "8px",
+    "padding-left": "3.2px",
+    "border-radius": "22px",
+    "background-color": "rgb(255, 255, 255)",
+    "color": "rgb(51, 50, 46)",
+    "font-size": "14.4px",
+    "font-weight": "400"
+  },
+  "Settings / #settings-simple .display-state": {
+    "font-size": "13.68px",
+    "color": "rgb(111, 106, 92)"
+  },
+  "Settings / #settings-home-edit": {
+    "min-height": "44px",
+    "padding-top": "8px",
+    "padding-left": "15.2px",
+    "border-radius": "999px",
+    "background-color": "rgb(51, 50, 46)",
+    "color": "rgb(243, 239, 228)",
+    "font-size": "16px",
+    "font-weight": "400"
+  },
+  "Simple / #simple-home": {
+    "padding-top": "20px",
+    "padding-right": "20px",
+    "padding-bottom": "20px",
+    "padding-left": "20px",
+    "margin-bottom": "0px",
+    "background-color": "rgb(251, 249, 243)",
+    "border-radius": "0px"
+  },
+  "Simple / #simple-home .simple-card:has(#simple-form)": {
+    "padding-top": "20px",
+    "padding-right": "22px",
+    "padding-bottom": "20px",
+    "padding-left": "22px",
+    "margin-bottom": "20px",
+    "background-color": "rgb(236, 234, 228)",
+    "border-radius": "20px"
+  },
+  "Simple / #simple-form": {
+    "display": "flex",
+    "gap": "10px"
+  },
+  "Simple / #simple-query": {
+    "min-height": "auto",
+    "font-size": "26px",
+    "border-radius": "10px"
+  },
+  "Simple / #simple-form .simple-search-btn": {
+    "min-height": "auto",
+    "padding-top": "18px",
+    "padding-left": "28px",
+    "border-radius": "999px",
+    "background-color": "rgb(51, 50, 46)",
+    "color": "rgb(243, 239, 228)",
+    "font-size": "26px",
+    "font-weight": "800"
+  }
+}

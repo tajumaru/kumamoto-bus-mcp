@@ -30,6 +30,8 @@ jobs:
         run: npx playwright-core install --with-deps chromium
       - name: BusDoko の画面を確認する
         run: python3 cloudflare/tools/screen-check/busdoko/run-all.py
+      - name: CSS の計算済みスタイルを確認する
+        run: node cloudflare/tools/screen-check/css-probes.mjs
       - name: 失敗時に画面テストの結果を保存する
         if: failure()
         uses: actions/upload-artifact@v4
