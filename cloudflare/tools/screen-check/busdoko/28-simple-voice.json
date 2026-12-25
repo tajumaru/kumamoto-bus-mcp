@@ -177,6 +177,6 @@
   "width": 390
  },
  "disable_bus_ads": true,
- "clock_start": "2026-12-17T12:00:00+09:00",
+ "clock_start": "2027-03-31T12:00:00+09:00",
  "mock_speech_recognition": true
 }
