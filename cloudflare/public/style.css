@@ -202,6 +202,8 @@
   section, aside { background: var(--surface); border-radius: 1rem; margin-bottom: 1rem; padding: 1rem; }
   .major-stops { border: 1px solid var(--line); }
   .major-stop-list { list-style: none; margin: 0; padding: 0; }
+  /* 現在は静的 HTML の /stop/ へのリンク 1 件だけ。2 件目を追加したときに区切り線が入るよう残す。
+     2026-12-25 CSS 監査 §7 低-2 で保持を確認。 */
   .major-stop-list li + li { border-top: 1px solid var(--line); }
   .major-stop-list a { display: flex; align-items: center; min-height: 44px; padding: .35rem .5rem; color: var(--primary); }
   .major-stop-list a:hover { background: var(--hover); }

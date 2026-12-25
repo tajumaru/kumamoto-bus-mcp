@@ -97,6 +97,10 @@ assert.ok(css.includes("section, aside { background: var(--surface); border-radi
 assert.ok(css.includes("h2 { font-size: 1.55rem; }"),
   "見出しの大きさ（h2: 1.55rem）が明示されていない");
 
+// CSS 監査 §7 低-2 で保持を決めた、2 件目以降の区切り線を固定する。
+assert.ok(css.includes(".major-stop-list li + li { border-top: 1px solid var(--line); }"),
+  ".major-stop-list の区切り線のルールが変更されている");
+
 // 複数の画面で共有する基本ルールの宣言を固定する。
 assert.ok(css.includes(`.tl-dot { flex: none; width: .8rem; height: .8rem; border-radius: 50%; border: 3px solid var(--primary); background: var(--surface); margin-top: .28rem; position: relative; z-index: 1; }`),
   ".tl-dot の基本ルールが変更されている");
