@@ -53,6 +53,18 @@ assert.match(allWidths, /^\s*#my-route-form:has\(#my-route-search:not\(\[hidden\
 assert.doesNotMatch(narrowCss, /#my-route-form:has\(#my-route-search:not\(\[hidden\]\)\)/);
 assert.match(allWidths, /\.route-time \.seg\s*\{\s*margin:\s*0;\s*\}/);
 
+// 専用名への変更を見送った汎用クラスの宣言を固定する。
+assert.ok(cleanCss.includes(`.seg { display: flex; border: 1.5px solid var(--primary); border-radius: 999px; overflow: hidden; }`),
+  `.seg の指定が変更されている`);
+assert.ok(cleanCss.includes(`.seg button[aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); font-weight: 700; }`),
+  `.seg button[aria-pressed="true"] の指定が変更されている`);
+assert.ok(cleanCss.includes(`.filters { flex-basis: 100%; }`),
+  `.filters の指定が変更されている`);
+assert.ok(cleanCss.includes(`.go { color: var(--accent); font-weight: 700; margin-left: auto; white-space: nowrap; }`),
+  `.go の指定が変更されている`);
+assert.ok(cleanCss.includes(`.badge { background: var(--primary); color: var(--primary-ink); border-radius: .35rem; padding: .05rem .5rem; font-size: .78rem; font-weight: 800; letter-spacing: .06em; }`),
+  `.badge の指定が変更されている`);
+
 // 高さの代替値と、動きの軽減・印刷用の上書きは順序を保つ。
 for (const [selector, pair] of [
   [".place-map-box", "max-height: min(100%, 94vh); max-height: min(100%, 94dvh);"],
