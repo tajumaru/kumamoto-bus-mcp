@@ -3169,12 +3169,12 @@ function currentDutyCardLabel() {
   return dutyCardLabel(now);
 }
 
-function prepareEventPop(box, currents, openKey = false, dutyLabel = "") {
+function prepareEventPop(box, currents, openKey = false) {
   // 閉じる操作が記録する日は署名に含め、同じ日の時刻の変化は無視する。
   // 開閉状態は、その画面で開閉するイベント分だけ署名に含める
   // （かんたん側で開いても通常側のカードは作り直さない）。
-  const signature = currents.length || dutyLabel
-    ? JSON.stringify([currents.map(({ event, parts }) => [event, parts.key]), openKey, dutyLabel])
+  const signature = currents.length
+    ? JSON.stringify([currents.map(({ event, parts }) => [event, parts.key]), openKey])
     : null;
   if (eventPopSignatures.get(box) === signature) return false;
   eventPopSignatures.set(box, signature);
@@ -3201,6 +3201,14 @@ async function paintEventPop() {
 }
 
 function renderEventPop(dutyLabel) {
+  const entry = $("header-duty");
+  entry.hidden = !dutyLabel;
+  if (dutyLabel) {
+    entry.textContent = "＋ " + dutyLabel.replace("の当番医", "の\n当番医");
+    entry.setAttribute("aria-label", dutyLabel);
+    entry.onclick = openDutyEntry;
+  }
+
   const box = $("event-pop");
   if (!box) return;
   const currents = currentEventPops();
@@ -3210,8 +3218,8 @@ function renderEventPop(dutyLabel) {
     .filter(({ event }) => event.kind === "notice")
     .map(({ event }) => event.style === "matchday" ? eventDetailsOpen(event) : eventIsOpen(event));
   if (currents.length > 1) openKey.push(eventListOpen);
-  if (!prepareEventPop(box, currents, openKey, dutyLabel)) return;
-  box.hidden = !currents.length && !dutyLabel;
+  if (!prepareEventPop(box, currents, openKey)) return;
+  box.hidden = !currents.length;
   updateNoticeShelf();
   if (currents.length > 1) {
     const toggle = button(`お知らせ ${currents.length}件`, () => {
@@ -3228,13 +3236,6 @@ function renderEventPop(dutyLabel) {
     box.append(event.kind === "notice"
       ? (event.style === "matchday" ? eventMatchdayCard(event, parts) : eventNoticeCard(event, parts))
       : eventTripCard(event, parts));
-  }
-  if (dutyLabel) {
-    const card = element("div", undefined, "event-pop-card");
-    const entry = button("🏥 " + dutyLabel, openDutyEntry);
-    entry.classList.add("event-notice-entry");
-    card.append(entry);
-    box.append(card);
   }
 }
 
