@@ -59,6 +59,19 @@ assert.ok(css.includes("h2 { font-size: 1.55rem; }"),
   "見出しの大きさ（h2: 1.55rem）が明示されていない");
 
 // 複数の画面で共有する基本ルールの宣言を固定する。
+assert.ok(css.includes(`.bus { background: white; border: 1px solid var(--line); border-radius: 1rem; padding: .8rem .9rem; margin-top: .6rem; box-shadow: 0 3px 10px rgba(38, 36, 31, .09); }`),
+  ".bus の基本ルールが変更されている");
+assert.ok(css.includes(`.bus .row .dest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }`),
+  ".bus .row .dest の基本ルールが変更されている");
+assert.ok(css.includes(`.bus .row small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }`),
+  ".bus .row small の基本ルールが変更されている");
+assert.ok(css.includes(`.bus.fd-card { content-visibility: auto; contain-intrinsic-size: auto 100px; }`),
+  ".bus.fd-card の基本ルールが変更されている");
+assert.ok(css.includes(`.bus time { font-size: 1.3rem; font-weight: 750; }`),
+  ".bus time の基本ルールが変更されている");
+assert.ok(css.includes(`.bus time, .bus .cd, .fd-next-tag, #bus-status, .tl-chip, .now-summary,
+  .itin-total, .alight-banner { font-variant-numeric: tabular-nums; }`),
+  "画面共通の数字の等幅指定が変更されている");
 assert.ok(css.includes(`.route-group { background: white; border: 1px solid var(--line); border-radius: 1.25rem;
     padding: .9rem .8rem 1rem; box-shadow: 0 2px 10px rgba(60, 45, 5, .05); }`),
   ".route-group の基本ルールが変更されている");
