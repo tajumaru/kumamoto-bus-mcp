@@ -73,8 +73,10 @@ assert.ok(css.includes(`button, [role="button"] {
     touch-action: manipulation;
   }`),
   "button, [role=\"button\"] の基本ルールが変更されている");
-assert.ok(css.includes(`button, :is(#settings-support, #settings-gallery), #detail-delay-map { background: white; color: var(--primary); border: 1px solid var(--line); border-radius: 999px; padding: .5rem .95rem; cursor: pointer; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }`),
-  "button, :is(#settings-support, #settings-gallery), #detail-delay-map の基本ルールが変更されている");
+assert.ok(css.includes(`button { background: white; color: var(--primary); border: 1px solid var(--line); border-radius: 999px; padding: .5rem .95rem; cursor: pointer; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }`),
+  "button の基本ルールが変更されている");
+assert.ok(css.includes(`#settings-support, #settings-gallery, #detail-delay-map { background: white; color: var(--primary); border: 1px solid var(--line); border-radius: 999px; padding: .5rem .95rem; cursor: pointer; box-shadow: 0 2px 6px rgba(38, 36, 31, .07); }`),
+  "#settings-support, #settings-gallery, #detail-delay-map の基本ルールが変更されている");
 assert.ok(css.includes(`input { min-width: 0; flex: 1 1 12rem; background: white; border: 1px solid var(--muted); border-radius: .5rem; padding: .55rem .75rem; }`),
   "input の基本ルールが変更されている");
 assert.ok(css.includes(`.bar { display: flex; align-items: center; gap: .35rem; flex: 1 1 100%; min-width: 0; width: 100%; background: white;
