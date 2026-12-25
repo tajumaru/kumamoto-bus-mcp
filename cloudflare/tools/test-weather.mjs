@@ -157,7 +157,7 @@ for (const simpleMode of [false, true]) {
 }
 
 const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
-assert.match(html, /<div class="temp-row">\s*<a id="weather-line"[^>]*\shidden>[\s\S]*?<\/a>\s*<p id="temp-line"[^>]*\shidden><\/p>\s*<\/div>/);
+assert.match(html, /<div class="temp-row">\s*<a id="weather-line"[^>]*\shidden>[\s\S]*?<\/a>\s*<p id="temp-line"[^>]*\shidden><\/p>\s*<button type="button" id="header-duty" hidden><\/button>\s*<\/div>/);
 assert.ok(html.indexOf('id="weather-line"') < html.indexOf('id="home-view"'));
 const css = await readFile(new URL("../public/style.css", import.meta.url), "utf8");
 assert.match(css, /\.temp-row > \* \{[^}]*flex: 0 1 300px;[^}]*min-height: 1lh;/);
