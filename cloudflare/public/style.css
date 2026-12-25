@@ -1098,7 +1098,7 @@
   .map-pin-me { position: relative; width: 17px; height: 17px; background: #1a73e8; border: 3px solid #fff; }
   .map-pin-me::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid rgba(26, 115, 232, .7); animation: me-radar 2s ease-out infinite; pointer-events: none; }
   @keyframes me-radar { 0% { transform: scale(1); opacity: .85; } 100% { transform: scale(3.2); opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { .map-pin-me::after { animation: none; opacity: 0; } }
+ /* 動きの軽減は、打ち消す波紋のアニメーションより後に置く。 */ @media (prefers-reduced-motion: reduce) { .map-pin-me::after { animation: none; opacity: 0; } }
   .map-pin-duty { width: 23px; height: 23px; background: linear-gradient(#c0392b, #c0392b) center / 5px 13px no-repeat, linear-gradient(#c0392b, #c0392b) center / 13px 5px no-repeat, white; border: 2.5px solid #c0392b; }
   .map-pin-shelter { width: 26px; height: 26px; background: #1d7a3a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3 L22 12 H19 V21 H14 V15 H10 V21 H5 V12 H2 Z' fill='%23ffffff'/%3E%3C/svg%3E") center / 15px 15px no-repeat; border: 2px solid white; }
   .duty-popup { min-width: 11rem; }
@@ -1109,7 +1109,8 @@
      #map と同じ地理院タイルで、行き先と最寄りバス停を重ねる。 */
   .place-map-modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: .75rem; padding-bottom: calc(.75rem + env(safe-area-inset-bottom, 0px)); }
   .place-map-modal.home-place-map { z-index: 1201; }
-  .place-map-box { display: flex; flex-direction: column; background: var(--surface); border-radius: .8rem; padding: .8rem; width: min(100%, 52rem); max-height: min(100%, 94vh); max-height: min(100%, 94dvh); box-shadow: 0 8px 32px rgba(38, 36, 31, .4); }
+ /* dvh 非対応向けの vh を先に置き、対応ブラウザでは後の dvh を優先する。
+     順序を入れ替えたり、片方を削ったりしない。 */ .place-map-box { display: flex; flex-direction: column; background: var(--surface); border-radius: .8rem; padding: .8rem; width: min(100%, 52rem); max-height: min(100%, 94vh); max-height: min(100%, 94dvh); box-shadow: 0 8px 32px rgba(38, 36, 31, .4); }
   .place-map-head { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; }
   /* 行き先の地図の見出しは2行まで。長い施設名で閉じるボタンが
      下に押し出されないようにする。 */
@@ -1120,7 +1121,8 @@
      操作を邪魔しないよう土台はクリックを通す。 */
   .place-map-stage { position: relative; flex: 1 1 auto; height: 34rem; min-height: min(12rem, 28vh); }
   .place-map-head, #place-map-status, #place-map-pick-bar { flex-shrink: 0; }
-  #place-map-extra { max-height: 25vh; max-height: 25dvh; overflow: auto; }
+ /* dvh 非対応向けの vh を先に置き、対応ブラウザでは後の dvh を優先する。
+     順序を入れ替えたり、片方を削ったりしない。 */ #place-map-extra { max-height: 25vh; max-height: 25dvh; overflow: auto; }
   .map-radar-ui { position: absolute; inset: 0; z-index: 1100; pointer-events: none; }
   .map-radar-top { position: absolute; top: .6rem; right: .6rem; display: flex; flex-direction: column; align-items: flex-end; gap: .4rem; }
   .map-radar-btn { pointer-events: auto; min-height: 44px; padding: .35rem 1rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font-weight: 700; box-shadow: 0 2px 8px rgba(38, 36, 31, .35); cursor: pointer; }
@@ -1150,7 +1152,8 @@
   #my-route-confirm button { width: 100%; margin-top: .75rem; min-height: 48px; }
   #my-route-continue { background: var(--primary); color: var(--primary-ink); font-weight: 700; }
   .family-modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 1200; background: rgba(38, 36, 31, .55); display: grid; place-items: center; padding: .75rem; }
-  .family-box { background: var(--surface); border-radius: .8rem; padding: .9rem; width: min(100%, 30rem); max-height: 94vh; max-height: 94dvh; overflow: auto; box-shadow: 0 8px 32px rgba(38, 36, 31, .4); }
+ /* dvh 非対応向けの vh を先に置き、対応ブラウザでは後の dvh を優先する。
+     順序を入れ替えたり、片方を削ったりしない。 */ .family-box { background: var(--surface); border-radius: .8rem; padding: .9rem; width: min(100%, 30rem); max-height: 94vh; max-height: 94dvh; overflow: auto; box-shadow: 0 8px 32px rgba(38, 36, 31, .4); }
   .family-head { display: flex; align-items: center; gap: .6rem; margin-bottom: .4rem; }
   .family-title { font-weight: 800; font-size: 1.05rem; margin: 0; flex: 1 1 auto; }
   .family-heading { font-size: 1.1rem; margin: 1rem 0 .4rem; }
@@ -1853,7 +1856,7 @@
   #record-sheet { background: var(--surface); border: 1px solid var(--ink); padding: 1.3rem; margin: 1rem 0; line-height: 1.8; }
   #record-sheet h2 { text-align: center; }
   #record-sheet .record-note { border-top: 1px solid var(--line); padding-top: 1rem; }
-  @media print {
+ /* 印刷用の指定は、遅延記録票の画面用の指定より後に置く。 */ @media print {
     html:has(#delay-record-view:not([hidden]) #record-sheet:not([hidden])) {
       background: white !important;
     }

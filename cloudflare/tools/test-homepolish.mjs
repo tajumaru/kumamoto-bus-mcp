@@ -53,6 +53,22 @@ assert.match(allWidths, /^\s*#my-route-form:has\(#my-route-search:not\(\[hidden\
 assert.doesNotMatch(narrowCss, /#my-route-form:has\(#my-route-search:not\(\[hidden\]\)\)/);
 assert.match(allWidths, /\.route-time \.seg\s*\{\s*margin:\s*0;\s*\}/);
 
+// 高さの代替値と、動きの軽減・印刷用の上書きは順序を保つ。
+for (const [selector, pair] of [
+  [".place-map-box", "max-height: min(100%, 94vh); max-height: min(100%, 94dvh);"],
+  ["#place-map-extra", "max-height: 25vh; max-height: 25dvh;"],
+  [".family-box", "max-height: 94vh; max-height: 94dvh;"],
+]) {
+  const rule = cleanCss.split(selector + " {")[1]?.split("}")[0];
+  assert.ok(rule?.includes(pair), selector + " の max-height は vh → dvh の順に両方残す");
+}
+const radarAt = cleanCss.indexOf("@keyframes me-radar");
+const reduceAt = cleanCss.indexOf("@media (prefers-reduced-motion: reduce) { .map-pin-me::after");
+assert.ok(radarAt >= 0 && reduceAt > radarAt, "現在地の波紋を止める指定は me-radar の後に置く");
+const recordNoteAt = cleanCss.indexOf("#record-sheet .record-note {");
+const printAt = cleanCss.indexOf("@media print {");
+assert.ok(recordNoteAt >= 0 && printAt > recordNoteAt, "印刷用の指定は遅延記録票の画面用の指定の後に置く");
+
 // --- 4. 余白と見出しの統一 ---
 assert.ok(css.includes("section, aside { background: var(--surface); border-radius: 1rem; margin-bottom: 1rem; padding: 1rem; }"),
   "カードの余白（section の padding: 1rem）が統一ルールから外れている");
