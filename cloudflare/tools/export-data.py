@@ -136,6 +136,28 @@ def export_tram(feed, output):
                  for row in read(archive, "trips")
                  # 例外表がなければ、追加日だけで走る市電の便には運行日がない。
                  if row["service_id"] in group_indices or has_dates]
+        # 年末年始の特別ダイヤは GTFS にサービス自体が無いため、公式時刻表から
+        # 起こした固定データ (tram-special.json) を専用グループとして足す。
+        # 対象日は他の全グループの rem に入れ、専用グループだけが走るようにする。
+        special_file = Path(__file__).with_name("tram-special.json")
+        if special_file.exists():
+            special = json.loads(special_file.read_text(encoding="utf-8"))
+            special_dates = set(special["dates"])
+            for group in groups.values():
+                group["rem"] = sorted(set(group["rem"]) | special_dates)
+            special_group = len(groups)
+            groups["__special__"] = dict(start=info["feed_start_date"], end=info["feed_end_date"],
+                                         mask="0000000", add=sorted(special_dates), rem=[])
+            for trip in special["trips"]:
+                encoded = []
+                last = len(trip["calls"]) - 1
+                for pos, (stop_idx, sec) in enumerate(trip["calls"]):
+                    flags = (2 if pos == 0 else 0) | (1 if pos == last else 0)
+                    call = [stop_idx, sec, 0, flags]
+                    while len(call) > 2 and call[-1] == 0:
+                        call.pop()
+                    encoded.append(call)
+                trips.append([special_group, route_indices[trip["route"]], trip["headsign"], encoded])
         payload = dict(start=info["feed_start_date"], end=info["feed_end_date"],
                        fare=tram_flat_fare(archive), stops=stops, routes=list(routes.values()),
                        groups=list(groups.values()), trips=trips)

@@ -193,6 +193,35 @@ assert.deepEqual(tram.routes, [["A系統", "#E50014"], ["B系統", "#005BAC"]]);
 assert.ok(tram.trips.length > 1000 && tram.groups.length && tram.start < tram.end);
 assert.ok(data.stops.every(entry => !entry.id.startsWith("shiden:")));
 
+// 年末年始の市電ダイヤ区分が熊本市交通局の公式案内どおりか。
+// 12/31 と 1/1 は GTFS にサービスが無い特別ダイヤで、専用グループだけが走る。
+{
+  const runsOnFn = new Function(fn(departures, "runsOn") + "return runsOn;")();
+  const dayOf = key => {
+    const d = new Date(Date.UTC(+key.slice(0, 4), +key.slice(4, 6) - 1, +key.slice(6, 8)));
+    return { key, weekday: (d.getUTCDay() + 6) % 7 };
+  };
+  const running = key => tram.groups.flatMap((g, i) => runsOnFn(g, dayOf(key)) ? [i] : []);
+  const saturday = tram.groups.findIndex(g => g.mask === "0000010");
+  const holiday = tram.groups.findIndex(g => g.mask === "0000001");
+  const special = tram.groups.findIndex(g => g.mask === "0000000" && g.add.includes("20261231"));
+  assert.ok(special >= 0, "特別ダイヤのグループが無い");
+  assert.deepEqual(running("20261229"), [saturday], "12/29 は土曜ダイヤ");
+  assert.deepEqual(running("20261230"), [saturday], "12/30 は土曜ダイヤ");
+  assert.deepEqual(running("20261231"), [special], "12/31 は特別ダイヤ");
+  assert.deepEqual(running("20270101"), [special], "1/1 は特別ダイヤ");
+  assert.deepEqual(running("20270102"), [saturday], "1/2 は土曜ダイヤ");
+  assert.deepEqual(running("20270103"), [holiday], "1/3 は日祝ダイヤ");
+  // 特別ダイヤのサンプル時刻（公式の特別ダイヤ時刻表、健軍町発 8 時台）。
+  const specialTrips = tram.trips.filter(t => t[0] === special);
+  assert.equal(specialTrips.length, 300);
+  const firstTimes = (routeIdx, headsign) => specialTrips
+    .filter(t => t[1] === routeIdx && t[2] === headsign && t[3][0][0] === 0)
+    .map(t => t[3][0][1]).filter(s => s >= 8 * 3600 && s < 9 * 3600);
+  assert.deepEqual(firstTimes(0, "熊本駅前・田崎橋"), [0, 7, 20, 27, 40, 47].map(m => (8 * 60 + m) * 60));
+  assert.deepEqual(firstTimes(1, "上熊本"), [13, 33, 53].map(m => (8 * 60 + m) * 60));
+}
+
 // 自宅付近では、便の検索そのものを省き、知らせるだけにする。
 {
   assert.match(html, /<div id="route-origin-step">\s*<p class="route-step">.*出発地を確認する[\s\S]*?id="route-origin-status"[^>]*><\/p>\s*<\/div>\s*<p class="route-step" id="route-results-step">.*行き方を見る/);
