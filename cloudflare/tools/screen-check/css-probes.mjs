@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { openSync, closeSync, mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -53,6 +54,77 @@ const heading = "font-size font-weight color margin-bottom";
 const row = "display gap";
 const bar = padding + " background-color border-top-width border-top-color border-radius";
 
+async function openHome(page) {
+  await page.addInitScript(() => localStorage.setItem("kumamoto-bus-ads-off", "1"));
+  await page.goto(origin, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#stop-query:enabled", { timeout: 45000 });
+  for (const id of ["#data-update-close", "#guide-close", "#install-guide-close"]) {
+    if (await page.isVisible(id)) await page.click(id);
+  }
+}
+
+async function checkBars(page) {
+  const failures = [];
+  for (const width of [375, 380, 381, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const bars = await page.evaluate(() => [
+      ["#stop-form", "#stop-search-section"],
+      ["#place-form", ".route-group"],
+    ].map(([selector, panel]) => {
+      const form = document.querySelector(selector);
+      const { left, right, width } = form.querySelector(".bar").getBoundingClientRect();
+      const frame = form.closest(panel).getBoundingClientRect();
+      return { selector, left, right, width, frameLeft: frame.left, frameRight: frame.right };
+    }));
+    const details = width + "px " + JSON.stringify(bars);
+    for (const bar of bars) {
+      if (!(bar.width > 0 && bar.left - bar.frameLeft > 1 && bar.frameRight - bar.right > 1)) {
+        failures.push("検索バー左右の余白がありません: " + details);
+      }
+    }
+    if (Math.abs(bars[0].width - bars[1].width) > 1) failures.push("検索バーの外幅が不一致: " + details);
+  }
+  if (failures.length) throw new Error(failures.join("\n"));
+  console.log("Search bars OK (4 widths)");
+}
+
+async function checkNotice(page) {
+  const stopName = "中島小学校入口（上益城）";
+  const stopId = "kumabus:100054_9";
+  const message = "運行情報：工事のため停車しません（9:00～17:00）";
+  await page.fill("#stop-query", "中島小学校入口");
+  await page.locator("#stop-results button").filter({ hasText: stopName }).first().click();
+  await page.waitForSelector("#departures");
+  await page.waitForFunction(() => typeof updateStopNotices === "function" && stopRoutes?.length && routeMap?.length);
+  async function check(label, selected, visible) {
+    // 実際の運行情報の更新が割り込まないよう、投入から描画結果の取得まで同期実行する。
+    const actual = await page.evaluate(value => {
+      updateStopNotices([{
+        description: "令和8年12月21日9：00～17：00。中島小学校入口バス停のみ、工事期間中停車いたしません。",
+        routes: ["kumabus:1_1313_2", "kumabus:1_1314_1", "kumabus:1_1515_2", "kumabus:1_1516_1"],
+      }]);
+      selection = value;
+      renderDepartures();
+      const notice = document.querySelector("#stop-notice");
+      return {
+        hidden: notice.hidden,
+        visible: notice.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+          notice.offsetWidth > 0 && notice.offsetHeight > 0,
+        text: notice.innerText,
+      };
+    }, selected);
+    assert.deepEqual(actual, { hidden: !visible, visible, text: visible ? message : "" }, label);
+  }
+  await check("名前", { stopName }, true);
+  await check("同名の対象外", { stopName: "中島小学校入口（熊本）" }, false);
+  await check("ID", { stopId }, true);
+  const platforms = { ids: ["sankobus:104789_1", stopId] };
+  await check("複数乗場", platforms, true);
+  await page.clock.setFixedTime(new Date("2026-12-21T17:00:00+09:00"));
+  await check("終了直後", platforms, false);
+  console.log("Stop notice OK (5 cases)");
+}
+
 async function collect(page) {
   const actual = {};
   async function probe(screen, selectors) {
@@ -72,12 +144,7 @@ async function collect(page) {
 
   // 01・24 と同じ昼の時刻で、終バス後にも発車一覧から詳細を開けるようにする。
   await page.clock.install({ time: new Date("2027-03-31T12:00:00+09:00") });
-  await page.addInitScript(() => localStorage.setItem("kumamoto-bus-ads-off", "1"));
-  await page.goto(origin, { waitUntil: "domcontentloaded" });
-  await page.waitForSelector("#stop-query:enabled", { timeout: 45000 });
-  for (const id of ["#data-update-close", "#guide-close", "#install-guide-close"]) {
-    if (await page.isVisible(id)) await page.click(id);
-  }
+  await openHome(page);
   await probe("Home", {
     "main > section#stop-search-section": panel,
     "#stop-search-section h2.search-heading": heading,
@@ -195,13 +262,24 @@ try {
     }
   }
   browser = await chromium.launch({ executablePath: findChromium(), args: ["--no-sandbox"] });
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  const actual = await collect(page);
-  if (process.argv.includes("--update")) {
-    writeFileSync(snapshot, JSON.stringify(actual, null, 2) + "\n");
-    console.log(`CSS probes updated (${Object.keys(actual).length})`);
-  } else {
-    compare(JSON.parse(readFileSync(snapshot, "utf8")), actual);
+  const checks = [["--notice", checkNotice], ["--bars", checkBars]];
+  const focused = checks.filter(([flag]) => process.argv.includes(flag));
+  if (!focused.length) {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const actual = await collect(page);
+    if (process.argv.includes("--update")) {
+      writeFileSync(snapshot, JSON.stringify(actual, null, 2) + "\n");
+      console.log(`CSS probes updated (${Object.keys(actual).length})`);
+    } else {
+      compare(JSON.parse(readFileSync(snapshot, "utf8")), actual);
+    }
+  }
+  for (const [, check] of focused.length ? focused : checks) {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.clock.setFixedTime(new Date("2026-12-21T16:59:00+09:00"));
+    await openHome(page);
+    await check(page);
+    await page.close();
   }
 } finally {
   worker?.kill();

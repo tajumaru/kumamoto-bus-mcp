@@ -62,6 +62,7 @@ const tripCallSets = trips.map(trip => new Set(trip.map(([si, m]) => `${si}:${m}
 
 // --- times: キーと各行の参照整合性 ---
 let rowCount = 0;
+const tripMeta = new Map();
 for (const [stopId, byGroup] of Object.entries(times)) {
   const stopIndex = stopIndexById.get(stopId);
   assert.ok(stopIndex !== undefined, `times のキーが実在しないバス停: ${stopId}`);
@@ -78,6 +79,10 @@ for (const [stopId, byGroup] of Object.entries(times)) {
       assert.ok(tripIndex >= 0 && tripIndex < trips.length, `trip index が範囲外: ${tripIndex}`);
       assert.ok(tripCallSets[tripIndex].has(`${stopIndex}:${minutes}`),
         `times[${stopId}] の行が trips[${tripIndex}] の停車と一致しない`);
+      if (!tripMeta.has(tripIndex)) {
+        tripMeta.set(tripIndex, { routeIndex, headIndex, groups: new Set() });
+      }
+      tripMeta.get(tripIndex).groups.add(groupIndex);
       rowCount++;
     }
   }
@@ -165,12 +170,43 @@ for (const [kind, expected, indices, total, chunkCount] of [
     }
   }
   if (kind === "arrivals") {
-    for (const { id } of stops) assert.ok(Array.isArray(merged[id]));
+    for (const { id } of stops) assert.ok(Array.isArray(merged[id]), `arrivals ${id} が配列でないか欠落`);
     Object.assign(arrivals, merged);
   } else {
     assert.deepEqual(merged, expected);
   }
 }
+
+// 便と停車位置の組は一意。同じ停留所への再訪も別の行として消し込む。
+const expectedCalls = stops.map(() => new Map());
+const expectedRoutes = stops.map(() => new Map());
+trips.forEach((calls, trip) => {
+  const meta = tripMeta.get(trip);
+  if (!meta) return; // times にない便は索引の対象外
+  const groups = [...meta.groups];
+  calls.forEach(([stop, minutes, noDrop = 0], position) => {
+    const key = `trip=${trip} position=${position}`;
+    expectedCalls[stop].set(key, [trip, position, minutes, meta.routeIndex, meta.headIndex, groups, noDrop]);
+    expectedRoutes[stop].set(meta.routeIndex, key);
+  });
+});
+stops.forEach(({ id }, index) => {
+  const calls = expectedCalls[index];
+  for (const row of arrivals[id]) {
+    const key = `trip=${row[0]} position=${row[1]}`;
+    assert.deepEqual(row, calls.get(key), `arrivals ${id} ${key}`);
+    calls.delete(key);
+  }
+  if (calls.size) assert.fail(`arrivals ${id} 欠落: ${calls.keys().next().value}`);
+
+  const routes = expectedRoutes[index];
+  const actual = routesInfo.stopRoutes[index];
+  for (const [route, key] of routes) {
+    assert.ok(actual.includes(route), `stopRoutes ${id} route=${route} 欠落: ${key}`);
+  }
+  assert.deepEqual([...actual].sort((a, b) => a - b), [...routes.keys()].sort((a, b) => a - b),
+    `stopRoutes ${id} 余分な路線または重複`);
+});
 
 // 待つココの実装同士を比較する。分割側には times と trips を渡さない。
 const departures = await readFile(new URL("../public/js/departures.js", import.meta.url), "utf8");
