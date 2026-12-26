@@ -43,10 +43,12 @@
     "min-height": "auto"
   },
   "Home / .route-group:has(#place-form)": {
-    "padding-top": "14.4px",
-    "padding-right": "1px",
-    "padding-bottom": "16px",
-    "padding-left": "1px"
+    "padding-top": "15.4px",
+    "padding-right": "0px",
+    "padding-bottom": "17px",
+    "padding-left": "0px",
+    "border-top-width": "0px",
+    "box-shadow": "none"
   },
   "Home / #bottom-bar": {
     "padding-top": "6px",
@@ -83,8 +85,8 @@
   },
   "Route / .route-group:has(#route-time)": {
     "margin-bottom": "0px",
-    "background-color": "rgb(255, 255, 255)",
-    "border-radius": "20px"
+    "background-color": "rgba(0, 0, 0, 0)",
+    "border-radius": "0px"
   },
   "Route / #place-form .bar": {
     "padding-top": "5.12px",

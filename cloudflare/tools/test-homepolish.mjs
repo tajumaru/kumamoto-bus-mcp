@@ -40,11 +40,11 @@ const routeTimeRule = css.match(/\.route-time\s*\{[^}]*\}/)?.[0] ?? "";
 assert.ok(routeTimeRule !== "" && !routeTimeRule.includes("border-top"),
   ".route-time に区切り線（border-top）が戻っている");
 
-// 全画面幅で行き先検索バーをバス停検索バーと同幅にし、枠との余白を保つ。
+// 全画面幅で行き先検索バーをバス停検索バーと同幅にし、行き先の内枠をなくす。
 const cleanCss = css.replace(/\/\*[\s\S]*?\*\//g, "");
 const mediaRule = /@media[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g;
 const allWidths = cleanCss.replace(mediaRule, "");
-assert.match(allWidths, /^\s*\.route-group:has\(#place-form\)\s*\{\s*padding-inline:\s*1px;\s*margin-inline:\s*-2px;\s*\}/m);
+assert.match(allWidths, /^\s*\.route-group:has\(#place-form\)\s*\{\s*background:\s*none;\s*border:\s*none;\s*border-radius:\s*0;\s*box-shadow:\s*none;\s*padding:\s*0;\s*margin:\s*0;/m);
 assert.match(allWidths, /^\s*\.route-group\s*\{[^}]*padding:\s*\.9rem \.8rem 1rem;/m);
 const narrowCss = (cleanCss.match(mediaRule) ?? [])
   .filter(rule => /^@media\s*\(max-width:\s*380px\)/.test(rule)).join("\n");

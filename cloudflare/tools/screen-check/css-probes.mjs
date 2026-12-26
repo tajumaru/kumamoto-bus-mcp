@@ -69,7 +69,7 @@ async function checkBars(page) {
     await page.setViewportSize({ width, height: 844 });
     const bars = await page.evaluate(() => [
       ["#stop-form", "#stop-search-section"],
-      ["#place-form", ".route-group"],
+      ["#place-form", "section"],
     ].map(([selector, panel]) => {
       const form = document.querySelector(selector);
       const { left, right, width } = form.querySelector(".bar").getBoundingClientRect();
@@ -152,7 +152,7 @@ async function collect(page) {
     "#stop-query": "min-height font-size color",
     "#stop-form .bar-go": button,
     "button#geo-button": "min-height",
-    ".route-group:has(#place-form)": padding,
+    ".route-group:has(#place-form)": padding + " border-top-width box-shadow",
     "#bottom-bar": bar + " display gap",
     "#bottom-home": button,
     "#bottom-favorites": "min-height color font-size",
