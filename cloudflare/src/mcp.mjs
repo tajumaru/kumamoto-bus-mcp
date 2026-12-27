@@ -1,8 +1,8 @@
 import { lookup } from "./bus-lookup.mjs";
 
 const text = description => ({ type: "string", minLength: 1, maxLength: 100, description });
-const stop = text("出発バス停の正式名（同名の各のりばを含む）・バス停ID・施設名・施設ID（poi:から始まる値）");
-const destination = text("降車するバス停の正式名・IDまたは施設名・施設ID（poi:から始まる値）");
+const stop = text("出発バス停の正式名（同名の各のりばを含む）・ID、施設名・施設ID（poi:〜）");
+const destination = text("降車バス停の正式名・ID、施設名・施設ID（poi:〜）");
 const days = ["平日", "土曜", "日祝"];
 function tool(name, title, description, properties, required) {
   return {
@@ -14,15 +14,15 @@ function tool(name, title, description, properties, required) {
 }
 
 const tools = [
-  tool("search_stops", "バス停を探す", "熊本市とその周辺を含む収録地域のバス停名や読みの一部から候補を探す時、施設の最寄りを調べる時に使います。正式名が分かる時はnext_buses・timetable・direct_routesを直接使えます。続きは同じqueryと前回示されたoffsetで検索してください。施設が1か所で同名のバス停もあればバス停を優先します。複数の施設や離れたバス停は利用者に確認し、選んだIDを名前の代わりに指定してください。",
-    { query: text("バス停ID、バス停名の一部、読み、または施設の正式名・施設ID（poi:から始まる値）"),
+  tool("search_stops", "バス停を探す", "バス停名や読みの一部からバス停の候補を探す時、施設の最寄りのバス停を調べる時に使います。正式名が分かればnext_buses・timetable・direct_routesを直接使えます。続きは同じqueryと前回示されたoffsetで検索してください。同名のバス停と施設があればバス停を優先し、候補が複数あれば利用者に確認して、選んだIDを名前の代わりに指定してください。",
+    { query: text("バス停名の一部・読み・ID、施設の正式名・施設ID（poi:〜）"),
       offset: { type: "integer", minimum: 0, maximum: 100000, description: "同じ検索の続きの開始位置" } }, ["query"]),
-  tool("next_buses", "次のバスを調べる", "熊本で今から乗れるバスの発車見込みと遅れを調べる時に使います。出発するバス停の名前だけで利用でき、行き先の指定は不要です。「○○から次のバスはいつ？」と聞かれたら、行き先を聞き返さずにこのツールを呼び出してください。行き先がある場合も「次の便」はstopに出発地、destinationに降車地を指定して直通便のみを調べます。行き方や系統の質問にはdirect_routesを使います。遅れ不明の場合は定刻と断定しないでください。",
+  tool("next_buses", "次のバスを調べる", "熊本で今から乗れるバスの発車見込みと遅れを調べる時に使います。バス停の名前だけで利用でき、行き先の指定は不要です。「○○から次のバスはいつ？」と聞かれたら、行き先を聞き返さずにこのツールを呼び出してください。行き先があればdestinationに降車地を指定し、直通便のみを調べます。行き方や系統の質問にはdirect_routesを使います。遅れ不明の場合は定刻と断定しないでください。",
     { stop, destination }, ["stop"]),
-  tool("timetable", "時刻表を見る", "熊本のバス停の曜日別時刻表や指定時間帯の便を見る時に使います。日本時間の今日から21日後まで（両端を含む）の指定区分の便をまとめます。hour の指定時はその前後1時間、省略時は今の時間帯の前後1時間だけを返します。利用者が特定の時刻や時間帯を挙げたら hour を指定してください。曜日・日付の限定に注意してください。「続き」と言われたら、検索条件を変えずに前回の応答に書かれた offset をそのまま使ってください。自分で offset を飛ばさないでください。",
+  tool("timetable", "時刻表を見る", "熊本のバス停の曜日別時刻表や指定時間帯の便を見る時に使います。日本時間の今日から21日後まで（両端を含む）の指定区分の便をまとめます。hour の指定時はその前後1時間、省略時は今の時間帯の前後1時間だけを返します。特定の時刻を挙げられたら hour を指定してください。「続き」と言われたら、検索条件を変えずに前回の応答に書かれた offset をそのまま使い、自分で offset を飛ばさないでください。",
     { stop, day: { type: "string", enum: days, description: "平日・土曜・日祝（日曜と祝日）のいずれか。祝日は曜日より優先" }, hour: { type: "integer", minimum: 0, maximum: 29, description: "発車時台（営業日基準の0〜29。24〜29は翌日0〜5時台）" },
       offset: { type: "integer", minimum: 0, maximum: 100000, description: "続きの開始位置" } }, ["stop", "day"]),
-  tool("direct_routes", "行き方を調べる", "熊本のバス停からバス停・施設までの行き方を聞かれたら、時刻表から直通便の時刻と系統を案内します。今からの発車見込みや遅れにはnext_busesを使います。乗り換えは扱いません。",
+  tool("direct_routes", "行き方を調べる", "バス停からバス停・施設までの行き方を聞かれたら、直通便の時刻と系統を案内します。今からの発車見込みや遅れにはnext_busesを使います。乗り換えは扱いません。",
     { stop, destination }, ["stop", "destination"]),
 ];
 
@@ -108,7 +108,7 @@ export async function handleMcp(request, env) {
         protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
         capabilities: { tools: {} },
         serverInfo: { name: "kumamoto-busdoko", title: "くまもとバスどこ？", version: "1.0.0" },
-        instructions: "このサーバーは熊本市とその周辺のバス専用です。市電（路面電車）の質問にはツールを使わず、バスのみが対象と伝えてください。電停と同名のバス停の情報で代用しないでください。熊本以外の地域のバス停やバスについて聞かれたら、ツールで探したりウェブの情報で回答したりせず、「対象は熊本のバスだけです」と答えてください。熊本のバスについては、ウェブ検索より先にこのサーバーのツールを使ってください。回答に情報の時点（日本時間）を添えてください。",
+        instructions: "熊本市とその周辺のバス専用です。市電の質問にはツールを使わず、バスのみが対象と伝えてください（電停と同名のバス停で代用しない）。熊本以外の地域のバス停やバスについて聞かれたら、ツールで探したりウェブの情報で回答したりせず、「対象は熊本のバスだけです」と答えてください。熊本のバスはウェブ検索より先にこのサーバーのツールで調べ、回答に情報の時点（日本時間）を添えてください。",
       } });
     case "ping": return reply({ result: {} });
     case "tools/list": return reply({ result: { tools } });
