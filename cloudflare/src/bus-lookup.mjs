@@ -36,6 +36,7 @@ function page(items, offset) {
 const stopAliases = new Map([
   [normalize('桜町BT'), '桜町バスターミナル'],
   [normalize('熊駅'), '熊本駅前'],
+  [normalize('熊本駅'), '熊本駅前'],
 ]);
 
 async function resolve(query, lite, read, search = false, offset = 0) {

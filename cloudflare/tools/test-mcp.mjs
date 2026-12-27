@@ -201,15 +201,20 @@ assert.equal(await call('search_stops', { query: 'ｊａｓｍマエ' }), jasm);
 // NK-MCP-002：実データで別名の参照先と正式名での応答全文を照合する。
 for (const [formal, queries] of [
   [terminal, ['桜町', '桜町BT', '桜町ＢＴ', '桜町bt']],
-  ['熊本駅前', ['熊駅']],
+  ['熊本駅前', ['熊駅', '熊本駅']],
 ]) {
   assert.ok(data.stops.some(s => s.name === formal), formal);
   const expected = await call('next_buses', { stop: formal });
   assert.ok(expected.startsWith('予定 ') && expected.includes('乗車 ' + formal + ' '), expected);
   for (const input of queries) assert.equal(await call('next_buses', { stop: input }), expected, input);
 }
-// 熊本駅は上熊本駅前・南熊本駅前・西熊本駅も含むため、現データでは確認が必要。
-assert.match(await call('next_buses', { stop: '熊本駅' }), /候補 全28件.*offset=20/);
+for (const input of ['上熊本駅', '南熊本駅', '西熊本駅']) {
+  const formal = input === '西熊本駅' ? input : input + '前';
+  const result = await call('next_buses', { stop: input });
+  assert.equal(result, await call('next_buses', { stop: formal }), input);
+  assert.match(await call('search_stops', { query: input }), new RegExp('\n' + formal + ' '));
+  assert.doesNotMatch(result, /乗車 熊本駅前 |\n熊本駅前 /);
+}
 assert.match(await call('search_stops', { query: '桜町' }), /全43件.*offset=20/);
 assert.equal(await call('search_stops', { query: '桜町ＢＴ' }), first);
 
@@ -338,7 +343,10 @@ const query = (name, args = {}, at = morning) => lookup(fixture, base, name, { s
   assert.match(await nextAt('熊本駅'), /IDで選んで.*緯度・経度 不明/s);
   geo[0] = [32, 130];
   stops[20].name = '熊本駅東口';
-  assert.match(await nextAt('熊本駅'), /候補 全21件.*offset=20/);
+  assert.equal(await nextAt('熊本駅'), await nextAt('熊本駅前'));
+  assert.match(await nextAt('熊本'), /候補 全21件.*offset=20/);
+  stops[20].name = '熊本駅';
+  assert.match(await nextAt('熊本駅'), /乗車 熊本駅 \(a:21\)/);
   stops[20].name = '熊駅';
   assert.match(await nextAt('熊駅'), /乗車 熊駅 \(a:21\)/);
   for (const s of stops) s.name = '新熊駅口';
