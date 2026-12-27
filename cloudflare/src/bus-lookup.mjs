@@ -75,7 +75,7 @@ async function resolve(query, lite, read, search = false, offset = 0) {
           distance = d;
         }
       }
-      return placeLabel(p) + ' 最寄り ' + nearest.name + ' 約' + Math.round(distance) + 'm 緯度・経度 ' + point.join(',');
+      return placeLabel(p) + ' 最寄り ' + nearest.name + ' 約' + Math.round(distance) + 'm';
     });
     const stopsInfo = exact.length ? '\n' + await stopList(exact, '同名のバス停はバス停IDで選んでください。') : '';
     return { info: ['同名の施設が複数あります。施設IDで選んでください。' + count, ...lines].join('\n') + stopsInfo };
@@ -88,10 +88,18 @@ async function resolve(query, lite, read, search = false, offset = 0) {
   }
   if (places.length) {
     const p = places[0];
-    const nearby = stops.map(s => ({
-      ...s, distance: Math.round(meters(geo[s.index], [p[1], p[2]])),
-    })).filter(s => s.distance <= 800).sort((a, b) => a.distance - b.distance);
-    if (!nearby.length) return { info: placeLabel(p) + 'の800m以内に収録されたバス停がありません。' };
+    const nearby = [];
+    let nearest;
+    for (const stop of stops) {
+      const distance = meters(geo[stop.index], [p[1], p[2]]);
+      if (!nearest || distance < nearest.distance) nearest = { stop, distance };
+      if (Math.round(distance) <= 800) nearby.push({ ...stop, distance: Math.round(distance) });
+    }
+    nearby.sort((a, b) => a.distance - b.distance);
+    if (!nearby.length) {
+      const hint = nearest ? '参考：最寄りの収録バス停は' + label(nearest.stop) + '（直線約' + Math.round(nearest.distance) + 'm）です。' : '';
+      return { info: placeLabel(p) + 'の800m以内に収録されたバス停がありません。' + hint };
+    }
     if (!search) return { matches: nearby };
     return { info: await stopList(nearby, placeLabel(p) + 'からの直線距離（800m以内）') };
   }
@@ -140,6 +148,27 @@ const holidays = new Set([
   "20280922", "20281009", "20281103", "20281123",
 ]);
 
+function covers(g, key) {
+  return (g.start <= key && key <= g.end) || g.add.includes(key) || g.rem.includes(key);
+}
+
+// 曜日区分で絞る前の暦日で調べ、全社未収録の日も拾う。
+function coverageGaps(dates, groups) {
+  const format = key => Number(key.slice(4, 6)) + '月' + Number(key.slice(6)) + '日';
+  let gaps = '', first, last;
+  for (let t = dates[0].start; t <= dates.at(-1).start; t += 86400) {
+    const key = timestamp(t).slice(0, 10).replaceAll('-', '');
+    if (!groups.some(g => covers(g, key))) {
+      first ??= key;
+      last = key;
+    } else if (first) {
+      gaps += '（' + format(first) + (first === last ? '' : '〜' + format(last)) + 'は収録なし）';
+      first = undefined;
+    }
+  }
+  return gaps;
+}
+
 function calendar(now, groups, type) {
   const midnight = Math.floor((now + 32400) / 86400) * 86400 - 32400;
   const days = [];
@@ -152,8 +181,7 @@ function calendar(now, groups, type) {
     const category = holiday || weekday === 6 ? '日祝' : weekday === 5 ? '土曜' : '平日';
     if (type && category !== type) continue;
     // 祝日も実際の運行は各社の曜日設定と追加・運休指定に従う。
-    const covered = new Set(groups.filter(g => (g.start <= key && key <= g.end) ||
-      g.add.includes(key) || g.rem.includes(key)).map(g => g.slug));
+    const covered = new Set(groups.filter(g => covers(g, key)).map(g => g.slug));
     if (covered.size) days.push({ start, weekday, key, covered, label: holiday ? '祝' : '月火水木金土日'[weekday] });
   }
   return days;
@@ -232,7 +260,7 @@ function prediction(rt, bus, now) {
       return { at, status: status + '（運行情報 ' + timestamp(live.delayAt) + '）' };
     }
   }
-  return { at: bus.scheduled, status: '遅れ不明' };
+  return { at: bus.scheduled };
 }
 
 // 循環便では同じ乗車地点に戻る前の区間だけを案内する。
@@ -295,9 +323,8 @@ export async function lookup(env, url, name, args, now) {
   const times = await loadChunks(read, 'times', [...origins.keys()], stops.length, lite.chunkCount);
   const allowed = targets && new Set([...targets.keys()].flatMap(i => stopRoutes[i]));
   // 時刻表は時間帯で絞って返す（応答のトークン節約）。hour 指定時はその前後1時間、無指定時は今の時台の前後1時間。
-  let ttWindow = null;
+  let ttWindow = null, center = args.hour;
   if (name === 'timetable') {
-    let center = args.hour;
     if (center === undefined) {
       center = new Date((now + 32400) * 1000).getUTCHours();
       if (center < 4) center += 24;
@@ -322,7 +349,8 @@ export async function lookup(env, url, name, args, now) {
     const coverage = [];
     for (const agency of agencies) {
       const dates = days.filter(d => d.covered.has(agency));
-      const period = dates.length ? dates[0].key + '〜' + dates.at(-1).key : '収録なし';
+      const period = dates.length ? dates[0].key + '〜' + dates.at(-1).key +
+        coverageGaps(dates, groups.filter(g => g.slug === agency)) : '収録なし';
       coverage.push((agencyNames[agency] || agency) + ' ' + period);
     }
     rows.sort((a, b) => a.minute - b.minute);
@@ -352,14 +380,20 @@ export async function lookup(env, url, name, args, now) {
     }
     const start = args.offset || 0;
     const page = shown.slice(start, start + 150);
-    const result = page.map(r => clock(r.minute) + ' ' + r.line + ' ' + label(r.stop) + r.note);
+    const commonStop = page.length && page.every(r => label(r.stop) === label(page[0].stop)) ? label(page[0].stop) : '';
+    const commonNote = page.length && page.every(r => r.note === page[0].note) ? page[0].note : '';
+    const result = page.map(r => {
+      const tomorrow = r.minute >= 1440 ? '（＝翌日' + clock(r.minute - 1440).slice(1) + '）' : '';
+      return clock(r.minute) + tomorrow + ' ' + r.line + (commonStop ? '' : ' ' + label(r.stop)) + (commonNote ? '' : r.note);
+    });
     const next = start + page.length;
-    if (next < shown.length) result.push('続きは offset=' + next + ' を指定してください');
+    if (next < shown.length) result.push('続きは hour=' + center + ' offset=' + next + ' を指定してください');
     if (start > 0 && !page.length) result.push('これ以上、続きの便はありません');
-    const heading = args.day + '（' + coverage.join('、') + '）期間内の便 全' + shown.length + '本';
-    const note = fallback
-      ? ttWindow[0] + '〜' + ttWindow[1] + '時台の便はありません。近い時間帯の便を表示しています。他の時間帯は hour（0〜29）で指定してください'
-      : '表示は ' + ttWindow[0] + '〜' + ttWindow[1] + '時台の便です（期間内は全' + ttAll.length + '本）。他の時間帯は hour（0〜29）で指定してください';
+    const heading = args.day + '（' + coverage.join('、') + '）期間内の運行日を統合・終日' + ttAll.length + '件' +
+      (commonStop ? ' ' + commonStop : '') + commonNote;
+    const counts = fallback ? '指定の時間帯は0件・近い時間帯から' + shown.length + '件' : 'この時間帯は' + shown.length + '件';
+    const note = ttWindow[0] + '〜' + ttWindow[1] + '時台：' + counts + '。' +
+      (ttAll.length ? '他の時間帯は hour（0〜29）で指定してください' : '別の曜日区分（day）を試してください');
     return heading + '\n' + note + '\n' + (result.join('\n') || '該当便なし');
   }
   const rt = name === 'next_buses' ? await realtime(env, read) : null;
@@ -413,10 +447,19 @@ export async function lookup(env, url, name, args, now) {
   if (!buses.length && notice) return incomplete;
   if (!buses.length && days.at(-1).start + 86400 <= now) return '対象日の時刻表データがありません。';
   const range = '検索期限 ' + days.at(-1).key + '営業日まで';
-  if (!buses.length) return range + (targets ? 'に直通便はありません。' : 'に該当便はありません。');
-  return buses.slice(0, 5).map(b => {
-    const estimate = name === 'next_buses' ? ' 見込み ' + timestamp(b.at) + ' あと' + Math.ceil((b.at - now) / 60) + '分 ' + b.status : '';
+  if (!buses.length) return range + (targets ? 'に直通便はありません。出発地の近く、または到着地の近くの別のバス停に広げてみますか？' : 'に該当便はありません。');
+  const distances = new Map();
+  const lines = buses.slice(0, 5).map(b => {
+    if (b.stop.distance != null) distances.set(label(b.stop), b.stop.distance);
+    const minutes = Math.ceil((b.at - now) / 60);
+    const estimate = b.status ? ' 見込み ' + timestamp(b.at) + ' あと' + minutes + '分 ' + b.status
+      : ' 予定まで' + minutes + '分・遅れ不明';
     const drop = b.drop ? ' → ' + label(b.drop) + (b.drop.distance == null ? '' : '（施設まで直線約' + b.drop.distance + 'm）') : '';
     return '予定 ' + timestamp(b.scheduled) + ' ' + label(b.stop) + ' ' + b.line + drop + estimate;
-  }).join('\n') + (notice ? '\n一覧はデータがある範囲の分です。' + notice : '');
+  });
+  if (distances.size) {
+    const stops = [...distances].map(([stop, distance]) => stop + ' 約' + distance + 'm');
+    lines.push('施設からの直線距離：' + stops.join('、') + '。徒歩時間は含みません。');
+  }
+  return lines.join('\n') + (notice ? '\n一覧はデータがある範囲の分です。' + notice : '');
 }

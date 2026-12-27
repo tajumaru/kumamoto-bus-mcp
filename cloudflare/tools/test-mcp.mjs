@@ -117,10 +117,15 @@ const notification = await post({ jsonrpc: '2.0', method: 'notifications/initial
 assert.equal(notification.status, 202);
 assert.equal(await notification.text(), '');
 const { tools } = (await rpc('tools/list')).result;
+assert.match(initialized.instructions, /stop・destination.*正式名・ID、施設名・施設ID/);
+for (const { inputSchema: { properties } } of tools) {
+  if (properties.stop) assert.equal(properties.stop.description, '乗車地（同名の各のりばを含む）');
+  if (properties.destination) assert.equal(properties.destination.description, '降車地');
+}
 const purposes = {
   search_stops: [/バス停.*候補/, /施設.*最寄り/, /同じquery.*offset/],
   next_buses: [/direct_routes/, /今から.*発車見込み/, /遅れ/, /バス停の名前だけ.*行き先の指定は不要/, /○○から次のバスはいつ？.*行き先を聞き返さず.*呼び出して/],
-  timetable: [/今日から21日後まで/, /曜日別時刻表/, /時間帯/, /前回の応答に書かれた offset をそのまま/, /offset を飛ばさない/],
+  timetable: [/今日から21日後まで/, /曜日別時刻表/, /時間帯/, /前回の応答に書かれた hour と offset をそのまま/, /offset を飛ばさない/],
   direct_routes: [/next_buses/, /バス停.*直通便/, /時刻.*系統/, /乗り換えは扱いません/],
 };
 assert.deepEqual(tools.map(t => t.name).sort(), Object.keys(purposes).sort());
@@ -164,6 +169,7 @@ assert.equal(failure.isError, true);
 assert.match(failure.content[0].text, /^2027-01-06 07:00:00（日本時間）時点\n.*取得できません.*再度/);
 const shops = await call('search_stops', { query: 'ローソン' });
 assert.match(shops, /複数.*選んでください.*offset=20/);
+assert.doesNotMatch(shops, /最寄り .*緯度・経度/);
 const ids = [...shops.matchAll(/\((poi:[^)]+)\) 最寄り/g)].map(m => m[1]);
 assert.ok(new Set(ids).size > 1);
 assert.equal(await call('direct_routes', { stop, destination: 'ローソン' }), shops);
@@ -195,19 +201,19 @@ const nextRows = next.split('\n');
 assert.equal(nextRows.length, 5);
 let previous = at;
 for (const row of nextRows) {
-  const [, scheduled, estimate, minutes] = row.match(/^予定 (.{19}) 通町筋 .* 見込み (.{19}) あと(\d+)分 遅れ不明$/);
-  assert.equal(scheduled, estimate);
-  const departure = Date.parse(estimate.replace(' ', 'T') + '+09:00');
+  const [, scheduled, minutes] = row.match(/^予定 (.{19}) 通町筋 .* 予定まで(\d+)分・遅れ不明$/);
+  assert.doesNotMatch(row, /見込み/);
+  const departure = Date.parse(scheduled.replace(' ', 'T') + '+09:00');
   assert.ok(departure >= previous);
   assert.equal(Number(minutes), Math.ceil((departure - at) / 60000));
   previous = departure;
 }
 const table = await call('timetable', weekday);
-assert.match(table, /平日（.*\d{8}〜\d{8}.*）期間内の便 全\d+本/);
-assert.match(table, /時台の便です（期間内は全\d+本）|時台の便はありません/);
-assert.match(table, /\d\d:\d\d .*保田窪一丁目/);
+assert.match(table, /平日（.*\d{8}〜\d{8}.*）期間内の運行日を統合・終日\d+件/);
+assert.match(table, /時台：この時間帯は\d+件|指定の時間帯は0件・近い時間帯から\d+件/);
+assert.match(table, /保田窪一丁目/);
 assert.equal(table.split('\n').slice(1).filter(line => /^\d\d:/.test(line)).length,
-  Math.min(150, Number(table.match(/全(\d+)本/)[1])));
+  Math.min(150, Number(table.match(/(?:この時間帯は|近い時間帯から)(\d+)件/)[1])));
 
 // 元の停車順から、乗車時刻より後に目的地で降りられる便を探す。
 function connects(origin, minute, target, line) {
@@ -220,17 +226,18 @@ function connects(origin, minute, target, line) {
 }
 const direct = await call('direct_routes', { stop, destination });
 for (const row of direct.split('\n')) {
-  const [, h, m, origin, line, drop] = row.match(/^予定 \d{4}-\d\d-\d\d (\d\d):(\d\d):00 保田窪一丁目 .*?\(([^)]+)\) (.+) → 通町筋 .*?\(([^)]+)\)$/);
+  const [, h, m, origin, line, drop] = row.match(/^予定 \d{4}-\d\d-\d\d (\d\d):(\d\d):00 保田窪一丁目 .*?\(([^)]+)\) (.+) → 通町筋 .*?\(([^)]+)\) 予定まで\d+分・遅れ不明$/);
   assert.ok(connects(origin, Number(h) * 60 + Number(m), s => s.id === drop, line), row);
 }
 const castle = await call('search_stops', { query: '熊本城' });
 assert.match(castle, /^熊本城 \(poi:32\.80536,130\.70549:熊本城\)からの直線距離.*\n家庭裁判所前 .*約208m/);
+assert.match(castle, /緯度・経度/);
 const distances = [...castle.matchAll(/約(\d+)m/g)].map(m => Number(m[1]));
 assert.ok(distances.length > 1);
 assert.deepEqual(distances, [...distances].sort((a, b) => a - b));
 const hour = await call('timetable', { ...weekday, hour: 7 });
 assert.match(hour, /07:\d\d/);
-assert.match(hour, /表示は 6〜8時台の便です/);
+assert.match(hour, /6〜8時台：この時間帯は/);
 assert.ok(hour.split('\n').every(line => !/^\d\d:/.test(line) || /^(06|07|08):/.test(line)));
 
 // 審査材料の不成立例 1〜3
@@ -245,7 +252,7 @@ for (const name of [from, to]) {
 for (const s of data.stops.filter(s => s.name === from)) {
   assert.equal(connects(s.id, null, target => target.name === to), false);
 }
-assert.match(await call('direct_routes', { stop: from, destination: to }), /^検索期限 \d{8}営業日までに直通便はありません。$/);
+assert.match(await call('direct_routes', { stop: from, destination: to }), /^検索期限 \d{8}営業日までに直通便はありません。.*出発地.*到着地.*近くの別のバス停.*$/);
 assert.equal(await call('timetable', { ...weekday, stop: 'あいうえお停留所' }), missing);
 assert.match(await call('timetable', { ...weekday, stop: '保田窪一丁日' }), /見つかりません.*候補 .*\n保田窪一丁目 /);
 
@@ -283,11 +290,11 @@ const query = (name, args = {}, at = morning) => lookup(fixture, base, name, { s
 // 1日1便。日付をまたぐ5便の順番と残り分を、各行の全文で確認する。
 const expectedNext = [60, 1500, 2940, 4380, 5820].map((minutes, index) => {
   const stamp = '2027-01-' + String(6 + index).padStart(2, '0') + ' 08:00:00';
-  return `予定 ${stamp} 始発 (a:1) A 終点行 見込み ${stamp} あと${minutes}分 遅れ不明`;
+  return `予定 ${stamp} 始発 (a:1) A 終点行 予定まで${minutes}分・遅れ不明`;
 });
 assert.deepEqual((await query('next_buses')).split('\n'), expectedNext);
 assert.deepEqual((await query('direct_routes', { destination: 'a:2' })).split('\n'),
-  expectedNext.map(row => row.split(' 見込み')[0] + ' → 終点 (a:2)'));
+  expectedNext.map(row => row.replace(' 予定まで', ' → 終点 (a:2) 予定まで')));
 
 {
   const counts = new Map();
@@ -317,21 +324,24 @@ assert.equal(await lookup(mixedEnv, base, 'direct_routes', { stop: 'a:1', destin
 const timetable = structuredClone(files);
 const minutes = Array.from({ length: 307 }, (_, i) => 360 + i);
 timetable['/times-chunks/times-0.json'].times['a:1'][0] = minutes.map((m, i) => [m, 0, 0, i]).reverse();
-const expectedRows = minutes.map(m => new Date(m * 60000).toISOString().slice(11, 16) + ' A 終点行 始発 (a:1)');
+const expectedRows = minutes.map(m => new Date(m * 60000).toISOString().slice(11, 16) + ' A 終点行');
 async function readPage(options, total) {
   const assets = { fetch: req => Response.json(timetable[new URL(req.url).pathname]) };
   const result = await lookup({ ASSETS: assets }, base, 'timetable', { stop: 'a:1', day: '平日', ...options }, morning);
-  const [header, ...rest] = result.split('\n');
-  assert.ok(header.endsWith('期間内の便 全' + total + '本'), header);
-  return rest.filter(line => !/時台の便/.test(line));
+  const [header, counts, ...rest] = result.split('\n');
+  assert.match(header, /期間内の運行日を統合・終日307件/);
+  if (!options.offset || options.offset < total) assert.ok(header.endsWith(' 始発 (a:1)'));
+  const expected = options.hour === 4 ? '指定の時間帯は0件・近い時間帯から10件' : 'この時間帯は' + total + '件';
+  assert.ok(counts.includes(expected), counts);
+  return rest;
 }
 // 無指定は今（07:00）の前後1時間＝6〜8時台の180本が、ページングで全部たどれる。
 const windowRows = expectedRows.slice(0, 180);
 const allRows = [];
 let offset = 0;
 for (;;) {
-  const lines = await readPage(offset ? { offset } : {}, windowRows.length);
-  const more = /^続きは offset=(\d+) を指定してください$/.exec(lines.at(-1));
+  const lines = await readPage(offset ? { hour: 7, offset } : {}, windowRows.length);
+  const more = /^続きは hour=7 offset=(\d+) を指定してください$/.exec(lines.at(-1));
   if (more) lines.pop();
   assert.deepEqual(lines, windowRows.slice(offset, offset + 150));
   allRows.push(...lines);
@@ -347,7 +357,7 @@ for (const end of [windowRows.length, windowRows.length + 1]) {
 // hour=6 は 5〜7時台＝120本、hour=7 は 6〜8時台＝180本（1ページ目は150本＋続き案内）。
 assert.deepEqual(await readPage({ hour: 6 }, 120), expectedRows.slice(0, 120));
 assert.deepEqual(await readPage({ hour: 7 }, 180),
-  [...windowRows.slice(0, 150), '続きは offset=150 を指定してください']);
+  [...windowRows.slice(0, 150), '続きは hour=7 offset=150 を指定してください']);
 // 窓内に便が無い hour=4（3〜5時台）は、近い便10本にフォールバックする。
 assert.deepEqual(await readPage({ hour: 4 }, 10), expectedRows.slice(0, 10));
 
@@ -370,7 +380,7 @@ const limited = { ASSETS: { fetch(req) {
 } } };
 const early = await lookup(limited, base, 'direct_routes', { stop: 'a:1', destination: 'a:2' }, morning);
 assert.deepEqual(early.split('\n'), ['00', '03', '04', '05', '06'].map(m =>
-  `予定 2027-01-06 08:${m}:00 始発 (a:1) A 終点行 → 終点 (a:2)`));
+  `予定 2027-01-06 08:${m}:00 始発 (a:1) A 終点行 → 終点 (a:2) 予定まで${60 + Number(m)}分・遅れ不明`));
 assert.equal(paths.length, 7);
 
 update.stops = { 1: { dep: morning + 3720 } };
@@ -381,7 +391,7 @@ update.stops[1] = { arr: morning + 3720, delay: 120 };
 assert.deepEqual((await query('next_buses')).split('\n'), expectedNext);
 delete update.stops;
 const filtered = async () => (await query('next_buses', { destination: 'a:2' })).split('\n')[0];
-const unknown = expectedNext[0].replace(' 見込み', ' → 終点 (a:2) 見込み');
+const unknown = expectedNext[0].replace(' 予定まで', ' → 終点 (a:2) 予定まで');
 assert.match(await filtered(), /→ 終点 .*見込み 2027-01-06 08:02:00 あと62分 2分遅れ/);
 for (const [delay, status] of [[-90, '2分早い'], [-59, '59秒早着'], [0, '定刻通り'], [59, '59秒遅れ'], [60, '1分遅れ']]) {
   update.delay = delay;
@@ -404,6 +414,17 @@ delete fixture.RT_STORE;
 assert.equal(await filtered(), unknown);
 
 
+files['/poi.json'] = { test: [['出発施設', 32.001, 130], ['遠方', 33.01, 130]] };
+for (const name of ['next_buses', 'direct_routes']) {
+  const rows = (await query(name, { stop: '出発施設', destination: 'a:2' })).split('\n');
+  assert.match(rows.pop(), /bは時刻表データがありません/);
+  assert.equal(rows.pop(), '施設からの直線距離：始発 (a:1) 約111m。徒歩時間は含みません。');
+  assert.deepEqual(rows, expectedNext.map(row => row.replace(' 予定まで', ' → 終点 (a:2) 予定まで')));
+}
+assert.match(await query('search_stops', { query: '遠方' }), /800m以内.*最寄りの収録バス停は終点 .*直線約1110m/);
+const nearbyTime = await query('timetable', { day: '平日', stop: 'a:1', hour: 4 });
+assert.match(nearbyTime, /終日1件.*\n.*近い時間帯から1件/);
+
 // 同名停留所で直通を持つのは a 社だけ。b 社の収録期間は検索期限を超える。
 groups.push({ ...daily, slug: 'b' });
 for (const name of ['next_buses', 'direct_routes']) {
@@ -416,6 +437,17 @@ for (const name of ['next_buses', 'direct_routes']) {
   assert.match(partial, /^予定 2027-01-06/);
   assert.match(partial, /一覧はデータがある範囲の分です。aは2027年1月7日より後の時刻表データがありません。$/);
 }
+const otherStop = files['/times-chunks/times-0.json'].times['b:1'];
+otherStop[1] = [[485, 0, 0, 1]];
+const mixedPage = await query('timetable', { stop: '始発', day: '平日', hour: 8 });
+assert.match(mixedPage, /08:00 A 終点行 始発 \(a:1\)【.+】\n08:05 A 終点行 始発 \(b:1\)$/);
+delete otherStop[1];
+const zero = await query('timetable', { stop: 'b:1', day: '平日' });
+assert.match(zero, /終日0件.*\n.*別の曜日区分（day）/);
+assert.doesNotMatch(zero, /hour/);
+groups.push({ ...daily, start: '20270112', end: '20270131', rem: ['20270110'] });
+assert.match(await query('timetable', { stop: '始発', day: '平日' }), /a 20270106〜20270127（1月8日〜1月9日は収録なし）（1月11日は収録なし）、b 20270106〜20270127）/);
+groups.pop();
 daily.end = '20270131';
 groups.pop();
 
@@ -425,13 +457,14 @@ departures[1] = [[1499, 0, 0, 1]];
 departures[2] = [[555, 0, 0, 2]];
 daily.rem = ['20270107'];
 const weekdaysLate = await query('timetable', { day: '平日', stop: '始発', hour: 24 });
-assert.match(weekdaysLate, /24:59 .*【金】/);
+assert.match(weekdaysLate, /【金】\n.+\n24:59（＝翌日0:59） A 終点行$/);
 assert.match(weekdaysLate, /b 収録なし/);
 assert.match(weekdaysLate, /20270106〜20270127/);
 const weekdays = await query('timetable', { day: '平日', stop: '始発', hour: 8 });
-assert.match(weekdays, /08:00 .*20270107.*を除く/);
+assert.match(weekdays, /20270107.*を除く.*\n.+\n08:00 A 終点行$/);
 assert.doesNotMatch(weekdays, /20270111|09:15/);
 assert.match(await query('timetable', { day: '日祝', hour: 9 }), /09:15 .*20270111.*祝/);
 departures[0].push([1799, 0, 0, 3]);
-assert.match(await query('timetable', { day: '土曜', hour: 29 }), /20270109〜20270123.*\n.+\n29:59 /);
+assert.match(await query('timetable', { day: '土曜', hour: 29 }), /20270109〜20270123.*\n.+\n29:59（＝翌日5:59） /);
+
 console.log('test-mcp OK（4ツール、審査8件、運行情報、日付別の便、ドメイン確認）');
