@@ -293,7 +293,6 @@ export async function lookup(env, url, name, args, now) {
     }
     ttWindow = [Math.max(0, center - 1), Math.min(29, center + 1)];
   }
-  let ttTotal = 0;
   const rows = [];
   for (const stop of origins.values()) {
     for (const [group, departures] of Object.entries(times[stop.id])) {
@@ -302,8 +301,7 @@ export async function lookup(env, url, name, args, now) {
       const note = args.day ? serviceLabel(days, service) : '';
       for (const [minute, route, head, trip] of departures) {
         if (allowed && !allowed.has(route)) continue;
-        if (ttWindow) ttTotal++;
-        else if (args.hour !== undefined && Math.floor(minute / 60) !== args.hour) continue;
+        if (!ttWindow && args.hour !== undefined && Math.floor(minute / 60) !== args.hour) continue;
         const line = routes[route].split('：')[0] + ' ' + heads[head] + '行';
         rows.push({ minute, line, trip, stop, service, group, note });
       }
@@ -317,15 +315,27 @@ export async function lookup(env, url, name, args, now) {
       coverage.push((agencyNames[agency] || agency) + ' ' + period);
     }
     rows.sort((a, b) => a.minute - b.minute);
-    let shown = rows.filter(r => {
+    // 同じ時刻・系統・バス停の行は、運行日を合わせて1行にまとめる（日付違いの繰り返しを消す）。
+    const byKey = new Map();
+    for (const r of rows) {
+      const key = r.minute + '|' + r.line + '|' + r.stop.index;
+      const prev = byKey.get(key);
+      if (!prev) byKey.set(key, { ...r, daysSet: new Set(r.service) });
+      else for (const d of r.service) prev.daysSet.add(d);
+    }
+    const ttAll = [...byKey.values()].map(r => {
+      const service = days.filter(d => r.daysSet.has(d));
+      return { ...r, note: serviceLabel(days, service) };
+    });
+    let shown = ttAll.filter(r => {
       const h = Math.floor(r.minute / 60);
       return h >= ttWindow[0] && h <= ttWindow[1];
     });
     let fallback = false;
-    if (!shown.length && rows.length) {
+    if (!shown.length && ttAll.length) {
       // 窓の中に便が無い時は行き止まりにせず、窓の中心に近い便を少しだけ出す。
       const centerMin = (ttWindow[0] + ttWindow[1] + 1) * 30;
-      shown = [...rows].sort((a, b) => Math.abs(a.minute - centerMin) - Math.abs(b.minute - centerMin))
+      shown = [...ttAll].sort((a, b) => Math.abs(a.minute - centerMin) - Math.abs(b.minute - centerMin))
         .slice(0, 10).sort((a, b) => a.minute - b.minute);
       fallback = true;
     }
@@ -338,7 +348,7 @@ export async function lookup(env, url, name, args, now) {
     const heading = args.day + '（' + coverage.join('、') + '）期間内の便 全' + shown.length + '本';
     const note = fallback
       ? ttWindow[0] + '〜' + ttWindow[1] + '時台の便はありません。近い時間帯の便を表示しています。他の時間帯は hour（0〜29）で指定してください'
-      : '表示は ' + ttWindow[0] + '〜' + ttWindow[1] + '時台の便です（期間内は全' + ttTotal + '本）。他の時間帯は hour（0〜29）で指定してください';
+      : '表示は ' + ttWindow[0] + '〜' + ttWindow[1] + '時台の便です（期間内は全' + ttAll.length + '本）。他の時間帯は hour（0〜29）で指定してください';
     return heading + '\n' + note + '\n' + (result.join('\n') || '該当便なし');
   }
   const rt = name === 'next_buses' ? await realtime(env, read) : null;
