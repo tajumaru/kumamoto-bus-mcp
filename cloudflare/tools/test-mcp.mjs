@@ -139,7 +139,15 @@ for (const tool of tools) {
 assert.equal((await rpc('tools/call', { name: 'timetable', arguments: { stop: '通町筋', day: '平日', hour: -1 } })).error.code, -32602);
 assert.equal((await rpc('tools/call', { name: 'next_buses', arguments: { stop: '通町筋', cookie: 'x' } })).error.code, -32602);
 
-for (const args of [{}, { date: '明日' }, { date: '2026122' }, { day: '日曜' }, { day: '土曜', hour: 30 }]) {
+const schema = tools.find(t => t.name === 'timetable').inputSchema;
+assert.deepEqual(schema.anyOf, [{ required: ['day'] }, { required: ['date'] }]);
+assert.equal(schema.properties.date.pattern, '^[0-9]{8}$');
+for (const name of ['next_buses', 'direct_routes']) {
+  const args = { stop: '熊駅', destination: '桜町', date: '20261229' };
+  assert.equal((await rpc('tools/call', { name, arguments: args })).error.code, -32602);
+}
+const invalidDates = [null, 20261229, '２０２６１２２９', '明日', '2026122', '2026-12-29', '2026122x', '202612290'];
+for (const args of [{}, ...invalidDates.map(date => ({ date })), { day: '日曜' }, { day: '土曜', hour: 30 }]) {
   const { error } = await rpc('tools/call', { name: 'timetable', arguments: { stop: '通町筋', ...args } });
   assert.equal(error.code, -32602);
   assert.match(error.message, /平日・土曜・日祝.*0〜29/);
@@ -269,9 +277,20 @@ const dated = await call('timetable', { stop, date: '20261229', hour: 7 });
 assert.match(dated, /^20261229 平日.*\n.+\n\d\d:/);
 assert.equal(await call('timetable', { stop, date: '20261229', day: '土曜', hour: 7 }), dated);
 assert.match(await call('timetable', { stop, date: '20270101' }), /^20270101 日祝.*\n.+\n\d\d:/);
-for (const date of ['20261227', '20300101', '20270230']) {
+for (const date of ['20261227', '20300101', '20270230', '20260230']) {
   assert.equal(await call('timetable', { stop, date }), date + 'の時刻表データがありません。');
 }
+const stationDate = { date: '20261229', hour: 7 };
+const stationTable = await call('timetable', { stop: '熊駅', ...stationDate });
+assert.match(stationTable, /^20261229 平日.*\n.+\n\d\d:/);
+assert.equal(stationTable, await call('timetable', { stop: '熊本駅前', ...stationDate }));
+assert.match(await call('timetable', { stop, date: '20261231' }), /^20261231 平日.*\n.+\n\d\d:/);
+for (const [time, today] of [['2026-12-28T23:59', '20261228'], ['2026-12-29T00:01', '20261229']]) {
+  Date.now = () => Date.parse(time + ':00+09:00');
+  assert.match(await call('timetable', { ...weekday, hour: 7 }), new RegExp(today + '〜'));
+  assert.ok((await call('timetable', { stop, date: today })).startsWith(today + ' 平日'));
+}
+assert.equal(await call('timetable', { stop, date: '20261228' }), '20261228の時刻表データがありません。');
 Date.now = () => at;
 assert.match(hour, /07:\d\d/);
 assert.match(hour, /6〜8時台：この時間帯は/);
@@ -477,6 +496,19 @@ Object.assign(update, { delayAt: morning, delayDate: '20270105' });
 assert.equal(await filtered(), unknown);
 update.delayDate = '20270106';
 {
+  const alias = structuredClone(files);
+  alias['/stops-lite.json'].stops[0].name = terminal;
+  const assets = { fetch: req => Response.json(alias[new URL(req.url).pathname]) };
+  assert.match(await lookup({ ...fixture, ASSETS: assets }, base, 'next_buses', { stop: '桜町' }, morning),
+    /^予定 .*乗車 桜町バスターミナル .*2分遅れ/);
+  for (const elapsed of [119, 120, 121]) {
+    const now = morning + (60 + elapsed) * 60;
+    Object.assign(update, { delayAt: now, delay: 122 * 60 });
+    const result = await query('direct_routes', { destination: 'a:2' }, now);
+    if (elapsed <= 120) assert.match(result, /^予定 2027-01-06 08:00:00 .*122分遅れ/);
+    else assert.match(result, /^予定 2027-01-07 08:00:00 /);
+  }
+  Object.assign(update, { delayAt: morning, delay: 120 });
   const store = fixture.RT_STORE;
   for (const name of ['next_buses', 'direct_routes']) {
     let count = 0;
@@ -580,6 +612,9 @@ assert.match(await query('timetable', { day: '土曜', hour: 29 }), /20270109〜
   const tableOn = (date, hour) => lookup({ ASSETS: assets }, base, 'timetable',
     { stop: 'a:1', date, hour }, Date.parse('2026-12-01T07:00:00+09:00') / 1000);
   assert.deepEqual((await tableOn(date, 7)).split('\n').slice(2), ['07:00 A 終点行', '07:20 A 終点行']);
+  special['/stops-routes.json'].groups[1].rem.push('20261231');
+  special['/stops-routes.json'].groups[2].add.push('20261231');
+  assert.deepEqual((await tableOn('20261231', 7)).split('\n').slice(2), ['07:00 A 終点行', '07:20 A 終点行']);
   assert.match(await tableOn(date, 24), /24:05（＝翌日0:05） A 終点行$/);
   assert.deepEqual((await tableOn('20270101', 7)).split('\n').slice(2), ['07:00 A 終点行', '07:10 A 終点行']);
 }
