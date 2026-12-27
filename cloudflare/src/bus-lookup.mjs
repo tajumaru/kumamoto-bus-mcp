@@ -33,15 +33,19 @@ function page(items, offset) {
   return { rows, count: '全' + items.length + '件、残り' + Math.max(0, items.length - next) + '件' + more };
 }
 
+const stopAliases = new Map([
+  [normalize('桜町BT'), '桜町バスターミナル'],
+  [normalize('熊駅'), '熊本駅前'],
+]);
+
 async function resolve(query, lite, read, search = false, offset = 0) {
   const { stops } = lite;
-  const key = normalize(query);
+  let key = normalize(query);
   const id = stops.find(s => s.id === query);
   if (id && !search) return { matches: [id] };
-  const exact = id ? [id] : stops.filter(s => normalize(s.name) === key);
+  let exact = id ? [id] : stops.filter(s => normalize(s.name) === key);
   const { geo } = await read('/stops-geo.json');
-  // 同じターミナル内ののりばはまとめ、離れた地点は利用者に確認する。
-  const apart = exact.some(a => exact.some(b => meters(geo[a.index], geo[b.index]) >= 300));
+  const hasGeo = s => Number.isFinite(geo[s.index]?.[0]) && Number.isFinite(geo[s.index]?.[1]);
 
   async function stopList(items, title) {
     const { rows, count } = page(items, offset);
@@ -54,7 +58,7 @@ async function resolve(query, lite, read, search = false, offset = 0) {
       }
       const direction = [...directions].slice(0, 2).join('・') || '不明';
       const distance = s.distance === undefined ? '' : ' 約' + s.distance + 'm';
-      return label(s) + distance + ' ' + agencyNames[s.agency] + ' 方面例 ' + direction + ' 緯度・経度 ' + geo[s.index].join(',');
+      return label(s) + distance + ' ' + agencyNames[s.agency] + ' 方面例 ' + direction + ' 緯度・経度 ' + (hasGeo(s) ? geo[s.index].join(',') : '不明');
     });
     return [title + count, ...lines].join('\n');
   }
@@ -80,6 +84,26 @@ async function resolve(query, lite, read, search = false, offset = 0) {
     const stopsInfo = exact.length ? '\n' + await stopList(exact, '同名のバス停はバス停IDで選んでください。') : '';
     return { info: ['同名の施設が複数あります。施設IDで選んでください。' + count, ...lines].join('\n') + stopsInfo };
   }
+  // 既存の施設検索を優先し、別名の参照先が消えた場合は元の入力で検索する。
+  const alias = stopAliases.get(key);
+  if (!exact.length && !places.length && alias) {
+    const target = normalize(alias);
+    exact = stops.filter(s => normalize(s.name) === target);
+    if (exact.length) key = target;
+  }
+  const findCandidates = () => stops.filter(s => normalize(s.name).includes(key) || normalize(s.yomi || '').includes(key));
+  let candidates;
+  if (!search && !exact.length && !places.length && !byId && [...key].length >= 2) {
+    // ページ分割や末尾を削った候補提示より前に、読みで一致した分も含めて全件を判定する。
+    candidates = findCandidates();
+    const name = candidates.length && normalize(candidates[0].name);
+    if (name && name.startsWith(key) && candidates.every(s => normalize(s.name) === name)) exact = candidates;
+  }
+  // 同じターミナル内ののりばはまとめ、離れた地点は利用者に確認する。
+  if (!id && !exact.every(hasGeo)) {
+    return { info: await stopList(exact, '位置を確認できないバス停があります。IDで選んでください。') };
+  }
+  const apart = !id && exact.some(a => exact.some(b => meters(geo[a.index], geo[b.index]) >= 300));
   if (!search && exact.length && !apart) return { matches: exact };
   if (exact.length && (id || places.length || apart)) {
     const title = apart ? '同名のバス停が300m以上離れています。IDで選んでください。' : '';
@@ -104,7 +128,7 @@ async function resolve(query, lite, read, search = false, offset = 0) {
     return { info: await stopList(nearby, placeLabel(p) + 'からの直線距離（800m以内）') };
   }
   if (byId) return { info: missing };
-  const candidates = stops.filter(s => normalize(s.name).includes(key) || normalize(s.yomi || '').includes(key));
+  candidates ??= findCandidates();
   // 路線数の多い（主要な）バス停を前に出し、目当てが最初の20件に入りやすくする（呼び直しの節約）。
   const rank = s => {
     const name = normalize(s.name), yomi = normalize(s.yomi || '');

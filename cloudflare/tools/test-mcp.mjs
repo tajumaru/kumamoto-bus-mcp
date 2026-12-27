@@ -198,6 +198,21 @@ const jasm = await call('search_stops', { query: 'JASMまえ' });
 assert.match(jasm, /JASM前/);
 assert.equal(await call('search_stops', { query: 'ｊａｓｍマエ' }), jasm);
 
+// NK-MCP-002：実データで別名の参照先と正式名での応答全文を照合する。
+for (const [formal, queries] of [
+  [terminal, ['桜町', '桜町BT', '桜町ＢＴ', '桜町bt']],
+  ['熊本駅前', ['熊駅']],
+]) {
+  assert.ok(data.stops.some(s => s.name === formal), formal);
+  const expected = await call('next_buses', { stop: formal });
+  assert.ok(expected.startsWith('予定 ') && expected.includes('乗車 ' + formal + ' '), expected);
+  for (const input of queries) assert.equal(await call('next_buses', { stop: input }), expected, input);
+}
+// 熊本駅は上熊本駅前・南熊本駅前・西熊本駅も含むため、現データでは確認が必要。
+assert.match(await call('next_buses', { stop: '熊本駅' }), /候補 全28件.*offset=20/);
+assert.match(await call('search_stops', { query: '桜町' }), /全43件.*offset=20/);
+assert.equal(await call('search_stops', { query: '桜町ＢＴ' }), first);
+
 // 審査材料の成功例 1〜5
 const next = await call('next_buses', { stop: destination });
 const nextRows = next.split('\n');
@@ -304,6 +319,32 @@ const fixture = {
     { headers: stale ? { 'X-RT-Stale': '1' } : {} }) }) },
 };
 const query = (name, args = {}, at = morning) => lookup(fixture, base, name, { stop: 'a:1', ...args }, at);
+// NK-MCP-002：実データに依存しない距離・ページ境界と別名失効の確認。
+{
+  const sample = structuredClone(files);
+  const stops = sample['/stops-lite.json'].stops = Array.from({ length: 21 }, (_, i) =>
+    ({ id: 'a:' + (i + 1), name: '熊本駅前', agency: 'a' }));
+  const geo = sample['/stops-geo.json'].geo = stops.map(() => [32, 130]);
+  sample['/times-chunks/times-0.json'].times = Object.fromEntries(stops.map(s => [s.id, departures]));
+  const assets = { fetch: req => Response.json(sample[new URL(req.url).pathname]) };
+  const nextAt = stop => lookup({ ASSETS: assets }, base, 'next_buses', { stop }, morning);
+  assert.match(await nextAt('熊本駅'), /乗車 熊本駅前/);
+  assert.equal(await nextAt('熊本駅'), await nextAt('熊本駅前'));
+  for (const input of ['熊', '本駅']) assert.match(await nextAt(input), /候補 全21件/);
+  geo[20] = [32.003, 130];
+  for (const input of ['熊駅', '熊本駅', '熊本駅前']) assert.match(await nextAt(input), /300m以上.*IDで選んで/);
+  geo[20] = [32, 130];
+  geo[0] = null;
+  assert.match(await nextAt('熊本駅'), /IDで選んで.*緯度・経度 不明/s);
+  geo[0] = [32, 130];
+  stops[20].name = '熊本駅東口';
+  assert.match(await nextAt('熊本駅'), /候補 全21件.*offset=20/);
+  stops[20].name = '熊駅';
+  assert.match(await nextAt('熊駅'), /乗車 熊駅 \(a:21\)/);
+  for (const s of stops) s.name = '新熊駅口';
+  assert.match(await nextAt('熊駅'), /候補 全21件/);
+}
+
 // 1日1便。日付をまたぐ5便の順番と残り分を、各行の全文で確認する。
 const expectedNext = [60, 1500, 2940, 4380, 5820].map((minutes, index) => {
   const stamp = '2027-01-' + String(6 + index).padStart(2, '0') + ' 08:00:00';
