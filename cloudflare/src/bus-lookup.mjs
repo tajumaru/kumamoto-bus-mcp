@@ -283,6 +283,17 @@ export async function lookup(env, url, name, args, now) {
   if (!days.length) return '対象日の時刻表データがありません。';
   const times = await loadChunks(read, 'times', [...origins.keys()], stops.length, lite.chunkCount);
   const allowed = targets && new Set([...targets.keys()].flatMap(i => stopRoutes[i]));
+  // 時刻表は時間帯で絞って返す（応答のトークン節約）。hour 指定時はその前後1時間、無指定時は今の時台の前後1時間。
+  let ttWindow = null;
+  if (name === 'timetable') {
+    let center = args.hour;
+    if (center === undefined) {
+      center = new Date((now + 32400) * 1000).getUTCHours();
+      if (center < 4) center += 24;
+    }
+    ttWindow = [Math.max(0, center - 1), Math.min(29, center + 1)];
+  }
+  let ttTotal = 0;
   const rows = [];
   for (const stop of origins.values()) {
     for (const [group, departures] of Object.entries(times[stop.id])) {
@@ -291,7 +302,8 @@ export async function lookup(env, url, name, args, now) {
       const note = args.day ? serviceLabel(days, service) : '';
       for (const [minute, route, head, trip] of departures) {
         if (allowed && !allowed.has(route)) continue;
-        if (args.hour !== undefined && Math.floor(minute / 60) !== args.hour) continue;
+        if (ttWindow) ttTotal++;
+        else if (args.hour !== undefined && Math.floor(minute / 60) !== args.hour) continue;
         const line = routes[route].split('：')[0] + ' ' + heads[head] + '行';
         rows.push({ minute, line, trip, stop, service, group, note });
       }
@@ -305,13 +317,29 @@ export async function lookup(env, url, name, args, now) {
       coverage.push((agencyNames[agency] || agency) + ' ' + period);
     }
     rows.sort((a, b) => a.minute - b.minute);
+    let shown = rows.filter(r => {
+      const h = Math.floor(r.minute / 60);
+      return h >= ttWindow[0] && h <= ttWindow[1];
+    });
+    let fallback = false;
+    if (!shown.length && rows.length) {
+      // 窓の中に便が無い時は行き止まりにせず、窓の中心に近い便を少しだけ出す。
+      const centerMin = (ttWindow[0] + ttWindow[1] + 1) * 30;
+      shown = [...rows].sort((a, b) => Math.abs(a.minute - centerMin) - Math.abs(b.minute - centerMin))
+        .slice(0, 10).sort((a, b) => a.minute - b.minute);
+      fallback = true;
+    }
     const start = args.offset || 0;
-    const page = rows.slice(start, start + 150);
+    const page = shown.slice(start, start + 150);
     const result = page.map(r => clock(r.minute) + ' ' + r.line + ' ' + label(r.stop) + r.note);
     const next = start + page.length;
-    if (next < rows.length) result.push('続きは offset=' + next + ' を指定してください');
+    if (next < shown.length) result.push('続きは offset=' + next + ' を指定してください');
     if (start > 0 && !page.length) result.push('これ以上、続きの便はありません');
-    return args.day + '（' + coverage.join('、') + '）期間内の便 全' + rows.length + '本\n' + (result.join('\n') || '該当便なし');
+    const heading = args.day + '（' + coverage.join('、') + '）期間内の便 全' + shown.length + '本';
+    const note = fallback
+      ? ttWindow[0] + '〜' + ttWindow[1] + '時台の便はありません。近い時間帯の便を表示しています。他の時間帯は hour（0〜29）で指定してください'
+      : '表示は ' + ttWindow[0] + '〜' + ttWindow[1] + '時台の便です（期間内は全' + ttTotal + '本）。他の時間帯は hour（0〜29）で指定してください';
+    return heading + '\n' + note + '\n' + (result.join('\n') || '該当便なし');
   }
   const rt = name === 'next_buses' ? await realtime(env, read) : null;
   const direct = name === 'direct_routes';
