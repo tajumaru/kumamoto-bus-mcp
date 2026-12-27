@@ -97,6 +97,17 @@ async function resolve(query, lite, read, search = false, offset = 0) {
   }
   if (byId) return { info: missing };
   const candidates = stops.filter(s => normalize(s.name).includes(key) || normalize(s.yomi || '').includes(key));
+  // 路線数の多い（主要な）バス停を前に出し、目当てが最初の20件に入りやすくする（呼び直しの節約）。
+  const rank = s => {
+    const name = normalize(s.name), yomi = normalize(s.yomi || '');
+    return name.startsWith(key) ? 0 : yomi.startsWith(key) ? 1 : name.includes(key) ? 2 : 3;
+  };
+  if (candidates.length > 20) {
+    const { stopRoutes } = await read('/stops-routes.json');
+    const popularity = s => (stopRoutes[s.index] || []).length;
+    candidates.sort((a, b) => popularity(b) - popularity(a) || rank(a) - rank(b) ||
+      normalize(a.name).length - normalize(b.name).length || a.index - b.index);
+  }
   if (!candidates.length && key.length >= 4) {
     const prefix = key.slice(0, -1);
     candidates.push(...stops.filter(s => normalize(s.name).startsWith(prefix) || normalize(s.yomi || '').startsWith(prefix)));
