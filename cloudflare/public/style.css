@@ -1571,11 +1571,19 @@
      「道路」にする。余白ぶんの高さの道路をフッターの直後に置き、
      バーはその上に浮く。中央線はバーの下の帯の中央に引く。 */
   /* 短い画面でも通常モードは画面いっぱいの高さを保つ。
-     道路のない画面では、body の下余白で補う。 */
+     道路のない画面では、body の下余白で補う。
+     フッターと道路を隠す画面を増やす時は、必ずここにも足すこと。
+     漏れると一番下の内容が下のバーに隠れて届かなくなる
+     （2026-12-29、設定のギャラリーのリンクで実際に起きた）。 */
   body:not(.simple-mode) { min-height: 100vh; padding-bottom: 0; }
   body:not(.simple-mode):has(#create-view:not([hidden])),
   body:not(.simple-mode):has(#my-route-view:not([hidden])),
-  body:not(.simple-mode):has(#favorites-view:not([hidden])) { padding-bottom: var(--bottom-bar-space); }
+  body:not(.simple-mode):has(#favorites-view:not([hidden])),
+  body:not(.simple-mode):has(#settings-view:not([hidden])),
+  body:not(.simple-mode):has(#duty-view:not([hidden])),
+  body:not(.simple-mode):has(#pickup-view:not([hidden])),
+  body:not(.simple-mode):has(#home-view.gohome:not([hidden])),
+  body:not(.simple-mode):has(#home-view:not([hidden], .gohome) > #departures.nearby:not([hidden])) { padding-bottom: var(--bottom-bar-space); }
   .road { display: none; }
   body:not(.simple-mode) .road {
     display: block; position: relative;
