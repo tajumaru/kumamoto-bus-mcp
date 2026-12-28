@@ -1,0 +1,48 @@
+name: bus-cancellation-watch
+
+# 熊本バス4社の GTFS-RT TripUpdate に「運休の印」
+# （schedule_relationship の CANCELED / SKIPPED）が現れるかを
+# GitHub 側だけで6時間ごとに見張る（2026-12-28 の調査の続き）。
+# あの調査では実フィード全件（TripUpdate 271件・StopTimeUpdate
+# 10,615件）に印は1件も無く、アプリの取り込みもこの項目を
+# 読んでいなかった。つまり「運休が無い」のではなく「運休が
+# 配信に乗っていない」状態で、台風・大雨の日などに印が
+# 出始めるかどうかが、取り込み対応をするかどうかの前提になる。
+# 点検の中身は tools/check-cancellation-marks.mjs。
+# 印が見つかった時だけ Issue を1本立て（既にあれば追記し）、
+# 正常時は無言（bus-data-watch と同じ流儀）。
+on:
+  schedule:
+    - cron: "23 0,6,12,18 * * *" # 6時間ごと（09:23 / 15:23 / 21:23 / 03:23 JST）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: GTFS-RT の運休の印を点検する
+        id: check
+        run: node cloudflare/tools/check-cancellation-marks.mjs
+      - name: 印があれば Issue に記録する
+        if: steps.check.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create bus-cancellation-watch --repo "$GITHUB_REPOSITORY" --color e8a13a --force >/dev/null 2>&1 || true
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label bus-cancellation-watch --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body-file cancellation-body.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --label bus-cancellation-watch \
+              --title 'GTFS-RT に運休の印（CANCELED / SKIPPED）を検知' \
+              --body-file cancellation-body.md
+          fi
