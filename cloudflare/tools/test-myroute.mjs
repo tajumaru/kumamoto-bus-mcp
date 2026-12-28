@@ -146,7 +146,8 @@ const create = new Function("$", "element", "button", "localStorage", "data", "D
   ${home.slice(home.indexOf("const favOrderKey"), home.indexOf("function removeUsual("))}
   ${fn(home, "countdownText")}
   ${["serviceDay", "runsOn", "currentTrip", "eventPosition", "estimate",
-    "unconfirmedDeparture", "busesAtStop", "delayText"].map(name => fn(departures, name)).join("\n")}
+    "unconfirmedDeparture", "departurePassedEvidence", "nextDeparturePassed",
+    "busesAtStop", "delayText"].map(name => fn(departures, name)).join("\n")}
   ${departures.match(/^const UNCONFIRMED_DEPARTURE_WINDOW_SEC = .*;$/m)[0]}
   ${realtime.match(/^const RT_PASSED_SETTLE_SEC = .*;$/m)[0]}
   ${fn(realtime, "recentRtDeparture")}

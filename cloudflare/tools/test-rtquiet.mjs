@@ -53,6 +53,7 @@ const factory = new Function(
   "let pendingFirst = null;\n" +
   "const ensureStopDeparturesFirst = () => pendingFirst;\n" +
   "const targetStopIds = target => target.__ids ?? [];\n" +
+  "const busesAtStop = () => [];\n" +
   "let matchesByKey = new Map();\n" +
   "let matchingCalls = 0;\n" +
   "function matchingBuses(target) { matchingCalls++; return matchesByKey.get(target.stopId ?? target.stopName); }\n" +
@@ -78,6 +79,8 @@ const factory = new Function(
   `${sliceFunction("vehicleCallPosition")}\n` +
   `${sliceFunction("vehiclePassedStop")}\n` +
   `${sliceFunction("unconfirmedDeparture")}\n` +
+  `${sliceFunction("departurePassedEvidence")}\n` +
+  `${sliceFunction("nextDeparturePassed")}\n` +
   `${sliceLine("const RT_QUIET_RESUME_LEAD_SEC")}` +
   `${sliceLine("let rtQuietCache")}` +
   `${sliceFunction("rtQuietHours")}\n` +
