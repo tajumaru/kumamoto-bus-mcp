@@ -160,6 +160,98 @@ function migrateLineFavorites() {
   }
 }
 
+// --- 誤変換された名前形式の路線お気に入りの救済 ---
+// 2026-12-23 の生成方法変更から v597 の直しが入るまでの間に開いた端末では、
+// 番号形式の登録が今の表で引かれて、別の路線の名前で保存されてしまった。
+// その登録だけを、当時の名前へ戻す。判定は保守的に行う：
+// ・保存されたバス停を今その路線が通らないものだけを候補にする
+// ・間違った名前が 12-23 の表で1つの番号に定まる時だけ戻し先を決める
+// ・戻し先の路線が今のデータでそのバス停を通る時だけ書き換える
+// 1つでも曖昧なら触らない。正しい登録を誤って書き換えることはしない。
+let dec23LineNames = null;
+let dec23LineNamesRequested = false;
+function loadDec23LineNames() {
+  return getJson("./legacy-line-names-20261223.json").then(table => {
+    if (Array.isArray(table?.routes)) {
+      dec23LineNames = table;
+    }
+    return dec23LineNames;
+  }).catch(() => null);
+}
+
+// 路線名がそのバス停を今通るか。true=通る、false=通らない、
+// null=まだ判定できない（データ読み込み途中・対象外のバス停）。
+function routeNameServesStop(name, sid) {
+  const stopIndex = stopIndexById?.get(sid);
+  if (stopIndex === undefined) return null;
+  const serving = stopRoutes?.[stopIndex];
+  if (!serving) return null;
+  const serves = serving instanceof Set
+    ? index => serving.has(index)
+    : index => serving.includes(index);
+  return data.routes.some((routeName, index) => routeName === name && serves(index));
+}
+
+function rescuedLineFavorite(entry) {
+  let found = -1;
+  let count = 0;
+  dec23LineNames.routes.forEach((name, index) => {
+    if (name === entry.rname) {
+      found = index;
+      count += 1;
+    }
+  });
+  // 12-23 の表で番号が1つに定まらない名前は、推測で直さず触らない。
+  if (count !== 1) return entry;
+  const fixed = legacyLineNames?.routes?.[found];
+  if (typeof fixed !== "string" || fixed === entry.rname) return entry;
+  // 戻し先の路線がそのバス停を今通る時だけ書き換える。
+  if (routeNameServesStop(fixed, entry.sid) !== true) return entry;
+  return { ...entry, rname: fixed };
+}
+
+let lineFavoritesRescued = false;
+function rescueLineFavorites() {
+  if (lineFavoritesRescued || !data?.routes?.length) return;
+  let hasCandidate = false;
+  let hasPending = false;
+  for (const entry of favorites) {
+    if (entry?.t !== "line" || typeof entry.rname !== "string" || !entry.sid) continue;
+    if (!stopsById.has(entry.sid)) continue;
+    const serves = routeNameServesStop(entry.rname, entry.sid);
+    if (serves === null) hasPending = true;
+    else if (!serves) hasCandidate = true;
+  }
+  if (!hasCandidate) {
+    // 判定できない登録が残っている間は終わりにしない（次に開いた時に続ける）。
+    if (!hasPending) lineFavoritesRescued = true;
+    return;
+  }
+  if (!legacyLineNames || !dec23LineNames) {
+    // 凍結表が両方そろうまでは直さない。届かなかった場合は次に開いた時にやり直す。
+    if (!dec23LineNamesRequested) {
+      dec23LineNamesRequested = true;
+      void Promise.all([loadLegacyLineNames(), loadDec23LineNames()])
+        .then(([legacy, dec23]) => { if (legacy && dec23) renderUsual(); });
+    }
+    return;
+  }
+  lineFavoritesRescued = true;
+  try {
+    const next = favorites.map(entry => {
+      if (entry?.t !== "line" || typeof entry.rname !== "string" || !entry.sid) return entry;
+      if (!stopsById.has(entry.sid)) return entry;
+      if (routeNameServesStop(entry.rname, entry.sid) !== false) return entry;
+      return rescuedLineFavorite(entry);
+    });
+    if (next.some((entry, i) => entry !== favorites[i])) {
+      saveFavorites(next);
+    }
+  } catch {
+    // 保存できない端末ではそのまま使う。
+  }
+}
+
 function toggleFavorite(target) {
   if (favorites.some(entry => sameFavorite(favoriteSelection(entry), target))) {
     favorites = favorites.filter(entry => !sameFavorite(favoriteSelection(entry), target));
@@ -1868,6 +1960,7 @@ function showHomePlaceEditor(box, home = null) {
 
 function renderUsual() {
   migrateLineFavorites();
+  rescueLineFavorites();
   if ($("my-route-cards")) renderFavoritesView();
   const section = $("usual-section");
   if (!section) return;

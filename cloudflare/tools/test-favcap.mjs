@@ -47,6 +47,7 @@ const factory = new Function(
     "const renderReturnKeep = () => null;",
     "const renderNearbyHome = () => null;",
     "const migrateLineFavorites = () => {};",
+    "const rescueLineFavorites = () => {};",
     sliceFunction("renderUsual"),
   ].join("\n") +
   "\nreturn { usualNames, renderUsual };",
