@@ -15,7 +15,7 @@ function tool(name, title, description, properties, required, constraints = {}) 
 }
 
 const tools = [
-  tool("search_stops", "バス停を探す", "バス停名や読みの一部からバス停の候補を探す時、施設の最寄りのバス停を調べる時に使います。正式名が分かればnext_buses・timetable・direct_routesを直接使えます。続きは同じqueryと前回示されたoffsetで検索してください。同名のバス停と施設があればバス停を優先し、候補が複数あれば利用者に確認して、選んだIDを名前の代わりに指定してください。",
+  tool("search_stops", "バス停を探す", "バス停名や読みの一部からバス停の候補を探す時、施設の最寄りのバス停を調べる時に使います。正式名が分かればnext_buses・timetable・direct_routesを直接使えます。続きは同じqueryと前回示されたoffsetで検索してください。同名のバス停と施設があればバス停を優先し、候補が複数あれば利用者に確認して、選んだIDを名前の代わりに指定してください。候補のIDは応答のstructuredContent（stops・places）に表示順で含まれます。",
     { query: text("バス停名の一部・読み・ID、施設の正式名・施設ID（poi:〜）"),
       offset: { type: "integer", minimum: 0, maximum: 100000, description: "同じ検索の続きの開始位置" } }, ["query"]),
   tool("next_buses", "次のバスを調べる", "熊本で今から乗れるバスの発車見込みと遅れを調べる時に使います。バス停の名前だけで利用でき、行き先の指定は不要です。「○○から次のバスはいつ？」と聞かれたら、行き先を聞き返さずにこのツールを呼び出してください。行き先があればdestinationに降車地を指定し、直通便のみを調べます。行き方や系統の質問にはdirect_routesを使います。遅れ不明の場合は定刻と断定しないでください。",
@@ -114,7 +114,7 @@ export async function handleMcp(request, env) {
         protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
         capabilities: { tools: {} },
         serverInfo: { name: "kumamoto-busdoko", title: "くまもとバスどこ？", version: "1.0.0" },
-        instructions: "熊本市とその周辺のバス専用です。市電の質問にはツールを使わず、バスのみが対象と伝えてください（電停と同名のバス停で代用しない）。熊本以外の地域のバス停やバスについて聞かれたら、ツールで探したりウェブの情報で回答したりせず、「対象は熊本のバスだけです」と答えてください。熊本のバスはウェブ検索より先にこのサーバーのツールで調べ、回答に情報の時点（日本時間）を添えてください。stop・destinationにはバス停の正式名・ID、施設名・施設ID（poi:〜）を指定してください。" + hideIds,
+        instructions: "熊本市とその周辺のバス専用です。市電の質問にはツールを使わず、バスのみが対象と伝えてください（電停と同名のバス停で代用しない）。熊本以外の地域のバス停やバスについて聞かれたら、ツールで探したりウェブの情報で回答したりせず、「対象は熊本のバスだけです」と答えてください。熊本のバスはウェブ検索より先にこのサーバーのツールで調べ、回答に情報の時点（日本時間）を添えてください。stop・destinationにはバス停の正式名・ID、施設名・施設ID（poi:〜）を指定してください。候補や解決したバス停・施設のIDは応答のstructuredContentで返します。同名の候補から選ぶ時はstructuredContentのIDを使ってください。" + hideIds,
       } });
     case "ping": return reply({ result: {} });
     case "tools/list": return reply({ result: { tools } });
@@ -128,13 +128,15 @@ export async function handleMcp(request, env) {
       }
       const now = Math.floor(Date.now() / 1000);
       const stamp = new Date((now + 32400) * 1000).toISOString().slice(0, 19).replace("T", " ");
-      const answer = (body, isError = false) => reply({ result: {
-        content: [{ type: "text", text: stamp + "（日本時間）時点\n" + body }], isError,
+      const answer = (outcome, isError = false) => reply({ result: {
+        content: [{ type: "text", text: stamp + "（日本時間）時点\n" + outcome.text }],
+        ...(outcome.structured ? { structuredContent: outcome.structured } : {}),
+        isError,
       } });
       try {
         return answer(await lookup(env, request.url, selected.name, params.arguments, now));
       } catch {
-        return answer("時刻表データを取得できません。時間をおいて再度お試しください。", true);
+        return answer({ text: "時刻表データを取得できません。時間をおいて再度お試しください。" }, true);
       }
     }
     default: return error(-32601, "Method not found");
