@@ -346,11 +346,46 @@ export async function lookup(env, url, name, args, now) {
     const response = await env.ASSETS.fetch(new Request(new URL(path, url)));
     if (!response.ok) throw new Error(path);
     const data = await response.json();
-    if (version && path !== '/poi.json' && data.version !== version) throw new Error('version');
+    // 運賃表は版を dataVersion で持つため、汎用の version 照合から外し、運賃側で照合する。
+    if (version && path !== '/poi.json' && !path.startsWith('/fares') && data.version !== version) throw new Error('version');
     return data;
   }
   const lite = await read('/stops-lite.json');
   version = lite.version;
+  // 運賃は GTFS の運賃表から「金額が1つに定まるペアだけ」を収録した
+  // fares-index / fares-buckets を引く（Web 版の fareTo と同じ引き方）。
+  // 版が時刻表と食い違う表や、確定しないペアでは何も出さない（推測で出さない）。
+  let fareIndexPromise = null;
+  const fareBuckets = new Map();
+  function loadFareIndex() {
+    fareIndexPromise ??= (async () => {
+      try {
+        const index = await read('/fares-index.json');
+        return index?.zones && !(index.dataVersion && version && index.dataVersion !== version) ? index : null;
+      } catch { return null; }
+    })();
+    return fareIndexPromise;
+  }
+  async function farePrice(route, origin, drop) {
+    const index = await loadFareIndex();
+    if (!index) return undefined;
+    const oz = index.zones[origin.index], dz = index.zones[drop.index];
+    if (!(oz >= 0) || !(dz >= 0)) return undefined;
+    const number = oz % index.bucketCount;
+    if (!fareBuckets.has(number)) {
+      fareBuckets.set(number, (async () => {
+        try {
+          const bucketData = await read('/fares-buckets/fares-' + number + '.json');
+          return bucketData?.dataVersion === index.dataVersion ? bucketData : null;
+        } catch { return null; }
+      })());
+    }
+    const bucketData = await fareBuckets.get(number);
+    if (!bucketData) return undefined;
+    const over = bucketData.over?.[route]?.[oz];
+    if (over && dz in over) return over[dz] > 0 ? over[dz] : undefined;
+    return bucketData.base?.[oz]?.[dz];
+  }
   const stops = lite.stops;
   stops.forEach((s, index) => { s.index = index; });
   if (name === 'search_stops') {
@@ -401,7 +436,7 @@ export async function lookup(env, url, name, args, now) {
         if (allowed && !allowed.has(route)) continue;
         if (!ttWindow && args.hour !== undefined && Math.floor(minute / 60) !== args.hour) continue;
         const line = routes[route].split('：')[0] + ' ' + heads[head] + '行';
-        rows.push({ minute, line, trip, stop, service, group, note });
+        rows.push({ minute, line, route, trip, stop, service, group, note });
       }
     }
   }
@@ -506,7 +541,7 @@ export async function lookup(env, url, name, args, now) {
       const scheduled = day.start + minute * 60;
       const { at, status } = prediction(rt, { trip, stop, position, scheduled, day }, now);
       if (at < now) continue;
-      buses.push({ at, scheduled, status, stop, line: row.line, drop });
+      buses.push({ at, scheduled, status, stop, line: row.line, route: row.route, drop });
     }
     if (direct && buses.length >= 5) {
       buses.sort((a, b) => a.at - b.at);
@@ -518,14 +553,20 @@ export async function lookup(env, url, name, args, now) {
   if (!buses.length && days.at(-1).start + 86400 <= now) return { text: '対象日の時刻表データがありません。', structured: originStructured };
   const range = '検索期限 ' + days.at(-1).key + '営業日まで';
   if (!buses.length) return { text: range + (targets ? 'に直通便はありません。出発地の近く、または到着地の近くの別のバス停に広げてみますか？' : 'に該当便はありません。'), structured: originStructured };
+  const shown = buses.slice(0, 5);
+  // 運賃は直通便（降車バス停が決まっている便）だけに、確定できる場合のみ付ける。
+  const fares = direct
+    ? await Promise.all(shown.map(b => b.drop ? farePrice(b.route, b.stop, b.drop).catch(() => undefined) : undefined))
+    : [];
   const distances = new Map();
-  const lines = buses.slice(0, 5).map(b => {
+  const lines = shown.map((b, i) => {
     if (b.stop.distance != null) distances.set(b.stop.id, [label(b.stop), b.stop.distance]);
     const minutes = Math.ceil((b.at - now) / 60);
     const estimate = b.status ? ' 見込み ' + timestamp(b.at) + ' あと' + minutes + '分 ' + b.status
       : ' 予定まで' + minutes + '分・遅れ不明';
     const drop = b.drop ? ' → 降車 ' + label(b.drop) + (b.drop.distance == null ? '' : '（施設まで直線約' + b.drop.distance + 'm）') : '';
-    return '予定 ' + timestamp(b.scheduled) + ' 乗車 ' + label(b.stop) + ' ' + b.line + drop + estimate;
+    const fare = fares[i] ? ' 運賃 ' + fares[i] + '円' : '';
+    return '予定 ' + timestamp(b.scheduled) + ' 乗車 ' + label(b.stop) + ' ' + b.line + drop + estimate + fare;
   });
   if (distances.size) {
     const stops = [...distances.values()].map(([stop, distance]) => stop + ' 約' + distance + 'm');
