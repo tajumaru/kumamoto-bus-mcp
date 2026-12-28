@@ -26,7 +26,7 @@ const tools = [
       day: { type: "string", enum: days, description: "平日・土曜・日祝（日曜と祝日）のいずれか。祝日は曜日より優先" }, hour: { type: "integer", minimum: 0, maximum: 29, description: "発車時台（営業日基準の0〜29。24〜29は翌日0〜5時台）" },
       offset: { type: "integer", minimum: 0, maximum: 100000, description: "続きの開始位置" } }, ["stop"],
     { anyOf: [{ required: ["day"] }, { required: ["date"] }] }),
-  tool("direct_routes", "行き方を調べる", "バス停からバス停・施設までの行き方を聞かれたら、直通便の時刻と系統を案内します。運行情報があれば発車見込みと遅れも返します。行き先が未指定ならnext_busesを使います。乗り換えは扱いません。",
+  tool("direct_routes", "行き方を調べる", "バス停からバス停・施設までの行き方を聞かれたら、直通便の時刻と系統を案内します。運行情報があれば発車見込みと遅れも返します。金額が確定できる区間では運賃も表示します。行き先が未指定ならnext_busesを使います。乗り換えは扱いません。",
     { stop, destination }, ["stop", "destination"]),
 ];
 
