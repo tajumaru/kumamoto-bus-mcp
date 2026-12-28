@@ -1671,6 +1671,14 @@
   body:has(#create-view:not([hidden])) .road,
   body:has(#pickup-view:not([hidden])) footer,
   body:has(#pickup-view:not([hidden])) .road,
+  body:has(#home-view.gohome:not([hidden])) footer,
+  body:has(#home-view.gohome:not([hidden])) .road,
+  body:has(#duty-view:not([hidden])) footer,
+  body:has(#duty-view:not([hidden])) .road,
+  body:has(#delay-record-view:not([hidden])) footer,
+  body:has(#delay-record-view:not([hidden])) .road,
+  body:has(#settings-view:not([hidden])) footer,
+  body:has(#settings-view:not([hidden])) .road,
   body:not(.simple-mode):has(#my-route-view:not([hidden])) .road,
   body:has(#favorites-view:not([hidden])) .road { display: none; }
   #settings-view button { display: block; width: 100%; min-height: 44px; }
