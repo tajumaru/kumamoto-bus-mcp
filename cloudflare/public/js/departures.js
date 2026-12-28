@@ -238,7 +238,37 @@ const UNCONFIRMED_DEPARTURE_WINDOW_SEC = 60 * 60;
 function unconfirmedDeparture(bus, now) {
   return !bus.live && bus.scheduled < now
     && now - bus.scheduled < UNCONFIRMED_DEPARTURE_WINDOW_SEC
-    && !vehiclePassedStop(bus);
+    && !vehiclePassedStop(bus)
+    && !nextDeparturePassed(bus, now);
+}
+
+// 後続便がこのバス停を通り過ぎた証拠。車両位置が停留所より先を
+// 示すか、運行情報の予測時刻を過ぎたこと。定刻が過ぎただけは
+// 証拠にしない（その便自体が遅れているだけかもしれない）。
+function departurePassedEvidence(bus, now) {
+  return vehiclePassedStop(bus) || (bus.live && bus.predicted < now);
+}
+
+// 同じバス停（同じレコード）・同じ路線・同じ行き先の次の便が
+// 実際に通り過ぎたら、位置不明の前の便はもう来ない。同じ路線では
+// 後続便が前の便を追い越さないので、後続の通過は前の便がもう来ない
+// ことの証拠になる（2026-12-29朝の実例：07:05発の位置不明便が、
+// 次の便が来た後も「まだ来る」と残り続けた）。同名でも別の
+// レコードの便では判定しない（条件を絞る）。間に位置不明の便が
+// 挟まる場合はそれを飛ばして先の便で判定する（位置不明同士では
+// 証拠にならない）。運行情報のある直近の後続便がまだ来ていなければ
+// 前の便が来る余地を残し、次の便も位置不明なら証拠は無いので
+// 従来どおり60分の猶予に倒す。
+function nextDeparturePassed(bus, now) {
+  const later = busesAtStop(bus.stopId, {}, [bus.day])
+    .filter(other => other.route === bus.route && other.head === bus.head
+      && other.scheduled > bus.scheduled)
+    .sort((a, b) => a.scheduled - b.scheduled);
+  for (const other of later) {
+    if (departurePassedEvidence(other, now)) return true;
+    if (other.live) return false;
+  }
+  return false;
 }
 
 function keepDeparture(bus, now) {

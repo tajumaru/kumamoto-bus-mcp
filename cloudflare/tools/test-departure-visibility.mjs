@@ -13,7 +13,7 @@ function fn(source, name) {
 
 const scheduled = 36000;
 const bus = { scheduled, predicted: scheduled, day: { start: 0 }, index: 0, route: 0, head: 0 };
-let now, passed;
+let now, passed, siblings = [];
 const nodes = new Map();
 function element(tag, label, classes = "") {
   const node = {
@@ -32,6 +32,7 @@ const context = vm.createContext({
   fullLoaded: true, fullLoadFailed: false, expressOnly: false, platformFilter: null,
   element, $: () => element(), document: { createDocumentFragment: element },
   stopNameButton: () => element(), stopLabel: String, targetStopIds: () => [],
+  busesAtStop: () => siblings,
   ensureStopDeparturesFirst() {}, scheduleRestLoad() {}, kickTripMap() {},
   lastDepartures() {}, isLastDeparture: () => true, simplePositionText() {},
   nextDayPrefix: () => "", timeText: String, countdownText: String,
@@ -125,6 +126,50 @@ for (const [live, delay, expected] of [
   context.renderSimpleDepartures();
   assert.equal(nodes.get("simple-bus-cd").textContent, expected);
   assert.ok(nodes.get("simple-bus")["aria-label"].includes(expected));
+}
+
+// 次の便が実際に通り過ぎたら、位置不明の前の便は消える。次の便も
+// 位置不明なら証拠は無く、60分の猶予のまま残る。
+{
+  Object.assign(bus, { live: false, predicted: scheduled, delay: null });
+  passed = false;
+  now = scheduled + 30 * 60;
+  const sibling = (offset, extra = {}) => ({
+    route: 0, head: 0, index: 9, day: bus.day, stopId: bus.stopId,
+    scheduled: scheduled + offset, predicted: scheduled + offset, live: false, ...extra,
+  });
+  for (const [rows, dropped] of [
+    [[], false],
+    // 次の便が運行情報つきで予測時刻を過ぎた（通過済み）→ 消える
+    [[sibling(2700, { live: true, predicted: now - 60 })], true],
+    // 次の便が運行情報つきでまだ来ていない → 残る
+    [[sibling(2700, { live: true, predicted: now + 600 })], false],
+    // 次の便も位置不明 → 残る
+    [[sibling(2700)], false],
+    // 次の便は位置不明でも、その次の便が通過済み → 消える
+    [[sibling(1800), sibling(2700, { live: true, predicted: now - 60 })], true],
+    // 路線が違う便が通過しても消えない
+    [[sibling(2700, { route: 1, live: true, predicted: now - 60 })], false],
+    // 行き先が違う便が通過しても消えない
+    [[sibling(2700, { head: 1, live: true, predicted: now - 60 })], false],
+    // 定刻が前の便が通過しても消えない
+    [[sibling(-600, { live: true, predicted: now - 60 })], false],
+  ]) {
+    siblings = rows;
+    assert.equal(context.unconfirmedDeparture(bus, now), !dropped,
+      `後続便${rows.length}件・消える=${dropped}`);
+  }
+  // 車両位置が停留所より先を示す次の便でも消える（対象便自身は未通過）
+  siblings = [sibling(2700)];
+  context.vehiclePassedStop = other => other === siblings[0];
+  assert.equal(context.unconfirmedDeparture(bus, now), false);
+  context.vehiclePassedStop = () => passed;
+  // 描画でも消える（次の便が通過済みのケース）
+  siblings = [sibling(2700, { live: true, predicted: now - 60 })];
+  nodes.clear();
+  context.appendStopCard(element(), "駅", now, true);
+  assert.equal(nodes.has("time"), false);
+  siblings = [];
 }
 
 // 描画・共有の依存関数を用意しなくても、停車順が無ければ手前で戻る。
