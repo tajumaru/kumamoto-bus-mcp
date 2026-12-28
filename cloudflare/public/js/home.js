@@ -95,28 +95,63 @@ function saveFavorites(entries = favorites) {
   localStorage.removeItem("busFavorites");
 }
 
-function namedLineFavorite(entry) {
+function namedLineFavorite(entry, names = data) {
   if (entry?.t !== "line" || entry.rname !== undefined || entry.hname !== undefined) return entry;
   const { sid, rid, hid } = entry;
   if (rid == null && hid == null) return entry;
   const named = { t: "line", sid };
   if (rid != null) {
-    named.rname = data?.routes?.[rid];
+    named.rname = names?.routes?.[rid];
     if (typeof named.rname !== "string") return entry;
   }
   if (hid != null) {
-    named.hname = data?.heads?.[hid];
+    named.hname = names?.heads?.[hid];
     if (typeof named.hname !== "string") return entry;
   }
   return named;
 }
 
+// 旧形式（番号）の路線お気に入りの番号は、2026-12-23 に時刻表データの
+// 生成方法が変わる前の路線表への番号。路線表はその変更で並びが大きく
+// 変わったため、今の表で引くと別の路線の名前で覚え直してしまう。
+// 移行は、当時の表（2026-12-09〜12-21 の版で同一だったもの）を凍結した
+// legacy-line-names.json でだけ行い、番号形式の登録がある時だけ読み込む。
+// 凍結表で引けない番号は、推測で直さず番号のまま残す。
+let legacyLineNames = null;
+let legacyLineNamesRequested = false;
+function loadLegacyLineNames() {
+  return getJson("./legacy-line-names.json").then(table => {
+    if (Array.isArray(table?.routes) && Array.isArray(table?.heads)) {
+      legacyLineNames = table;
+    }
+    return legacyLineNames;
+  }).catch(() => null);
+}
+
+function needsLineMigration(entry) {
+  return entry?.t === "line" && entry.rname === undefined && entry.hname === undefined &&
+    (entry.rid != null || entry.hid != null);
+}
+
 let lineFavoritesMigrated = false;
 function migrateLineFavorites() {
   if (lineFavoritesMigrated || !data?.routes?.length || !data?.heads?.length) return;
+  if (!favorites.some(needsLineMigration)) {
+    lineFavoritesMigrated = true;
+    return;
+  }
+  if (!legacyLineNames) {
+    // 凍結表が届くまでは移行しない（今の表で引くと誤変換になる）。
+    // 届かなかった場合は次に開いた時にやり直す。
+    if (!legacyLineNamesRequested) {
+      legacyLineNamesRequested = true;
+      void loadLegacyLineNames().then(table => { if (table) renderUsual(); });
+    }
+    return;
+  }
   lineFavoritesMigrated = true;
   try {
-    const next = favorites.map(namedLineFavorite);
+    const next = favorites.map(entry => namedLineFavorite(entry, legacyLineNames));
     if (next.some((entry, i) => entry !== favorites[i])) {
       saveFavorites(next);
     }

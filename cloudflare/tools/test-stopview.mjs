@@ -199,12 +199,14 @@ assert.ok(!html.includes('subActions.append(button(speechSpeaking'),
   };
   const day = { start, key: "20260101", weekday: 3 };
   const env = makeEnv(data);
-  const open = new Function("data", "localStorage", `
+  const open = new Function("data", "localStorage", "getJson", `
     const renderDepartures = () => {}, renderUsual = () => {};
     ${html.slice(html.indexOf("const favoriteKey ="), html.indexOf("function favoriteIconButton("))}
     ${sliceFunction("favoriteOrderId")}
     return { toggleFavorite, migrateLineFavorites, favoriteSelection, favoriteOrderId, entries: () => favorites };
   `);
+  // 旧形式の移行は凍結した当時の表で引く。その表の代わり。
+  const legacyStub = async () => ({ routes: ["R0", "R1"], heads: ["H0", "H1"] });
   let saved = "[]";
   let writes = 0;
   const storage = {
@@ -218,16 +220,17 @@ assert.ok(!html.includes('subActions.append(button(speechSpeaking'),
   const old = { t: "line", sid: "s1", rid: 0, hid: 0 };
   const invalid = { ...old, hid: 99 };
   saved = JSON.stringify([old, invalid]);
-  api = open(data, storage);
+  api = open(data, storage, legacyStub);
   api.migrateLineFavorites();
   assert.equal(writes, 0);
   assert.equal(matches(named).length, 0, "名称一覧の読み込み前は一致しない");
   data.routes = ["R0", "R1"];
   data.heads = ["H0", "H1"];
-  const blocked = open(data, { ...storage, setItem() { throw new Error("quota"); } });
+  const blocked = open(data, { ...storage, setItem() { throw new Error("quota"); } }, legacyStub);
   blocked.migrateLineFavorites();
   assert.deepEqual(blocked.entries(), [old, invalid]);
   api.migrateLineFavorites();
+  await new Promise(resolve => setTimeout(resolve, 0));
   api.migrateLineFavorites();
   assert.equal(writes, 1);
   assert.deepEqual(JSON.parse(saved), [named, invalid]);
@@ -235,7 +238,7 @@ assert.ok(!html.includes('subActions.append(button(speechSpeaking'),
   assert.equal(api.favoriteOrderId(old), api.favoriteOrderId(named));
 
   saved = "[]";
-  api = open(data, storage);
+  api = open(data, storage, legacyStub);
   api.toggleFavorite({ stopId: "s1", route: "0", head: "0" });
   api.toggleFavorite({ stopId: "s1", route: "0" });
   api.toggleFavorite({ stopId: "s1", head: "0" });
@@ -245,7 +248,7 @@ assert.ok(!html.includes('subActions.append(button(speechSpeaking'),
   data.routes.reverse();
   data.heads.reverse();
   data.times.s1[0] = [[600, 1, 1, 0], [700, 0, 1, 1], [800, 1, 0, 2]];
-  api = open(data, storage);
+  api = open(data, storage, legacyStub);
   assert.deepEqual(api.entries().map(matches), [[0], [0, 2], [0, 1], []]);
   for (const filter of [{ rname: "0" }, { hname: "1" }, { rname: "" }, { hname: "廃止" }]) {
     assert.deepEqual(matches({ t: "line", sid: "s1", ...filter }), []);
