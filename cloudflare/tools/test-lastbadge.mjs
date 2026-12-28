@@ -92,12 +92,31 @@ function makeEnv(data) {
     "終バスの判定に行き先を含めない");
 }
 
-// --- 実データ：熊高正門前 2026-12-06（日曜） ---
+// --- 実データ：熊高正門前の日曜 ---
+// 対象日は固定しない。フィードの有効期間は週次更新のたびに前へずれる
+// ため、固定日はやがて期間外になって落ちる（2026-12-28 の定期更新で
+// 2026-12-06 が実際に外れた）。熊高正門前の日曜ダイヤ（mask の日曜
+// ビット）を持つグループのうち、最も新しい期間の中の日曜を選ぶ。
 {
   const data = JSON.parse(await readFile(new URL("../public/data.json", import.meta.url), "utf8"));
   const env = makeEnv(data);
-  const day = env.serviceDay(Date.UTC(2026, 11, 5, 15, 0, 0) / 1000); // 2026-12-06（日）JST
-  assert.equal(day.key, "20261206");
+  let sundayKey = null;
+  for (const stop of data.stops) {
+    if (stop.name !== "熊高正門前") continue;
+    for (const groupId of Object.keys(data.times[stop.id] ?? {})) {
+      const group = data.groups[groupId];
+      if (group.mask[6] !== "1") continue;
+      const base = Date.UTC(+group.start.slice(0, 4), +group.start.slice(4, 6) - 1, +group.start.slice(6, 8));
+      const firstSunday = new Date(base + ((7 - new Date(base).getUTCDay()) % 7) * 86400000);
+      const key = firstSunday.toISOString().slice(0, 10).replaceAll("-", "");
+      if (key <= group.end && (!sundayKey || key > sundayKey)) sundayKey = key;
+    }
+  }
+  assert.ok(sundayKey, "熊高正門前の日曜ダイヤの期間がデータに無い");
+  const day = env.serviceDay(
+    Date.UTC(+sundayKey.slice(0, 4), +sundayKey.slice(4, 6) - 1, +sundayKey.slice(6, 8)) / 1000 - jst);
+  assert.equal(day.key, sundayKey);
+  assert.equal(day.weekday, 6, "選んだ日が日曜でない");
 
   const stopsByName = new Map();
   for (const { id, name } of data.stops) {
