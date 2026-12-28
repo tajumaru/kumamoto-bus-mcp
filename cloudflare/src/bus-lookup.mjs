@@ -26,7 +26,7 @@ const meters = ([x, y], [u, v]) => Math.hypot((x - u) * 111000, (y - v) * 93400)
 const placeId = p => 'poi:' + p[1] + ',' + p[2] + ':' + normalize(p[0]);
 const placeLabel = p => p[0] + (p[3] ? ' ' + p[3] : '');
 // 内部IDは利用者向け本文には出さず、機械処理用に structuredContent へ分離する。
-const stopEntry = s => ({ id: s.id, name: s.name, ...(s.pf ? { pf: s.pf } : {}) });
+const stopEntry = s => ({ id: s.id, name: s.name });
 const placeEntry = p => ({ id: placeId(p), name: p[0] });
 function structuredOf(stops = [], places = []) {
   const out = {};
@@ -68,9 +68,9 @@ async function resolve(query, lite, read, search = false, offset = 0) {
       }
       const direction = [...directions].slice(0, 2).join('・') || '不明';
       const distance = s.distance === undefined ? '' : ' 約' + s.distance + 'm';
-      return label(s) + distance + ' ' + agencyNames[s.agency] + ' 方面例 ' + direction + ' 緯度・経度 ' + (hasGeo(s) ? geo[s.index].join(',') : '不明');
+      return label(s) + distance + ' ' + agencyNames[s.agency] + '｜' + direction + '｜' + (hasGeo(s) ? geo[s.index].join(',') : '不明');
     });
-    return { text: [title + count, ...lines].join('\n'), stops: rows };
+    return { text: [title + count + (rows.length ? '（会社｜方面例｜緯度・経度）' : ''), ...lines].join('\n'), stops: rows };
   }
 
   const byId = key.startsWith('poi:');
@@ -403,7 +403,10 @@ export async function lookup(env, url, name, args, now) {
     destPlace = dest.place;
   }
   // 解決したバス停・施設のIDは structuredContent で保持する。バス停は本文に実際に載る分だけに絞り、トークンの無駄を避ける。
-  const byEntry = stops => [...new Map(stops.map(s => [s.id, stopEntry(s)])).values()];
+  const byEntry = stops => {
+    const unique = [...new Map(stops.map(s => [s.id, s])).values()];
+    return unique.length === 1 ? [{ id: unique[0].id }] : unique.map(stopEntry);
+  };
   const resolvedPlaces = [origin.place, destPlace].filter(Boolean).map(placeEntry);
   const originStructured = structuredOf(byEntry(origin.matches), resolvedPlaces);
 
@@ -475,12 +478,16 @@ export async function lookup(env, url, name, args, now) {
     }
     const start = args.offset || 0;
     const page = shown.slice(start, start + 150);
-    // 共通バス停の判定はIDで行い、本文の形はID除去前とそろえる（同名でも別停留所なら行ごとにバス停名を出す）。
-    const commonStop = page.length && page.every(r => r.stop.id === page[0].stop.id) ? label(page[0].stop) : '';
+    // 同名の別のりばは停留所名だけを見出しにまとめ、番号は各行に残す。
+    const first = page[0]?.stop;
+    const sameStop = first && page.every(r => r.stop.id === first.id);
+    const sameName = first && page.every(r => r.stop.name === first.name);
+    const commonStop = sameStop ? label(first) : sameName ? first.name : '';
     const commonNote = page.length && page.every(r => r.note === page[0].note) ? page[0].note : '';
     const result = page.map(r => {
       const tomorrow = r.minute >= 1440 ? '（＝翌日' + clock(r.minute - 1440).slice(1) + '）' : '';
-      return clock(r.minute) + tomorrow + ' ' + r.line + (commonStop ? '' : ' ' + label(r.stop)) + (commonNote ? '' : r.note);
+      const boarding = sameStop ? '' : sameName ? (r.stop.pf ? ' ' + r.stop.pf + '番' : '') : ' ' + label(r.stop);
+      return clock(r.minute) + tomorrow + ' ' + r.line + boarding + (commonNote ? '' : r.note);
     });
     const next = start + page.length;
     if (next < shown.length) result.push('続きは hour=' + center + ' offset=' + next + ' を指定してください');
@@ -559,6 +566,8 @@ export async function lookup(env, url, name, args, now) {
     ? await Promise.all(shown.map(b => b.drop ? farePrice(b.route, b.stop, b.drop).catch(() => undefined) : undefined))
     : [];
   const distances = new Map();
+  const scheduled = shown.map(b => timestamp(b.scheduled));
+  const sameDate = scheduled.every(t => t.slice(0, 10) === scheduled[0].slice(0, 10));
   const lines = shown.map((b, i) => {
     if (b.stop.distance != null) distances.set(b.stop.id, [label(b.stop), b.stop.distance]);
     const minutes = Math.ceil((b.at - now) / 60);
@@ -566,7 +575,8 @@ export async function lookup(env, url, name, args, now) {
       : ' 予定まで' + minutes + '分・遅れ不明';
     const drop = b.drop ? ' → 降車 ' + label(b.drop) + (b.drop.distance == null ? '' : '（施設まで直線約' + b.drop.distance + 'm）') : '';
     const fare = fares[i] ? ' 運賃 ' + fares[i] + '円' : '';
-    return '予定 ' + timestamp(b.scheduled) + ' 乗車 ' + label(b.stop) + ' ' + b.line + drop + estimate + fare;
+    const departure = sameDate && i > 0 ? '同日' + scheduled[i].slice(10) : scheduled[i];
+    return '予定 ' + departure + ' 乗車 ' + label(b.stop) + ' ' + b.line + drop + estimate + fare;
   });
   if (distances.size) {
     const stops = [...distances.values()].map(([stop, distance]) => stop + ' 約' + distance + 'm');
