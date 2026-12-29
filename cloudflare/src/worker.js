@@ -2990,6 +2990,48 @@ async function delayMapResponse(env, requestUrl) {
   }
 }
 
+// 動画（.mp4）の静的配信は Range（途中からの部分取得）に対応する。
+// env.ASSETS.fetch は Range を解釈せず常に全量を返すため、動画だけ
+// Worker 側で範囲を切り出して 206 で返す。解釈できない Range は
+// 無視して全量を返す（RFC 9110 で許容される扱い）。
+async function videoAssetResponse(env, request) {
+  const asset = await env.ASSETS.fetch(new Request(request.url, { method: "GET" }));
+  if (!asset.ok) return asset;
+  const headers = new Headers(asset.headers);
+  headers.set("Accept-Ranges", "bytes");
+  if (request.method === "HEAD") {
+    return new Response(null, { status: asset.status, headers });
+  }
+  const rangeHeader = request.headers.get("Range");
+  if (!rangeHeader) return new Response(asset.body, { status: asset.status, headers });
+  const body = await asset.arrayBuffer();
+  const size = body.byteLength;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+  if (!match || (match[1] === "" && match[2] === "")) {
+    return new Response(body, { status: asset.status, headers });
+  }
+  let start, end;
+  if (match[1] === "") {
+    const suffix = Number(match[2]);
+    if (suffix === 0) {
+      headers.set("Content-Range", `bytes */${size}`);
+      return new Response(null, { status: 416, headers });
+    }
+    start = Math.max(0, size - suffix);
+    end = size - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] === "" ? size - 1 : Math.min(Number(match[2]), size - 1);
+    if (start >= size || start > end) {
+      headers.set("Content-Range", `bytes */${size}`);
+      return new Response(null, { status: 416, headers });
+    }
+  }
+  headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
+  headers.set("Content-Length", String(end - start + 1));
+  return new Response(body.slice(start, end + 1), { status: 206, headers });
+}
+
 export default {
   async fetch(request, env) {
     const requestUrl = new URL(request.url);
@@ -3086,6 +3128,10 @@ export default {
       if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
       const store = env.PREDCHECK_STORE.get(env.PREDCHECK_STORE.idFromName("global"));
       return store.fetch(request);
+    }
+    if (requestUrl.pathname.endsWith(".mp4")
+      && (request.method === "GET" || request.method === "HEAD")) {
+      return videoAssetResponse(env, request);
     }
     if (requestUrl.pathname !== "/api/rt" && requestUrl.pathname !== "/api/diag"
       && requestUrl.pathname !== "/api/visits") return env.ASSETS.fetch(request);
