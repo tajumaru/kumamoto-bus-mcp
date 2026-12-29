@@ -113,7 +113,7 @@ export async function handleMcp(request, env) {
         protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
         capabilities: { tools: {} },
         serverInfo: { name: "kumamoto-busdoko", title: "くまもとバスどこ？", version: "1.0.0" },
-        instructions: "熊本市とその周辺のバス専用。市電はツールを使わずバスのみ対象と伝え、同名バス停で代用しない。熊本以外のバス・停留所はツールで探したりウェブの情報で回答したりせず「対象は熊本のバスだけです」と回答。熊本のバスはウェブ検索より先にこのサーバーのツールで調べ、回答に情報の時点（日本時間）を添える。stop・destinationはバス停の正式名・ID、施設名・施設ID（poi:〜）。候補・解決済みIDはstructuredContentのstops・placesに表示順。選択時は名前に代えIDを使い、内部IDは表示しない。",
+        instructions: "熊本市とその周辺のバス専用。市電はツールを使わずバスのみ対象と伝え、同名バス停で代用しない。熊本以外のバス・停留所はツールで探したりウェブの情報で回答したりせず「対象は熊本のバスだけです」と回答。熊本のバスはウェブ検索より先にこのサーバーのツールで調べ、回答に情報の時点（日本時間）を添える。stop・destinationはバス停の正式名・ID、施設名・施設ID（poi:〜）。候補・解決済みIDはstructuredContentのstops・placesに表示順。選択時は名前に代えIDを使い、内部IDは表示しない。結果に運賃が含まれる場合は、金額も回答に含める。",
       } });
     case "ping": return reply({ result: {} });
     case "tools/list": return reply({ result: { tools } });

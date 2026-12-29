@@ -138,6 +138,7 @@ const purposes = {
 };
 assert.deepEqual(tools.map(t => t.name).sort(), Object.keys(purposes).sort());
 assert.match(initialized.instructions, /内部ID.*表示しない/);
+assert.match(initialized.instructions, /運賃.*金額も回答に含める/);
 for (const tool of tools) {
   assert.doesNotMatch(tool.description, /内部ID.*表示しない/);
   assert.deepEqual(tool.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
@@ -266,7 +267,10 @@ function connects(origin, minute, target, line) {
   });
 }
 const direct = await call('direct_routes', { stop, destination });
-for (const [i, row] of direct.split('\n').entries()) {
+// 保田窪一丁目→通町筋は全便同額で運賃が確定するため、先頭にまとめ行が付く。
+const directLines = direct.split('\n');
+assert.equal(directLines[0], '運賃は全便280円');
+for (const [i, row] of directLines.slice(1).entries()) {
   const [, h, m, line] = (i ? row.replace(/^予定 同日 /, '予定 2027-01-06 ') : row).match(/^予定 2027-01-06 (\d\d):(\d\d):00 乗車 保田窪一丁目 (?:\d+番 )?(\S.*) → 降車 通町筋 (?:\d+番 )?予定まで\d+分・遅れ不明(?: 運賃 \d+円)?$/);
   assert.ok(data.stops.filter(s => s.name === stop)
     .some(origin => connects(origin.id, Number(h) * 60 + Number(m), s => s.name === destination, line)), row);
@@ -292,6 +296,9 @@ assert.equal(createHash('sha256').update(hour).digest('hex'),
 const terminalBus = await call('direct_routes', { stop: destination, destination: terminal });
 assert.match(terminalBus, /乗車 通町筋 .*→ 降車 桜町バスターミナル \d+番 /);
 assert.match(terminalBus, /運賃 200円/);
+// 通町筋→桜町BTは便により運賃が違う（200円と350円）ため、まとめ行は付かない。
+assert.match(terminalBus.split('\n')[0], /^予定 /);
+assert.match(terminalBus, /運賃 350円/);
 Date.now = () => Date.parse('2026-12-28T07:00:00+09:00');
 const dated = await call('timetable', { stop, date: '20261229', hour: 7 });
 assert.match(dated, /^20261229 平日.*\n.+\n\d\d:/);
@@ -419,11 +426,13 @@ assert.deepEqual((await lookup(fixture, base, 'direct_routes', { stop: 'a:1', de
   const directFare = async () =>
     (await lookup(fareEnv(), base, 'direct_routes', { stop: 'a:1', destination: 'a:2' }, morning)).text;
   const plain = expectedNext.map(row => row.replace(' 予定まで', ' → 降車 終点 予定まで'));
-  assert.deepEqual((await directFare()).split('\n'), plain.map(row => row + ' 運賃 210円'));
+  assert.deepEqual((await directFare()).split('\n'),
+    ['運賃は全便210円', ...plain.map(row => row + ' 運賃 210円')]);
   // next_buses には運賃を付けない（降車地が決まっていないため）。
   assert.deepEqual((await lookup(fareEnv(), base, 'next_buses', { stop: 'a:1' }, morning)).text.split('\n'), expectedNext);
   withFares['/fares-buckets/fares-0.json'].over = { 0: { 0: { 1: 260 } } };
-  assert.deepEqual((await directFare()).split('\n'), plain.map(row => row + ' 運賃 260円'));
+  assert.deepEqual((await directFare()).split('\n'),
+    ['運賃は全便260円', ...plain.map(row => row + ' 運賃 260円')]);
   withFares['/fares-buckets/fares-0.json'].over = { 0: { 0: { 1: 0 } } };
   assert.deepEqual((await directFare()).split('\n'), plain);
   withFares['/fares-buckets/fares-0.json'].over = {};
