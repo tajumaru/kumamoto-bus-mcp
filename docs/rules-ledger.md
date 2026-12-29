@@ -135,6 +135,7 @@
 | 運賃 | 金額が1つに定まる乗降の組だけ出す | test-mcp |
 | 内部ID | 利用者向けの本文には出さない。機械用の structuredContent に分けて返す | test-mcp |
 | 運行情報の受け取り | プラグインは運行情報の手元の写しを即受け取り、取り込み直しは裏で進む（初回でも取り込み待ちにならない）。写しは毎分の定期実行で温められ、予測に使うのは便ごとの更新時刻が180秒以内の分だけ | test-rtstore・test-mcp |
+| 応答の速さ | ふだんは全道具1秒前後（2026-12-29 実測）。6時間ごとの定期点検で、1つの道具で「3秒以上」が3回中2回以上あった時だけ Issue で知らせる（1回だけの跳ねでは知らせない）。最初の1巡は60秒あけて測るので、静かな時間帯の初回の遅さも拾う | 点検: `.github/workflows/bus-mcp-speed-watch.yml`（tools/check-mcp-speed.mjs） |
 
 ## 12. データと運用の点検（GitHub側・トークン不使用）
 
@@ -145,6 +146,7 @@
 | データの新しさ | 毎日9時 | 時刻表データが古くなっていないか | `.github/workflows/bus-data-watch.yml` |
 | 時刻表の週次更新 | 毎週月曜12時 | 4社＋市電のデータを更新し、PR を作る | `.github/workflows/bus-data-refresh.yml` |
 | 運休の印の点検 | 6時間ごと | 配信に運休の印が出たら Issue で知らせる | `.github/workflows/bus-cancellation-watch.yml` |
+| プラグインの速さの点検 | 6時間ごと | 道具4つの応答時間を本番で測り、1つの道具で「3秒以上」が3回中2回以上あった時だけ Issue で知らせる | `.github/workflows/bus-mcp-speed-watch.yml` |
 | 遅れ予報の採点報告 | 毎日1:13 | 前日分の採点結果をまとめる | `.github/workflows/bus-predcheck-report.yml` |
 | ロアッソの結果確認 | 1日3回（6時・17時・22時） | 公式の試合結果を取りに行く | `.github/workflows/bus-roasso-result.yml` |
 | この台帳の点検 | PR と main への push のたび | 台帳に書いたテスト名が実在するか、項目に裏付けの欄があるか | tools/test-rules-ledger.mjs（bus-ci に含まれる） |

@@ -1,0 +1,48 @@
+name: bus-mcp-speed-watch
+
+# ChatGPTプラグイン「くまもとバスどこ？」の道具4つの応答時間を
+# GitHub 側だけで6時間ごとに測る（トークン不使用）。
+# プラグインはさっと答えが返ることが前提で、遅くなった時に
+# 気づけない状態が一番危ない。2026-12-29 の実測ではふだん
+# 全道具1秒前後で、初回の跳ねは PR #888 で解消した。
+# 点検の中身は tools/check-mcp-speed.mjs。
+# 線引きは緩め：1つの道具で「3秒以上」が3回中2回以上あった
+# 時だけ Issue を1本立て（既にあれば追記し）、正常時は無言
+# （bus-cancellation-watch と同じ流儀）。
+# 開始後に60秒あけて最初の1巡を測るので、静かな時間帯
+# （04:41 JST の回）の初回の遅さも拾える。
+on:
+  schedule:
+    - cron: "41 1,7,13,19 * * *" # 6時間ごと（10:41 / 16:41 / 22:41 / 04:41 JST）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: プラグインの応答時間を点検する
+        id: check
+        run: node cloudflare/tools/check-mcp-speed.mjs
+      - name: 続けて遅ければ Issue に記録する
+        if: steps.check.outputs.slow == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create bus-mcp-speed-watch --repo "$GITHUB_REPOSITORY" --color e8a13a --force >/dev/null 2>&1 || true
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label bus-mcp-speed-watch --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body-file mcp-speed-body.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --label bus-mcp-speed-watch \
+              --title 'プラグインの応答が続けて遅くなっています' \
+              --body-file mcp-speed-body.md
+          fi
