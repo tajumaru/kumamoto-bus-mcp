@@ -575,6 +575,11 @@ export async function lookup(env, url, name, args, now) {
   const fares = direct
     ? await Promise.all(shown.map(b => b.drop ? farePrice(b.route, b.stop, b.drop).catch(() => undefined) : undefined))
     : [];
+  // 全便の運賃が同じ額で確定する時は、先頭にも1行でまとめる。各行の末尾の
+  // 運賃だけでは、ChatGPT のまとめの回答で落ちやすいため。一部でも確定
+  // しない便や額の違う便がある時は付けない（誤ったまとめを出さない）。
+  const fareSummary = direct && shown.length > 0 && fares.length === shown.length &&
+    fares.every(f => f != null) && fares.every(f => f === fares[0]) ? fares[0] : null;
   const distances = new Map();
   const scheduled = shown.map(b => timestamp(b.scheduled));
   const sameDate = scheduled.every(t => t.slice(0, 10) === scheduled[0].slice(0, 10));
@@ -592,6 +597,6 @@ export async function lookup(env, url, name, args, now) {
     const stops = [...distances.values()].map(([stop, distance]) => stop + ' 約' + distance + 'm');
     lines.push('施設からの直線距離：' + stops.join('、') + '。徒歩時間は含みません。');
   }
-  return { text: lines.join('\n') + (notice ? '\n一覧はデータがある範囲の分です。' + notice : ''),
+  return { text: (fareSummary != null ? '運賃は全便' + fareSummary + '円\n' : '') + lines.join('\n') + (notice ? '\n一覧はデータがある範囲の分です。' + notice : ''),
     structured: structuredOf(byEntry(buses.slice(0, 5).flatMap(b => b.drop ? [b.stop, b.drop] : [b.stop])), resolvedPlaces) };
 }
