@@ -274,10 +274,15 @@ function coverageNotice(agencies, groups, now) {
 async function realtime(env, read) {
   try {
     const store = env.RT_STORE.get(env.RT_STORE.idFromName('global'));
-    const res = await store.fetch(new Request('https://rt.internal/api/rt'));
+    // swr=1: 手元の写しがあれば取り込みの完了を待たずに受け取る
+    // （初回の取り込み待ちを避ける）。対応表の読み込みも並行させる。
+    const [res, map] = await Promise.all([
+      store.fetch(new Request('https://rt.internal/api/rt?swr=1')),
+      read('/trip-map.json'),
+    ]);
     if (!res.ok || res.headers.get('X-RT-Stale')) return null;
     const { trips } = await res.json();
-    const { entries } = await read('/trip-map.json');
+    const { entries } = map;
     return { trips, entries };
   } catch {
     return null;
@@ -336,9 +341,11 @@ export async function lookup(env, url, name, args, now) {
     return { text: '熊本のバス専用です。市電（路面電車）は案内できません。バスを調べる場合はバス停名や施設名を指定してください。' };
   }
   let version;
+  // 1回の呼び出しの中では、同じファイルは1回だけ読む（版の照合は
+  // 最初の読み込みで行う）。以前は一部のファイルだけが対象で、
+  // stops-routes.json などが二重に取得されていた。
   const shared = new Map();
   function read(path) {
-    if (path !== '/stops-geo.json' && path !== '/poi.json') return load(path);
     if (!shared.has(path)) shared.set(path, load(path));
     return shared.get(path);
   }
@@ -352,6 +359,9 @@ export async function lookup(env, url, name, args, now) {
   }
   const lite = await read('/stops-lite.json');
   version = lite.version;
+  // 後で必ず要る索引は、バス停の解決と並行して先読みし、初回の
+  // 順番待ちを減らす。先読みの失敗は、実際に使う所で改めて投げる。
+  for (const path of ['/stops-geo.json', '/stops-routes.json', '/poi.json']) read(path).catch(() => {});
   // 運賃は GTFS の運賃表から「金額が1つに定まるペアだけ」を収録した
   // fares-index / fares-buckets を引く（Web 版の fareTo と同じ引き方）。
   // 版が時刻表と食い違う表や、確定しないペアでは何も出さない（推測で出さない）。
