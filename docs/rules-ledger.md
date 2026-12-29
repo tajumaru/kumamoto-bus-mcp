@@ -139,7 +139,7 @@
 
 | 点検 | 間隔 | 内容 | 置き場所 |
 |---|---|---|---|
-| 全テスト | PR と main への push のたび | テスト173本＋公開ファイルの秘密情報チェック＋実時刻表での直通案内の点検 | `.github/workflows/bus-ci.yml` |
+| 全テスト | PR と main への push のたび | テスト174本＋公開ファイルの秘密情報チェック＋実時刻表での直通案内の点検 | `.github/workflows/bus-ci.yml` |
 | 本番の健康確認 | 30分ごと（毎時17分・47分） | 本番が動いているかを外から確かめる | `.github/workflows/bus-health.yml` |
 | データの新しさ | 毎日9時 | 時刻表データが古くなっていないか | `.github/workflows/bus-data-watch.yml` |
 | 時刻表の週次更新 | 毎週月曜12時 | 4社＋市電のデータを更新し、PR を作る | `.github/workflows/bus-data-refresh.yml` |
