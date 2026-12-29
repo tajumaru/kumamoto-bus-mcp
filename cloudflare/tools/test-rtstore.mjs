@@ -735,3 +735,44 @@ try {
 }
 
 console.log("test-rtstore: OK（お知らせの期限・座標なし車両）");
+
+{
+  // swr=1（プラグイン向け即返し）: 手元の写しが古くても、取り込みの
+  // 完了を待たずに写しを返し、取り込みは裏で始まっている。
+  const storage = new FakeStorage();
+  const store = new RtStore({ storage, waitUntil: () => {} }, {});
+  store.data = {
+    trips: { "kumabus:TEST_TRIP_1": { delay: 60, stops: {}, date: "20261229", delayAt: nowSec - 30, delayDate: "20261229" } },
+    alerts: [], generatedAt: nowSec - 300, feedAt: nowSec,
+  };
+  store.refresh = () => new Promise(() => {}); // 取り込みが終わらない状況
+  const res = await Promise.race([
+    store.fetch(new Request("https://rt.internal/api/rt?swr=1")),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("swr が即返しになっていない")), 1500)),
+  ]);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("X-RT-Stale"), null, "フィードが新しければ stale 印は付けない");
+  const body = await res.json();
+  assert.ok(body.trips["kumabus:TEST_TRIP_1"], "手元の写しが返る");
+  assert.ok(store.loading, "裏で取り込みが始まっている");
+  console.log("test-rtstore: OK（swr 即返し）");
+}
+
+{
+  // /internal/refresh（Cron の温め）: 取り込んで 204 を返し、
+  // 利用量（/api/rt の応答回数）には数えない。
+  globalThis.fetch = async url => {
+    const body = String(url).includes("trip_update") ? tripsFeed : emptyFeed;
+    return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array(body).buffer };
+  };
+  const storage = new FakeStorage();
+  const store = newStore(storage);
+  const res = await store.fetch(new Request("https://rt.internal/internal/refresh", { method: "POST" }));
+  assert.equal(res.status, 204);
+  assert.ok(store.data, "温めで取り込みが済んでいる");
+  assert.equal(store.usageSnapshot().rtRequests, 0, "温めは利用量に数えない");
+  const again = await store.fetch(new Request("https://rt.internal/internal/refresh", { method: "POST" }));
+  assert.equal(again.status, 204, "新しくても 204 で返る");
+  globalThis.fetch = realFetch;
+  console.log("test-rtstore: OK（internal/refresh の温め）");
+}

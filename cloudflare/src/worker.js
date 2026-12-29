@@ -1201,12 +1201,42 @@ export class RtStore {
         dutyFacilities,
       }, { headers: { "Cache-Control": "no-store" } });
     }
+    if (url.pathname === "/internal/refresh") {
+      // Cron（毎分）からの温め専用。外向きの経路からは到達せず、
+      // 利用量（/api/rt の応答回数）にも数えない。手元の写しが
+      // 古ければ取り込み直してから返し、呼び出し側は応答を
+      // 待たない（waitUntil で受ける）ので、温めが他の定期処理を
+      // 遅らせることはない。利用者の呼び出しが来た時に写しが
+      // 新しく、実体もメモリに残っている状態を保つのが目的。
+      let data = await this.load();
+      const fresh = data && Date.now() / 1000 - data.generatedAt < 20;
+      if (!fresh) {
+        try {
+          this.loading ??= this.refresh().finally(() => { this.loading = null; });
+          await this.loading;
+        } catch { /* 温めの失敗は次の分に回す */ }
+      }
+      return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+    }
     // /api/rt の応答回数を数える（利用量の可視化用）。数える処理の
     // 例外で応答自体を落とさない。保存は persist() の相乗り任せで、
     // ここではメモリ上のカウンタを進めるだけ（書き込みは増えない）。
     try { this.countRtRequest(); } catch { /* 数えられなくても応答は返す */ }
     let data = await this.load();
     const fresh = data && Date.now() / 1000 - data.generatedAt < 20;
+    if (!fresh && data && url.searchParams.get("swr") === "1") {
+      // プラグイン（MCP）向けの即返し。手元の写しがあれば、取り込みの
+      // 完了を待たずに返し、取り込みは裏で進める（静かな時間帯の
+      // 初回が取り込み待ちで数秒かかる問題への対処）。写しの古さの
+      // 印は通常経路と同じ判定（フィード自体の古さ）で付け、呼び出し
+      // 側も便ごとの予測の鮮度（delayAt の180秒）で絞るため、古い
+      // 写しが誤った予測にはならない（古ければ定刻に倒れる）。
+      try {
+        this.loading ??= this.refresh().finally(() => { this.loading = null; });
+        this.state.waitUntil?.(this.loading.catch(() => {}));
+      } catch { /* 裏の取り込みが始まらなくても応答は返す */ }
+      return this.rtResponse(request, data, url, isFeedStale(data));
+    }
     if (!fresh) {
       try {
         this.loading ??= this.refresh().finally(() => { this.loading = null; });
@@ -3084,6 +3114,16 @@ export default {
           ctx.waitUntil(scoreForecastDate(env, yesterday).catch(error => console.error("forecast-score", error)));
         }
       }
+    }
+    // 運行情報（RtStore）も毎分温める。静かな時間帯に利用者の
+    // 呼び出し（特にプラグインの初回）が取り込み待ちにならない
+    // よう、手元の写しを新しい状態に保つ。応答は待たず、失敗は
+    // 記録だけに留める（通知の送信を遅らせない）。
+    if (env.RT_STORE) {
+      const rtStub = env.RT_STORE.get(env.RT_STORE.idFromName("global"));
+      ctx.waitUntil(rtStub.fetch(new Request("https://rt.internal/internal/refresh", { method: "POST" }))
+        .then(response => { if (!response.ok) throw new Error(`rt-warm: HTTP ${response.status}`); })
+        .catch(error => console.error("rt-warm", error)));
     }
     const stub = env.PUSH_STORE.get(env.PUSH_STORE.idFromName("global"));
     await stub.fetch(new Request("https://push.internal/api/push/run", { method: "POST" }));
