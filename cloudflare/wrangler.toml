@@ -59,7 +59,7 @@ crons = ["* * * * *"]
 
 [vars]
 # 審査前に OpenAI 発行の文字列に差し替える
-OPENAI_APPS_CHALLENGE = "placeholder-openai-apps-challenge"
+OPENAI_APPS_CHALLENGE = "Y7JSuEKxz9bL5kPqjp1a3ijrbfa_uSlcQAw9W2p6sVg"
 
 [[ratelimits]]
 name = "MCP_RATE_LIMITER"
