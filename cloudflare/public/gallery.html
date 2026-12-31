@@ -57,35 +57,12 @@
     <p class="note">タップすると、暗い部屋で1枚だけ大きく見られます</p>
   </header>
 
-  <div class="piece">
-    <button class="frame" aria-label="のるくまロゴ（一筆書き）を拡大"><canvas width="720" height="540" data-src="/gallery/logo.webp"></canvas></button>
-    <div class="plate"><div class="plate-in"><div class="t">のるくまロゴ（一筆書き）</div><div class="y">2026</div></div></div>
-  </div>
-
-  <div class="piece">
-    <button class="frame" aria-label="美容室の絵を拡大"><canvas width="720" height="720" data-src="/gallery/salon.webp"></canvas></button>
-    <div class="plate"><div class="plate-in"><div class="t">美容室の絵</div><div class="y">2027</div></div></div>
-  </div>
-
-  <div class="piece">
-    <button class="frame" aria-label="草の上でを拡大"><canvas width="720" height="720" data-src="/gallery/grass.webp"></canvas></button>
-    <div class="plate"><div class="plate-in"><div class="t">草の上で</div><div class="y">2026</div></div></div>
-  </div>
-
-  <div class="piece">
-    <button class="frame" aria-label="ミルメーク どっち？を拡大"><canvas width="720" height="720" data-src="/gallery/milmake.webp"></canvas></button>
-    <div class="plate"><div class="plate-in"><div class="t">ミルメーク どっち？</div><div class="y">2026</div></div></div>
-  </div>
-
-  <div class="piece">
-    <button class="frame" aria-label="通町筋を拡大"><canvas width="720" height="1280" data-src="/gallery/tsuruya-preview.webp" data-original="/gallery/tsuruya.webp"></canvas></button>
-    <div class="plate"><div class="plate-in"><div class="t">通町筋</div><div class="y">2026</div></div></div>
-  </div>
-
-  <div class="piece">
-    <button class="frame" aria-label="仁鼓を拡大"><canvas width="720" height="720" data-src="/gallery/jindaiko.webp"></canvas></button>
-    <div class="plate"><div class="plate-in"><div class="t">仁鼓</div><div class="y">2026</div></div></div>
-  </div>
+  <template id="artwork">
+    <div class="piece">
+      <button class="frame"><canvas></canvas></button>
+      <div class="plate"><div class="plate-in"><div class="t"></div><div class="y"></div></div></div>
+    </div>
+  </template>
 
   <footer>
     <div class="rule"></div>
@@ -102,7 +79,7 @@
   </div>
 </dialog>
 <script>
-const pieces = [...document.querySelectorAll(".piece")];
+let pieces = [];
 const room = document.querySelector("dialog");
 const large = room.querySelector("canvas");
 let current = 0;
@@ -152,13 +129,37 @@ function show(index) {
   draw(large, original || src);
 }
 
-pieces.forEach((piece, index) => {
-  observer.observe(piece.querySelector("canvas"));
-  piece.querySelector("button").onclick = () => {
-    show(index);
-    room.showModal();
-  };
-});
+async function loadGallery() {
+  const template = document.querySelector("#artwork");
+  try {
+    const response = await fetch("/gallery/gallery.json");
+    if (!response.ok) throw new Error(response.status);
+    const works = await response.json();
+    pieces = works.map(({ file, original, title, year, width, height }, index) => {
+      const piece = template.content.firstElementChild.cloneNode(true);
+      const canvas = piece.querySelector("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      canvas.dataset.src = "/gallery/" + file;
+      if (original) canvas.dataset.original = "/gallery/" + original;
+      piece.querySelector(".t").textContent = title;
+      piece.querySelector(".y").textContent = year;
+      const button = piece.querySelector("button");
+      button.setAttribute("aria-label", title + "を拡大");
+      button.onclick = () => {
+        show(index);
+        room.showModal();
+      };
+      return piece;
+    });
+    template.replaceWith(...pieces);
+    for (const piece of pieces) observer.observe(piece.querySelector("canvas"));
+  } catch {
+    template.replaceWith("作品を読み込めませんでした");
+  }
+}
+
+loadGallery();
 document.querySelector("#close").onclick = () => room.close();
 document.querySelector("#prev").onclick = () => show(current - 1);
 document.querySelector("#next").onclick = () => show(current + 1);

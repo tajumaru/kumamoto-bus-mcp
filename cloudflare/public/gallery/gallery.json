@@ -1,0 +1,61 @@
+[
+  {
+    "file": "logo.webp",
+    "title": "のるくまロゴ（一筆書き）",
+    "year": 2026,
+    "width": 720,
+    "height": 540
+  },
+  {
+    "file": "salon.webp",
+    "title": "美容室の絵",
+    "year": 2027,
+    "width": 720,
+    "height": 720
+  },
+  {
+    "file": "grass.webp",
+    "title": "草の上で",
+    "year": 2026,
+    "width": 720,
+    "height": 720
+  },
+  {
+    "file": "milmake.webp",
+    "title": "ミルメーク どっち？",
+    "year": 2026,
+    "width": 720,
+    "height": 720
+  },
+  {
+    "file": "tsuruya-preview.webp",
+    "original": "tsuruya.webp",
+    "title": "通町筋",
+    "year": 2026,
+    "width": 720,
+    "height": 1280
+  },
+  {
+    "file": "jindaiko.webp",
+    "title": "仁鼓",
+    "year": 2026,
+    "width": 720,
+    "height": 720
+  },
+  {
+    "file": "daruma.webp",
+    "original": "daruma-original.webp",
+    "title": "のるくまダルマ",
+    "year": 2026,
+    "width": 720,
+    "height": 720
+  },
+  {
+    "file": "shimotori.webp",
+    "original": "shimotori-original.webp",
+    "title": "下通の夜",
+    "year": 2026,
+    "width": 720,
+    "height": 900
+  }
+]
