@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 
 const root = new URL("../public/", import.meta.url);
 const html = await readFile(new URL("gallery.html", root), "utf8");
@@ -10,29 +10,37 @@ for (const pattern of [
   /contextmenu[^}]*preventDefault\(\)/, /-webkit-touch-callout:\s*none/, /user-select:\s*none/,
 ]) assert.match(html, pattern);
 
-const works = [
-  ["logo", "のるくまロゴ（一筆書き）", "2026"],
-  ["salon", "美容室の絵", "2027"],
-  ["grass", "草の上で", "2026"],
-  ["milmake", "ミルメーク どっち？", "2026"],
-  ["tsuruya", "通町筋", "2026"],
-  ["jindaiko", "仁鼓", "2026"],
-];
-const pieces = html.split('<div class="piece">').slice(1);
-assert.equal(pieces.length, works.length);
-for (const [index, [name, title, year]] of works.entries()) {
-  const path = `gallery/${name}.webp`;
-  assert.ok((await stat(new URL(path, root))).size > 0);
-  if (name === "tsuruya") {
-    const preview = "gallery/tsuruya-preview.webp";
-    const size = (await stat(new URL(preview, root))).size;
-    assert.ok(size > 0 && size < (await stat(new URL(path, root))).size);
-    assert.ok(pieces[index].includes(`data-src="/${preview}" data-original="/${path}"`));
-  } else {
-    assert.ok(pieces[index].includes(`data-src="/${path}"`));
+const gallery = new URL("gallery/", root);
+const works = JSON.parse(await readFile(new URL("gallery.json", gallery), "utf8"));
+assert.ok(Array.isArray(works) && works.length > 0);
+assert.match(html, /fetch\("\/gallery\/gallery\.json"\)/);
+assert.match(html, /await response\.json\(\)/);
+assert.doesNotMatch(html.replace(/<template[^>]*>[\s\S]*?<\/template>/g, ""), /class=["']piece["']/);
+assert.doesNotMatch(html, /\.webp|data-(src|original)=/i);
+
+const files = [];
+for (const { file, original, title, year, width, height } of works) {
+  assert.ok(typeof title === "string" && title.trim());
+  assert.ok(!html.includes(title), title);
+  assert.ok(Number.isInteger(year) && year >= 1000 && year <= 9999, title);
+  for (const size of [width, height]) assert.ok(Number.isInteger(size) && size > 0, title);
+
+  const names = original === undefined ? [file] : [file, original];
+  for (const name of names) {
+    assert.match(name, /^[\w-]+\.webp$/);
+    const info = await stat(new URL(name, gallery));
+    assert.ok(info.isFile() && info.size > 0, name);
+    files.push(name);
   }
-  assert.ok(pieces[index].includes(`class="t">${title}</div><div class="y">${year}</div>`));
+  if (original !== undefined) {
+    assert.equal(original, !file.endsWith("-preview.webp")
+      ? file.replace(/\.webp$/, "-original.webp")
+      : file.replace(/-preview\.webp$/, ".webp"));
+    assert.ok((await stat(new URL(file, gallery))).size < (await stat(new URL(original, gallery))).size);
+  }
 }
+assert.deepEqual(files.sort(), (await readdir(gallery)).filter(name => name.endsWith(".webp")).sort());
+
 const app = await readFile(new URL("index.html", root), "utf8");
 const settings = app.match(/<main id="settings-view"[^>]*>([\s\S]*?)<\/main>/)[1];
 assert.match(settings, /<a href="\/gallery"[^>]*>.*のるくまギャラリー<\/a>/);
